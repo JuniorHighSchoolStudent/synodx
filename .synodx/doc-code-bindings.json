@@ -19,7 +19,7 @@
         "synodx/doc_truth_auditor.py",
         "synodx/verification.py"
       ],
-      "bound_code_digest": "cfe94c7e94fc87634f8299911006b9bd21bcfab107c0d0b178a714e26c44574b"
+      "bound_code_digest": "eaeea945ccb6df9fa448790b5d1e58df8d75a22c069829ab4a6f336524eb3ada"
     },
     {
       "doc_slot": "readme_navigation",
@@ -36,7 +36,7 @@
         "synodx/cli.py",
         "synodx/cli_commands.py"
       ],
-      "bound_code_digest": "08772fedee94d48016a4c16743dc04af7fe948b4b0f2421e5c72116c0754930b"
+      "bound_code_digest": "460dd68c387b98cf35b36b2235b955900853df4cf0b6f42b4b8c643f3af5e07c"
     },
     {
       "doc_slot": "design_contract",
@@ -166,7 +166,7 @@
         "synodx/cli.py",
         "synodx/mcp_stdio_server.py"
       ],
-      "bound_code_digest": "2d86a095a778385d286c30f4ab9c1e01ed2feba5fe0bfc32ec358869529fc87e"
+      "bound_code_digest": "d59165f328267d100dc08e24ceafd0762a91d0779ba66d09bfc72645b5942710"
     },
     {
       "doc_slot": "changelog",
@@ -180,7 +180,7 @@
         "synodx/doc_hygiene_auditor.py",
         "synodx/verification.py"
       ],
-      "bound_code_digest": "d9a83fd8667b099c3810f80339c4692c3af8036c544cec46f4f09e23dd1be85c"
+      "bound_code_digest": "72b42bbc74506bc376a3e346bdc718a5eafc3fb70133f38a71e91f09def68b0a"
     },
     {
       "doc_slot": "roadmap_archive",
@@ -377,7 +377,7 @@
         "synodx/code_size_and_bloat_gate.py",
         "synodx/verification.py"
       ],
-      "bound_code_digest": "44011b25bd1fa1380e82acc07b1bab1fa0bc54cf582ff72947a7b4d03b13d137"
+      "bound_code_digest": "0f93b0de0cc53b7b443311090363e01e01eafbb93e1d50c6f60139023b7ad5e1"
     },
     {
       "doc_slot": "design_console_index",
@@ -466,7 +466,7 @@
         "synodx/verification.py",
         "synodx/interfaces/verify_change_routing.py"
       ],
-      "bound_code_digest": "574a4302d00824a098868eb4fad1f61b4255b88aca39a4463a8e688caef77f6b"
+      "bound_code_digest": "e52797fd5f597c7073116706fc2a756ccffeaa2d5ae067555c507b5e98269027"
     }
   ]
 }

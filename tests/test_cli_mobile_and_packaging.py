@@ -86,10 +86,15 @@ class MobileCliAndPackagingTests(unittest.TestCase):
         self.assertEqual(status['mobile_crypto_available'], has_mobile_crypto())
         self.assertEqual(status['envelope_schema'], BLIND_ENVELOPE_SCHEMA)
         code, keys = self._run(['relay', 'keygen'])
-        self.assertEqual(code, 0)
-        self.assertTrue(keys['private_key'])
-        self.assertTrue(keys['public_key'])
-        self.assertNotEqual(keys['private_key'], keys['public_key'])
+        if has_mobile_crypto():
+            self.assertEqual(code, 0)
+            self.assertTrue(keys['private_key'])
+            self.assertTrue(keys['public_key'])
+            self.assertNotEqual(keys['private_key'], keys['public_key'])
+        else:
+            self.assertEqual(code, 2)
+            self.assertEqual(keys['ok'], False)
+            self.assertEqual(keys['code'], 'capability_missing')
         with patch('synodx.e2ee_blind_relay._FORCE_DISABLE_CRYPTO', True):
             blocked_code, blocked = self._run(['relay', 'keygen'])
         self.assertEqual(blocked_code, 2)

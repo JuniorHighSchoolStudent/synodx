@@ -239,22 +239,33 @@ def _isolated_test_home():
     real_renderer = (Path.home() / '.agents' / 'skills' / 'archify'
                      / 'renderers' / 'workflow' / 'render-workflow.mjs')
     keys = ('HOME', 'USERPROFILE', 'SYNODX_REGISTRY_PATH',
-            'ARCHIFY_WORKFLOW_RENDERER')
+            'ARCHIFY_WORKFLOW_RENDERER', 'TEMP', 'TMP', 'TMPDIR',
+            'PYTHONUTF8', 'PYTHONIOENCODING')
     original = {key: os.environ.get(key) for key in keys}
+    prev_tempdir = tempfile.tempdir
     with tempfile.TemporaryDirectory(
             prefix='synodx-verify-home-',
             ignore_cleanup_errors=True) as temp_dir:
         try:
-            base = Path(temp_dir)
+            base = Path(temp_dir).resolve()
             home = base / 'home'
+            tmp_dir = base / 'tmp'
             home.mkdir()
+            tmp_dir.mkdir()
             os.environ['HOME'] = str(home)
             os.environ['USERPROFILE'] = str(home)
             os.environ['SYNODX_REGISTRY_PATH'] = str(base / 'registry.json')
+            os.environ['TEMP'] = str(tmp_dir)
+            os.environ['TMP'] = str(tmp_dir)
+            os.environ['TMPDIR'] = str(tmp_dir)
+            os.environ['PYTHONUTF8'] = '1'
+            os.environ['PYTHONIOENCODING'] = 'utf-8'
+            tempfile.tempdir = str(tmp_dir)
             if not os.environ.get('ARCHIFY_WORKFLOW_RENDERER') and real_renderer.is_file():
                 os.environ['ARCHIFY_WORKFLOW_RENDERER'] = str(real_renderer)
             yield base
         finally:
+            tempfile.tempdir = prev_tempdir
             for key, value in original.items():
                 if value is None:
                     os.environ.pop(key, None)
