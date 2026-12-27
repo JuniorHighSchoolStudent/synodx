@@ -241,7 +241,6 @@ export function SettingsView({
     <ViewShell
       title="设置与互联"
       description="五面板统一设置中心：调度与审监策略、模型源池与能力、插件与业务规范、项目接入与远程互联、运行监控与诊断"
-      legacyHash="view-config"
       activeProjectId={activeProjectId}
       snapshot={snapshot}
       isLoading={isLoading}

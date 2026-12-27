@@ -27,7 +27,7 @@ def _verification_dirs(root):
 
 class GateTests(unittest.TestCase):
     def test_verdict_requires_exact_digest_and_empty_blocking_list(self):
-        from synodx.gates import check_verdict
+        from synodx.interfaces.governance.gates import check_verdict
         good = {'subject_digest': 'a' * 64, 'verdict': 'PASS', 'blocking': []}
         check_verdict(good, 'a' * 64)
         for patch in ({'subject_digest': 'b' * 64}, {'blocking': ['unresolved']},
@@ -36,14 +36,14 @@ class GateTests(unittest.TestCase):
                 check_verdict(good | patch, 'a' * 64)
 
     def test_verdict_rejects_non_object_result(self):
-        from synodx.gates import check_verdict
+        from synodx.interfaces.governance.gates import check_verdict
         for bad in ('PASS', ['subject_digest'], None, 42):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 check_verdict(bad, 'a' * 64)
 
     def test_verifier_checks_boundary_hold_and_negative_retention(self):
-        from synodx.checks import validate_feature
-        from synodx.paths import create_root
+        from synodx.interfaces.governance.checks import validate_feature
+        from synodx.runtime.paths import create_root
         with tempfile.TemporaryDirectory() as directory:
             root = create_root(Path(directory) / 'sample')
             source = root / 'workspace' / 'feature.py'
@@ -70,7 +70,7 @@ class ValidateFeatureIsolationTests(unittest.TestCase):
         (root / 'workspace' / 'feature.py').write_text(text, encoding='utf-8')
 
     def _call(self, root, expect_failure):
-        from synodx.checks import validate_feature
+        from synodx.interfaces.governance.checks import validate_feature
         if expect_failure:
             with self.assertRaises(Exception):
                 validate_feature(root)
@@ -78,7 +78,7 @@ class ValidateFeatureIsolationTests(unittest.TestCase):
         return validate_feature(root)
 
     def test_failure_then_success_uses_distinct_directories(self):
-        from synodx.paths import create_root
+        from synodx.runtime.paths import create_root
         with tempfile.TemporaryDirectory() as directory:
             root = create_root(Path(directory) / 'sample')
             self._write_source(root, BAD_SOURCE)
@@ -101,7 +101,7 @@ class ValidateFeatureIsolationTests(unittest.TestCase):
                 {'passed': True, 'cases': 7})
 
     def test_success_then_success_keeps_prior_output_bytes(self):
-        from synodx.paths import create_root
+        from synodx.runtime.paths import create_root
         with tempfile.TemporaryDirectory() as directory:
             root = create_root(Path(directory) / 'sample')
             self._write_source(root, GOOD_SOURCE)
@@ -117,7 +117,7 @@ class ValidateFeatureIsolationTests(unittest.TestCase):
             self.assertEqual((first / 'stderr.log').read_bytes(), first_stderr)
 
     def test_failure_then_failure_retains_each_stderr(self):
-        from synodx.paths import create_root
+        from synodx.runtime.paths import create_root
         with tempfile.TemporaryDirectory() as directory:
             root = create_root(Path(directory) / 'sample')
             self._write_source(root, BAD_SOURCE)
@@ -132,7 +132,7 @@ class ValidateFeatureIsolationTests(unittest.TestCase):
                 self.assertTrue((path / 'stdout.log').exists())
 
     def test_same_source_repeated_allocates_independent_directories(self):
-        from synodx.paths import create_root
+        from synodx.runtime.paths import create_root
         with tempfile.TemporaryDirectory() as directory:
             root = create_root(Path(directory) / 'sample')
             self._write_source(root, GOOD_SOURCE)
@@ -146,8 +146,8 @@ class ValidateFeatureIsolationTests(unittest.TestCase):
 
     def test_concurrent_calls_allocate_distinct_directories(self):
         from concurrent.futures import ThreadPoolExecutor
-        from synodx.checks import validate_feature
-        from synodx.paths import create_root
+        from synodx.interfaces.governance.checks import validate_feature
+        from synodx.runtime.paths import create_root
         with tempfile.TemporaryDirectory() as directory:
             root = create_root(Path(directory) / 'sample')
             self._write_source(root, GOOD_SOURCE)

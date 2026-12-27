@@ -8,28 +8,9 @@ from __future__ import annotations
 
 import unittest
 
-from synodx.dispatch_roster_audit import (
-    DEFAULT_ROSTER_DRIFT_POLICY,
-    DispatchRosterAuditError,
-    SKIP_REASONS,
-    audit_preferred_roster_skips,
-    normalize_roster_drift_policy,
-)
-from synodx.scheduler_priority_queue import (
-    DEFAULT_PRIORITY_QUEUE_POLICY,
-    PRIORITY_CLASSES,
-    PRIORITY_RANKS,
-    SchedulerPriorityQueueError,
-    normalize_priority_queue_policy,
-    rank_scheduler_queue,
-)
-from synodx.session_rotation_policy import (
-    DEFAULT_SESSION_ROTATION_POLICY,
-    SESSION_ROTATION_POLICY_SCHEMA,
-    SessionRotationPolicyError,
-    evaluate_rotation_trigger,
-    normalize_session_rotation_policy,
-)
+from synodx.policy.quorum.dispatch_roster_audit import DEFAULT_ROSTER_DRIFT_POLICY, DispatchRosterAuditError, SKIP_REASONS, audit_preferred_roster_skips, normalize_roster_drift_policy
+from synodx.policy.routing.scheduler_priority_queue import DEFAULT_PRIORITY_QUEUE_POLICY, PRIORITY_CLASSES, PRIORITY_RANKS, SchedulerPriorityQueueError, normalize_priority_queue_policy, rank_scheduler_queue
+from synodx.policy.lifecycle.session_rotation_policy import DEFAULT_SESSION_ROTATION_POLICY, SESSION_ROTATION_POLICY_SCHEMA, SessionRotationPolicyError, evaluate_rotation_trigger, normalize_session_rotation_policy
 
 
 def _dispatched(dispatch_id, pool="pool-other", model="model-other", **extra):

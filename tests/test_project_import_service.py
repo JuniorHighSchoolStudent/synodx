@@ -11,19 +11,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
-from synodx.import_source_adapter import (
-    _IMPORT_SOURCE_ADAPTERS,
-    get_import_source_adapter,
-)
-from synodx.project_import_receipt import IMPORT_RECEIPT_SCHEMA, RESUME_PLAN_SCHEMA
-from synodx.project_import_service import (
-    IMPORT_INDEX_SCHEMA,
-    ImportIndexCorruptError,
-    apply_external_source_import,
-    default_import_index_path,
-    resolve_imported_session_resume,
-    scan_external_import_sources,
-)
+from synodx.runtime.adapters.import_source_adapter import _IMPORT_SOURCE_ADAPTERS, get_import_source_adapter
+from synodx.orchestration.projects.project_import_receipt import IMPORT_RECEIPT_SCHEMA, RESUME_PLAN_SCHEMA
+from synodx.orchestration.projects.project_import_service import IMPORT_INDEX_SCHEMA, ImportIndexCorruptError, apply_external_source_import, default_import_index_path, resolve_imported_session_resume, scan_external_import_sources
 
 SECRET_BODY = "TOP-SECRET-CONVERSATION-BODY"
 
@@ -243,7 +233,7 @@ class ProjectImportServiceTest(unittest.TestCase):
     def test_index_atomic_failure_preserves_old_and_cleans_tmp(self) -> None:
         self._apply(onboard_projects=False)
         original = self.index_path.read_bytes()
-        with mock.patch("synodx.project_import_service.os.replace",
+        with mock.patch("synodx.orchestration.projects.project_import_service.os.replace",
                         side_effect=OSError("disk full")):
             with self.assertRaises(OSError):
                 self._apply(onboard_projects=False)

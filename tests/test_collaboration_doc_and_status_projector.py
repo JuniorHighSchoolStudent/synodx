@@ -9,21 +9,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "component"))
 
-from synodx.collaboration_doc_governance import (
-    DocGovernanceError,
-    audit_design_arch_roadmap_alignment,
-    evaluate_doc_update_gate,
-    stage_governed_doc_successor,
-)
-from synodx.collaboration_status_projector import (
-    project_collaboration_and_roadmap_status,
-    render_markdown_status_projection,
-)
-from synodx.headless_subprocess_watchdog import run_watched_headless_subprocess
-from synodx.live_capability_scanner import AdaptivePoolConcurrencyTracker
-from synodx.layered_config_manager import (
-    PROJECT_COOP_CONFIG_SCHEMA, _canonical_digest, load_effective_config,
-)
+from synodx.interfaces.governance.collaboration_doc_governance import DocGovernanceError, audit_design_arch_roadmap_alignment, evaluate_doc_update_gate, stage_governed_doc_successor
+from synodx.interfaces.governance.collaboration_status_projector import project_collaboration_and_roadmap_status, render_markdown_status_projection
+from synodx.telemetry.watchdog.headless_subprocess_watchdog import run_watched_headless_subprocess
+from synodx.runtime.discovery.live_capability_scanner import AdaptivePoolConcurrencyTracker
+from synodx.policy.config.layered_config_manager import PROJECT_COOP_CONFIG_SCHEMA, _canonical_digest, load_effective_config
 
 
 def _config_view(root, reviewers, supervisors):
@@ -391,7 +381,7 @@ class CollaborationDocAndStatusProjectorTests(unittest.TestCase):
                           capabilities=[cap], config_view=view)
 
     def test_get_effective_audit_quorum_feeds_collaboration_projection(self):
-        from synodx.governed_doc_lifecycle import get_effective_audit_quorum
+        from synodx.interfaces.governance.governed_doc_lifecycle import get_effective_audit_quorum
         _config_view(self.temp.name, 2, 1)
         view = get_effective_audit_quorum(self.temp.name)
         cap = self._seated_capability(2, 1)

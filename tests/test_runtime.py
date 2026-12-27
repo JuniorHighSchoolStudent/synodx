@@ -25,7 +25,7 @@ def _sha256_text(text):
 
 
 def _parse(profile, stdout, session_id):
-    from synodx import adapters
+    from synodx.runtime.adapters import adapters
     return adapters.parse(profile, stdout, session_id)
 
 
@@ -48,7 +48,7 @@ CODEBUDDY_SET = {
 
 
 def _canonical(path):
-    from synodx.adapters import canonical_path
+    from synodx.runtime.adapters.adapters import canonical_path
     return canonical_path(path)
 
 
@@ -229,7 +229,7 @@ class SubprocessTests(unittest.TestCase):
         return script
 
     def _run_bounded(self, argv, **overrides):
-        from synodx.runtime import run_bounded
+        from synodx.runtime.execution.runtime import run_bounded
         kwargs = dict(argv=argv, cwd=str(self.root), log_dir=str(self.log_dir),
                       timeout_seconds=30, output_limit_bytes=1_000_000)
         kwargs.update(overrides)
@@ -264,7 +264,7 @@ class SubprocessTests(unittest.TestCase):
         return profile
 
     def _invoke(self, profile, prompt='hi', session_id='s1'):
-        from synodx.runtime import invoke
+        from synodx.runtime.execution.runtime import invoke
         return invoke(profile, prompt, str(self.root), str(self.log_dir),
                       session_id)
 

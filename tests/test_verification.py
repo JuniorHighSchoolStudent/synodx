@@ -6,7 +6,7 @@ from pathlib import Path
 
 class SourceLimitsGateTests(unittest.TestCase):
     def test_flags_function_exceeding_100_lines(self):
-        from synodx.verification import source_limits
+        from synodx.interfaces.governance.verification import source_limits
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / 'synodx').mkdir()
@@ -16,7 +16,7 @@ class SourceLimitsGateTests(unittest.TestCase):
             self.assertTrue(any('> 100' in message for message in failures))
 
     def test_cohesive_large_file_with_small_functions_is_clean(self):
-        from synodx.verification import source_limits
+        from synodx.interfaces.governance.verification import source_limits
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / 'synodx').mkdir()
@@ -34,7 +34,7 @@ class SourceLimitsGateTests(unittest.TestCase):
 
 class DocumentationGateTests(unittest.TestCase):
     def test_flags_missing_relative_link(self):
-        from synodx.verification import documentation
+        from synodx.interfaces.governance.verification import documentation
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / 'README.md').write_text(
@@ -43,7 +43,7 @@ class DocumentationGateTests(unittest.TestCase):
             self.assertTrue(any('missing link' in message for message in failures))
 
     def test_ignores_remote_urls_and_existing_targets(self):
-        from synodx.verification import documentation
+        from synodx.interfaces.governance.verification import documentation
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / 'README.md').write_text(

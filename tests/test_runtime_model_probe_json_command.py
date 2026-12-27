@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from synodx.runtime_model_probe import probe_pool
+from synodx.runtime.discovery.runtime_model_probe import probe_pool
 
 _PY = sys.executable
 

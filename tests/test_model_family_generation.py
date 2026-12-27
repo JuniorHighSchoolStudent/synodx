@@ -4,18 +4,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx import arch_layer_catalog, dashboard_control_center_routes as routes
-from synodx.capability_discovery_allocator import allocate_diverse_topology
-from synodx.model_family_generation import (
-    UNKNOWN_GENERATION_FAMILIES,
-    annotate_family_generations,
-    format_generation_version,
-    generation_sort_key,
-    is_fast_variant,
-    parse_model_generation,
-)
-from synodx.model_selection_config_helper import annotate_model_preferences
-from synodx.user_selection_policy import apply_user_selection_policy
+from synodx.interfaces.governance import arch_layer_catalog
+from synodx.interfaces.dashboard import dashboard_control_center_routes as routes
+from synodx.policy.allocator.capability_discovery_allocator import allocate_diverse_topology
+from synodx.policy.config.model_family_generation import UNKNOWN_GENERATION_FAMILIES, annotate_family_generations, format_generation_version, generation_sort_key, is_fast_variant, parse_model_generation
+from synodx.policy.config.model_selection_config_helper import annotate_model_preferences
+from synodx.policy.routing.user_selection_policy import apply_user_selection_policy
 
 
 def _model(model_id, family, pool="pool-alpha", tier="tier-e1"):

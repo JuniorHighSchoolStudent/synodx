@@ -8,13 +8,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx.capability_evidence_catalog_cache import (
-    global_catalog_cache_path, load_catalog_cache, save_catalog_cache,
-)
-from synodx import runtime_model_probe
-from synodx.runtime_model_probe import (
-    load_probe_specs, probe_all_pools, probe_pool, read_cached_probe_models,
-)
+from synodx.runtime.evidence.capability_evidence_catalog_cache import global_catalog_cache_path, load_catalog_cache, save_catalog_cache
+from synodx.runtime.discovery import runtime_model_probe
+from synodx.runtime.discovery.runtime_model_probe import load_probe_specs, probe_all_pools, probe_pool, read_cached_probe_models
 
 _PY = sys.executable
 _KEYS = {'pool', 'status', 'error', 'models', 'default_model', 'probed_at', 'duration_ms'}
@@ -367,8 +363,7 @@ class RuntimeModelProbeTests(unittest.TestCase):
                 self.assertEqual(load_probe_specs(root, fallback_paths=(str(global_path),)), [])
 
     def test_sharded_refresh_preserves_other_pool_age(self):
-        from synodx.capability_evidence_catalog_cache import (
-            catalog_cache_path, load_sharded_catalog_cache, save_sharded_catalog_cache)
+        from synodx.runtime.evidence.capability_evidence_catalog_cache import catalog_cache_path, load_sharded_catalog_cache, save_sharded_catalog_cache
         specs = [{'pool': 'A', 'source': {}}, {'pool': 'B', 'source': {}}]
         results = {'A': {'status': 'ok'}, 'B': {'status': 'ok'}}
         with tempfile.TemporaryDirectory() as tmp:
@@ -419,7 +414,7 @@ class RuntimeModelProbeTests(unittest.TestCase):
                                                     ttl_sec=300, now=1250.0), results)
 
     def test_global_catalog_cache_write_oserror_does_not_fail_local_save(self):
-        from synodx import capability_evidence_catalog_cache as cache_mod
+        from synodx.runtime.evidence import capability_evidence_catalog_cache as cache_mod
 
         specs = [{'pool': 'p', 'source': {}, 'parse': {}}]
         results = {'p': {'status': 'ok'}}

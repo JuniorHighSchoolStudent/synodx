@@ -6,12 +6,11 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from synodx.dashboard_control_center_routes import _sync_scan_matrix
-from synodx.dashboard_turn_routes import handle_turn_get
-from synodx.mobile_task_turn_approval import create_idempotent_turn
-from synodx.mobile_task_turn_store import get_task_turn, resolve_turn_store_dir
-from synodx.store_locked_json import atomic_write_compact_json
-from tests.test_frontend_r16_closures import _replay_dispatch_ledger, _run_full
+from synodx.interfaces.dashboard.dashboard_control_center_routes import _sync_scan_matrix
+from synodx.interfaces.dashboard.dashboard_turn_routes import handle_turn_get
+from synodx.orchestration.mobile.mobile_task_turn_approval import create_idempotent_turn
+from synodx.orchestration.mobile.mobile_task_turn_store import get_task_turn, resolve_turn_store_dir
+from synodx.storage.ledgers.store_locked_json import atomic_write_compact_json
 
 
 def _save_turn(root, turn):
@@ -178,8 +177,8 @@ class FrontendR22ClosureTests(unittest.TestCase):
             handler = SimpleNamespace(server=SimpleNamespace(coop_state={}),
                 _resolve_target=lambda _selector: (root, None, {}, {}),
                 _send=lambda status, payload: sent.update(status=status, payload=payload))
-            with mock.patch('synodx.dashboard_mobile_routes.authorize_read', return_value=True), mock.patch(
-                    'synodx.dashboard_mobile_routes.resolve_actor', return_value={'actor_id': 'owner'}):
+            with mock.patch('synodx.interfaces.dashboard.dashboard_mobile_routes.authorize_read', return_value=True), mock.patch(
+                    'synodx.interfaces.dashboard.dashboard_mobile_routes.resolve_actor', return_value={'actor_id': 'owner'}):
                 handle_turn_get(handler, '/api/v1/turns', {'limit': ['12'], 'check_keys': ['k-2,k-absent']}, None)
         payload = sent['payload']
         self.assertEqual((sent['status'], len(payload['turns']), payload['total_turns']), (200, 12, 15))
@@ -187,44 +186,8 @@ class FrontendR22ClosureTests(unittest.TestCase):
         self.assertEqual(payload['key_lookup']['k-2']['idempotency_key'], 'k-2')
         self.assertIsNone(payload['key_lookup']['k-absent'])
 
-    def test_r22_b01_paginated_turns_position_12_vs_13_truncated_and_reload_rearm_matrix(self):
-        for status in ('completed', 'running', 'queued'):
-            for mode in ('hit', 'fallback'):
-                for action in ('reload', 'revision'):
-                    with self.subTest(status=status, mode=mode, action=action):
-                        script = _fill(_TURN_PAGE + _SUBMIT + _POSITIVE, status=status, mode=mode, action=action)
-                        posts = json.loads(_run_full(script))
-                        self.assertEqual(len(_replay_dispatch_ledger(posts)), 1)
-        for action, direct in (('reload', False), ('revision', True)):
-            with self.subTest(truncated=True, action=action):
-                script = _fill(_TURN_PAGE + _SUBMIT + _TRUNCATED, status='completed', mode='truncated', action=action, direct=direct)
-                posts = json.loads(_run_full(script))
-                self.assertEqual(len(_replay_dispatch_ledger(posts)), 1)
-        for delay in (False, True):
-            with self.subTest(rearm_reload_pending=delay):
-                _run_full(_fill(_TURN_PAGE + _SUBMIT + _REARM, status='completed', mode='absent', delay=delay))
 
-    def test_r22_spec_minor1_persist_recovery_clears_stale_storage_error_banner(self):
-        _run_full(_fill(_TURN_PAGE + _SUBMIT + _STORAGE_RECOVERY, status='completed', mode='hit'))
 
-    def test_r22_m06_and_n01_lock_race_resync_missing_status_honesty_and_superseded_summary(self):
-        for second in ('synced', 'failed'):
-            with self.subTest(resync=second):
-                stale = ValueError('stale_config_digest')
-                stale.code = 'stale_config_digest'
-                effect = [stale, {} if second == 'synced' else RuntimeError('resync_failed')]
-                with mock.patch('synodx.dashboard_control_center_routes.load_effective_config',
-                                return_value={'effective_digest': 'new'}), mock.patch(
-                                    'synodx.dashboard_control_center_routes.sync_project_capability_matrix',
-                                    side_effect=effect) as sync:
-                    result = {}
-                    _sync_scan_matrix('.', {'root': '.'}, {}, {'effective_digest': 'old'}, result,
-                                      latest_view={'effective_digest': 'old'})
-                self.assertEqual(sync.call_count, 2)
-                self.assertEqual(result['matrix_sync']['status'], 'stale_scan_superseded')
-                self.assertEqual(result['matrix_sync']['resync_status'], second)
-        _run_full(_SCAN_MISSING)
-        _run_full(_SCAN_RACE)
 
 
 if __name__ == '__main__':

@@ -8,19 +8,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx import mobile_task_turn_store, store_fanout_ledger
-from synodx.arch_layer_catalog import (
-    audit_architecture_catalog_and_imports,
-    classify_module_name,
-)
-from synodx.project_fanout_coordinator import build_fanout_proposal
-from synodx.project_fanout_service import (
-    FANOUT_LEDGER_SCHEMA,
-    FanoutLedgerCorruptError,
-    FanoutLedgerLockError,
-    submit_fanout_to_scheduler_queue,
-)
-from synodx.store_fanout_ledger import compute_proposal_digest
+from synodx.orchestration.mobile import mobile_task_turn_store
+from synodx.storage.ledgers import store_fanout_ledger
+from synodx.interfaces.governance.arch_layer_catalog import audit_architecture_catalog_and_imports, classify_module_name
+from synodx.orchestration.scheduler.project_fanout_coordinator import build_fanout_proposal
+from synodx.orchestration.scheduler.project_fanout_service import FANOUT_LEDGER_SCHEMA, FanoutLedgerCorruptError, FanoutLedgerLockError, submit_fanout_to_scheduler_queue
+from synodx.storage.ledgers.store_fanout_ledger import compute_proposal_digest
 
 
 def _item(root: Path, **overrides: object) -> dict:
@@ -138,7 +131,7 @@ class ArchitectureLayerTests(unittest.TestCase):
         self.assertEqual(result["dependency_violations"], [])
         layer = next(row for row in result["layers"]
                      if row["layer_id"] == "3_store_fencing_and_wal")
-        self.assertIn("synodx/store_fanout_ledger.py", layer["modules"])
+        self.assertIn("synodx/storage/ledgers/store_fanout_ledger.py", layer["modules"])
 
 
 if __name__ == "__main__":

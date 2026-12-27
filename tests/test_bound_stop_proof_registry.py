@@ -8,23 +8,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx import mobile_task_executor_process as mep
-from synodx import process_tree_stop_proof as pts
-from synodx.mobile_task_executor_process import (
-    ACTIVE_ATTEMPTS_DIRNAME,
-    REGISTERED_LAUNCH_SCHEMA,
-    launch_executor_process,
-    load_registered_attempt_launch,
-    mark_attempt_launch_terminated,
-    register_attempt_launch,
-    resolve_attempt_launch_path,
-)
-from synodx.process_tree_stop_proof import (
-    BOUND_STOP_PROOF_SCHEMA,
-    issue_bound_stop_proof,
-    validate_bound_stop_proof,
-    verify_or_terminate_process_set,
-)
+from synodx.telemetry.watchdog import mobile_task_executor_process as mep
+from synodx.telemetry.watchdog import process_tree_stop_proof as pts
+from synodx.telemetry.watchdog.mobile_task_executor_process import ACTIVE_ATTEMPTS_DIRNAME, REGISTERED_LAUNCH_SCHEMA, launch_executor_process, load_registered_attempt_launch, mark_attempt_launch_terminated, register_attempt_launch, resolve_attempt_launch_path
+from synodx.telemetry.watchdog.process_tree_stop_proof import BOUND_STOP_PROOF_SCHEMA, issue_bound_stop_proof, validate_bound_stop_proof, verify_or_terminate_process_set
 
 
 class _FakeProc:

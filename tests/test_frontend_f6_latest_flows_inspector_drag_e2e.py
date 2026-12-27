@@ -7,14 +7,12 @@ from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import ProxyHandler, Request, build_opener
 
-from synodx.dashboard_server import make_dashboard_server
-from synodx.onboarded_project_registry import register_onboarded_project
-from synodx.paths import resolve_project_runtime_dir
-from synodx.plan_cross_review_engine import (
-    finalize_plan_review, freeze_plan_candidate, seal_r1_and_start_r2,
-    start_blind_round1, submit_r1_review)
-from synodx.trace_timeline_contract import redact_trace_timeline_for_viewer
-from synodx.trace_unified_dto import project_unified_trace_timeline, resolve_semantic_title
+from synodx.interfaces.dashboard.dashboard_server import make_dashboard_server
+from synodx.orchestration.projects.onboarded_project_registry import register_onboarded_project
+from synodx.runtime.paths import resolve_project_runtime_dir
+from synodx.orchestration.plan_review.plan_cross_review_engine import finalize_plan_review, freeze_plan_candidate, seal_r1_and_start_r2, start_blind_round1, submit_r1_review
+from synodx.policy.trace.trace_timeline_contract import redact_trace_timeline_for_viewer
+from synodx.policy.trace.trace_unified_dto import project_unified_trace_timeline, resolve_semantic_title
 
 _REQUIRE_PLAYWRIGHT = os.environ.get("COOP_REQUIRE_PLAYWRIGHT") == "1"
 _PLAYWRIGHT_IMPORT_ERROR: Exception | None = None

@@ -326,7 +326,6 @@ export function FlowView({
     <ViewShell
       title="流程与评审"
       description="统一 Chrome Tracing / Perfetto 语义时间线与计划交叉评审"
-      legacyHash="view-swimlane"
       activeProjectId={activeProjectId}
       snapshot={snapshot}
       isLoading={isLoading}

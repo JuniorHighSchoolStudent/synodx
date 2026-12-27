@@ -4,7 +4,7 @@ import json
 import unittest
 import xml.etree.ElementTree as ET
 
-from synodx.qr_matrix_svg import encode_qr_matrix, render_qr_ansi, render_qr_svg
+from synodx.interfaces.remote.qr_matrix_svg import encode_qr_matrix, render_qr_ansi, render_qr_svg
 
 _NS = "{http://www.w3.org/2000/svg}"
 _FINDER = (

@@ -23,7 +23,7 @@ from tests.test_runtime import (
 
 class InvokeTests(SubprocessTests):
     def test_success_returns_receipt(self):
-        from synodx import adapters
+        from synodx.runtime.adapters import adapters
         script = self._write_script(
             'import json\n'
             'print(json.dumps({"type":"system","subtype":"init",'
@@ -44,7 +44,7 @@ class InvokeTests(SubprocessTests):
         self.assertGreaterEqual(receipt['wall_seconds'], 0)
 
     def test_verifies_executable_and_entry_hashes(self):
-        from synodx import adapters
+        from synodx.runtime.adapters import adapters
         marker = Path(self._tmp.name) / 'ran.txt'
         script = self._write_script(
             'import sys\nopen(sys.argv[1], "w").write("ran")\n'
@@ -60,7 +60,7 @@ class InvokeTests(SubprocessTests):
                 self.assertFalse(marker.exists())
 
     def test_rejects_wrong_agent_file_hash(self):
-        from synodx import adapters
+        from synodx.runtime.adapters import adapters
         marker = Path(self._tmp.name) / 'ran.txt'
         script = self._write_script(
             'import sys\nopen(sys.argv[1], "w").write("ran")\n'
@@ -120,7 +120,7 @@ class InvokeTests(SubprocessTests):
         self.assertEqual(result['stdout'], 'present')
 
     def test_build_env_copies_inherit_applies_set_and_excludes_noninherit(self):
-        from synodx.runtime import _build_env
+        from synodx.runtime.execution.runtime import _build_env
         environment = {
             'inherit': ['PATH', 'SYSTEMROOT', 'SYNODX_MISSING'],
             'set': {'CODEBUDDY_DISABLE_AUTO_MEMORY': '1'},
@@ -138,7 +138,7 @@ class InvokeTests(SubprocessTests):
         self.assertEqual(env['CODEBUDDY_DISABLE_AUTO_MEMORY'], '1')
 
     def test_build_env_applies_codebuddy_four_value_set(self):
-        from synodx.runtime import _build_env
+        from synodx.runtime.execution.runtime import _build_env
         environment = {'inherit': ['PATH', 'SYSTEMROOT'], 'set': CODEBUDDY_SET}
         with mock.patch.dict(os.environ, {
                 'CODEBUDDY_DISABLE_AUTO_MEMORY': '0',
@@ -153,33 +153,33 @@ class InvokeTests(SubprocessTests):
         self.assertEqual(env['CODEBUDDY_MEMORY_EXTRACTION_DISABLED'], '1')
 
     def test_build_env_rejects_missing_path(self):
-        from synodx.runtime import _build_env
+        from synodx.runtime.execution.runtime import _build_env
         with self.assertRaisesRegex(ValueError, 'PATH'):
             _build_env({'inherit': [], 'set': {}})
 
     def test_build_env_rejects_missing_systemroot_on_windows(self):
-        from synodx.runtime import _build_env
+        from synodx.runtime.execution.runtime import _build_env
         if os.name != 'nt':
             self.skipTest('Windows-only SYSTEMROOT requirement')
         with self.assertRaisesRegex(ValueError, 'SYSTEMROOT'):
             _build_env({'inherit': ['PATH'], 'set': {}})
 
     def test_build_env_rejects_duplicate_or_case_ambiguous_inherit(self):
-        from synodx.runtime import _build_env
+        from synodx.runtime.execution.runtime import _build_env
         for names in (['PATH', 'PATH'], ['PATH', 'Path']):
             with self.subTest(names=names):
                 with self.assertRaisesRegex(ValueError, 'inherit'):
                     _build_env({'inherit': names, 'set': {}})
 
     def test_build_env_rejects_non_string_set_values(self):
-        from synodx.runtime import _build_env
+        from synodx.runtime.execution.runtime import _build_env
         for value in (1, None, ['x']):
             with self.subTest(value=value):
                 with self.assertRaisesRegex(ValueError, 'set'):
                     _build_env({'inherit': [], 'set': {'K': value}})
 
     def test_build_env_rejects_case_ambiguous_set_keys(self):
-        from synodx.runtime import _build_env
+        from synodx.runtime.execution.runtime import _build_env
         cases = [
             ({'inherit': [], 'set': {'CODE': '1', 'code': '1'}}, 'set'),
             ({'inherit': ['PATH'], 'set': {'Path': 'x'}}, 'inherit'),
@@ -190,14 +190,14 @@ class InvokeTests(SubprocessTests):
                     _build_env(environment)
 
     def test_build_env_allows_exact_same_name_set_override(self):
-        from synodx.runtime import _build_env
+        from synodx.runtime.execution.runtime import _build_env
         environment = {'inherit': ['PATH', 'SYSTEMROOT'],
                        'set': {'PATH': 'custom'}}
         env = _build_env(environment)
         self.assertEqual(env['PATH'], 'custom')
 
     def test_invoke_rejects_cwd_mismatch_before_launch(self):
-        from synodx import adapters
+        from synodx.runtime.adapters import adapters
         script = self._write_script(
             'import sys\nopen(sys.argv[1], "w").write("ran")\n')
         marker = Path(self._tmp.name) / 'ran.txt'
@@ -206,7 +206,7 @@ class InvokeTests(SubprocessTests):
             profile['permissions']['root'] + '/elsewhere')
         argv = [sys.executable, str(script), str(marker)]
         with mock.patch.object(adapters, 'command', return_value=argv) as cmd, \
-                mock.patch('synodx.runtime.subprocess.Popen') as popen:
+                mock.patch('synodx.runtime.execution.runtime.subprocess.Popen') as popen:
             with self.assertRaisesRegex(ValueError, 'cwd'):
                 self._invoke(profile)
         cmd.assert_not_called()
@@ -215,7 +215,8 @@ class InvokeTests(SubprocessTests):
 
     def test_sample_initialize_derives_profile_and_command(self):
         """依赖包 A(sample) schema2 权限派生；A 未合入时失败属依赖待合。"""
-        from synodx import adapters, sample
+        from synodx.runtime.adapters import adapters
+        from synodx.interfaces.governance import sample
         entry = self._write_script('# entry\n', 'entry.py')
         entry_hash = _sha256(entry)
         template = Path(sample.__file__).with_name('supervisor-agent.md')
@@ -251,8 +252,8 @@ class InvokeTests(SubprocessTests):
 
     def test_dispatch_reserves_budget_then_rejects_before_launch(self):
         """依赖包 A(sample) schema2；预留后启动前拒绝保留 +1 且无 Popen。"""
-        from synodx import sample
-        from synodx.store import Store
+        from synodx.interfaces.governance import sample
+        from synodx.storage.store.store import Store
         entry = self._write_script('# entry\n', 'entry.py')
         entry_hash = _sha256(entry)
         template = Path(sample.__file__).with_name('supervisor-agent.md')
@@ -273,7 +274,7 @@ class InvokeTests(SubprocessTests):
         fresh = Path(self._tmp.name) / 'sample-dispatch'
         state = sample.initialize(fresh, profiles)
         entry.write_text('# changed\n', encoding='utf-8')
-        with mock.patch('synodx.runtime.subprocess.Popen') as popen:
+        with mock.patch('synodx.runtime.execution.runtime.subprocess.Popen') as popen:
             with self.assertRaisesRegex(ValueError, 'sha256'):
                 sample.dispatch(fresh, state, 'implement', 'prompt')
         self.assertEqual(Store(fresh).read()['calls_used'], 1)

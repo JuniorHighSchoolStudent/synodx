@@ -8,13 +8,13 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from synodx import api_analytics_unified_routes as analytics_routes
-from synodx import api_projects_routes as projects_routes
-from synodx import api_response_envelope as envelope
-from synodx import api_trace_unified_routes as trace_routes
-from synodx.dashboard_mobile_routes import AuthDenied
-from synodx.device_pairing_policy import DevicePairingError
-from synodx.project_external_onboarder import ExternalOnboardingError
+from synodx.interfaces.api import api_analytics_unified_routes as analytics_routes
+from synodx.interfaces.api import api_projects_routes as projects_routes
+from synodx.interfaces.api import api_response_envelope as envelope
+from synodx.interfaces.api import api_trace_unified_routes as trace_routes
+from synodx.interfaces.dashboard.dashboard_mobile_routes import AuthDenied
+from synodx.policy.lifecycle.device_pairing_policy import DevicePairingError
+from synodx.orchestration.projects.project_external_onboarder import ExternalOnboardingError
 
 
 class FakeHandler:
@@ -508,7 +508,7 @@ class TraceUnifiedRoutesTests(unittest.TestCase):
              patch.object(trace_routes, "resolve_read_actor_role", return_value="owner"), \
              patch.object(trace_routes, "_load_telemetry_records", return_value=records) as load, \
              patch.object(trace_routes, "_project_trace_timeline", return_value=projected) as project, \
-             patch("synodx.trace_lane_registry.build_trace_timeline", return_value={"spans": []}):
+             patch("synodx.telemetry.trace.trace_lane_registry.build_trace_timeline", return_value={"spans": []}):
             self.assertTrue(trace_routes.handle_trace_unified_get(
                 handler, "/api/v1/trace/timeline", {}, None))
         self.assertEqual(handler.responses[0], (200, projected))
@@ -518,7 +518,7 @@ class TraceUnifiedRoutesTests(unittest.TestCase):
                          {("cli_dispatch", "d1", 1): decision})
 
     def test_load_telemetry_read_params(self):
-        with patch("synodx.dispatch_analytics.load_dispatch_telemetry",
+        with patch("synodx.storage.analytics.dispatch_analytics.load_dispatch_telemetry",
                    return_value=([{"scheduling_decision": {"reason_code": "r"}}], 0)) as load:
             recs = trace_routes._load_telemetry_records(self.root, "alpha", ["alias"])
         self.assertEqual(len(recs), 1)
@@ -527,7 +527,7 @@ class TraceUnifiedRoutesTests(unittest.TestCase):
             "include_watched_exec": True})
 
     def test_project_aliases_includes_canonical_telemetry_id(self):
-        with patch("synodx.dispatch_analytics.resolve_telemetry_project_id",
+        with patch("synodx.storage.analytics.dispatch_analytics.resolve_telemetry_project_id",
                    return_value="canonical-proj"), \
              patch.object(trace_routes, "list_registered_projects", return_value=[]):
             aliases = trace_routes._project_aliases(self.root, {}, self.root.name)
@@ -553,7 +553,7 @@ class AnalyticsUnifiedRoutesTests(unittest.TestCase):
             _handler._json(200, {"ok": True, "legacy": True})
         with patch.object(analytics_routes, "authorize_read", return_value=True), \
              patch.object(analytics_routes, "resolve_read_actor_role", return_value="owner"), \
-             patch("synodx.dashboard_control_center_routes.get_control_center_analytics", side_effect=legacy):
+             patch("synodx.interfaces.dashboard.dashboard_control_center_routes.get_control_center_analytics", side_effect=legacy):
             self.assertTrue(analytics_routes.handle_analytics_unified_get(
                 handler, "/api/v1/control-center/analytics", {}, None))
         self.assertEqual(handler.responses[0], (200, {"ok": True, "legacy": True}))
@@ -608,7 +608,7 @@ class AnalyticsUnifiedRoutesTests(unittest.TestCase):
         h_pid = FakeHandler(self.root, path="/api/v1/control-center/analytics?project_id=beta")
         with patch.object(analytics_routes, "authorize_read", return_value=True), \
              patch.object(envelope, "_registered_project_entries", return_value=entries), \
-             patch("synodx.dashboard_control_center_routes.get_control_center_analytics", side_effect=legacy):
+             patch("synodx.interfaces.dashboard.dashboard_control_center_routes.get_control_center_analytics", side_effect=legacy):
             self.assertTrue(analytics_routes.handle_analytics_unified_get(
                 h_pid, "/api/v1/control-center/analytics", {}, None))
         self.assertEqual(seen_selectors, ["beta"])

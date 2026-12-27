@@ -8,16 +8,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from synodx import dashboard_control_center_routes as routes
-from synodx.dashboard_snapshot_service import build_gc_health_projection
-from synodx.dashboard_viewer_redaction import (
-    is_viewer_role,
-    redact_cost_report_for_viewer,
-    redact_gc_health_for_viewer,
-    redact_runtime_lifecycle_for_viewer,
-    redact_snapshot_for_viewer,
-    redact_sse_envelope_for_viewer,
-)
+from synodx.interfaces.dashboard import dashboard_control_center_routes as routes
+from synodx.interfaces.dashboard.dashboard_snapshot_service import build_gc_health_projection
+from synodx.interfaces.dashboard.dashboard_viewer_redaction import is_viewer_role, redact_cost_report_for_viewer, redact_gc_health_for_viewer, redact_runtime_lifecycle_for_viewer, redact_snapshot_for_viewer, redact_sse_envelope_for_viewer
 
 ZERO_LEAK_SENTINELS = (
     'pool-costrpt-sentinel', 'model-costrpt-sentinel',
@@ -261,7 +254,7 @@ class PublicPriorStateTests(_Base):
                 self.assertEqual(body['public_prior']['status'], status_value)
 
     def test_corrupt_prior_degrades_to_http_200(self):
-        from synodx.cost_quota_policy import CostQuotaPolicyError
+        from synodx.policy.routing.cost_quota_policy import CostQuotaPolicyError
 
         prior = {'status': 'load_error', 'loaded': False,
                  'error_code': 'public_prior_load_error'}
@@ -384,7 +377,7 @@ class SafeErrorHandlingTests(_Base):
             self.assertNotIn(key, body)
 
     def test_cost_quota_policy_error_still_degrades_to_http_200(self):
-        from synodx.cost_quota_policy import CostQuotaPolicyError
+        from synodx.policy.routing.cost_quota_policy import CostQuotaPolicyError
 
         with patch.object(routes, 'build_execution_cost_report',
                           side_effect=CostQuotaPolicyError('prior_corrupt')), \
@@ -490,7 +483,7 @@ class R3StrictTelemetryAndExactCountTests(_Base):
                         encoding='utf-8')
 
     def test_second_telemetry_permission_error_returns_500_safe_code(self):
-        from synodx import dashboard_snapshot_service as snapshot_service
+        from synodx.interfaces.dashboard import dashboard_snapshot_service as snapshot_service
 
         self._write_telemetry()
         with patch.object(snapshot_service, 'load_dispatch_telemetry',

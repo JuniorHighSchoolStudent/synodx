@@ -12,9 +12,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx import capability_discovery_allocator as cda
-from synodx import dispatch_command, dispatch_governance_gate as gate
-from synodx.capability_evidence_tiers import inspect_tier_s1_inventory
+from synodx.policy.allocator import capability_discovery_allocator as cda
+from synodx.interfaces.cli import dispatch_command
+from synodx.interfaces.governance import dispatch_governance_gate as gate
+from synodx.runtime.evidence.capability_evidence_tiers import inspect_tier_s1_inventory
 from tests.test_advisory_seats_and_quorum_shortage import (
     _e2e_configure_wp, _e2e_seat_record, _e2e_shortage_allocation,
     _e2e_write_advisory_receipt, _shortage_att, _shortage_snapshot,

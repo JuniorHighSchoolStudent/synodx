@@ -27,13 +27,6 @@ export function buildAppUrl(
   return suffix ? `${url}?${suffix}` : url;
 }
 
-export function buildLegacyUrl(projectId?: string, hash?: string): string {
-  let url = `${getBasePath()}/legacy`;
-  if (projectId) url += `?project=${encodeURIComponent(projectId)}`;
-  if (hash) url += `#${hash}`;
-  return url;
-}
-
 export function readInitialProjectFromUrl(): string | undefined {
   if (typeof window === 'undefined') return undefined;
   return new URLSearchParams(window.location.search).get('project') || undefined;

@@ -5,16 +5,13 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from synodx import cli
-from synodx.audit_quorum_replacer import QuorumHoldError, select_audit_quorum
-from synodx.governed_doc_lifecycle import (
-    propose_doc_amendment,
-    verify_doc_amendment_quorum,
-)
-from synodx.live_capability_scanner import AdaptivePoolConcurrencyTracker
-from synodx.pool_gate_policy import PoolGatePolicyError, apply_pool_gate_overrides
-from synodx.runtime_environment_discovery import discover_user_environment
-from synodx.user_selection_policy import apply_user_selection_policy
+from synodx.interfaces.cli import cli
+from synodx.policy.quorum.audit_quorum_replacer import QuorumHoldError, select_audit_quorum
+from synodx.interfaces.governance.governed_doc_lifecycle import propose_doc_amendment, verify_doc_amendment_quorum
+from synodx.runtime.discovery.live_capability_scanner import AdaptivePoolConcurrencyTracker
+from synodx.policy.routing.pool_gate_policy import PoolGatePolicyError, apply_pool_gate_overrides
+from synodx.runtime.discovery.runtime_environment_discovery import discover_user_environment
+from synodx.policy.routing.user_selection_policy import apply_user_selection_policy
 
 
 class PoolGatePolicyTests(unittest.TestCase):
@@ -231,7 +228,7 @@ class PoolGatePolicyTests(unittest.TestCase):
             command = ["watched-exec", "--backend-pool", "pool-paused",
                        "--selection-policy", str(policy_path)]
             child = ["--", sys.executable, "-c", "raise SystemExit(0)"]
-            with patch("synodx.cli_commands.run_watched_headless_subprocess") as runner:
+            with patch("synodx.interfaces.cli.cli_commands.run_watched_headless_subprocess") as runner:
                 with patch("sys.stdout"):
                     self.assertEqual(cli.main(command + child), 2)
                 runner.assert_not_called()
@@ -242,7 +239,7 @@ class PoolGatePolicyTests(unittest.TestCase):
                 with patch("sys.stdout"):
                     self.assertEqual(cli.main(command + ["--enable-pool", "pool-paused"] + child), 0)
                 runner.assert_called_once()
-            with patch("synodx.cli_commands.run_watched_headless_subprocess") as runner:
+            with patch("synodx.interfaces.cli.cli_commands.run_watched_headless_subprocess") as runner:
                 runner.return_value = {
                     "status": "completed", "returncode": 0,
                     "stdout_bytes": b"", "stderr_bytes": b"",

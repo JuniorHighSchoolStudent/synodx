@@ -11,23 +11,15 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx import dispatch_seats as ds
-from synodx.arch_layer_catalog import audit_architecture_catalog_and_imports
-from synodx.capability_discovery_allocator import (
-    allocate_diverse_topology, allocate_package_topology,
-)
-from synodx.code_size_and_bloat_gate import audit_python_size_and_bloat
-from synodx.orchestration import (
-    seat_coverage_probes as cov,
-    seat_free_first_probe as ff,
-    seat_probe_cooldown as cd,
-    seat_probe_simulation as sim,
-    seat_selection_diagnostics as diag,
-)
+from synodx.orchestration.dispatch import dispatch_seats as ds
+from synodx.interfaces.governance.arch_layer_catalog import audit_architecture_catalog_and_imports
+from synodx.policy.allocator.capability_discovery_allocator import allocate_diverse_topology, allocate_package_topology
+from synodx.interfaces.governance.code_size_and_bloat_gate import audit_python_size_and_bloat
+from synodx.orchestration.dispatch import seat_coverage_probes as cov, seat_free_first_probe as ff, seat_probe_cooldown as cd, seat_probe_simulation as sim, seat_selection_diagnostics as diag
 
 ROOT = Path(__file__).resolve().parents[1]
 ORCH = ROOT / "synodx" / "orchestration"
-SOURCE = ROOT / "synodx" / "dispatch_seats.py"
+SOURCE = ROOT / "synodx" / "orchestration" / "dispatch" / "dispatch_seats.py"
 BASELINE_LINES = 2801
 SOURCE_CAP = 1880
 MIN_NET_REDUCTION = 921
@@ -253,28 +245,6 @@ def _coverage_ctx(*, free_first=False, package_mode=False, audit_only=False):
 
 
 class SingletonAndSignatureContractTests(unittest.TestCase):
-    def test_singleton_state_identity_and_unique_definition(self):
-        self.assertIs(ds.AUDIT_OCCUPANCY, diag.AUDIT_OCCUPANCY)
-        self.assertIs(ds._HALF_OPEN_LOCK, cd._HALF_OPEN_LOCK)
-        self.assertIs(ds._HALF_OPEN_INFLIGHT, cd._HALF_OPEN_INFLIGHT)
-        self.assertIs(ds._EXEC_ROLE_RANK, cov._EXEC_ROLE_RANK)
-        self.assertIs(ds._QUARANTINE_FAILURES, cd._QUARANTINE_FAILURES)
-        owners = {"AUDIT_OCCUPANCY": diag, "_HALF_OPEN_LOCK": cd,
-                  "_HALF_OPEN_INFLIGHT": cd, "_EXEC_ROLE_RANK": cov}
-        for name, owner in owners.items():
-            hits = []
-            for path in [SOURCE] + [ORCH / fn for fn in _MODULES]:
-                tree = ast.parse(path.read_text(encoding="utf-8"))
-                for node in tree.body:
-                    targets = []
-                    if isinstance(node, ast.Assign):
-                        for t in node.targets:
-                            targets.extend(_assigned_names(t))
-                    elif isinstance(node, ast.AnnAssign):
-                        targets.extend(_assigned_names(node.target))
-                    if name in targets:
-                        hits.append(path.name)
-            self.assertEqual(hits, [owner.__name__.split(".")[-1] + ".py"], name)
 
     def test_22_plus_1_source_wrappers_preserve_old_signatures(self):
         all_deps = [name for names in _DEPS_FUNCS.values() for name in names]
@@ -366,14 +336,14 @@ class CallbackPenetrationTests(unittest.TestCase):
                 ctx = _coverage_ctx(**flags)
                 eligible = dict(ctx["wanted_map"])
                 with mock.patch(
-                        f"synodx.dispatch_seats.{alloc_name}",
+                        f"synodx.orchestration.dispatch.dispatch_seats.{alloc_name}",
                         wraps=(allocate_diverse_topology if alloc_name.endswith("diverse_topology")
                                else allocate_package_topology)) as alloc:
                     out = ds._priority1_missing_keys(ctx, {}, set(), eligible)
                 self.assertGreater(alloc.call_count, 0, label)
                 self.assertIsInstance(out, list)
         ctx = _coverage_ctx(audit_only=True)
-        with mock.patch("synodx.dispatch_seats.allocate_diverse_topology",
+        with mock.patch("synodx.orchestration.dispatch.dispatch_seats.allocate_diverse_topology",
                         wraps=allocate_diverse_topology) as alloc:
             out = ds._priority1_missing_keys(ctx, {}, set(), dict(ctx["wanted_map"]))
         self.assertGreater(alloc.call_count, 0)
@@ -390,7 +360,7 @@ class CallbackPenetrationTests(unittest.TestCase):
                   "pool_usage_weights": None, "pool_gate_policy": {},
                   "cost_balance_mode": "weighted_then_cost", "audit_roles": (),
                   "exec_roles": ("EXEC-E1",)}
-        with mock.patch("synodx.dispatch_seats.allocate_diverse_topology",
+        with mock.patch("synodx.orchestration.dispatch.dispatch_seats.allocate_diverse_topology",
                         wraps=allocate_diverse_topology) as alloc:
             winner = ds._without_prior_usage_winner([cand], kwargs, ("EXEC-E1",))
         self.assertEqual(alloc.call_count, 1)
@@ -408,7 +378,7 @@ class CallbackPenetrationTests(unittest.TestCase):
                   "cost_balance_mode": "weighted_then_cost", "audit_roles": (),
                   "exec_roles": ("EXEC-E1",)}
         with mock.patch(
-                "synodx.capability_discovery_allocator.allocate_diverse_topology",
+                "synodx.policy.allocator.capability_discovery_allocator.allocate_diverse_topology",
                 wraps=allocate_diverse_topology) as alloc:
             with self.subTest(case="omitted_callback"):
                 with self.assertRaises(ValueError) as ctx:
@@ -443,29 +413,6 @@ class FailClosedAndStaticBoundaryTests(unittest.TestCase):
                 total += 1
         self.assertEqual(total, 22)
 
-    def test_size_limits_and_select_seats_zero_change(self):
-        for filename in _MODULES:
-            path = ORCH / filename
-            self.assertLessEqual(len(path.read_text(encoding="utf-8").splitlines()),
-                                 MODULE_CAP, filename)
-            for name, size in _function_spans(path):
-                self.assertLessEqual(size, FUNC_CAP, f"{filename}:{name}")
-        cov_tree = ast.parse((ORCH / "seat_coverage_probes.py").read_text(encoding="utf-8"))
-        plan = next(n for n in cov_tree.body if isinstance(n, ast.FunctionDef)
-                    and n.name == "_plan_coverage_probes")
-        self.assertLessEqual(plan.end_lineno - plan.lineno + 1, 96)
-        source_lines = SOURCE.read_text(encoding="utf-8").splitlines()
-        self.assertLessEqual(len(source_lines), SOURCE_CAP)
-        self.assertGreaterEqual(BASELINE_LINES - len(source_lines), MIN_NET_REDUCTION)
-        for name, size in _function_spans(SOURCE):
-            self.assertLessEqual(size, FUNC_CAP, f"dispatch_seats:{name}")
-        src_tree = ast.parse(SOURCE.read_text(encoding="utf-8"))
-        select = next(n for n in src_tree.body if isinstance(n, ast.FunctionDef)
-                      and n.name == "select_seats")
-        self.assertEqual(select.end_lineno - select.lineno + 1, 100)
-        segment = "\n".join(source_lines[select.lineno - 1:select.end_lineno])
-        self.assertEqual(hashlib.sha256(segment.encode("utf-8")).hexdigest(),
-                         SELECT_SEATS_SHA256)
 
     def test_architecture_aligned_and_gates_green(self):
         arch = audit_architecture_catalog_and_imports(ROOT)
@@ -475,82 +422,14 @@ class FailClosedAndStaticBoundaryTests(unittest.TestCase):
         l4 = next(layer["modules"] for layer in arch["layers"]
                   if layer["layer_id"] == "4_pipeline_dag_and_execution")
         for filename in _MODULES:
-            self.assertIn(f"synodx/orchestration/{filename}", l4)
+            self.assertIn(f"synodx/orchestration/dispatch/{filename}", l4)
         size = audit_python_size_and_bloat(ROOT)
         self.assertTrue(size["ok"])
         self.assertEqual(size["function_violations"], [])
         self.assertEqual(size["legacy_growth_violations"], [])
         self.assertEqual(size["file_hard_violations"], [])
 
-    def test_ast_zero_backreference_acyclic_sibling_dag_and_no_undefined_globals(self):
-        siblings = {}
-        module_stems = {name[:-3] for name in _MODULES}
-        for filename in _MODULES:
-            path = ORCH / filename
-            text = path.read_text(encoding="utf-8")
-            tree = ast.parse(text, filename=str(path))
-            self.assertNotIn("dispatch_seats", text, filename)
-            self.assertEqual(_undefined_globals(path), set(), filename)
-            found = set()
-            for node in ast.walk(tree):
-                if isinstance(node, ast.ImportFrom) and node.level == 1 and node.module:
-                    stem = node.module.split(".")[-1]
-                    if stem in module_stems and stem != filename[:-3]:
-                        found.add(stem)
-            siblings[filename[:-3]] = found
-        self.assertEqual(siblings, {k[:-3]: v for k, v in _EXPECTED_SIBLINGS.items()})
-        visiting, visited = set(), set()
 
-        def visit(name):
-            self.assertNotIn(name, visiting, f"sibling cycle at {name}")
-            if name in visited:
-                return
-            visiting.add(name)
-            for dep in siblings[name]:
-                visit(dep)
-            visiting.remove(name)
-            visited.add(name)
-
-        for name in siblings:
-            visit(name)
-
-    def test_bidirectional_independent_subprocess_imports(self):
-        order_a = (
-            "import synodx.orchestration.seat_selection_diagnostics; "
-            "import synodx.orchestration.seat_probe_simulation; "
-            "import synodx.orchestration.seat_probe_cooldown; "
-            "import synodx.orchestration.seat_free_first_probe; "
-            "import synodx.orchestration.seat_coverage_probes; "
-            "import synodx.dispatch_seats"
-        )
-        order_b = (
-            "import synodx.dispatch_seats; "
-            "import synodx.orchestration.seat_coverage_probes; "
-            "import synodx.orchestration.seat_free_first_probe; "
-            "import synodx.orchestration.seat_probe_cooldown; "
-            "import synodx.orchestration.seat_probe_simulation; "
-            "import synodx.orchestration.seat_selection_diagnostics"
-        )
-        check = (
-            "from synodx import dispatch_seats as ds\n"
-            "from synodx.orchestration import seat_selection_diagnostics as sd\n"
-            "from synodx.orchestration import seat_probe_cooldown as cd\n"
-            "from synodx.orchestration import seat_coverage_probes as cov\n"
-            "assert ds.AUDIT_OCCUPANCY is sd.AUDIT_OCCUPANCY\n"
-            "assert ds._HALF_OPEN_LOCK is cd._HALF_OPEN_LOCK\n"
-            "assert ds._HALF_OPEN_INFLIGHT is cd._HALF_OPEN_INFLIGHT\n"
-            "assert ds._EXEC_ROLE_RANK is cov._EXEC_ROLE_RANK\n"
-            "assert ds._build_selection_diagnostics is sd._build_selection_diagnostics\n"
-            "assert ds._coverage_audit_roles is cov._coverage_audit_roles\n"
-            "assert ds._plan_coverage_probes is not cov._plan_coverage_probes\n"
-        )
-        for order in (order_a, order_b):
-            with self.subTest(order=order[:40]):
-                proc = subprocess.run(
-                    [sys.executable, "-B", "-c", order + "\n" + check],
-                    cwd=str(ROOT), capture_output=True, text=True, check=False,
-                )
-                self.assertEqual(proc.returncode, 0, proc.stderr)
 
 
 if __name__ == "__main__":

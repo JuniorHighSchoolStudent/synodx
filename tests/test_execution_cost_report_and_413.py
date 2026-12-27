@@ -13,23 +13,18 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx import cli, cli_commands, dashboard_server, dispatch_command as dc
-from synodx.capability_discovery_allocator import (
-    AllocationHoldError, allocate_diverse_topology,
-)
-from synodx.capability_evidence_policy import resolve_evidence_policy
-from synodx.cli_commands import execute_product_subcommand, register_product_subcommands
-from synodx.cost_quota_policy import (
-    CostQuotaPolicyError, PRICING_CATALOG_SCHEMA, PUBLIC_PRIOR_SCHEMA,
-)
-from synodx.dispatch_analytics import (
-    build_execution_cost_report, load_dispatch_telemetry, record_dispatch_telemetry,
-)
-from synodx.layered_config_manager import LayeredConfigError, load_effective_config
-from synodx.paths import resolve_project_runtime_dir
-from synodx.runtime_usage_extractor import extract_runtime_token_usage, unknown_usage
-from synodx.store_project_capability_matrix import save_synced_project_matrix
-from synodx.user_selection_policy import apply_user_selection_policy
+from synodx.interfaces.cli import cli, cli_commands, dispatch_command as dc
+from synodx.interfaces.dashboard import dashboard_server
+from synodx.policy.allocator.capability_discovery_allocator import AllocationHoldError, allocate_diverse_topology
+from synodx.runtime.evidence.capability_evidence_policy import resolve_evidence_policy
+from synodx.interfaces.cli.cli_commands import execute_product_subcommand, register_product_subcommands
+from synodx.policy.routing.cost_quota_policy import CostQuotaPolicyError, PRICING_CATALOG_SCHEMA, PUBLIC_PRIOR_SCHEMA
+from synodx.storage.analytics.dispatch_analytics import build_execution_cost_report, load_dispatch_telemetry, record_dispatch_telemetry
+from synodx.policy.config.layered_config_manager import LayeredConfigError, load_effective_config
+from synodx.runtime.paths import resolve_project_runtime_dir
+from synodx.runtime.discovery.runtime_usage_extractor import extract_runtime_token_usage, unknown_usage
+from synodx.storage.ledgers.store_project_capability_matrix import save_synced_project_matrix
+from synodx.policy.routing.user_selection_policy import apply_user_selection_policy
 
 NOW = 1_000_000
 _AUDIT_FIELDS = {
@@ -1138,7 +1133,7 @@ class ExecutionCostReportTests(unittest.TestCase):
 
     def test_config_permission_error_propagates_fail_closed(self):
         with mock.patch(
-                'synodx.layered_config_manager.load_effective_config',
+                'synodx.policy.config.layered_config_manager.load_effective_config',
                 side_effect=PermissionError('permission denied')):
             with self.assertRaises(PermissionError):
                 self._report()
@@ -1569,7 +1564,7 @@ class AnalyticsReportCliTests(unittest.TestCase):
         }), encoding='utf-8')
         stderr = io.StringIO()
         with mock.patch(
-                'synodx.layered_config_manager.default_global_config_path',
+                'synodx.policy.config.layered_config_manager.default_global_config_path',
                 return_value=self.root / 'missing-global.json'):
             with contextlib.redirect_stderr(stderr):
                 code = cli.main([
@@ -1581,7 +1576,7 @@ class AnalyticsReportCliTests(unittest.TestCase):
     def test_report_cli_returns_nonzero_for_config_permission_error(self):
         stderr = io.StringIO()
         with mock.patch(
-                'synodx.layered_config_manager.load_effective_config',
+                'synodx.policy.config.layered_config_manager.load_effective_config',
                 side_effect=PermissionError('permission denied')):
             with contextlib.redirect_stderr(stderr):
                 code = cli.main([
@@ -1617,7 +1612,7 @@ class AnalyticsReportCliTests(unittest.TestCase):
                 json.dumps({'schema': 'user-global-config/1'}), encoding='utf-8')
             root_a = roots['proj-a']
             with mock.patch(
-                    'synodx.layered_config_manager.default_global_config_path',
+                    'synodx.policy.config.layered_config_manager.default_global_config_path',
                     return_value=global_cfg):
                 dashboard_report = build_execution_cost_report(
                     root_a, now_ts=NOW, since_ts=NOW - 1,

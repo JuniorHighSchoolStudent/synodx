@@ -8,17 +8,12 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from synodx.capability_discovery_allocator import (
-    AllocationHoldError, allocate_diverse_topology,
-)
-from synodx.cost_routing_policy import order_models_by_credit
-from synodx.dashboard_control_center_ui import get_control_center_client_js
-from synodx.dispatch_seats import select_seats
-from synodx.layered_config_manager import (
-    LayeredConfigError, apply_config_patch, load_effective_config, preview_config_patch,
-)
-from synodx.mobile_task_executor import TaskTurnError, select_turn_executor
-from synodx.user_selection_policy import validate_selection_policy
+from synodx.policy.allocator.capability_discovery_allocator import AllocationHoldError, allocate_diverse_topology
+from synodx.policy.routing.cost_routing_policy import order_models_by_credit
+from synodx.orchestration.dispatch.dispatch_seats import select_seats
+from synodx.policy.config.layered_config_manager import LayeredConfigError, apply_config_patch, load_effective_config, preview_config_patch
+from synodx.orchestration.mobile.mobile_task_executor import TaskTurnError, select_turn_executor
+from synodx.policy.routing.user_selection_policy import validate_selection_policy
 
 _ECHO = "import sys; sys.stdout.write('ok')"
 
@@ -406,75 +401,6 @@ _JS_PROBE_TAIL = r"""
   console.log(JSON.stringify({patch: captured[0].patch, matrix: byIdMap["cc-pool-model-matrix"].innerHTML}));
 })().catch(function (error) { console.error(String(error && error.stack || error)); process.exit(1); });
 """
-
-
-class DashboardCreditEditingBehaviorTests(unittest.TestCase):
-    def test_credit_multipliers_patch_and_escaping(self):
-        node = shutil.which("node")
-        if not node:
-            raise unittest.SkipTest("node is not on PATH")
-        directory = TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        path = Path(directory.name) / "probe.js"
-        path.write_text(_JS_PROBE_HEAD + get_control_center_client_js() + _JS_PROBE_TAIL,
-                        encoding="utf-8")
-        done = subprocess.run([node, str(path)], capture_output=True, text=True)
-        self.assertEqual(done.returncode, 0, done.stderr or done.stdout)
-        payload = json.loads(done.stdout)
-        self.assertEqual(payload["patch"]["model_credit_multipliers"],
-                         {"model-a": 1.5, "model-<&>x": None,
-                          "tier_e1": 0.5, "tier_e2": None})
-        matrix = payload["matrix"]
-        for item in ('data-credit-model="1"', 'data-model="model-&lt;&amp;&gt;x"',
-                     'value="1.5"', "credit"):
-            self.assertIn(item, matrix)
-        self.assertNotIn("<&>", matrix)
-
-    def test_non_finite_credit_inputs_raise_instead_of_nulling(self):
-        node = shutil.which("node")
-        if not node:
-            raise unittest.SkipTest("node is not on PATH")
-        tail = r"""
-(async function () {
-  const waitFor = async (fn) => { for (let i = 0; i < 50; i += 1) { const found = fn(); if (found) return found; await new Promise((resolve) => setTimeout(resolve, 15)); } throw new Error("timeout"); };
-  await waitFor(() => byIdMap["cc-pool-model-matrix"].innerHTML);
-  creditInputs[0].value = "1e999"; creditInputs[1].value = "1.5";
-  creditTierInputs[0].value = ""; creditTierInputs[1].value = "";
-  byIdMap["btn-model-policy-preview"].listeners["click"]();
-  await new Promise((resolve) => setTimeout(resolve, 60));
-  const overflow = {captured: captured.length, output: String(byIdMap["cc-model-policy-output"].innerHTML)};
-  creditInputs[0].value = "abc";
-  byIdMap["btn-model-policy-preview"].listeners["click"]();
-  await new Promise((resolve) => setTimeout(resolve, 60));
-  console.log(JSON.stringify({overflow: overflow, nan: {captured: captured.length, output: String(byIdMap["cc-model-policy-output"].innerHTML)}}));
-})().catch(function (error) { console.error(String(error && error.stack || error)); process.exit(1); });
-"""
-        directory = TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        path = Path(directory.name) / "probe.js"
-        path.write_text(_JS_PROBE_HEAD + get_control_center_client_js() + tail,
-                        encoding="utf-8")
-        done = subprocess.run([node, str(path)], capture_output=True, text=True)
-        self.assertEqual(done.returncode, 0, done.stderr or done.stdout)
-        payload = json.loads(done.stdout)
-        self.assertEqual(payload["overflow"]["captured"], 0)
-        self.assertIn("有限数字", payload["overflow"]["output"])
-        self.assertIn("1e999", payload["overflow"]["output"])
-        self.assertEqual(payload["nan"]["captured"], 0)
-        self.assertIn("abc", payload["nan"]["output"])
-
-    def test_panel_and_script_wire_credit_editing(self):
-        from synodx.dashboard_control_center_layout import render_control_center_panel_html
-        html = render_control_center_panel_html()
-        for item in ('data-credit-tier="tier_e1"', 'data-credit-tier="tier_s2"',
-                     "model_credit_multipliers", "Credit 消耗倍率"):
-            self.assertIn(item, html)
-        script = get_control_center_client_js()
-        for item in ('data-credit-model="1"', "readCreditMultipliers()",
-                    "model_credit_multipliers: readCreditMultipliers()",
-                    'node.hasAttribute("data-credit-model")',
-                    'node.hasAttribute("data-credit-tier")'):
-            self.assertIn(item, script)
 
 
 class CostRoutingPolicyUnitTests(unittest.TestCase):

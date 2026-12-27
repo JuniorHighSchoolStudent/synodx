@@ -3,27 +3,21 @@ import contextlib, hashlib, http.client, io, json, socket, tempfile, threading, 
 from pathlib import Path
 from unittest import mock
 
-from synodx import (
-    cli,
-    dashboard_fanout_intent_routes,
-    fanout_confirmation_store,
-    mobile_task_turn_store,
-    onboarded_project_registry,
-    session_intent_consumer,
-)
-from synodx.cross_session_messenger import register_session_thread, submit_start_session_intent
-from synodx.dashboard_server import MAX_JSON_BODY_BYTES, make_dashboard_server
-from synodx.device_pairing_policy import complete_device_pairing, create_pairing_challenge
-from synodx.fanout_confirmation_store import confirm_and_submit_fanout, stage_fanout_proposal
-from synodx.project_fanout_coordinator import FanoutCoordinatorError, build_fanout_proposal
-from synodx.project_fanout_service import deterministic_fanout_turn_id
-from synodx.session_intent_consumer import IntentConsumerError, _decide_intent, consume_pending_session_intents
-from synodx.store_fanout_ledger import (
-    FanoutLedgerCorruptError,
-    FanoutLedgerLockError,
-    compute_proposal_digest,
-)
-from synodx.store_session_thread_ledger import load_session_ledger, save_session_ledger
+from synodx.interfaces.cli import cli
+from synodx.interfaces.dashboard import dashboard_fanout_intent_routes
+from synodx.orchestration.scheduler import fanout_confirmation_store
+from synodx.orchestration.mobile import mobile_task_turn_store
+from synodx.orchestration.projects import onboarded_project_registry
+from synodx.orchestration.sessions import session_intent_consumer
+from synodx.orchestration.sessions.cross_session_messenger import register_session_thread, submit_start_session_intent
+from synodx.interfaces.dashboard.dashboard_server import MAX_JSON_BODY_BYTES, make_dashboard_server
+from synodx.policy.lifecycle.device_pairing_policy import complete_device_pairing, create_pairing_challenge
+from synodx.orchestration.scheduler.fanout_confirmation_store import confirm_and_submit_fanout, stage_fanout_proposal
+from synodx.orchestration.scheduler.project_fanout_coordinator import FanoutCoordinatorError, build_fanout_proposal
+from synodx.orchestration.scheduler.project_fanout_service import deterministic_fanout_turn_id
+from synodx.orchestration.sessions.session_intent_consumer import IntentConsumerError, _decide_intent, consume_pending_session_intents
+from synodx.storage.ledgers.store_fanout_ledger import FanoutLedgerCorruptError, FanoutLedgerLockError, compute_proposal_digest
+from synodx.storage.ledgers.store_session_thread_ledger import load_session_ledger, save_session_ledger
 
 def _item(root, **overrides):
     role = {"role_id": "executor", "summary": "跨项目切片", "allowed_modes": ["ask", "work"]}
@@ -640,7 +634,7 @@ class IntentConsumeOneRouteTests(_DashboardRouteBase):
         self.assertEqual(spy.call_count, 0)
 
     def test_transport_411_and_413_envelope_drain_and_half_close(self):
-        from synodx.dashboard_server import _DashboardHandler
+        from synodx.interfaces.dashboard.dashboard_server import _DashboardHandler
 
         class _ConnProxy:
             def __init__(self, inner):

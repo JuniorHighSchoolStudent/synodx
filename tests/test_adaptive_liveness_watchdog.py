@@ -11,10 +11,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx import dispatch_command, mobile_task_executor
-from synodx import headless_subprocess_watchdog as hdw
-from synodx.mobile_task_executor import run_declarative_executor
-from synodx.watchdog_runtime_telemetry import is_pid_alive
+from synodx.interfaces.cli import dispatch_command
+from synodx.orchestration.mobile import mobile_task_executor
+from synodx.telemetry.watchdog import headless_subprocess_watchdog as hdw
+from synodx.orchestration.mobile.mobile_task_executor import run_declarative_executor
+from synodx.telemetry.watchdog.watchdog_runtime_telemetry import is_pid_alive
 
 TELEMETRY_ENV = "SYNODX_WATCHDOG_TELEMETRY_PATH"
 BUSY = (

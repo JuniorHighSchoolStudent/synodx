@@ -16,7 +16,7 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 from unittest import mock
 
-from synodx.store import Store, canonical_digest
+from synodx.storage.store.store import Store, canonical_digest
 
 
 def future(name):
@@ -219,8 +219,8 @@ class StoreCase(unittest.TestCase):
         return result
 
     def assert_business_failed(self, store):
-        from synodx.dispatch_block import writer_verdict
-        from synodx.publication import publication_of
+        from synodx.orchestration.dispatch.dispatch_block import writer_verdict
+        from synodx.interfaces.views.publication import publication_of
         state = store.read()
         self.assertEqual([s['status'] for s in state['steps']],
                          ['failed', 'pending'])

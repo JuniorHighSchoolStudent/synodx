@@ -1,8 +1,10 @@
 """统一 stage 语义：Hold-blocked writer 判定、closing 阻断与 all_terminal。"""
 import unittest
 
-from synodx import dispatch_block, stage_state, store_begin
-from synodx.store import canonical_digest
+from synodx.orchestration.dispatch import dispatch_block
+from synodx.orchestration.pipeline import stage_state
+from synodx.storage.store import store_begin
+from synodx.storage.store.store import canonical_digest
 
 SHA = 'a' * 64
 

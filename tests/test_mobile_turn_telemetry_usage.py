@@ -8,45 +8,18 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx.cost_quota_policy import PRICING_CATALOG_SCHEMA, PUBLIC_PRIOR_SCHEMA
-from synodx.dispatch_analytics import (
-    build_execution_cost_report,
-    load_dispatch_telemetry,
-    read_dispatch_telemetry_records,
-    record_dispatch_telemetry,
-    summarize_dispatch_analytics,
-)
-from synodx.mobile_task_bridge import MobileTaskBridge
-from synodx.cost_quota_policy import resolve_effective_record_cost
-from synodx.mobile_task_bridge_attempts import (
-    _aggregate_cost_estimate,
-    _aggregate_token_usage,
-    _attempt_cost_estimate,
-    _attempt_policy_snapshot,
-    _attempt_pricing_context,
-    _attempt_summary,
-    _quota_unit_delta,
-    _record_attempt_quota,
-    begin_turn_attempt,
-    build_begin_fields,
-    record_attempt_telemetry_and_usage,
-)
-from synodx.trace_lane_registry import (
-    _mobile_attempt_spans, build_trace_timeline, query_trace_tasks,
-)
-from synodx.trace_timeline_contract import (
-    normalize_trace_span, summarize_task_usage_and_cost,
-)
-from synodx.mobile_task_turn_store import (
-    create_task_turn, get_task_turn, update_task_turn,
-)
-from synodx.paths import resolve_project_runtime_dir
-from synodx.runtime_usage_extractor import USAGE_SCHEMA, extract_runtime_token_usage
-from synodx.session_lifecycle_projector import get_project_session_detail
-from synodx.store_session_thread_ledger import (
-    SESSION_LEDGER_SCHEMA,
-    save_session_ledger,
-)
+from synodx.policy.routing.cost_quota_policy import PRICING_CATALOG_SCHEMA, PUBLIC_PRIOR_SCHEMA
+from synodx.storage.analytics.dispatch_analytics import build_execution_cost_report, load_dispatch_telemetry, read_dispatch_telemetry_records, record_dispatch_telemetry, summarize_dispatch_analytics
+from synodx.orchestration.mobile.mobile_task_bridge import MobileTaskBridge
+from synodx.policy.routing.cost_quota_policy import resolve_effective_record_cost
+from synodx.orchestration.mobile.mobile_task_bridge_attempts import _aggregate_cost_estimate, _aggregate_token_usage, _attempt_cost_estimate, _attempt_policy_snapshot, _attempt_pricing_context, _attempt_summary, _quota_unit_delta, _record_attempt_quota, begin_turn_attempt, build_begin_fields, record_attempt_telemetry_and_usage
+from synodx.telemetry.trace.trace_lane_registry import _mobile_attempt_spans, build_trace_timeline, query_trace_tasks
+from synodx.policy.trace.trace_timeline_contract import normalize_trace_span, summarize_task_usage_and_cost
+from synodx.orchestration.mobile.mobile_task_turn_store import create_task_turn, get_task_turn, update_task_turn
+from synodx.runtime.paths import resolve_project_runtime_dir
+from synodx.runtime.discovery.runtime_usage_extractor import USAGE_SCHEMA, extract_runtime_token_usage
+from synodx.telemetry.trace.session_lifecycle_projector import get_project_session_detail
+from synodx.storage.ledgers.store_session_thread_ledger import SESSION_LEDGER_SCHEMA, save_session_ledger
 
 
 def _project_config(root: Path, extra: dict | None = None) -> Path:
@@ -492,10 +465,10 @@ class MobileTurnTelemetryTests(unittest.TestCase):
             return _outcome(stdout=_usage_stdout())
 
         with mock.patch(
-            "synodx.store_cost_quota_ledger.locked_file",
+            "synodx.storage.ledgers.store_cost_quota_ledger.locked_file",
             side_effect=OSError("quota lock failed"),
         ), mock.patch(
-            "synodx.dispatch_analytics.locked_file",
+            "synodx.storage.analytics.dispatch_analytics.locked_file",
             side_effect=OSError("telemetry lock failed"),
         ):
             _bridge, saved = self._run(fake)
@@ -601,8 +574,8 @@ class CostReportAndTraceTests(unittest.TestCase):
         (self.root / "broken-prior.json").write_text("{not json", encoding="utf-8")
         _project_config(self.root, {"public_prior_path": "broken-prior.json"})
         # Default is fail-closed: a configured-but-broken prior propagates.
-        from synodx.cost_quota_policy import CostQuotaPolicyError
-        from synodx.layered_config_manager import LayeredConfigError
+        from synodx.policy.routing.cost_quota_policy import CostQuotaPolicyError
+        from synodx.policy.config.layered_config_manager import LayeredConfigError
         with self.assertRaises((CostQuotaPolicyError, LayeredConfigError)):
             build_execution_cost_report(
                 self.root, now_ts=1000, global_config_path=self.global_path,
@@ -732,7 +705,7 @@ class MobilePolicyIsolationAndCatalogTests(unittest.TestCase):
             lambda *args, **kwargs: _outcome(), global_config_path=isolated_global)
         executor = {"pool": "pool-a", "model_id": "model-a"}
         with mock.patch(
-            "synodx.layered_config_manager.default_global_config_path",
+            "synodx.policy.config.layered_config_manager.default_global_config_path",
             return_value=host_global,
         ), mock.patch("pathlib.Path.home", return_value=host_home):
             snapshot = _attempt_policy_snapshot(bridge, executor)
@@ -1050,7 +1023,7 @@ class Step0BR3MobileTraceRegressionTests(unittest.TestCase):
                 summarize_task_usage_and_cost(mobile_spans))
 
     def test_r3_clock_100_625s_through_begin_summary_and_trace_normalization(self):
-        with mock.patch("synodx.mobile_task_bridge_attempts.time.time",
+        with mock.patch("synodx.orchestration.mobile.mobile_task_bridge_attempts.time.time",
                         return_value=100.625):
             fields = build_begin_fields(
                 self.root, {"pool": "pool-a", "model_id": "model-a"})

@@ -10,12 +10,8 @@ from tempfile import TemporaryDirectory
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from synodx.dashboard_control_center_ui import get_control_center_client_js, get_control_center_css
-from synodx.dashboard_server import make_dashboard_server
-from synodx.dashboard_ui_assets import render_dashboard_html
-from synodx.dashboard_control_center_layout import RUNTIME_CONTROLS_JS
-from synodx.dashboard_swimlane_client import _CLIENT_UI
-from synodx.layered_config_manager import apply_config_patch, preview_config_patch
+from synodx.interfaces.dashboard.dashboard_server import make_dashboard_server
+from synodx.policy.config.layered_config_manager import apply_config_patch, preview_config_patch
 
 _IDS = (
     "control-center-studio", "btn-run-discovery-scan", "discovered-models-body",
@@ -26,25 +22,6 @@ _IDS = (
 
 
 class ControlCenterUiTests(unittest.TestCase):
-    def test_rendered_panel_contains_control_ids(self):
-        html = render_dashboard_html("session", "sample-repo")
-        for item in _IDS:
-            self.assertIn('id="%s"' % item, html)
-        for item in (
-            'aria-label="Unified Discovery, Onboard and Model Control"', "扫描模型",
-            ">设置与互联<", "模型源池", "全局模型策略", "运行参数", ">高级<",
-            'class="pool-grid"', ".pool-card", "min-height: 40px", "flex-wrap: wrap",
-            "overflow-wrap: anywhere", '<details class="cfg-card">', ">流程与方案<",
-            'id="archify-external-link"', ">手机同步<", "820px", "function esc(",
-            "/api/v1/control-center/summary", "/api/v1/discover/scan",
-            "/api/v1/projects/onboard", "/api/v1/config/preview", "/api/v1/config/apply",
-            "切换主题", "文档审计", "开放源池", "工作流阶段", "看门狗退出", "跨泳道转换", "digest-badge", 'data-pool-default="1"', "probe-badge", "实时探测", "探测失败", "工具默认", "cc-auto-probe", "探测中",
-        ):
-            self.assertIn(item, html)
-        pane = html.split('id="view-config"', 1)[1].split('id="view-mobile"', 1)[0]
-        self.assertEqual(pane.count('<details class="cfg-card">'), 3)
-        self.assertNotIn("Pool Gates", pane)
-        self.assertNotIn('id="pools"', pane)
 
     def setUp(self):
         self._saved = os.environ.get("SYNODX_NO_BROWSER")
@@ -188,109 +165,8 @@ class ControlCenterUiTests(unittest.TestCase):
         self.assertEqual(saved["pool_exclude_models"]["pool-beta"], ["model-x"])
 
 
-class ControlCenterScriptTests(unittest.TestCase):
-    def test_client_js_preserves_null_sha_and_passes_node_check(self):
-        script = get_control_center_client_js()
-        html = render_dashboard_html("session", "sample-repo")
-        for item in (
-            "const digests = {project: null, global: null}", "let previewSha = undefined",
-            "summary.project_sha256 === undefined ? null : summary.project_sha256",
-            "summary.global_sha256 === undefined ? null : summary.global_sha256",
-            'Object.prototype.hasOwnProperty.call(result, "base_sha256")',
-            "previewSha === undefined ? digests[scope] : previewSha",
-            "window.location.search", "project-switcher", "pool_include_models",
-            "pool_exclude_models", 'data-acl="include"', 'data-acl="exclude"',
-            'data-acl="prefer"', "data-pool-gate", "data-pool-weight", "pool_gates",
-            "pool_usage_weights", 'credentials: "same-origin"', "coop:config-applied",
-            'data-pool-default="1"', 'data-model-enabled="1"', 'data-pool-add="1"', "cc-pool-model-matrix", 'id="cc-pool-model-matrix"',
-            'id="btn-model-policy-save"', "黑白名单", 'class="pool-card',
-            "已启用", "已停用", "weight-meter", 'class="switch"',
-        ):
-            self.assertIn(item, script + "\n" + html)
-        self.assertNotIn('project_sha256 || ""', script)
-        self.assertNotIn("project_sha256 || ''", script)
-        self.assertNotIn("base_sha256 || ", script)
-        self.assertIn('id="btn-model-policy-apply" type="button" disabled', html)
-        node = shutil.which("node")
-        self.assertTrue(node)
-        directory = TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        path = Path(directory.name) / "client.js"
-        path.write_text(script, encoding="utf-8")
-        done = subprocess.run([node, "--check", str(path)], capture_output=True, text=True)
-        self.assertEqual(done.returncode, 0, done.stderr)
-
-    def test_matrix_full_width_and_per_pool_model_chips(self):
-        css, script = get_control_center_css(), get_control_center_client_js()
-        self.assertIn(".pool-grid", css)
-        self.assertIn("minmax(320px, 1fr)", css)
-        self.assertIn(".pool-card", css)
-        self.assertIn(".default-pill", css); self.assertIn("max-width: 9ch", css); self.assertNotIn("data-acl-toggle", script)
-        row = script[script.index("function modelNames"):script.index("function renderMatrix")]
-        render = script[script.index("function renderMatrix"):script.index("function renderModels")]
-        self.assertIn('byId("cc-pool-model-matrix")', render)
-        self.assertIn("matrixRow", render)
-        for item in (
-            'class="pool-card', 'class="switch"', 'data-pool-default="1"', 'type="checkbox"',
-            'data-model-enabled="1"', 'data-pool-add="1"', 'data-pool-add-btn="1"', "默认模型",
-            "data-pool=", "data-model=", "可用", "已启用", "已停用", "高级·白名单", "高级·黑名单", "高级·优先顺序",
-            'data-pool-gate="1"', 'data-pool-weight="1"', 'data-acl="include"',
-            'data-acl="exclude"', 'data-acl="prefer"', "暂无已发现模型", "添加模型 / 高级名单", "模型 · 选择默认模型，关闭开关即停用该模型", "未指定默认模型（按全局排序自动选择）",
-        ):
-            self.assertIn(item, row)
 
 
-class PoolAclClearNullTests(unittest.TestCase):
-    def setUp(self):
-        self._temp = TemporaryDirectory(dir=Path(__file__).resolve().parents[1])
-        self.root = Path(self._temp.name)
-        self.global_path = self.root / "global.json"
-        self.project_path = self.root / "project.json"
-
-    def tearDown(self):
-        self._temp.cleanup()
-
-    def _paths(self):
-        return {"global_config_path": self.global_path, "project_config_path": self.project_path}
-
-    def test_none_clears_saved_pool_key_and_read_acl_emits_null(self):
-        paths = self._paths()
-        seed = {
-            "pool_include_models": {"pool-alpha": ["model-a"], "pool-keep": ["model-b"]},
-            "pool_exclude_models": {"pool-alpha": ["model-x"], "pool-keep": ["model-y"]},
-            "pool_preferred_models": {"pool-alpha": ["model-a"], "pool-keep": ["model-b"]},
-        }
-        preview = preview_config_patch(self.root, seed, target_scope="project", **paths)
-        apply_config_patch(
-            self.root, seed, target_scope="project", expected_sha256=preview["base_sha256"], **paths)
-        cleared = {
-            "pool_include_models": {"pool-alpha": None},
-            "pool_exclude_models": {"pool-alpha": None},
-            "pool_preferred_models": {"pool-alpha": None},
-        }
-        preview = preview_config_patch(self.root, cleared, target_scope="project", **paths)
-        nxt = preview["next_effective"]
-        self.assertEqual(nxt["pool_include_models"], {"pool-keep": ["model-b"]})
-        self.assertEqual(nxt["pool_exclude_models"], {"pool-keep": ["model-y"]})
-        self.assertEqual(nxt["pool_preferred_models"], {"pool-keep": ["model-b"]})
-        applied = apply_config_patch(
-            self.root, cleared, target_scope="project", expected_sha256=preview["base_sha256"], **paths)
-        saved = json.loads(self.project_path.read_text(encoding="utf-8"))
-        self.assertNotIn("pool-alpha", saved["pool_include_models"])
-        self.assertEqual(saved["pool_include_models"]["pool-keep"], ["model-b"])
-        self.assertNotIn("pool-alpha", saved["pool_exclude_models"])
-        self.assertEqual(saved["pool_exclude_models"]["pool-keep"], ["model-y"])
-        self.assertNotIn("pool-alpha", saved["pool_preferred_models"])
-        effective = applied["effective_config"]["effective"]
-        self.assertEqual(effective["pool_include_models"], {"pool-keep": ["model-b"]})
-        self.assertEqual(effective["pool_exclude_models"], {"pool-keep": ["model-y"]})
-        script = get_control_center_client_js()
-        body = script[script.index("function readAcl(kind)"):script.index("function sourceValue")]
-        self.assertIn("list.length ? list : null", body)
-        self.assertIn("list.length ? list : null", render_dashboard_html("session", "sample-repo"))
-        self.assertIn("renderMatrix(); setApplyEnabled(false)", script)
-        matrix = script[script.index("function onMatrixInput"):script.index("function readAcl")]
-        self.assertIn("setApplyEnabled(false)", matrix)
 
 
 _CC_NODE_HARNESS = r"""
@@ -881,31 +757,6 @@ def _run_ax1_07():
     return proc.stdout.strip()
 
 
-@unittest.skipUnless(shutil.which("node"), "node runtime is required")
-class ControlCenterPhase2NodeTests(unittest.TestCase):
-    def test_ax1_07_apply_inflight_downgrade_and_auth_reject(self):
-        self.assertEqual(_run_ax1_07(), "ok")
-
-    def test_ax1_08_cooldown_aba_sequence_and_lock_fence(self):
-        self.assertEqual(_run_cc_node(_CC_COOLDOWN_ABA), "ok")
-
-    def test_viewer_summary_and_late_owner_get_fence_with_paired_recovery(self):
-        self.assertEqual(_run_cc_node(_CC_VIEWER_SUMMARY_FENCE), "ok")
-
-    def test_p2_render_kpis_four_state_degraded_and_rounding_boundaries(self):
-        self.assertEqual(_run_cc_node(_CC_KPI_AND_DEGRADED_SCENARIO), "ok")
-
-    def test_p2_bidirectional_single_sided_redaction_midflight_and_tabs(self):
-        self.assertEqual(_run_cc_node(_CC_MIDFLIGHT_REDACTION_SCENARIO), "ok")
-
-    def test_p2_manual_auth_event_clears_containers_and_blocks_late_owner_restore(self):
-        self.assertEqual(_run_cc_node(_CC_AUTH_EVENT_CLEAR_SCENARIO), "ok")
-
-    def test_p2_redacted_audit_counts_and_mixed_redaction_zero_forgery(self):
-        self.assertEqual(_run_cc_node(_CC_REDACTED_AUDIT_ZERO_FORGERY_SCENARIO), "ok")
-
-    def test_p2_coverage_9999_rounding_and_zero_credit_denominator(self):
-        self.assertEqual(_run_cc_node(_CC_COVERAGE_AND_ZERO_CREDIT_SCENARIO), "ok")
 
 
 _PLUGINS_NODE_HARNESS = r"""
@@ -1238,16 +1089,6 @@ def _run_plugins_node(scenario: str) -> str:
     return proc.stdout.strip()
 
 
-@unittest.skipUnless(shutil.which("node"), "node runtime is required")
-class PluginsCostCardNodeTests(unittest.TestCase):
-    def test_plugins_gc_cost_card_four_state_coverage_and_credit_rendering(self):
-        self.assertEqual(_run_plugins_node(_PLUGINS_FOUR_STATE_SCENARIO), "ok")
-
-    def test_plugins_gc_cost_card_29999_precision_switch_reset_and_viewer_zero_leak(self):
-        self.assertEqual(_run_plugins_node(_PLUGINS_COVERAGE_SWITCH_AND_VIEWER_SCENARIO), "ok")
-
-    def test_plugins_gc_cost_card_role_downgrade_missing_ratio_tiny_credit_and_access_level_viewer(self):
-        self.assertEqual(_run_plugins_node(_PLUGINS_ROLE_DOWNGRADE_AND_EDGE_CASES_SCENARIO), "ok")
 
 
 if __name__ == "__main__":

@@ -10,15 +10,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx import dispatch_command
-from synodx.dispatch_analytics import load_dispatch_telemetry
-from synodx.layered_config_manager import (
-    compute_effective_governance_policy_digest, load_effective_config,
-)
-from synodx.store_project_capability_matrix import (
-    encode_model_key, load_project_active_cooldowns, load_project_capability_matrix,
-    record_project_model_cooldown,
-)
+from synodx.interfaces.cli import dispatch_command
+from synodx.storage.analytics.dispatch_analytics import load_dispatch_telemetry
+from synodx.policy.config.layered_config_manager import compute_effective_governance_policy_digest, load_effective_config
+from synodx.storage.ledgers.store_project_capability_matrix import encode_model_key, load_project_active_cooldowns, load_project_capability_matrix, record_project_model_cooldown
 
 _NOW = 1000
 _TASK = '请实现功能并总结变更。'

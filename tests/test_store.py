@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx.authority_guard import ConfigError
+from synodx.policy.quorum.authority_guard import ConfigError
 
 
 def _expected_digest(value):
@@ -23,7 +23,7 @@ def _expected_digest(value):
 
 
 def _make_store(root):
-    from synodx.store import Store
+    from synodx.storage.store.store import Store
     return Store(root)
 
 
@@ -43,7 +43,7 @@ class StoreTests(unittest.TestCase):
         self._tmp.cleanup()
 
     def test_initialize_sets_initial_fields(self):
-        from synodx.store import canonical_digest
+        from synodx.storage.store.store import canonical_digest
         store = _make_store(self.root)
         config = {'policy': 'isolated-sample', 'retention_seconds': 0}
         store.initialize(config, ['implement', 'verify'])
@@ -85,7 +85,7 @@ class StoreTests(unittest.TestCase):
             store.initialize({}, ['', 'b'])
 
     def test_canonical_digest_is_sorted_compact_utf8_sha256(self):
-        from synodx.store import canonical_digest
+        from synodx.storage.store.store import canonical_digest
         value = {'b': 1, 'a': '你好'}
         self.assertEqual(canonical_digest(value), _expected_digest(value))
         self.assertEqual(canonical_digest({'a': '你好', 'b': 1}),
@@ -146,7 +146,7 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(state['steps'][1]['status'], 'pending')
 
     def test_begin_refuses_after_pause(self):
-        from synodx.store import PausedError
+        from synodx.storage.store.store import PausedError
         store = _make_store(self.root)
         store.initialize({}, ['implement'])
         store.pause()
@@ -236,7 +236,7 @@ class StoreTests(unittest.TestCase):
         self.assertTrue(store.read()['paused'])
 
     def test_pause_lock_busy_defers_but_persists(self):
-        from synodx.store import file_lock
+        from synodx.storage.store.store import file_lock
         store = _make_store(self.root)
         store.initialize({}, ['implement'])
         with file_lock(store.publish_lock_path):
@@ -370,7 +370,7 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(store.db_path.read_bytes(), corrupt)
 
     def test_read_open_error_for_existing_db_is_preserved(self):
-        from synodx import store as store_module
+        from synodx.storage.store import store as store_module
         store = _make_store(self.root)
         store.initialize({'policy': 'open-error'}, ['implement'])
         db_before = store.db_path.read_bytes()

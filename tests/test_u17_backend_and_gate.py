@@ -6,17 +6,14 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx.dashboard_control_center_routes import run_control_center_scan
-from synodx.dashboard_server import make_dashboard_server
-from synodx.dispatch_governance_gate import verify_dispatch_governance
-from synodx.mobile_task_executor import load_turn_executors
-from synodx.mobile_task_turn_store import TaskTurnError
-from synodx.project_capability_matrix import sync_project_capability_matrix
-from synodx.scheduler_executor_inspector import inspect_project_executors
-from synodx.store_project_capability_matrix import (
-    load_project_capability_matrix, mark_project_model_quota,
-    record_project_pool_dispatch, save_synced_project_matrix,
-)
+from synodx.interfaces.dashboard.dashboard_control_center_routes import run_control_center_scan
+from synodx.interfaces.dashboard.dashboard_server import make_dashboard_server
+from synodx.interfaces.governance.dispatch_governance_gate import verify_dispatch_governance
+from synodx.orchestration.mobile.mobile_task_executor import load_turn_executors
+from synodx.orchestration.mobile.mobile_task_turn_store import TaskTurnError
+from synodx.orchestration.projects.project_capability_matrix import sync_project_capability_matrix
+from synodx.telemetry.watchdog.scheduler_executor_inspector import inspect_project_executors
+from synodx.storage.ledgers.store_project_capability_matrix import load_project_capability_matrix, mark_project_model_quota, record_project_pool_dispatch, save_synced_project_matrix
 from tests.test_s6_dispatch_gate_and_carry import _commit, _git, _seat_audit
 from tests.test_u16_backend_and_gate import executor, request, write_json
 
@@ -80,8 +77,8 @@ class R17BackendAndGateTests(unittest.TestCase):
         specs = [probe("pool-open", "probe-open-stub"), probe("pool-q", "probe-q-stub")]
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            with mock.patch("synodx.runtime_model_probe.load_probe_specs", return_value=specs) as load:
-                with mock.patch("synodx.runtime_model_probe._run_argv", return_value=('{"models": []}', None)) as run:
+            with mock.patch("synodx.runtime.discovery.runtime_model_probe.load_probe_specs", return_value=specs) as load:
+                with mock.patch("synodx.runtime.discovery.runtime_model_probe._run_argv", return_value=('{"models": []}', None)) as run:
                     run_control_center_scan(root, effective_config=config, force_probe=True)
                     self.assertLessEqual(load.call_count, 1)
                     load.reset_mock()

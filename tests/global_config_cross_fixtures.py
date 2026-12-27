@@ -5,8 +5,8 @@
 本模块不声明配置集合已被产品接收。
 """
 
-from synodx import global_config
-from synodx.store import canonical_digest
+from synodx.policy.config import global_config
+from synodx.storage.store.store import canonical_digest
 
 from tests.global_config_contract_fixtures import (
     assignment,

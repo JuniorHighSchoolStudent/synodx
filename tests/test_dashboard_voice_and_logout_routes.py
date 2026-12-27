@@ -13,10 +13,10 @@ from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlsplit
 from urllib.request import Request, urlopen
 
-from synodx.dashboard_server import make_dashboard_server
-from synodx.device_pairing_policy import default_device_ledger_path
-from synodx.qr_matrix_svg import render_qr_svg
-from synodx.voice_input_intake import clean_oral_transcript
+from synodx.interfaces.dashboard.dashboard_server import make_dashboard_server
+from synodx.policy.lifecycle.device_pairing_policy import default_device_ledger_path
+from synodx.interfaces.remote.qr_matrix_svg import render_qr_svg
+from synodx.orchestration.scheduler.voice_input_intake import clean_oral_transcript
 
 
 def _header(headers, name):
@@ -197,7 +197,7 @@ class VoiceAndLogoutRouteTests(unittest.TestCase):
         operator = self._pair('operator')
         audio = base64.b64encode(b'not-a-real-audio-clip').decode('ascii')
         missing = {'available': False, 'backends': [], 'local_only': True, 'cloud_upload': False, 'tiers': []}
-        target = 'synodx.voice_input_intake.detect_local_stt_backends'
+        target = 'synodx.orchestration.scheduler.voice_input_intake.detect_local_stt_backends'
         with patch(target, return_value=missing):
             status, text, _headers = self.request(
                 '/api/v1/voice/transcribe',

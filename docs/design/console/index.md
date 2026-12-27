@@ -16,9 +16,9 @@
 - **轻量同源定位**：本机 coordinator 直接提供静态资源、快照查询与 SSE 增量订阅，与 CLI、`STATUS.md` 展示同一语义 `revision`。关键握手未完成文件发布前同显 `publication_pending`。
 - **断线与重连语义**：客户端按 `event_id` 去重与 `cursor` 续订，缺事件或版本失配重拉完整快照；断连显式标 `stale`，不误判完成或空队列；关浏览器不停止后台调度，后台离线仅展示离线与启动指引。
 - **语义可见性与可访问性**：绿色仅代表该节点所需证据已满足；进行中/排队/待人工/阻断/失败/未知均配文字与图标；未应用预览、旧版本与真实运行严格区分；支持键盘导航与等价列表视图。
-- **离线零 CDN 双轨静态托管**：`GET /` 默认托管预构建离线静态 SPA（`synodx/dashboard_static/`，零外部 CDN，`dependencies = []`）；静态目录缺失或带 `?ui=legacy`、`ui_mode="legacy"`、扫码参数（`pair_cid`/`pair_code`）时回退旧版内联页，`GET /legacy` 直达。
+- **离线零 CDN 静态 SPA 托管**：`GET /` 托管预构建离线静态 SPA（`synodx/dashboard_static/`，零外部 CDN，`dependencies = []`）；静态目录缺失时 fail-closed 返回 `503 dashboard_static_missing`。
   - **静态资产安全托管**：`GET /assets/*` 经 `unquote`、根目录与符号链接逃逸校验及白名单 MIME 托管，仅返回 `Cache-Control: public, max-age=31536000, immutable` 与 `X-Content-Type-Options: nosniff`，越界或非法后缀统一 `404`。
-- **`page_route` 代理前缀与令牌守卫**：`/` 与 `/legacy` 共享 `page_route` 注入的 `window.__SYNODX_BASE_PATH__` 前缀，避免反代挂载 `/legacy/`、`/coop/legacy/` 路由冲突，跳转旧版保留前缀与 `?project=`；非回环与隧道活跃请求不注入会话令牌或 `synodx_loopback_session` Cookie。
+- **`page_route` 代理前缀与令牌守卫**：`/` 经 `page_route` 注入 `window.__SYNODX_BASE_PATH__` 前缀，并内置扫码参数（`pair_cid`/`pair_code`）自动完成配对；非回环与隧道活跃请求不注入会话令牌或 `synodx_loopback_session` Cookie。
 - **SSE 游标与无游标遥测事件区分**：带非空 `cursor_id` 的增量信封按其去重并推进续订游标；无游标的 `telemetry_updated` 不复用浏览器按 WHATWG SSE 继承的 `lastEventId` 判重或推进游标，按 `(project_id, revision)` 触发快照刷新；`resync_required` 清空旧游标并全量重同步，断连显 `stale`。
 - **统一 Chrome Tracing / Perfetto 画布（`流程与评审` 视图）**：单一画布统一可折叠阶段/泳道树（复合键 `(stage_id, lane_id)`，缺省 `__default__`）、带人类可读 `semantic_title` 的水平 Span 切片与页内 Bezier 因果流箭头，无外挂 DAG 卡片；缺失/非法 `ts_ms` 的 Span 收入无时间戳条带，不生成虚假连线或 `NaN`；任务/Span 主标题均为语义摘要，内部编码仅作次级元数据。
 - **紧凑空闲折叠时间轴**：总跨度 > 15 分钟且含长空闲时默认紧凑模式，将长空闲折叠为固定断轴（标真实空闲时长）并放大活跃 Span 宽度；工具条一键切回严格线性时间轴；刻度防重叠且不遮挡阶段表头；因果箭头按 `state` 区分：`satisfied`（或缺失）实线，`pending`/`unknown` 虚线。

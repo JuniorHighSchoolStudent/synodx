@@ -1,7 +1,6 @@
 import { Bell, ChevronDown, Command, Menu, Moon, Search, Sun } from 'lucide-react';
 import type { DashboardSnapshot, RegisteredProject } from '../../lib/api';
 import { collectSafetyAlerts, type DisplayAlert } from '../../lib/alerts';
-import { buildLegacyUrl } from '../../lib/routes';
 import type { SseStatus } from '../../lib/sse';
 import type { Theme } from '../../lib/theme';
 import { cn, displayValue, UNKNOWN } from '../../lib/utils';
@@ -222,13 +221,6 @@ export function Topbar({
         >
           {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
         </Button>
-        <a
-          data-testid="f0-legacy-link"
-          href={buildLegacyUrl(activeProjectId)}
-          className="inline-flex h-7 shrink-0 items-center whitespace-nowrap rounded-md border border-border-subtle bg-background px-2 text-[11px] font-medium text-muted hover:bg-surface-muted hover:text-foreground"
-        >
-          旧版界面
-        </a>
       </div>
     </header>
   );

@@ -14,18 +14,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx import cli, verification
-from synodx.arch_layer_catalog import classify_module_name
-from synodx.dashboard_snapshot_service import _legacy_projection, _projection
-from synodx.post_merge_projection_hook import (
-    DERIVED_PROJECTION_SCHEMA, HOOK_MARKER_BEGIN, HOOK_MARKER_END,
-    USER_ORIG_DIRNAME, USER_ORIG_SUFFIX, PostMergeProjectionHookError,
-    build_live_status_projection, default_derived_projection_paths,
-    get_post_merge_hook_status, install_post_merge_hook,
-    run_post_merge_projection_hook, sync_live_status_projection,
-    uninstall_post_merge_hook, verify_derived_status_projection,
-    worktree_identity,
-)
+from synodx.interfaces.cli import cli
+from synodx.interfaces.governance import verification
+from synodx.interfaces.governance.arch_layer_catalog import classify_module_name
+from synodx.interfaces.dashboard.dashboard_snapshot_service import _legacy_projection, _projection
+from synodx.interfaces.governance.post_merge_projection_hook import DERIVED_PROJECTION_SCHEMA, HOOK_MARKER_BEGIN, HOOK_MARKER_END, USER_ORIG_DIRNAME, USER_ORIG_SUFFIX, PostMergeProjectionHookError, build_live_status_projection, default_derived_projection_paths, get_post_merge_hook_status, install_post_merge_hook, run_post_merge_projection_hook, sync_live_status_projection, uninstall_post_merge_hook, verify_derived_status_projection, worktree_identity
 
 _SOURCE_ROOT = Path(__file__).resolve().parent.parent
 _ROADMAP = """# Roadmap
@@ -470,7 +463,7 @@ class HookLifecycleTests(unittest.TestCase):
                     raise OSError('simulated publish failure')
                 return real_replace(src, dst)
 
-            with mock.patch('synodx.post_merge_projection_hook.os.replace',
+            with mock.patch('synodx.interfaces.governance.post_merge_projection_hook.os.replace',
                             side_effect=failing_replace):
                 with self.assertRaises(OSError):
                     install_post_merge_hook(root, python_executable=sys.executable)
@@ -539,7 +532,7 @@ class DashboardPriorityTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = _init_repo(Path(tmp) / 'repo')
             unavailable = {'available': False, 'head': 'unknown', 'branch': 'unknown'}
-            with mock.patch('synodx.post_merge_projection_hook._git_info',
+            with mock.patch('synodx.interfaces.governance.post_merge_projection_hook._git_info',
                             return_value=unavailable):
                 sync_live_status_projection(root)
             json_path, _ = default_derived_projection_paths(root)
@@ -573,7 +566,7 @@ class DashboardPriorityTests(unittest.TestCase):
             (root / 'docs').mkdir(parents=True)
             (root / 'docs' / 'roadmap.md').write_text(_ROADMAP, encoding='utf-8')
             with mock.patch(
-                'synodx.dashboard_snapshot_service.default_derived_projection_paths',
+                'synodx.interfaces.dashboard.dashboard_snapshot_service.default_derived_projection_paths',
                 side_effect=ValueError('symlink or junction in path'),
             ):
                 result = _projection(root, None)

@@ -1,13 +1,7 @@
 import unittest
 
-from synodx.capability_discovery_allocator import (
-    AllocationHoldError,
-    allocate_diverse_topology,
-    allocate_package_topology,
-    execution_rank,
-    normalize_discovered_catalog,
-)
-from synodx.dispatch_roster_audit import audit_preferred_roster_skips
+from synodx.policy.allocator.capability_discovery_allocator import AllocationHoldError, allocate_diverse_topology, allocate_package_topology, execution_rank, normalize_discovered_catalog
+from synodx.policy.quorum.dispatch_roster_audit import audit_preferred_roster_skips
 
 
 FAMILY_MAP = {f"model_{i}": f"f{i}" for i in range(1, 8)}

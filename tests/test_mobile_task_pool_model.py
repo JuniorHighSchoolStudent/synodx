@@ -4,10 +4,9 @@ from __future__ import annotations
 import json, sys, tempfile, time, unittest
 from pathlib import Path
 
-from synodx.mobile_task_bridge import MobileTaskBridge
-from synodx.mobile_task_executor import (
-    resolve_pool_model, run_declarative_executor, select_turn_executor)
-from synodx.mobile_task_turn_store import TaskTurnError, create_task_turn, get_task_turn
+from synodx.orchestration.mobile.mobile_task_bridge import MobileTaskBridge
+from synodx.orchestration.mobile.mobile_task_executor import resolve_pool_model, run_declarative_executor, select_turn_executor
+from synodx.orchestration.mobile.mobile_task_turn_store import TaskTurnError, create_task_turn, get_task_turn
 
 _ECHO = "import json,sys; sys.stdout.write(json.dumps([sys.executable, *sys.argv]))"
 

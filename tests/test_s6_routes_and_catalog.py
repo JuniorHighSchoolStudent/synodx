@@ -4,18 +4,20 @@ from pathlib import Path
 from unittest import mock
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
-from synodx import dashboard_scheduler_routes as routes, mobile_task_turn_approval as approval
-from synodx import onboarded_project_registry as registry_module, unified_scheduler_hub as hub_module
-from synodx.arch_layer_catalog import OUTER_INTERFACE_MODULES, audit_architecture_catalog_and_imports, classify_module_name
-from synodx.cross_session_messenger import register_session_thread, submit_start_session_intent
-from synodx.dashboard_server import make_dashboard_server
-from synodx.mobile_task_turn_isolation import IsolationError, get_active_isolation
-from synodx.mobile_task_turn_store import create_task_turn, resolve_turn_store_dir, update_task_turn
-from synodx.project_fanout_coordinator import build_fanout_proposal
-from synodx.scheduler_instance_lease import LeaseTakeoverBlockedError
-from synodx.scheduler_routing_policy import SchedulerRoutingError
-from synodx.store_session_grants import issue_session_grant
-from synodx.unified_scheduler_hub import UnifiedSchedulerHub
+from synodx.interfaces.dashboard import dashboard_scheduler_routes as routes
+from synodx.orchestration.mobile import mobile_task_turn_approval as approval
+from synodx.orchestration.projects import onboarded_project_registry as registry_module
+from synodx.orchestration.scheduler import unified_scheduler_hub as hub_module
+from synodx.interfaces.governance.arch_layer_catalog import OUTER_INTERFACE_MODULES, audit_architecture_catalog_and_imports, classify_module_name
+from synodx.orchestration.sessions.cross_session_messenger import register_session_thread, submit_start_session_intent
+from synodx.interfaces.dashboard.dashboard_server import make_dashboard_server
+from synodx.orchestration.mobile.mobile_task_turn_isolation import IsolationError, get_active_isolation
+from synodx.orchestration.mobile.mobile_task_turn_store import create_task_turn, resolve_turn_store_dir, update_task_turn
+from synodx.orchestration.scheduler.project_fanout_coordinator import build_fanout_proposal
+from synodx.storage.fencing.scheduler_instance_lease import LeaseTakeoverBlockedError
+from synodx.policy.routing.scheduler_routing_policy import SchedulerRoutingError
+from synodx.storage.ledgers.store_session_grants import issue_session_grant
+from synodx.orchestration.scheduler.unified_scheduler_hub import UnifiedSchedulerHub
 from tests.test_s5_r12_closures import _FakeHandler, _make_project
 ROOT, TOKEN = Path(__file__).resolve().parent.parent, "s6-wave2-token"
 def _recording_lock(real, label, order):

@@ -5,8 +5,9 @@ import time
 import unittest
 from unittest import mock
 
-from synodx import arch_layer_catalog, dispatch_probe
-from synodx.arch_layer_catalog import ARCHITECTURE_LAYERS
+from synodx.interfaces.governance import arch_layer_catalog
+from synodx.orchestration.dispatch import dispatch_probe
+from synodx.interfaces.governance.arch_layer_catalog import ARCHITECTURE_LAYERS
 
 
 def _item(pool, model, tier='verified_readonly_invocation'):

@@ -11,14 +11,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx.dashboard_mobile_pwa import get_mobile_pwa_client_js
-from synodx.mobile_task_bridge import MobileTaskBridge, _bridge_error
-from synodx.mobile_task_turn_isolation import get_active_isolation
-from synodx.mobile_task_turn_store import (
-    create_task_turn, get_task_turn, recover_interrupted_turns, resolve_turn_store_dir,
-    update_task_turn)
-from synodx.owner_intent_gateway import (
-    append_communication_record, get_action_inbox, submit_owner_help_request)
+from synodx.orchestration.mobile.mobile_task_bridge import MobileTaskBridge, _bridge_error
+from synodx.orchestration.mobile.mobile_task_turn_isolation import get_active_isolation
+from synodx.orchestration.mobile.mobile_task_turn_store import create_task_turn, get_task_turn, recover_interrupted_turns, resolve_turn_store_dir, update_task_turn
+from synodx.orchestration.scheduler.owner_intent_gateway import append_communication_record, get_action_inbox, submit_owner_help_request
 
 
 def _ok(reply: str = "done") -> dict:
@@ -217,7 +213,7 @@ class FailoverReportingTests(unittest.TestCase):
         bridge = MobileTaskBridge(self.root, state_dir=self.state, executors_path=self.exec_path,
                                   executor_fn=fake, event_sink=lambda kind, payload: events.append(kind),
                                   poll_interval_sec=0.03, max_failover_attempts=3)
-        with mock.patch("synodx.mobile_task_bridge.append_communication_record",
+        with mock.patch("synodx.orchestration.mobile.mobile_task_bridge.append_communication_record",
                         side_effect=OSError("disk-full")):
             bridge.start()
             try:
@@ -341,56 +337,6 @@ class FailoverReportingTests(unittest.TestCase):
         self.assertEqual((generic["error_code"], generic["stderr"], generic["stdout"]),
                          ("bridge_error", "boom", ""))
         self.assertEqual(generic["stderr_excerpt"], "boom")
-
-
-class FailoverFrontendTests(unittest.TestCase):
-    def _failover_note(self) -> str:
-        source = get_mobile_pwa_client_js()
-        start = source.index("  function failoverNote(turn) {")
-        end = source.index("  function turnCard(turn) {", start)
-        return source[start:end]
-
-    def _node_eval(self, expression: str) -> str:
-        node = shutil.which("node")
-        if not node:
-            self.skipTest("node is not on PATH; frontend failover rendering is not executed")
-        escape = ("function esc(value) { return String(value == null ? \"\" : value).replace(/[&<>\"']/g, "
-                  "(ch) => ({\"&\": \"&amp;\", \"<\": \"&lt;\", \">\": \"&gt;\", '\"': \"&quot;\", \"'\": \"&#39;\"}[ch])); }\n")
-        source = escape + self._failover_note() + "\nconsole.log(" + expression + ");\n"
-        path = Path(tempfile.mkdtemp(prefix="failover-note-")) / "note.js"
-        path.write_text(source, encoding="utf-8")
-        try:
-            result = subprocess.run([node, str(path)], capture_output=True, text=True, timeout=10)
-        finally:
-            shutil.rmtree(path.parent, ignore_errors=True)
-        if result.returncode != 0:
-            raise AssertionError(result.stderr or result.stdout)
-        return result.stdout.strip()
-
-    def test_completed_switch_and_escaped_pools(self):
-        text = self._node_eval(
-            "failoverNote({status: \"completed\", failover_switches: [{switch_seq: 1, "
-            "from_pool: \"<pool-a>\", from_model: \"m-a\", to_pool: \"pool-b\", to_model: \"m-b\"}]})")
-        self.assertIn("执行器自动切换 1 次", text)
-        self.assertIn("&lt;pool-a&gt;", text)
-        self.assertNotIn("<pool-a>", text)
-        self.assertIn("pool-b", text)
-        self.assertIn("已切换并完成", text)
-
-    def test_exhausted_and_legacy_records(self):
-        exhausted = self._node_eval(
-            "failoverNote({status: \"failed\", failover_exhausted: true, failover_switches: [{switch_seq: 1, "
-            "from_pool: \"pool-a\", to_pool: \"pool-b\"}]})")
-        self.assertIn("自动切换后仍未成功", exhausted)
-        legacy = self._node_eval("failoverNote({status: \"failed\", attempted_pools: [{pool: \"pool-a\"}]})")
-        self.assertEqual(legacy, "")
-
-    def test_failed_after_switch_is_not_shown_as_running(self):
-        text = self._node_eval(
-            "failoverNote({status: \"failed\", failover_switches: [{switch_seq: 1, "
-            "from_pool: \"pool-a\", to_pool: \"pool-b\"}]})")
-        self.assertIn("切换后执行失败", text)
-        self.assertNotIn("已切换，执行中", text)
 
 
 if __name__ == "__main__":

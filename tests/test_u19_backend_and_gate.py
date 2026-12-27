@@ -7,18 +7,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
-from synodx.dashboard_control_center_routes import _sync_scan_matrix
-from synodx.dashboard_snapshot_service import apply_dashboard_config, preview_dashboard_config
-from synodx.dispatch_command import _sync_cli_matrix
-from synodx.dispatch_governance_gate import _extract_write_set, verify_dispatch_governance
-from synodx.mobile_task_executor import select_turn_executor
-from synodx.mobile_task_turn_store import TaskTurnError
-from synodx.project_capability_matrix import sync_project_capability_matrix
-from synodx.scheduler_executor_inspector import inspect_project_executors
-from synodx.store_project_capability_matrix import (
-    ProjectCapabilityMatrixError, load_project_capability_matrix,
-    load_project_known_quota, mark_project_model_quota,
-)
+from synodx.interfaces.dashboard.dashboard_control_center_routes import _sync_scan_matrix
+from synodx.interfaces.dashboard.dashboard_snapshot_service import apply_dashboard_config, preview_dashboard_config
+from synodx.interfaces.cli.dispatch_command import _sync_cli_matrix
+from synodx.interfaces.governance.dispatch_governance_gate import _extract_write_set, verify_dispatch_governance
+from synodx.orchestration.mobile.mobile_task_executor import select_turn_executor
+from synodx.orchestration.mobile.mobile_task_turn_store import TaskTurnError
+from synodx.orchestration.projects.project_capability_matrix import sync_project_capability_matrix
+from synodx.telemetry.watchdog.scheduler_executor_inspector import inspect_project_executors
+from synodx.storage.ledgers.store_project_capability_matrix import ProjectCapabilityMatrixError, load_project_capability_matrix, load_project_known_quota, mark_project_model_quota
 from tests.test_u16_backend_and_gate import executor, write_json
 from tests.test_u17_backend_and_gate import add_commit, check_manifest, codes, create_catalog, make_receipt
 from tests.test_u18_backend_and_gate import make_repo, setup_probe
@@ -48,7 +45,7 @@ def race_matrix_sync(root):
             raise TimeoutError("matrix sync was not released")
         return {}
 
-    with mock.patch("synodx.project_capability_matrix.probe_all_pools", side_effect=blocked_probe):
+    with mock.patch("synodx.orchestration.projects.project_capability_matrix.probe_all_pools", side_effect=blocked_probe):
         calls = (lambda: sync(root), lambda: _sync_cli_matrix(root))
         threads = [threading.Thread(target=capture, args=(call, bucket))
                    for call, bucket in zip(calls, errors)]
@@ -82,7 +79,7 @@ class R19BackendAndGateTests(unittest.TestCase):
     def assert_stale_scan_resync_failure(self, root):
         result = {}
         latest = {"effective_digest": "latest"}
-        with mock.patch("synodx.dashboard_control_center_routes.sync_project_capability_matrix",
+        with mock.patch("synodx.interfaces.dashboard.dashboard_control_center_routes.sync_project_capability_matrix",
                         side_effect=RuntimeError("resync failed")):
             _sync_scan_matrix(root, {"root": root}, {}, {"effective_digest": "scan"}, result,
                               latest_view=latest)
@@ -96,9 +93,9 @@ class R19BackendAndGateTests(unittest.TestCase):
             create_catalog(root, [("P", "M1")])
             write_executor(root, [sys.executable, "-c", "pass"])
             global_path = Path(tmp) / "global.json"
-            with mock.patch("synodx.layered_config_manager.default_global_config_path",
+            with mock.patch("synodx.policy.config.layered_config_manager.default_global_config_path",
                             return_value=global_path), mock.patch(
-                                "synodx.project_capability_matrix.default_global_config_path",
+                                "synodx.orchestration.projects.project_capability_matrix.default_global_config_path",
                                 return_value=global_path):
                 apply_dashboard_config(root, {"pool_gates": {"P": True}})
                 digest_1 = load_project_capability_matrix(root)["config_digest"]
@@ -123,8 +120,8 @@ class R19BackendAndGateTests(unittest.TestCase):
             write_json(root / ".synodx" / "model-probes.json",
                        {"schema": "model-probes/1", "probes": [spec]})
             output = ('{"models": [{"id": "M1"}]}', None)
-            with mock.patch("synodx.runtime_model_probe._run_argv", return_value=output):
-                with mock.patch("synodx.runtime_model_probe.datetime", wraps=datetime) as clock:
+            with mock.patch("synodx.runtime.discovery.runtime_model_probe._run_argv", return_value=output):
+                with mock.patch("synodx.runtime.discovery.runtime_model_probe.datetime", wraps=datetime) as clock:
                     clock.now.return_value = datetime.fromtimestamp(100, timezone.utc)
                     sync(root, {}, force_probe=True, allow_live_probe=True, now_ts=100)
                 mark_project_model_quota(root, "P", "M1", quota_exhausted=True,
@@ -140,7 +137,7 @@ class R19BackendAndGateTests(unittest.TestCase):
                         matrix = sync(root, enabled, allow_live_probe=live, force_probe=False, now_ts=220)
                         self.assert_model(matrix["models"]["P:M1"], True, False, "quota_exhausted")
                         self.assertIs(load_project_known_quota(root)[("P", "M1")]["quota_exhausted"], True)
-                with mock.patch("synodx.runtime_model_probe.datetime", wraps=datetime) as clock:
+                with mock.patch("synodx.runtime.discovery.runtime_model_probe.datetime", wraps=datetime) as clock:
                     clock.now.return_value = datetime.fromtimestamp(250, timezone.utc)
                     matrix = sync(root, enabled, allow_live_probe=True, force_probe=True, now_ts=250)
             self.assert_model(matrix["models"]["P:M1"], False, True, None)
@@ -172,9 +169,9 @@ class R19BackendAndGateTests(unittest.TestCase):
                         select_turn_executor(root, effective_config=config)
 
     def test_r19_g01_write_set_ignores_explanatory_subbullets_blocks_cloned_receipt_bytes_and_emits_resolved_head(self):
-        brief = ("## 独占写集\n1. `synodx/dashboard_scheduler_routes.py`：\n"
+        brief = ("## 独占写集\n1. `synodx/interfaces/dashboard/dashboard_scheduler_routes.py`：\n"
                  "   - 以兼容 `tests/test_unified_scheduler_hub_r3.py` 测试桩。")
-        self.assertEqual(_extract_write_set(brief), {"synodx/dashboard_scheduler_routes.py"})
+        self.assertEqual(_extract_write_set(brief), {"synodx/interfaces/dashboard/dashboard_scheduler_routes.py"})
         with tempfile.TemporaryDirectory() as tmp:
             repo, evidence, base = make_repo(Path(tmp))
             make_receipt(evidence, "receipt-a", "task-a.md", "tests/test_a.py")

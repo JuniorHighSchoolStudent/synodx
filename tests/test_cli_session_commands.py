@@ -8,9 +8,9 @@ import time
 import unittest
 from pathlib import Path
 
-from synodx import cli
-from synodx.arch_layer_catalog import audit_architecture_catalog_and_imports
-from synodx.session_context_snapshot import build_session_context_snapshot
+from synodx.interfaces.cli import cli
+from synodx.interfaces.governance.arch_layer_catalog import audit_architecture_catalog_and_imports
+from synodx.orchestration.sessions.session_context_snapshot import build_session_context_snapshot
 
 SESSION = {"session_id": "s-a", "project_id": "p1", "pool": "poolx", "model": "m1",
            "permission_set": "readonly", "revision": "r1", "native_session_id": "native-a"}

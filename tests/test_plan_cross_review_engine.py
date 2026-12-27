@@ -11,32 +11,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from synodx.dispatch_governance_gate import (
-    REQUIRED_AUDIT_ROLES,
-    verify_dispatch_governance,
-)
-from synodx.dispatch_prompt import compose_prompt, prompt_record
-from synodx.plan_cross_review_engine import (
-    PlanCrossReviewEngineError,
-    check_plan_approval_gate,
-    finalize_plan_review,
-    freeze_plan_candidate,
-    get_visible_plan_review,
-    register_r2_replacement_seat,
-    seal_r1_and_start_r2,
-    start_blind_round1,
-    submit_r1_review,
-    submit_r2_cross_review,
-    supersede_plan_review,
-)
-from synodx.plan_cross_review_policy import PlanCrossReviewPolicyError
-from synodx.store_locked_json import canonical_digest
-from synodx.store_plan_cross_review import (
-    load_plan_approval_receipt,
-    load_plan_review_ledger,
-    mutate_plan_review_ledger,
-)
-from synodx.store_project_capability_matrix import encode_model_key
+from synodx.interfaces.governance.dispatch_governance_gate import REQUIRED_AUDIT_ROLES, verify_dispatch_governance
+from synodx.orchestration.dispatch.dispatch_prompt import compose_prompt, prompt_record
+from synodx.orchestration.plan_review.plan_cross_review_engine import PlanCrossReviewEngineError, check_plan_approval_gate, finalize_plan_review, freeze_plan_candidate, get_visible_plan_review, register_r2_replacement_seat, seal_r1_and_start_r2, start_blind_round1, submit_r1_review, submit_r2_cross_review, supersede_plan_review
+from synodx.policy.plan_review.plan_cross_review_policy import PlanCrossReviewPolicyError
+from synodx.storage.ledgers.store_locked_json import canonical_digest
+from synodx.storage.ledgers.store_plan_cross_review import load_plan_approval_receipt, load_plan_review_ledger, mutate_plan_review_ledger
+from synodx.storage.ledgers.store_project_capability_matrix import encode_model_key
 
 PLAN_SHA = "a" * 64
 ALT_PLAN_SHA = "c" * 64
@@ -123,14 +104,14 @@ def _init_fixture_repo(root: Path) -> tuple[Path, Path, str, str, bytes]:
     _git(repo, "add", "README.md")
     _git(repo, "commit", "-m", "base commit")
     base_commit = _git(repo, "rev-parse", "HEAD").decode("utf-8").strip()
-    pkg = repo / "synodx"
-    pkg.mkdir()
+    pkg = repo / "synodx" / "interfaces" / "governance"
+    pkg.mkdir(parents=True, exist_ok=True)
     sample = pkg / "sample.py"
     sample.write_bytes(b"VALUE = 1\n")
-    _git(repo, "add", "synodx/sample.py")
+    _git(repo, "add", "synodx/interfaces/governance/sample.py")
     _git(repo, "commit", "-m", "add sample")
     head_commit = _git(repo, "rev-parse", "HEAD").decode("utf-8").strip()
-    blob_bytes = _git(repo, "cat-file", "blob", f"{head_commit}:synodx/sample.py")
+    blob_bytes = _git(repo, "cat-file", "blob", f"{head_commit}:synodx/interfaces/governance/sample.py")
     return repo, req, base_commit, head_commit, blob_bytes
 
 
@@ -200,7 +181,7 @@ def _write_dispatch_request(
     head_commit: str,
     blob_bytes: bytes,
 ) -> None:
-    task_bytes = b"## Exclusive Write Set\n- `synodx/sample.py`\n"
+    task_bytes = b"## Exclusive Write Set\n- `synodx/interfaces/governance/sample.py`\n"
     out_bytes = f"committed {head_commit}\n".encode("utf-8")
     (req / "task.md").write_bytes(task_bytes)
     (req / "output.txt").write_bytes(out_bytes)
@@ -220,11 +201,11 @@ def _write_dispatch_request(
                 "receipt_path": "dispatch-receipt.json",
                 "output_path": "output.txt",
                 "task_file": "task.md",
-                "allowed_paths": ["synodx/sample.py"],
+                "allowed_paths": ["synodx/interfaces/governance/sample.py"],
                 "files": [
                     {
                         "status": "A",
-                        "path": "synodx/sample.py",
+                        "path": "synodx/interfaces/governance/sample.py",
                         "blob_sha256": _sha256(blob_bytes),
                     }
                 ],
@@ -248,20 +229,20 @@ def _inline_materials_fixture(root: Path) -> tuple[Path, Path, str, str]:
     _git(repo, "config", "core.autocrlf", "false")
     _git(repo, "config", "user.name", "Test Author")
     _git(repo, "config", "user.email", "author@example.invalid")
-    (repo / "synodx").mkdir()
-    (repo / "synodx" / "sample.py").write_bytes(b"VALUE = 1\n")
+    (repo / "synodx" / "interfaces" / "governance").mkdir(parents=True, exist_ok=True)
+    (repo / "synodx" / "interfaces" / "governance" / "sample.py").write_bytes(b"VALUE = 1\n")
     (repo / "notes.md").write_bytes(b"material v1\n")
     _git(repo, "add", ".")
     _git(repo, "commit", "-m", "base")
     base_commit = _git(repo, "rev-parse", "HEAD").decode("utf-8").strip()
-    task_bytes = b"## Exclusive Write Set\n- `synodx/sample.py`\n"
+    task_bytes = b"## Exclusive Write Set\n- `synodx/interfaces/governance/sample.py`\n"
     previous = Path.cwd()
     try:
         os.chdir(repo)
         composed, materials = compose_prompt(task_bytes.decode("utf-8"), ["notes.md"])
     finally:
         os.chdir(previous)
-    (repo / "synodx" / "sample.py").write_bytes(b"VALUE = 2\n")
+    (repo / "synodx" / "interfaces" / "governance" / "sample.py").write_bytes(b"VALUE = 2\n")
     (repo / "notes.md").write_bytes(b"material v2\n")
     _git(repo, "add", ".")
     _git(repo, "commit", "-m", "dispatch")
@@ -287,11 +268,11 @@ def _inline_materials_fixture(root: Path) -> tuple[Path, Path, str, str]:
                 "receipt_path": "dispatch-receipt.json",
                 "output_path": "output.txt",
                 "task_file": "task.md",
-                "allowed_paths": ["synodx/sample.py"],
+                "allowed_paths": ["synodx/interfaces/governance/sample.py"],
                 "files": [
                     {
                         "status": "M",
-                        "path": "synodx/sample.py",
+                        "path": "synodx/interfaces/governance/sample.py",
                         "blob_sha256": _sha256(b"VALUE = 2\n"),
                     }
                 ],
@@ -1097,10 +1078,7 @@ class DispatchGateInlineMaterialsTests(unittest.TestCase):
 
 class ResolvePlanCrossReviewModeTests(unittest.TestCase):
     def test_resolve_mode_project_only_and_fail_closed_downgrade(self):
-        from synodx.plan_cross_review_engine import (
-            PlanCrossReviewEngineError,
-            resolve_plan_cross_review_mode,
-        )
+        from synodx.orchestration.plan_review.plan_cross_review_engine import PlanCrossReviewEngineError, resolve_plan_cross_review_mode
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "repo"
             root.mkdir()
@@ -1168,7 +1146,7 @@ class FreezeModeProjectConfigTests(unittest.TestCase):
         }
 
     def test_freeze_entry_and_cli_honor_project_always_and_block_downgrade(self):
-        from synodx.cli_plan_review_commands import _freeze
+        from synodx.interfaces.cli.cli_plan_review_commands import _freeze
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "repo"
             cfg = root / ".git" / "synodx" / "project-config.json"
@@ -1212,7 +1190,7 @@ class FreezeModeProjectConfigTests(unittest.TestCase):
                     err.exception.code, "plan_cross_review_mode_downgrade_forbidden")
 
     def test_freeze_without_project_config_keeps_backward_compat(self):
-        from synodx.cli_plan_review_commands import _freeze
+        from synodx.interfaces.cli.cli_plan_review_commands import _freeze
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "plain-repo"
             root.mkdir()

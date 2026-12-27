@@ -14,66 +14,19 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx.bootstrap_eval_policy import (
-    LESSON_SCHEMA,
-    OBSERVATION_SCHEMA,
-    BootstrapPolicyError,
-    compute_observation_event_id,
-)
-from synodx.bootstrap_optimization_engine import (
-    build_hub_bootstrap_job_descriptor,
-    estimate_predispatch_cost_upper_bound,
-    ingest_runtime_observations,
-    mark_bootstrap_evidence_consumed,
-    prepare_dispatch_l2_trial_snapshot,
-    propose_l3_evolution,
-    run_offline_holdout_eval,
-    settle_dispatch_l2_trial_snapshot,
-)
-from synodx import dispatch_command
-from synodx.capability_evidence_ledger import record_evidence
-from synodx.dispatch_analytics import record_dispatch_telemetry
-from synodx.dispatch_command import (
-    execute_dispatch_subcommand,
-    register_dispatch_subcommand,
-)
-from synodx.dispatch_governance_gate import (
-    _prompt_digest_ok,
-    verify_dispatch_governance,
-)
-from synodx.dispatch_prompt import compose_prompt, prompt_record
-from synodx.layered_config_manager import load_effective_config
-from synodx.plan_cross_review_engine import (
-    finalize_plan_review,
-    freeze_plan_candidate,
-    seal_r1_and_start_r2,
-    start_blind_round1,
-    submit_r1_review,
-)
-from synodx.store_bootstrap_lessons import (
-    bootstrap_ledger_path,
-    get_active_l2_trial,
-    list_lessons,
-    read_bootstrap_ledger,
-    reserve_l2_trial_slot,
-    start_l2_trial,
-    upsert_lesson,
-)
-from synodx.store_semantic_checkpoints import (
-    freeze_execution_anchor,
-    record_semantic_checkpoint,
-)
-from synodx.trellis_dispatch_context import (
-    TRELLIS_DISPATCH_CONTEXT_SCHEMA,
-    TrellisPackageError,
-    build_trellis_dag_orchestrator,
-    build_trellis_dispatch_context,
-    compute_trellis_complexity_hint,
-    load_trellis_package_snapshot,
-    parse_trellis_work_packages,
-    resolve_trellis_package,
-    validate_trellis_task_id,
-)
+from synodx.policy.lifecycle.bootstrap_eval_policy import LESSON_SCHEMA, OBSERVATION_SCHEMA, BootstrapPolicyError, compute_observation_event_id
+from synodx.telemetry.bootstrap.bootstrap_optimization_engine import build_hub_bootstrap_job_descriptor, estimate_predispatch_cost_upper_bound, ingest_runtime_observations, mark_bootstrap_evidence_consumed, prepare_dispatch_l2_trial_snapshot, propose_l3_evolution, run_offline_holdout_eval, settle_dispatch_l2_trial_snapshot
+from synodx.interfaces.cli import dispatch_command
+from synodx.runtime.evidence.capability_evidence_ledger import record_evidence
+from synodx.storage.analytics.dispatch_analytics import record_dispatch_telemetry
+from synodx.interfaces.cli.dispatch_command import execute_dispatch_subcommand, register_dispatch_subcommand
+from synodx.interfaces.governance.dispatch_governance_gate import _prompt_digest_ok, verify_dispatch_governance
+from synodx.orchestration.dispatch.dispatch_prompt import compose_prompt, prompt_record
+from synodx.policy.config.layered_config_manager import load_effective_config
+from synodx.orchestration.plan_review.plan_cross_review_engine import finalize_plan_review, freeze_plan_candidate, seal_r1_and_start_r2, start_blind_round1, submit_r1_review
+from synodx.storage.ledgers.store_bootstrap_lessons import bootstrap_ledger_path, get_active_l2_trial, list_lessons, read_bootstrap_ledger, reserve_l2_trial_slot, start_l2_trial, upsert_lesson
+from synodx.storage.ledgers.store_semantic_checkpoints import freeze_execution_anchor, record_semantic_checkpoint
+from synodx.telemetry.bootstrap.trellis_dispatch_context import TRELLIS_DISPATCH_CONTEXT_SCHEMA, TrellisPackageError, build_trellis_dag_orchestrator, build_trellis_dispatch_context, compute_trellis_complexity_hint, load_trellis_package_snapshot, parse_trellis_work_packages, resolve_trellis_package, validate_trellis_task_id
 from tests.test_work_package_governance_gate import (
     _NOW as _AUDIT_NOW,
     _SHA as _gate_sha,
@@ -553,7 +506,7 @@ class HubIngestionTests(unittest.TestCase):
             raise AssertionError(f"unexpected cursor {cursor}")
 
         with mock.patch(
-                "synodx.bootstrap_optimization_engine.build_trace_timeline",
+                "synodx.telemetry.bootstrap.bootstrap_optimization_engine.build_trace_timeline",
                 side_effect=fake_timeline):
             result = ingest_runtime_observations(self.root, now_ts=200)
         self.assertEqual(calls, [None, "cursor-1"])
@@ -774,7 +727,7 @@ class HoldoutEvalTests(unittest.TestCase):
             "improver_receipt_reused_across_lessons", second)
 
     def _bind_draft_candidate(self, lesson_id, receipt_sha):
-        from synodx import store_bootstrap_lessons as store
+        from synodx.storage.ledgers import store_bootstrap_lessons as store
         bind = getattr(store, "bind_lesson_candidate", None)
         if bind is not None:
             bind(self.root, lesson_id, candidate_version="cand-v1",
@@ -1109,7 +1062,7 @@ class L2TrialAndCostTests(unittest.TestCase):
             max_cost_per_sample=0.5, max_tokens_per_sample=100000),
             now_ts=103)
         with mock.patch(
-                "synodx.bootstrap_optimization_engine."
+                "synodx.telemetry.bootstrap.bootstrap_optimization_engine."
                 "build_selection_policy_from_effective_config",
                 side_effect=ValueError("broken")):
             failed = prepare_dispatch_l2_trial_snapshot(

@@ -14,17 +14,17 @@ from unittest import mock
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from synodx.capability_evidence_catalog_cache import save_catalog_cache
-from synodx.cross_session_messenger import register_session_thread, submit_start_session_intent
-from synodx.dashboard_fanout_intent_routes import _bounded_body
-from synodx.dashboard_server import make_dashboard_server
-from synodx.dashboard_snapshot_service import apply_dashboard_config, build_dashboard_snapshot
-from synodx.mobile_task_turn_approval import ApprovalError
-from synodx.mobile_task_turn_store import create_task_turn, update_task_turn
-from synodx.onboarded_project_registry import register_onboarded_project
-from synodx.project_capability_matrix import sync_project_capability_matrix
-from synodx.session_intent_consumer import consume_pending_session_intents
-from synodx.store_project_capability_matrix import load_project_capability_matrix, record_project_pool_dispatch
+from synodx.runtime.evidence.capability_evidence_catalog_cache import save_catalog_cache
+from synodx.orchestration.sessions.cross_session_messenger import register_session_thread, submit_start_session_intent
+from synodx.interfaces.dashboard.dashboard_fanout_intent_routes import _bounded_body
+from synodx.interfaces.dashboard.dashboard_server import make_dashboard_server
+from synodx.interfaces.dashboard.dashboard_snapshot_service import apply_dashboard_config, build_dashboard_snapshot
+from synodx.orchestration.mobile.mobile_task_turn_approval import ApprovalError
+from synodx.orchestration.mobile.mobile_task_turn_store import create_task_turn, update_task_turn
+from synodx.orchestration.projects.onboarded_project_registry import register_onboarded_project
+from synodx.orchestration.projects.project_capability_matrix import sync_project_capability_matrix
+from synodx.orchestration.sessions.session_intent_consumer import consume_pending_session_intents
+from synodx.storage.ledgers.store_project_capability_matrix import load_project_capability_matrix, record_project_pool_dispatch
 
 EXECUTOR = {"pool": "pool-a", "modes": ["ask", "work"], "model_id": "model-a",
             "resolved_model": "model-a", "argv_template": ["python", "-c", "pass"], "skip_which_check": True,
@@ -74,7 +74,7 @@ def _probe_matrix(case, calls):
             _write_json(runtime / "discovered-models.json", {"models": [{"pool": "pool-p", "model_id": model}]})
         paths = {"global_config_path": Path(tmp) / "global.json", "project_config_path": Path(tmp) / "project.json"}
         patch = {"pool_gates": {"pool-p": False}} if case == "disabled" else {"pool_usage_weights": {"pool-p": 2.0}}
-        with mock.patch("synodx.runtime_model_probe._run_argv",
+        with mock.patch("synodx.runtime.discovery.runtime_model_probe._run_argv",
                         side_effect=lambda *args: calls.append(args) or ("", None)):
             apply_dashboard_config(root, patch, expected_sha256=None, **paths)
             if case == "disabled":

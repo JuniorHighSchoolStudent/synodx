@@ -7,43 +7,9 @@ import threading
 import unittest
 from pathlib import Path
 
-from synodx.bootstrap_eval_policy import (
-    HOLDOUT_EVAL_SCHEMA,
-    LEDGER_SCHEMA,
-    LESSON_SCHEMA,
-    OBSERVATION_SCHEMA,
-    TRIAL_SCHEMA,
-    BootstrapPolicyError,
-    compute_effective_cost,
-    compute_observation_event_id,
-    evaluate_holdout_promotion,
-    evaluate_trial_stop,
-    normalize_lesson,
-    normalize_observation,
-    project_citation_only_entry,
-    validate_eval_independence,
-    validate_l2_trial_spec,
-    validate_lesson_transition,
-)
-from synodx.store_bootstrap_lessons import (
-    BootstrapLedgerCorruptError,
-    append_observations,
-    bind_lesson_candidate,
-    bootstrap_ledger_path,
-    check_and_record_holdout_eval,
-    get_active_l2_trial,
-    get_bootstrap_summary,
-    list_lessons,
-    mark_evidence_consumed,
-    read_bootstrap_ledger,
-    reserve_l2_trial_slot,
-    settle_l2_trial_slot,
-    start_l2_trial,
-    stop_or_rollback_l2_trial,
-    transition_lesson_state,
-    upsert_lesson,
-)
-from synodx.store_locked_json import canonical_digest
+from synodx.policy.lifecycle.bootstrap_eval_policy import HOLDOUT_EVAL_SCHEMA, LEDGER_SCHEMA, LESSON_SCHEMA, OBSERVATION_SCHEMA, TRIAL_SCHEMA, BootstrapPolicyError, compute_effective_cost, compute_observation_event_id, evaluate_holdout_promotion, evaluate_trial_stop, normalize_lesson, normalize_observation, project_citation_only_entry, validate_eval_independence, validate_l2_trial_spec, validate_lesson_transition
+from synodx.storage.ledgers.store_bootstrap_lessons import BootstrapLedgerCorruptError, append_observations, bind_lesson_candidate, bootstrap_ledger_path, check_and_record_holdout_eval, get_active_l2_trial, get_bootstrap_summary, list_lessons, mark_evidence_consumed, read_bootstrap_ledger, reserve_l2_trial_slot, settle_l2_trial_slot, start_l2_trial, stop_or_rollback_l2_trial, transition_lesson_state, upsert_lesson
+from synodx.storage.ledgers.store_locked_json import canonical_digest
 
 
 def _sha(text):

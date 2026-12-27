@@ -5,12 +5,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx.dashboard_preview_candidates import preview_audit_roles
-from synodx.dashboard_snapshot_service import build_dashboard_snapshot, preview_dashboard_config
-from synodx.dispatch_governance_gate import _extract_write_set, verify_dispatch_governance
-from synodx.layered_config_manager import load_effective_config as _real_load
-from synodx.store_project_capability_matrix import load_project_capability_matrix, mark_project_model_quota, save_synced_project_matrix
-from tests.test_frontend_layout_fullpage import _run_full
+from synodx.interfaces.dashboard.dashboard_preview_candidates import preview_audit_roles
+from synodx.interfaces.dashboard.dashboard_snapshot_service import build_dashboard_snapshot, preview_dashboard_config
+from synodx.interfaces.governance.dispatch_governance_gate import _extract_write_set, verify_dispatch_governance
+from synodx.policy.config.layered_config_manager import load_effective_config as _real_load
+from synodx.storage.ledgers.store_project_capability_matrix import load_project_capability_matrix, mark_project_model_quota, save_synced_project_matrix
 from tests.test_s6_dispatch_gate_and_carry import _baseline, _codes, _receipt, _save_receipt, _verify
 from tests.test_u16_backend_and_gate import write_json
 from tests.test_u28_closures import _JS, _model
@@ -136,7 +135,7 @@ def _m01_preview(root):
                             'quorum_min_reviewers': rv, 'quorum_min_supervisors': sv})
         return real(project_root, **kwargs)
 
-    with mock.patch('synodx.layered_config_manager.load_effective_config', side_effect=fake):
+    with mock.patch('synodx.policy.config.layered_config_manager.load_effective_config', side_effect=fake):
         res = preview_dashboard_config(root, {'watchdog_idle_timeout_sec': 120},
                                        global_config_path=g_path, project_config_path=p_path)
     return res, calls
@@ -200,21 +199,6 @@ def _exec_fixture(where):
 
 
 class U32ClosureTests(unittest.TestCase):
-    def test_r31_b01_and_m05_wal_remove_readback_fault_and_truncated_list_lock_guard(self):
-        out = json.loads(_run_full(_B01))
-        self.assertEqual(out['keys'], {'keyTask': 'k-5', 'keyOther': 'k-10'})
-        self.assertTrue(out['b01click']['status'].startswith('⛔'))
-        reloaded = out['b01reload']
-        self.assertEqual((reloaded['posts'], reloaded['keys'], reloaded['flag']),
-                         (2, ['k-5', 'k-10'], '1'))
-        self.assertTrue(reloaded['status'].startswith('⛔'))
-        self.assertTrue(out['lockBtn'])
-        for name in ('m05trunc', 'm05quota'):
-            self.assertEqual((out[name]['flag'], out[name]['status'].startswith('⛔')), ('1', True))
-        unlocked = out['m05ok']
-        self.assertIsNone(unlocked['flag'])
-        self.assertTrue(unlocked['status'].startswith('✅'))
-        self.assertEqual(out['m05post']['after'], out['m05post']['before'] + 1)
 
     def test_r31_m01_and_m02_single_snapshot_preview_and_quorum_aware_pruning(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -262,17 +246,6 @@ class U32ClosureTests(unittest.TestCase):
             self.assertEqual([(row['alert_id'], row['hideable']) for row in alerts],
                              [('pool_blocked:P', False)])
 
-    def test_r31_m04_and_gemini_m1_interleaved_get_sse_settles_and_reconciles_alert_ids(self):
-        out = json.loads(_run_full(_M04))
-        self.assertEqual(out['initial'], '1')
-        self.assertEqual((out['c1loading'], out['c1sse']), ('0', '0'))
-        c1 = out['c1']
-        self.assertEqual(c1['empty'], '1')
-        self.assertEqual(c1['inFlight'], c1['settled'])
-        c2 = out['c2']
-        self.assertEqual(c2['ids'], ['A1'])
-        self.assertIs(c2['unverified'], False)
-        self.assertEqual(c2['inFlight'], c2['settled'])
 
     def test_r31_g01_g02_g03_nested_restrictions_expiry_handshake_and_role_tainted_parity(self):
         head = '## Allowed Write Set\n- `tests/test_a.py`\n- `tests/test_b.py`\n\n'
@@ -299,31 +272,6 @@ class U32ClosureTests(unittest.TestCase):
             result = _verify(fx, cumulative_tainted_families=[])
             self.assertIn('tainted_families_mismatch', _codes(result))
 
-    def test_r32_b01_cross_project_lock_isolation_and_final_remove_fault(self):
-        out = json.loads(_run_full(_R32_B01))
-        lock = out['s1lock']
-        self.assertTrue(lock['status'].startswith('⛔'))
-        self.assertEqual(lock['err'], '1')
-        self.assertTrue(lock['scope'])
-        self.assertTrue(out['s1btn'])
-        cross = out['s1cross']
-        self.assertTrue(cross['status'].startswith('⛔'))
-        self.assertEqual(cross['err'], '1')
-        self.assertTrue(cross['scope'])
-        back = out['s1back']
-        self.assertEqual(back['posts'], 2)
-        self.assertTrue(back['status'].startswith('⛔'))
-        self.assertTrue(out['s2click']['status'].startswith('⛔'))
-        reloaded = out['s2reload']
-        self.assertEqual(reloaded['posts'], 2)
-        self.assertIsNone(reloaded['err'])
-        self.assertTrue(reloaded['scope'])
-        self.assertTrue(reloaded['status'].startswith('⛔'))
-        self.assertTrue(reloaded['lockBtn'])
-        cross2 = out['s2cross']
-        self.assertTrue(cross2['status'].startswith('⛔'))
-        self.assertIsNone(cross2['err'])
-        self.assertTrue(cross2['scope'])
 
 
 if __name__ == '__main__':

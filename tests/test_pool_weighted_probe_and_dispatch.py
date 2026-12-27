@@ -12,22 +12,14 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx.capability_discovery_allocator import allocate_diverse_topology
-from synodx.capability_evidence_ledger import record_evidence
-from synodx.dispatch_command import (
-    execute_dispatch_subcommand, register_dispatch_subcommand,
-)
-from synodx.dispatch_probe import probe_items, probe_one
-from synodx.dispatch_seats import select_seats
-from synodx.layered_config_manager import (
-    LayeredConfigError, apply_config_patch, compute_effective_governance_policy_digest,
-    load_effective_config,
-)
-from synodx.store_project_capability_matrix import (
-    load_project_active_cooldowns, load_project_capability_matrix,
-    resolve_project_matrix_path,
-)
-from synodx.user_selection_policy import validate_selection_policy
+from synodx.policy.allocator.capability_discovery_allocator import allocate_diverse_topology
+from synodx.runtime.evidence.capability_evidence_ledger import record_evidence
+from synodx.interfaces.cli.dispatch_command import execute_dispatch_subcommand, register_dispatch_subcommand
+from synodx.orchestration.dispatch.dispatch_probe import probe_items, probe_one
+from synodx.orchestration.dispatch.dispatch_seats import select_seats
+from synodx.policy.config.layered_config_manager import LayeredConfigError, apply_config_patch, compute_effective_governance_policy_digest, load_effective_config
+from synodx.storage.ledgers.store_project_capability_matrix import load_project_active_cooldowns, load_project_capability_matrix, resolve_project_matrix_path
+from synodx.policy.routing.user_selection_policy import validate_selection_policy
 
 _NOW = 12345
 _AUDIT_ROLES = ('REVIEW-1', 'REVIEW-2', 'REVIEW-3', 'SUP-1', 'SUP-2')
@@ -471,7 +463,7 @@ class CooldownAndProbeContractTests(_PoolCase):
                 state['active'] -= 1
             return {'ok': True, 'failure_reason': None}
 
-        with mock.patch('synodx.dispatch_probe.probe_one', side_effect=fake_probe_one):
+        with mock.patch('synodx.orchestration.dispatch.dispatch_probe.probe_one', side_effect=fake_probe_one):
             rows = probe_items(items, executors=None, project_root=self.root,
                                max_workers=4,
                                pool_concurrency_limits={'pool-serial': 1})
@@ -493,20 +485,20 @@ class CooldownAndProbeContractTests(_PoolCase):
                       'do not read or modify any files.'):
             with self.subTest(reply=reply):
                 outcome = {'ok': True, 'reply_text': reply, 'error_code': None}
-                with mock.patch('synodx.dispatch_probe._run', return_value=outcome):
+                with mock.patch('synodx.orchestration.dispatch.dispatch_probe._run', return_value=outcome):
                     result = probe_one(item, executors=[executor], project_root=self.root,
                                        ttl_seconds=600)
                 self.assertFalse(result['ok'])
                 self.assertEqual(result['failure_reason'], 'probe_reply_invalid')
         ok_outcome = {'ok': True, 'reply_text': 'PROBE-OK\n', 'error_code': None}
-        with mock.patch('synodx.dispatch_probe._run', return_value=ok_outcome):
+        with mock.patch('synodx.orchestration.dispatch.dispatch_probe._run', return_value=ok_outcome):
             ok = probe_one(item, executors=[executor], project_root=self.root,
                            ttl_seconds=None)
         self.assertEqual((ok['ok'], ok['failure_reason'], ok['observed_model_id']),
                          (True, None, None))
         mismatch = {'ok': True, 'reply_text': 'PROBE-OK',
                     'observed_model_id': 'other-model'}
-        with mock.patch('synodx.dispatch_probe._run', return_value=mismatch):
+        with mock.patch('synodx.orchestration.dispatch.dispatch_probe._run', return_value=mismatch):
             rejected = probe_one(item, executors=[executor], project_root=self.root,
                                  ttl_seconds=600)
         self.assertEqual((rejected['ok'], rejected['failure_reason']),
@@ -528,9 +520,9 @@ class CooldownAndProbeContractTests(_PoolCase):
                       '\u8bf7\u52ff\u56de\u590d PROBE-OK'):
             with self.subTest(reply=reply):
                 outcome = {'ok': True, 'reply_text': reply, 'error_code': None}
-                with mock.patch('synodx.dispatch_probe._run',
+                with mock.patch('synodx.orchestration.dispatch.dispatch_probe._run',
                                 return_value=outcome), \
-                        mock.patch('synodx.dispatch_probe.record_evidence') as record:
+                        mock.patch('synodx.orchestration.dispatch.dispatch_probe.record_evidence') as record:
                     result = probe_one(item, executors=[executor],
                                        project_root=self.root, ttl_seconds=600)
                 self.assertFalse(result['ok'])
@@ -701,11 +693,11 @@ class DispatchBudgetAccumulationTests(_PoolCase):
         argv = ('--task-file', self.write_task(), '--exec-roles', 'EXEC-E3',
                 '--project-root', str(self.root), '--now-ts', str(_NOW),
                 '--audit-roles', '', '--auto-escalate', '--evidence-ttl-seconds', '600')
-        with mock.patch('synodx.dispatch_command.select_seats',
+        with mock.patch('synodx.interfaces.cli.dispatch_command.select_seats',
                         side_effect=selection_for), \
-                mock.patch('synodx.dispatch_command.run_declarative_executor',
+                mock.patch('synodx.interfaces.cli.dispatch_command.run_declarative_executor',
                            side_effect=lambda *a, **k: outcomes.pop(0)), \
-                mock.patch('synodx.dispatch_command.issue_bound_stop_proof',
+                mock.patch('synodx.interfaces.cli.dispatch_command.issue_bound_stop_proof',
                            return_value=proof):
             code, receipt = self.run_cli(*argv)
         self.assertEqual(code, 0, receipt)

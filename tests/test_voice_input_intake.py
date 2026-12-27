@@ -10,19 +10,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from synodx.voice_input_intake import (
-    ALLOWED_VOICE_SOURCES,
-    MAX_AUDIO_BYTES,
-    MAX_TRANSCRIPT_CHARS,
-    VOICE_INTAKE_SCHEMA,
-    VoiceCapabilityError,
-    clean_oral_transcript,
-    default_voice_ledger_path,
-    detect_local_stt_backends,
-    list_voice_blurt_intakes,
-    save_voice_blurt_intake,
-    transcribe_local_audio_bytes,
-)
+from synodx.orchestration.scheduler.voice_input_intake import ALLOWED_VOICE_SOURCES, MAX_AUDIO_BYTES, MAX_TRANSCRIPT_CHARS, VOICE_INTAKE_SCHEMA, VoiceCapabilityError, clean_oral_transcript, default_voice_ledger_path, detect_local_stt_backends, list_voice_blurt_intakes, save_voice_blurt_intake, transcribe_local_audio_bytes
 
 _SEEN: dict = {}
 
@@ -116,8 +104,8 @@ class VoiceInputIntakeTests(unittest.TestCase):
         self.assertIsInstance(missing, RuntimeError)
 
     def test_detect_and_missing_backend_fails_closed(self) -> None:
-        with patch("synodx.voice_input_intake.shutil.which", side_effect=_which_known), patch(
-            "synodx.voice_input_intake.importlib.util.find_spec", return_value=_ModuleSpec(),
+        with patch("synodx.orchestration.scheduler.voice_input_intake.shutil.which", side_effect=_which_known), patch(
+            "synodx.orchestration.scheduler.voice_input_intake.importlib.util.find_spec", return_value=_ModuleSpec(),
         ):
             found = detect_local_stt_backends()
         names = [item["name"] for item in found["backends"]]
@@ -129,8 +117,8 @@ class VoiceInputIntakeTests(unittest.TestCase):
         self.assertFalse(found["cloud_upload"])
         self.assertFalse(found["tiers"][0]["requires_https"])
         self.assertTrue(found["tiers"][2]["available"])
-        with patch("synodx.voice_input_intake.shutil.which", return_value=None), patch(
-            "synodx.voice_input_intake.importlib.util.find_spec", return_value=None,
+        with patch("synodx.orchestration.scheduler.voice_input_intake.shutil.which", return_value=None), patch(
+            "synodx.orchestration.scheduler.voice_input_intake.importlib.util.find_spec", return_value=None,
         ):
             quiet = detect_local_stt_backends()
             self.assertFalse(quiet["available"])
@@ -157,8 +145,8 @@ class VoiceInputIntakeTests(unittest.TestCase):
 
     def test_transcribe_runner_cleans_text_and_removes_temp(self) -> None:
         _SEEN.clear()
-        with patch("synodx.voice_input_intake.shutil.which", return_value=None), patch(
-            "synodx.voice_input_intake.importlib.util.find_spec", return_value=None,
+        with patch("synodx.orchestration.scheduler.voice_input_intake.shutil.which", return_value=None), patch(
+            "synodx.orchestration.scheduler.voice_input_intake.importlib.util.find_spec", return_value=None,
         ):
             result = transcribe_local_audio_bytes(
                 b"webm-bytes", filename="clip.webm", locale="en-US", runner=_ok_runner,

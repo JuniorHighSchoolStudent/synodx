@@ -5,18 +5,17 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx import dispatch_seats, runtime_model_probe
-from synodx.capability_evidence_ledger import record_evidence
-from synodx.dashboard_control_center_routes import run_control_center_scan
-from synodx.dashboard_snapshot_service import build_dashboard_snapshot
-from synodx.dispatch_governance_gate import _extract_write_set, verify_dispatch_governance
-from synodx.layered_config_manager import apply_config_patch
-from synodx.mobile_task_turn_approval import deterministic_turn_id
-from synodx.mobile_task_turn_store import create_task_turn, resolve_turn_store_dir
-from synodx.project_capability_matrix import sync_project_capability_matrix
-from synodx.store_project_capability_matrix import load_project_capability_matrix, mark_project_model_quota
-from tests.test_frontend_r16_closures import _run_full
-from tests.test_frontend_r24_closures import _PAGE
+from synodx.orchestration.dispatch import dispatch_seats
+from synodx.runtime.discovery import runtime_model_probe
+from synodx.runtime.evidence.capability_evidence_ledger import record_evidence
+from synodx.interfaces.dashboard.dashboard_control_center_routes import run_control_center_scan
+from synodx.interfaces.dashboard.dashboard_snapshot_service import build_dashboard_snapshot
+from synodx.interfaces.governance.dispatch_governance_gate import _extract_write_set, verify_dispatch_governance
+from synodx.policy.config.layered_config_manager import apply_config_patch
+from synodx.orchestration.mobile.mobile_task_turn_approval import deterministic_turn_id
+from synodx.orchestration.mobile.mobile_task_turn_store import create_task_turn, resolve_turn_store_dir
+from synodx.orchestration.projects.project_capability_matrix import sync_project_capability_matrix
+from synodx.storage.ledgers.store_project_capability_matrix import load_project_capability_matrix, mark_project_model_quota
 from tests.test_u16_backend_and_gate import executor, write_json
 from tests.test_u17_backend_and_gate import add_commit, make_receipt
 from tests.test_u18_backend_and_gate import make_repo
@@ -146,14 +145,6 @@ class U25ClosureTests(unittest.TestCase):
     def tearDown(self):
         runtime_model_probe._CACHE.clear()
 
-    def test_r24_b01_initial_unknown_actor_and_same_revision_cross_operator_never_create_second_turn(self):
-        _run_full(_PAGE + _B01_A)
-        for who, count in (('actor-b', 1), ('unverifiable', 1)):
-            with self.subTest(who=who):
-                out = json.loads(_run_full(_PAGE + _B01_B.replace('__WHO__', who)))
-                self.assertEqual(len(out['posts']), count)
-                self.assertEqual(out['actors'], ['actor-a'])
-                self.assertEqual(_replay_actor_ledger([{'post': post, 'actor': actor} for post, actor in zip(out['posts'], out['actors'])]), 1)
 
     def test_r24_b02_failed_probe_after_failed_cache_never_reverts_to_stale_catalog_or_satisfies_5seat_audit(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -163,13 +154,13 @@ class U25ClosureTests(unittest.TestCase):
             write_json(root / '.synodx' / 'model-probes.json', {'schema': 'model-probes/1', 'probes': [spec]})
             seed = {'pool': 'P', 'model_id': 'M1', 'origin_family': 'new', 'observed_model_id': 'Real-M1', 'capability_tier': 'tier_s1', 'source': 'live_probe'}
             sync_project_capability_matrix(root, effective_config=cfg, scanned_models=[seed], allow_live_probe=False, use_global_fallbacks=False, now_ts=100)
-            with mock.patch('synodx.runtime_model_probe._run_argv', return_value=PROBE_OUTPUT), mock.patch('synodx.runtime_model_probe.save_catalog_cache', return_value=False):
+            with mock.patch('synodx.runtime.discovery.runtime_model_probe._run_argv', return_value=PROBE_OUTPUT), mock.patch('synodx.runtime.discovery.runtime_model_probe.save_catalog_cache', return_value=False):
                 first = run_control_center_scan(root, effective_config=cfg, force_probe=True)
                 first_row = next(m for m in first['models'] if m['pool'] == 'P' and m['model_id'] == 'M1')
                 self.assertEqual((first_row['origin_family'], first_row['observed_model_id']), ('new', 'Real-M1'))
                 sync_project_capability_matrix(root, effective_config=cfg, scanned_models=first['models'], allow_live_probe=False, use_global_fallbacks=False, now_ts=200)
             runtime_model_probe._CACHE.clear()
-            with mock.patch('synodx.runtime_model_probe._run_argv', return_value=(None, 'error')), mock.patch('synodx.runtime_model_probe.save_catalog_cache', return_value=False):
+            with mock.patch('synodx.runtime.discovery.runtime_model_probe._run_argv', return_value=(None, 'error')), mock.patch('synodx.runtime.discovery.runtime_model_probe.save_catalog_cache', return_value=False):
                 second = run_control_center_scan(root, effective_config=cfg, force_probe=True)
             row = next(m for m in second['models'] if m['pool'] == 'P' and m['model_id'] == 'M1')
             self.assertEqual((row['origin_family'], row['observed_model_id']), ('new', 'Real-M1'))
@@ -188,8 +179,6 @@ class U25ClosureTests(unittest.TestCase):
             matrix = load_project_capability_matrix(root)['models']['P:M1']
             self.assertEqual((matrix['origin_family'], matrix['observed_model_id']), ('new', 'Real-M1'))
 
-    def test_r24_m01_collapsed_empty_safety_banner_reexpands_on_subsequent_503_and_preserves_prior_alerts(self):
-        _run_full(_BANNER)
 
     def test_r24_m02_production_snapshot_projects_authoritative_pool_quota_exhaustion_even_when_disabled(self):
         with tempfile.TemporaryDirectory() as tmp:

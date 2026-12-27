@@ -6,16 +6,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from synodx.collaboration_doc_governance import DocGovernanceError
-from synodx.governed_doc_lifecycle import (
-    APPLIED_SCHEMA, apply_doc_amendment, propose_doc_amendment,
-    replace_markdown_section, verify_doc_amendment_quorum,
-)
-from synodx.layered_config_manager import (
-    GLOBAL_USER_CONFIG_SCHEMA, PROJECT_COOP_CONFIG_SCHEMA,
-    _canonical_digest, compute_effective_governance_policy_digest,
-    load_effective_config,
-)
+from synodx.interfaces.governance.collaboration_doc_governance import DocGovernanceError
+from synodx.interfaces.governance.governed_doc_lifecycle import APPLIED_SCHEMA, apply_doc_amendment, propose_doc_amendment, replace_markdown_section, verify_doc_amendment_quorum
+from synodx.policy.config.layered_config_manager import GLOBAL_USER_CONFIG_SCHEMA, PROJECT_COOP_CONFIG_SCHEMA, _canonical_digest, compute_effective_governance_policy_digest, load_effective_config
 
 
 def _write_layer(path, schema, body):
@@ -225,7 +218,7 @@ class GovernedDocLifecycleTests(unittest.TestCase):
     def test_tampered_proposal_is_rejected_before_disk_access(self):
         proposal = self.proposal()
         proposal['rationale'] = 'changed after review'
-        with patch('synodx.governed_doc_lifecycle.FencedEpochCoordinator') as coordinator:
+        with patch('synodx.interfaces.governance.governed_doc_lifecycle.FencedEpochCoordinator') as coordinator:
             self.assert_code('invalid_amendment_proposal', self.apply, proposal)
             coordinator.assert_not_called()
 
@@ -331,8 +324,8 @@ class GovernedDocLifecycleTests(unittest.TestCase):
                          supervision_receipts=supervisors[:1], config_view=view)
 
     def test_global_only_override_uses_global_quorum_and_canonical_digest(self):
-        from synodx.governed_doc_lifecycle import get_effective_audit_quorum
-        from synodx.layered_config_manager import LayeredConfigError
+        from synodx.interfaces.governance.governed_doc_lifecycle import get_effective_audit_quorum
+        from synodx.policy.config.layered_config_manager import LayeredConfigError
         global_path = self.root / 'isolated-global.json'
         project_path = self.root / 'coordination' / 'project-config.json'
         # 项目独占法定人数字段写入 global 层必须 fail-closed 拒绝。
@@ -368,7 +361,7 @@ class GovernedDocLifecycleTests(unittest.TestCase):
                          compute_effective_governance_policy_digest(live_view['effective']))
 
     def test_get_effective_audit_quorum_export_returns_full_view(self):
-        from synodx.governed_doc_lifecycle import get_effective_audit_quorum
+        from synodx.interfaces.governance.governed_doc_lifecycle import get_effective_audit_quorum
         _config_view(self.root, reviewers=2, supervisors=1)
         view = get_effective_audit_quorum(self.root)
         for key in ('effective', 'project_root', 'provenance', 'effective_digest'):
@@ -383,7 +376,7 @@ class GovernedDocLifecycleTests(unittest.TestCase):
         reviews, supervisors = self.receipts(proposal)
         committed = {'sha256': hashlib.sha256(b'committed').hexdigest(),
                      'intent_id': 'intent-config-view', 'epoch': 1}
-        with patch('synodx.governed_doc_lifecycle.FencedEpochCoordinator') as coord:
+        with patch('synodx.interfaces.governance.governed_doc_lifecycle.FencedEpochCoordinator') as coord:
             coord.return_value.reserve_next_inactive_epoch.return_value = 1
             coord.return_value.write_file.return_value = committed
             result = apply_doc_amendment(
@@ -512,8 +505,8 @@ class GovernedDocLifecycleTests(unittest.TestCase):
                         supervision_receipts=supervisors, config_view=config_view)
 
     def test_rootless_history_quorum_call_digest_matches_live_layered_default(self):
-        from synodx.governed_doc_lifecycle import get_effective_audit_quorum
-        import synodx.layered_config_manager as layered
+        from synodx.interfaces.governance.governed_doc_lifecycle import get_effective_audit_quorum
+        import synodx.policy.config.layered_config_manager as layered
 
         # 带根历史调用：保留原有断言，确认 get_effective_audit_quorum(root) 与
         # load_effective_config(root) 同源，且 effective_digest 绑定 effective 的 canonical 摘要。

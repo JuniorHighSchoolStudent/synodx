@@ -17,27 +17,20 @@ from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
-from synodx import dashboard_control_center_routes as control_routes
-from synodx import dashboard_server
-from synodx import dashboard_snapshot_service as snapshot_service
-from synodx import trace_lane_registry as trace_registry
-from synodx.dashboard_server import MAX_JSON_BODY_BYTES, make_dashboard_server
-from synodx.dashboard_viewer_redaction import (
-    redact_analytics_for_viewer,
-    redact_snapshot_for_viewer,
-    redact_sse_envelope_for_viewer,
-)
-from synodx.dispatch_analytics import (
-    record_dispatch_telemetry,
-    resolve_telemetry_project_id,
-)
-from synodx.event_stream_cursor import EventCursorBuffer
-from synodx.layered_config_manager import load_effective_config
-from synodx.mobile_task_turn_store import create_task_turn
-from synodx.onboarded_project_registry import register_onboarded_project
-from synodx.store_plan_cross_review import PLAN_LEDGER_SCHEMA, save_plan_review_ledger
-from synodx.store_session_thread_ledger import SESSION_LEDGER_SCHEMA, save_session_ledger
-from synodx.trace_timeline_contract import redact_trace_timeline_for_viewer
+from synodx.interfaces.dashboard import dashboard_control_center_routes as control_routes
+from synodx.interfaces.dashboard import dashboard_server
+from synodx.interfaces.dashboard import dashboard_snapshot_service as snapshot_service
+from synodx.telemetry.trace import trace_lane_registry as trace_registry
+from synodx.interfaces.dashboard.dashboard_server import MAX_JSON_BODY_BYTES, make_dashboard_server
+from synodx.interfaces.dashboard.dashboard_viewer_redaction import redact_analytics_for_viewer, redact_snapshot_for_viewer, redact_sse_envelope_for_viewer
+from synodx.storage.analytics.dispatch_analytics import record_dispatch_telemetry, resolve_telemetry_project_id
+from synodx.storage.ledgers.event_stream_cursor import EventCursorBuffer
+from synodx.policy.config.layered_config_manager import load_effective_config
+from synodx.orchestration.mobile.mobile_task_turn_store import create_task_turn
+from synodx.orchestration.projects.onboarded_project_registry import register_onboarded_project
+from synodx.storage.ledgers.store_plan_cross_review import PLAN_LEDGER_SCHEMA, save_plan_review_ledger
+from synodx.storage.ledgers.store_session_thread_ledger import SESSION_LEDGER_SCHEMA, save_session_ledger
+from synodx.policy.trace.trace_timeline_contract import redact_trace_timeline_for_viewer
 
 PLAN_SHA = "a" * 64
 BASE_COMMIT = "b" * 40
@@ -564,7 +557,7 @@ class SessionTraceRouteTests(unittest.TestCase):
         self.assertTrue(owner_payload["trellis_index"]["specs"])
 
     def _write_terminal_turn_fixture(self, turn_id: str, finished_at_sec: int) -> None:
-        from synodx.mobile_task_turn_store import resolve_turn_store_dir
+        from synodx.orchestration.mobile.mobile_task_turn_store import resolve_turn_store_dir
 
         store_dir = resolve_turn_store_dir(self.root)
         store_dir.mkdir(parents=True, exist_ok=True)
@@ -673,10 +666,10 @@ class SessionTraceRouteTests(unittest.TestCase):
         host_cfg = self.sandbox / "host-home" / ".synodx" / "user-config.json"
         _write_json(host_cfg, {"schema": "user-global-config/1"})
         with mock.patch(
-            "synodx.layered_config_manager.default_global_config_path",
+            "synodx.policy.config.layered_config_manager.default_global_config_path",
             return_value=host_cfg,
         ), mock.patch(
-            "synodx.dashboard_session_routes.build_trace_timeline",
+            "synodx.interfaces.dashboard.dashboard_session_routes.build_trace_timeline",
             side_effect=fake_timeline,
         ), mock.patch.object(
             trace_registry, "query_trace_tasks", side_effect=fake_tasks,

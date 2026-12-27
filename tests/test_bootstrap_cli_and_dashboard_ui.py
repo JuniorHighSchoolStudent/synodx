@@ -15,34 +15,16 @@ from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
-from synodx import cli
-from synodx import dashboard_plugins_ui as plugins_ui
-from synodx.arch_layer_catalog import (
-    audit_architecture_catalog_and_imports, classify_module_name,
-)
-from synodx.bootstrap_eval_policy import (
-    BootstrapPolicyError,
-    LESSON_SCHEMA,
-    compute_observation_event_id,
-)
-from synodx.bootstrap_optimization_engine import ingest_runtime_observations
-from synodx.cli_commands import PRODUCT_COMMANDS
-from synodx.dashboard_server import MAX_JSON_BODY_BYTES, make_dashboard_server
-from synodx.event_stream_cursor import EventCursorBuffer
-from synodx.dashboard_viewer_redaction import (
-    redact_bootstrap_eval_for_viewer,
-    redact_snapshot_for_viewer,
-    redact_sse_envelope_for_viewer,
-    redact_trellis_context_for_viewer,
-)
-from synodx.dispatch_analytics import record_dispatch_telemetry
-from synodx.store_bootstrap_lessons import (
-    bootstrap_ledger_path,
-    get_bootstrap_summary,
-    read_bootstrap_ledger,
-    start_l2_trial,
-    upsert_lesson,
-)
+from synodx.interfaces.cli import cli
+from synodx.interfaces.governance.arch_layer_catalog import audit_architecture_catalog_and_imports, classify_module_name
+from synodx.policy.lifecycle.bootstrap_eval_policy import BootstrapPolicyError, LESSON_SCHEMA, compute_observation_event_id
+from synodx.telemetry.bootstrap.bootstrap_optimization_engine import ingest_runtime_observations
+from synodx.interfaces.cli.cli_commands import PRODUCT_COMMANDS
+from synodx.interfaces.dashboard.dashboard_server import MAX_JSON_BODY_BYTES, make_dashboard_server
+from synodx.storage.ledgers.event_stream_cursor import EventCursorBuffer
+from synodx.interfaces.dashboard.dashboard_viewer_redaction import redact_bootstrap_eval_for_viewer, redact_snapshot_for_viewer, redact_sse_envelope_for_viewer, redact_trellis_context_for_viewer
+from synodx.storage.analytics.dispatch_analytics import record_dispatch_telemetry
+from synodx.storage.ledgers.store_bootstrap_lessons import bootstrap_ledger_path, get_bootstrap_summary, read_bootstrap_ledger, start_l2_trial, upsert_lesson
 
 _SESSION_TOKEN = "bootstrap-route-token"
 
@@ -348,7 +330,7 @@ class BootstrapCliTests(unittest.TestCase):
         spec_path = _write_holdout_spec(self.root, fixture)
         for code_name in ("lesson_not_found", "lesson_candidate_version_mismatch"):
             with mock.patch(
-                "synodx.bootstrap_optimization_engine.run_offline_holdout_eval",
+                "synodx.telemetry.bootstrap.bootstrap_optimization_engine.run_offline_holdout_eval",
                 side_effect=BootstrapPolicyError(code_name),
             ):
                 code, raw, _ = _run_cli([
@@ -837,32 +819,9 @@ class BootstrapRedactionAndUiTests(unittest.TestCase):
                 self.assertNotIn(secret, rendered, secret)
             self.assertEqual(redact_sse_envelope_for_viewer(safe_env), safe_env)
 
-    def test_ui_markup_and_new_js_static_safety(self):
-        html = plugins_ui.render_plugins_and_import_html()
-        for marker in (
-            'id="bootstrap-eval-card"', 'id="bootstrap-ledger-alert"',
-            'id="btn-bootstrap-ingest"', 'id="btn-bootstrap-l2-rollback"',
-            'id="bootstrap-rollback-trial-id"', 'id="bootstrap-rollback-reason"',
-            'id="bootstrap-owner-only-note"', "unknown", "ledger_corrupt",
-            "citation_only",
-        ):
-            self.assertIn(marker, html)
-        js = plugins_ui.get_plugins_and_import_client_js()
-        new_js = plugins_ui._PLUGINS_JS_BOOTSTRAP
-        self.assertNotIn("innerHTML", new_js)
-        self.assertIn("textContent", new_js)
-        self.assertIn("syncBootstrapOwnerControls", js)
-        self.assertIn("handleBootstrapL2Rollback", js)
-        self.assertIn("isOwnerAllowed", new_js)
-        self.assertIn("unknown", new_js)
-        self.assertIn("ledger_corrupt", new_js)
-        self.assertIn("/api/v1/bootstrap/ingest", new_js)
-        self.assertIn("/api/v1/bootstrap/l2-rollback", new_js)
-        self.assertIn("trellis_index", new_js)
-        self.assertIn("task_files", new_js)
 
     def test_architecture_catalog_complete_and_no_violations(self):
-        from synodx.arch_layer_catalog import OUTER_INTERFACE_MODULES
+        from synodx.interfaces.governance.arch_layer_catalog import OUTER_INTERFACE_MODULES
         root = Path(__file__).resolve().parent.parent
         result = audit_architecture_catalog_and_imports(root)
         actual_paths = {
@@ -883,18 +842,18 @@ class BootstrapRedactionAndUiTests(unittest.TestCase):
         registered = [module for modules in layers.values() for module in modules]
         self.assertEqual(len(registered), len(set(registered)))
         self.assertEqual(set(registered), actual_paths)
-        self.assertIn("synodx/bootstrap_eval_policy.py",
+        self.assertIn("synodx/policy/lifecycle/bootstrap_eval_policy.py",
                       layers["2_scheduler_quorum_and_config"])
-        self.assertIn("synodx/store_bootstrap_lessons.py",
+        self.assertIn("synodx/storage/ledgers/store_bootstrap_lessons.py",
                       layers["3_store_fencing_and_wal"])
-        self.assertIn("synodx/dispatch_plan_draft.py",
+        self.assertIn("synodx/orchestration/dispatch/dispatch_plan_draft.py",
                       layers["4_pipeline_dag_and_execution"])
-        self.assertIn("synodx/dispatch_command.py",
+        self.assertIn("synodx/interfaces/cli/dispatch_command.py",
                       layers["6_doc_governance_and_interfaces"])
         self.assertIn("dispatch_command", OUTER_INTERFACE_MODULES)
-        self.assertIn("synodx/trellis_dispatch_context.py",
+        self.assertIn("synodx/telemetry/bootstrap/trellis_dispatch_context.py",
                       layers["5_watchdog_monitor_and_resources"])
-        self.assertIn("synodx/bootstrap_optimization_engine.py",
+        self.assertIn("synodx/telemetry/bootstrap/bootstrap_optimization_engine.py",
                       layers["5_watchdog_monitor_and_resources"])
 
 
@@ -1218,154 +1177,6 @@ function flush() {
 """
 
 
-@unittest.skipUnless(_NODE, "node runtime is required for UI execution tests")
-class BootstrapBootstrapUiNodeTests(unittest.TestCase):
-    def test_http_500_ledger_corrupt_json_triggers_alert(self):
-        results = _run_node_json(
-            plugins_ui.get_plugins_and_import_client_js(), _NODE_HTTP500_SCENARIO)
-        row = results[0]
-        self.assertFalse(row["alertHidden"])
-        self.assertIn("ledger_corrupt", row["alert"])
-        self.assertEqual(row["observation"], "unknown")
-
-    def test_owner_budget_progress_independent_of_cost_coverage(self):
-        results = _run_node_json(
-            plugins_ui.get_plugins_and_import_client_js(), _NODE_OWNER_BUDGET_SCENARIO)
-        row = results[0]
-        self.assertIn("0.25", row["budget"])
-        self.assertIn("1.0", row["budget"])
-        self.assertIn("USD", row["budget"])
-        self.assertIn("cost_coverage=unknown", row["budget"])
-        self.assertNotIn("$0", row["budget"])
-        self.assertEqual(row["trial"], "active")
-        self.assertEqual(row["samples"], "3 / 10")
-        self.assertEqual(row["observation"], "4")
-        self.assertTrue(row["alertHidden"])
-        self.assertFalse(row["ingestDisabled"])
-        self.assertTrue(row["ownerNoteHidden"])
-
-    def test_stale_project_response_discarded_and_rollback_inputs_cleared(self):
-        results = _run_node_json(
-            plugins_ui.get_plugins_and_import_client_js(), _NODE_STALE_PROJECT_SCENARIO)
-        row = results[0]
-        self.assertEqual(row["inputAfterSwitch"], "")
-        self.assertEqual(row["reasonAfterSwitch"], "")
-        self.assertEqual(row["inputAfterStale"], "")
-        self.assertEqual(row["reasonAfterStale"], "")
-        self.assertEqual(row["afterB"]["observation"], "77")
-        self.assertEqual(row["afterB"]["samples"], "2 / 10")
-        self.assertIn("0.5 / 2.0 USD", row["afterB"]["budget"])
-        self.assertEqual(row["afterStale"], row["afterB"])
-
-    def test_late_post_rollback_and_ingest_response_discarded_after_project_switch(self):
-        results = _run_node_json(
-            plugins_ui.get_plugins_and_import_client_js(), _NODE_LATE_POST_SCENARIO)
-        row = results[0]
-        self.assertIn("/api/v1/bootstrap/l2-rollback", row["rollbackUrl"])
-        self.assertIn("proj-A", row["rollbackBody"])
-        self.assertIn("/api/v1/bootstrap/ingest", row["ingestUrl"])
-        self.assertEqual(row["afterSwitchFeedback"], "")
-        self.assertEqual(row["afterSwitchObservation"], "77")
-        late_rollback = row["afterLateRollback"]
-        self.assertEqual(late_rollback["feedback"], "")
-        self.assertNotIn("trial-a", late_rollback["feedback"])
-        self.assertEqual(late_rollback["observation"], "77")
-        self.assertEqual(late_rollback["trial"], "active")
-        self.assertEqual(late_rollback["samples"], "2 / 10")
-        self.assertEqual(late_rollback["trialInput"], "")
-        self.assertEqual(late_rollback["reasonInput"], "")
-        late_ingest = row["afterLateIngest"]
-        self.assertEqual(late_ingest["feedback"], "")
-        self.assertNotIn("999", late_ingest["feedback"])
-        self.assertEqual(late_ingest["observation"], "77")
-        self.assertEqual(late_ingest["samples"], "2 / 10")
-        late_error = row["afterLateRollbackError"]
-        self.assertEqual(late_error["feedback"], "")
-        self.assertNotIn("boom", late_error["feedback"])
-        self.assertEqual(late_error["observation"], "77")
-
-    def test_viewer_unknown_cost_and_corrupt_alert_render_safely(self):
-        scenario = r"""
-const PLUGINS = {
-  redacted: true, viewer: true, role: "viewer",
-  plugins: [{plugin_id: "project_spec.trellis", state: "enabled",
-             spec_count: 4, task_count: 1}],
-  cost_summary: {cost_source: "unknown", usage_source: "unknown"},
-  pool_quotas: {status: "unknown", pool_count: 0, low_count: 0,
-                exhausted_count: 0, redacted: true},
-  roster_drift_alerts: {alert_count: 0, has_drift_alert: false, redacted: true}
-};
-const STATUS_CASES = [
-  {status: "ok", redacted: true, bootstrap_eval: {
-    schema: "bootstrap-eval-status/1", status: "ok", ledger_corrupt: false,
-    observation_count: 3, lesson_counts: {observation: 0, draft: 1},
-    holdout_eval_count: 2, promoted_eval_count: 1, has_pending_evidence: true,
-    active_trial_status: "active", active_trial_samples_used: 1,
-    active_trial_max_samples: 10, cost_coverage_status: "unknown",
-    active_trial: {status: "active", samples_used: 1, max_samples: 10,
-                   budget_used: 0.25, budget_cap: 1.0}, redacted: true}},
-  {status: "ledger_corrupt", redacted: true, bootstrap_eval: {
-    schema: "bootstrap-eval-status/1", status: "ledger_corrupt",
-    ledger_corrupt: true, redacted: true}}
-];
-(async function () {
-  try {
-    const results = [];
-    for (let i = 0; i < STATUS_CASES.length; i++) {
-      const statusPayload = STATUS_CASES[i];
-      global.fetch = function (url) {
-        if (String(url).indexOf("/api/v1/bootstrap/status") === 0) {
-          return Promise.resolve(__jsonResponse(statusPayload));
-        }
-        return Promise.resolve(__jsonResponse(PLUGINS));
-      };
-      await window.__coopPluginsImportUI.reload("proj-demo");
-      results.push({
-        observation: __read("bootstrap-observation-count"),
-        lessons: __read("bootstrap-lesson-counts"),
-        holdout: __read("bootstrap-holdout-count"),
-        pending: __read("bootstrap-pending-evidence"),
-        trial: __read("bootstrap-active-trial-status"),
-        samples: __read("bootstrap-trial-samples"),
-        budget: __read("bootstrap-trial-budget"),
-        alertHidden: Boolean(__el("bootstrap-ledger-alert").hidden),
-        alert: __read("bootstrap-ledger-alert"),
-        ingestDisabled: Boolean(__el("btn-bootstrap-ingest").disabled),
-        rollbackDisabled: Boolean(__el("btn-bootstrap-l2-rollback").disabled),
-        ownerNoteHidden: Boolean(__el("bootstrap-owner-only-note").hidden),
-        ownerNote: __read("bootstrap-owner-only-note"),
-        trellis: __read("trellis-index-preview")
-      });
-    }
-    console.log(JSON.stringify(results));
-  } catch (err) {
-    console.error(err && err.stack || String(err));
-    process.exit(1);
-  }
-})();
-"""
-        results = _run_node_json(plugins_ui.get_plugins_and_import_client_js(), scenario)
-        healthy, corrupt = results
-        self.assertEqual(healthy["observation"], "3")
-        self.assertIn("draft: 1", healthy["lessons"])
-        self.assertEqual(healthy["holdout"], "1 / 2")
-        self.assertEqual(healthy["pending"], "true")
-        self.assertEqual(healthy["trial"], "active")
-        self.assertEqual(healthy["samples"], "1 / 10")
-        self.assertIn("unknown", healthy["budget"])
-        self.assertNotIn("$0", healthy["budget"])
-        self.assertNotIn("0.25", healthy["budget"])
-        self.assertNotIn("1.0", healthy["budget"])
-        self.assertTrue(healthy["alertHidden"])
-        self.assertTrue(healthy["ingestDisabled"])
-        self.assertTrue(healthy["rollbackDisabled"])
-        self.assertFalse(healthy["ownerNoteHidden"])
-        self.assertIn("只读或非 owner", healthy["ownerNote"])
-        self.assertIn("redacted", healthy["trellis"])
-        self.assertNotIn(".trellis/", healthy["trellis"])
-        self.assertFalse(corrupt["alertHidden"])
-        self.assertIn("ledger_corrupt", corrupt["alert"])
-        self.assertTrue(corrupt["ingestDisabled"])
 
 
 if __name__ == "__main__":

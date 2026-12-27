@@ -5,20 +5,7 @@ import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
-from synodx.import_source_adapter import (
-    IMPORT_SOURCE_SCAN_SCHEMA,
-    SENSITIVE_PATH_PATTERNS,
-    UNKNOWN_BUILTIN_SOURCES,
-    UnknownImportSourceAdapter,
-    get_import_source_adapter,
-    is_sensitive_relative_path,
-    is_within_recent_days,
-    is_within_root_no_symlink_escape,
-    list_import_source_adapters,
-    register_import_source_adapter,
-    resolve_canonical_repo_identity,
-    scan_import_sources,
-)
+from synodx.runtime.adapters.import_source_adapter import IMPORT_SOURCE_SCAN_SCHEMA, SENSITIVE_PATH_PATTERNS, UNKNOWN_BUILTIN_SOURCES, UnknownImportSourceAdapter, get_import_source_adapter, is_sensitive_relative_path, is_within_recent_days, is_within_root_no_symlink_escape, list_import_source_adapters, register_import_source_adapter, resolve_canonical_repo_identity, scan_import_sources
 
 _GIT_ENV = {
     **os.environ, "GIT_AUTHOR_NAME": "test", "GIT_AUTHOR_EMAIL": "test@example.com",

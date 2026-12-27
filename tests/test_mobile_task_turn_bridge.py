@@ -4,14 +4,8 @@ from __future__ import annotations
 import json, sys, tempfile, threading, time, unittest
 from pathlib import Path
 
-from synodx.mobile_task_bridge import (
-    MobileTaskBridge, load_turn_executors, resolve_turn_executors_path, run_declarative_executor,
-    select_turn_executor,
-)
-from synodx.mobile_task_turn_store import (
-    TaskTurnError, cancel_task_turn, create_task_turn, get_task_turn, list_task_turns,
-    recover_interrupted_turns, update_task_turn,
-)
+from synodx.orchestration.mobile.mobile_task_bridge import MobileTaskBridge, load_turn_executors, resolve_turn_executors_path, run_declarative_executor, select_turn_executor
+from synodx.orchestration.mobile.mobile_task_turn_store import TaskTurnError, cancel_task_turn, create_task_turn, get_task_turn, list_task_turns, recover_interrupted_turns, update_task_turn
 
 _COPY = (
     "import pathlib,sys; pathlib.Path(sys.argv[2]).write_text("

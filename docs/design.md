@@ -10,7 +10,7 @@ owner: synodx-maintainers
 
 ## 1. 决策摘要
 
-SynodX 是面向实际项目的轻量多 Agent 协作工具：以**薄确定性内核（Scheduler + Monitor + Store）+ 三类可插拔适配器（RuntimeAdapter / ProjectAdapter / GateAdapter）**承接多源异族协作、受治文档生命周期与经验闭环。当前代码树涵盖六层 **363** 个 `synodx/*.py` 模块与 **31** 个统一 CLI 子命令。
+SynodX 是面向实际项目的轻量多 Agent 协作工具：以**薄确定性内核（Scheduler + Monitor + Store）+ 三类可插拔适配器（RuntimeAdapter / ProjectAdapter / GateAdapter）**承接多源异族协作、受治文档生命周期与经验闭环。当前代码树涵盖六层 **707** 个 `synodx/*.py` 模块与 **31** 个统一 CLI 子命令。
 
 - **全局红线**：① 单一写入者（仅 coordinator 发布工具状态，模型只提提案或受派工作）；② 零品牌硬编码（执行、评审、监督与 0 权重顾问按客观能力快照、源池门禁与异族约束动态选路）；③ 诚实能力与成本（未知标 `unknown`、缺能力 fail-closed、禁止静默换模型或放宽权限）；④ 通用运行状态与业务领域完成严格分离；⑤ 历史冻结原件不可变，有效未闭合阻断与 `hold` 项永不因超时或清理消失。
 - **子合同全量路由（21 份受管子合同，唯一正文权威）**：

@@ -2,12 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from synodx.arch_layer_catalog import (
-    ARCHITECTURE_LAYERS,
-    all_architecture_design_refs,
-    audit_architecture_catalog_and_imports,
-    classify_module_name,
-)
+from synodx.interfaces.governance.arch_layer_catalog import ARCHITECTURE_LAYERS, all_architecture_design_refs, audit_architecture_catalog_and_imports, classify_module_name
 
 
 class ArchitectureCatalogTests(unittest.TestCase):
@@ -31,9 +26,12 @@ class ArchitectureCatalogTests(unittest.TestCase):
         self.assertIn('synodx/mystery_orphan.py', result['unmapped_modules'])
 
     def test_core_imports_outer_interface(self):
-        imports = ('from . import cli\n', 'from synodx.web import serve\n',
-                   'import synodx.sample\n')
-        for statement, target in zip(imports, ('cli', 'web', 'sample')):
+        cases = (
+            ('from . import cli\n', 'synodx/cli.py'),
+            ('from synodx.interfaces.dashboard.web import serve\n', 'synodx/interfaces/dashboard/web.py'),
+            ('import synodx.interfaces.governance.sample\n', 'synodx/interfaces/governance/sample.py'),
+        )
+        for statement, imported in cases:
             with self.subTest(statement=statement), tempfile.TemporaryDirectory() as directory:
                 package = Path(directory) / 'synodx'
                 package.mkdir()
@@ -42,7 +40,7 @@ class ArchitectureCatalogTests(unittest.TestCase):
                 self.assertFalse(result['aligned'])
                 self.assertIn({
                     'importer': 'synodx/store.py',
-                    'imported': f'synodx/{target}.py',
+                    'imported': imported,
                     'code': 'core_imports_outer_interface',
                 }, result['dependency_violations'])
 

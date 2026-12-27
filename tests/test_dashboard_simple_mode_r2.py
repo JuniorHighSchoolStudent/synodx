@@ -5,8 +5,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from synodx.dashboard_snapshot_service import build_dashboard_snapshot
-from synodx.mobile_task_turn_store import create_task_turn, update_task_turn
+from synodx.interfaces.dashboard.dashboard_snapshot_service import build_dashboard_snapshot
+from synodx.orchestration.mobile.mobile_task_turn_store import create_task_turn, update_task_turn
 
 
 def _finish(root, prompt, session_id, status, error_code, created_at, *, mode="ask", approval_required=False):

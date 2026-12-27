@@ -4,16 +4,11 @@ import copy, inspect, json, tempfile, unittest
 from collections import Counter
 from pathlib import Path
 
-from synodx import dashboard_simple_mode
-from synodx import dashboard_simple_mode_ui as simple_mode_ui
-from synodx.dashboard_simple_mode import (
-    HIDDEN_GOVERNANCE_PANELS, NON_HIDEABLE_ALERT_TYPES, SIMPLE_MODE_SCHEMA,
-    build_simple_mode_projection, format_observed_model_label, normalize_ui_mode)
-from synodx.dashboard_snapshot_service import build_dashboard_snapshot
-from synodx.dashboard_ui_assets import render_dashboard_html
-from synodx.layered_config_manager import (
-    LayeredConfigError, apply_config_patch, load_effective_config)
-from synodx.mobile_task_turn_store import create_task_turn, update_task_turn
+from synodx.interfaces.dashboard import dashboard_simple_mode
+from synodx.interfaces.dashboard.dashboard_simple_mode import HIDDEN_GOVERNANCE_PANELS, NON_HIDEABLE_ALERT_TYPES, SIMPLE_MODE_SCHEMA, build_simple_mode_projection, format_observed_model_label, normalize_ui_mode
+from synodx.interfaces.dashboard.dashboard_snapshot_service import build_dashboard_snapshot
+from synodx.policy.config.layered_config_manager import LayeredConfigError, apply_config_patch, load_effective_config
+from synodx.orchestration.mobile.mobile_task_turn_store import create_task_turn, update_task_turn
 
 ALERT_KEYS = {"alert_id", "alert_type", "severity", "title", "detail", "hideable", "observed_model_label"}
 
@@ -162,15 +157,6 @@ class ModeProjectionTests(unittest.TestCase):
 
 
 class DashboardMarkupTests(unittest.TestCase):
-    def test_markup_carries_simple_mode_hooks(self):
-        html = render_dashboard_html("session", "sample-repo")
-        for marker in ('id="ui-mode-toggle"', 'data-ui-mode="expert"',
-                       'id="view-simple"', 'id="simple-safety-alerts"',
-                       'id="simple-needs-me"', 'id="simple-in-progress"',
-                       'id="simple-recent-results"', "data-expert-only",
-                       "body.ui-simple [data-expert-only]", "simple_mode_view",
-                       "/api/v1/config"):
-            self.assertIn(marker, html)
 
     def test_snapshot_contains_simple_mode_view(self):
         with tempfile.TemporaryDirectory() as name:
@@ -206,66 +192,10 @@ def _html_tags(html):
     return [chunk[:chunk.find(">")] for chunk in html.split("<")[1:] if chunk.find(">") > 0]
 
 
-class HiddenGovernanceDomTests(unittest.TestCase):
-    def test_hidden_panels_map_one_to_one_to_expert_dom_nodes(self):
-        tags = _html_tags(render_dashboard_html("tok", "demo"))
-        expert = [tag for tag in tags if 'data-expert-only="1"' in tag]
-        self.assertTrue(expert)
-        for tag in expert:
-            self.assertIn('data-panel-id="', tag)
-            self.assertIn(tag.split('data-panel-id="')[1].split('"')[0],
-                          HIDDEN_GOVERNANCE_PANELS)
-        panels = {tag.split('data-panel-id="')[1].split('"')[0] for tag in expert}
-        self.assertEqual(panels, set(HIDDEN_GOVERNANCE_PANELS))
-        for marker in ('id="view-config"', 'data-tab="view-config"'):
-            nodes = [tag for tag in tags if marker in tag]
-            self.assertEqual(len(nodes), 1, marker)
-            self.assertIn('data-expert-only="1"', nodes[0])
-
-    def test_slice_f2_exact_seven_expert_dom_nodes(self):
-        tags = _html_tags(render_dashboard_html("tok", "demo"))
-        expert = [tag for tag in tags if 'data-expert-only="1"' in tag]
-        self.assertEqual(len(expert), 7)
-        counts = Counter(
-            tag.split('data-panel-id="')[1].split('"')[0] for tag in expert)
-        self.assertEqual(counts, Counter({
-            "raw_digest_badge": 1,
-            "doc_audit_button": 1,
-            "archify_viewer": 1,
-            "kpi_watchdog": 1,
-            "kpi_cross_lane": 1,
-            "config_center_matrix": 2,
-        }))
-        for node_id in (
-                "sched-routing-card", "topbar-expert-menu",
-                "topbar-scheduler-shortcut", "archify-spec-link",
-                "btn-trace-open-cost-diagnostics"):
-            nodes = [tag for tag in tags if f'id="{node_id}"' in tag]
-            self.assertEqual(len(nodes), 1, node_id)
-            self.assertNotIn('data-expert-only="1"', nodes[0], node_id)
-
-    def test_safety_banner_sits_before_main_and_simple_pane(self):
-        html = render_dashboard_html("tok", "demo")
-        banner = html.index('<div id="simple-safety-alerts"')
-        self.assertLess(banner, html.index("<main>"))
-        self.assertLess(banner, html.index('<section id="view-simple"'))
 
 
-class ClientScriptTests(unittest.TestCase):
-    def test_script_rolls_back_and_omits_empty_sha(self):
-        js = simple_mode_ui.get_simple_mode_client_js()
-        for marker in ("applyMode(prev, {autoTab: false})", "project_sha256 || null", "!wasSimple",
-                       "simpleBtn.click()", "toggle.disabled = true",
-                       "toggle.disabled = false", ".finally(function () {"):
-            self.assertIn(marker, js)
 
 
-class BrandNeutralTests(unittest.TestCase):
-    def test_no_brand_hardcoding(self):
-        sources = [inspect.getsource(dashboard_simple_mode), inspect.getsource(simple_mode_ui)]
-        for brand in ("claude", "codex", "gemini", "grok", "codebuddy", "openai", "gpt"):
-            for text in sources:
-                self.assertNotIn(brand, text.lower())
 
 
 class SchedulerSafetyAlertTests(unittest.TestCase):

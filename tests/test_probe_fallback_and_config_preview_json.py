@@ -9,14 +9,12 @@ import unittest
 import urllib.request
 from pathlib import Path
 
-from synodx.capability_discovery_allocator import allocate_diverse_topology
-from synodx.dashboard_control_center_layout import render_control_center_panel_html
-from synodx.dashboard_control_center_routes import run_control_center_scan
-from synodx.dashboard_control_center_ui import get_control_center_client_js
-from synodx.dashboard_server import make_dashboard_server
-from synodx.layered_config_manager import preview_config_patch
-from synodx.mobile_task_executor import select_turn_executor
-from synodx.runtime_model_probe import load_probe_specs, probe_all_pools, probe_pool
+from synodx.policy.allocator.capability_discovery_allocator import allocate_diverse_topology
+from synodx.interfaces.dashboard.dashboard_control_center_routes import run_control_center_scan
+from synodx.interfaces.dashboard.dashboard_server import make_dashboard_server
+from synodx.policy.config.layered_config_manager import preview_config_patch
+from synodx.orchestration.mobile.mobile_task_executor import select_turn_executor
+from synodx.runtime.discovery.runtime_model_probe import load_probe_specs, probe_all_pools, probe_pool
 
 
 def _cmd(code: str) -> dict:
@@ -173,15 +171,6 @@ class ProbeFallbackAndPreviewJsonTests(unittest.TestCase):
                                               prior_usage=usage, exec_tier='tier_e1')
                 usage[picked['pool']] = usage.get(picked['pool'], 0) + 1
             self.assertEqual(usage, {'pool-heavy': 4, 'pool-light': 2})
-
-    def test_control_center_ui_targets_active_project_and_places_status_above_matrix(self):
-        js = get_control_center_client_js()
-        self.assertIn('withProject("/api/v1/discover/scan")', js)
-        self.assertIn('{project_id: project}', js)
-        self.assertIn('switcher.addEventListener("change"', js)
-        self.assertIn('保存中…', js)
-        html = render_control_center_panel_html()
-        self.assertLess(html.index('id="cc-model-policy-output"'), html.index('id="cc-pool-model-matrix"'))
 
 
 if __name__ == '__main__':

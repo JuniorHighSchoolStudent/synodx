@@ -12,18 +12,15 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from synodx import capability_evidence_catalog_cache as cache
-from synodx import dispatch_audit_wave as wave
-from synodx import dispatch_command as dispatch
-from synodx import dispatch_seats as seats
-from synodx import dispatch_wave
-from synodx import business_dag_orchestrator as dag
-from synodx.capability_evidence_ledger import record_evidence
-from synodx.store_project_capability_matrix import (
-    load_project_pool_deficits, load_project_pool_usage,
-    mark_project_model_quota, record_project_pool_dispatch,
-    resolve_project_matrix_path)
-from synodx.user_selection_policy import validate_selection_policy
+from synodx.runtime.evidence import capability_evidence_catalog_cache as cache
+from synodx.interfaces.cli import dispatch_audit_wave as wave
+from synodx.interfaces.cli import dispatch_command as dispatch
+from synodx.orchestration.dispatch import dispatch_seats as seats
+from synodx.interfaces.cli import dispatch_wave
+from synodx.orchestration.dispatch import business_dag_orchestrator as dag
+from synodx.runtime.evidence.capability_evidence_ledger import record_evidence
+from synodx.storage.ledgers.store_project_capability_matrix import load_project_pool_deficits, load_project_pool_usage, mark_project_model_quota, record_project_pool_dispatch, resolve_project_matrix_path
+from synodx.policy.routing.user_selection_policy import validate_selection_policy
 from tests import test_readonly_repo_tool_access as audit_fixture
 
 

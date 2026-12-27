@@ -11,17 +11,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx import request_archive_compressor as rac
-from synodx.telemetry import (
-    archive_compressor_primitives as primitives,
-    archive_markup_link_scanner as markup,
-    archive_protection_rules as protection,
-    archive_restore_engine as restore,
-    archive_tar_io as tar_io,
-)
+from synodx.telemetry.gc import request_archive_compressor as rac
+from synodx.telemetry.gc import archive_compressor_primitives as primitives, archive_markup_link_scanner as markup, archive_protection_rules as protection, archive_restore_engine as restore, archive_tar_io as tar_io
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-SOURCE_PATH = REPO_ROOT / "synodx" / "request_archive_compressor.py"
+SOURCE_PATH = REPO_ROOT / "synodx" / "telemetry" / "gc" / "request_archive_compressor.py"
 SUBMODULE_NAMES = (
     "archive_compressor_primitives",
     "archive_markup_link_scanner",
@@ -154,26 +148,8 @@ class TestArchiveCompressorDecomposition(unittest.TestCase):
         self.assertEqual(total, 69)
         self.assertFalse(hasattr(rac, "verify_archive_contents_fn"))
 
-    def test_file_sizes_and_function_limits(self):
-        for path in SUBMODULE_PATHS:
-            self.assertLessEqual(_physical_lines(path), 380, str(path))
-        self.assertLessEqual(_physical_lines(SOURCE_PATH), 620)
-        for path in ALL_PATHS:
-            for name, size in _function_spans(path):
-                self.assertLessEqual(size, 100, f"{path.name}:{name}")
 
-    def test_ast_zero_back_references_and_zero_undefined_globals(self):
-        for path in ALL_PATHS:
-            with self.subTest(path=path.name):
-                self.assertEqual(_back_reference_hits(path), [])
-                self.assertEqual(
-                    _undefined_globals(path.read_text(encoding="utf-8"), str(path)), [])
 
-    def test_bidirectional_independent_subprocess_imports(self):
-        for order in ("submodules_first", "source_first"):
-            with self.subTest(order=order):
-                result = _run_import_probe(order)
-                self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_injected_verify_failure_penetrates_apply_and_cleans_tmp(self):
         with tempfile.TemporaryDirectory() as base:

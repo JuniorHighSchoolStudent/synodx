@@ -12,7 +12,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from synodx import adapters
+from synodx.runtime.adapters import adapters
 from tests.test_runtime import CODEBUDDY_SET, INHERIT
 
 
@@ -237,7 +237,7 @@ class AdapterCommandTests(unittest.TestCase):
             adapters.command(profile, 'hi', 's')
 
     def test_canonical_path_matches_sample_representation(self):
-        from synodx import sample
+        from synodx.interfaces.governance import sample
         for path in (os.getcwd(), _root(), _feature()):
             with self.subTest(path=path):
                 self.assertEqual(adapters.canonical_path(path),

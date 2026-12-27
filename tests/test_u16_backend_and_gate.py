@@ -8,18 +8,15 @@ from pathlib import Path
 from unittest import mock
 from urllib.request import Request, urlopen
 
-from synodx.cross_session_messenger import (
-    register_session_thread,
-    submit_start_session_intent,
-)
-from synodx.dashboard_control_center_routes import run_control_center_scan
-from synodx.dashboard_server import make_dashboard_server
-from synodx.dispatch_governance_gate import _extract_write_set, verify_dispatch_governance
-from synodx.mobile_task_executor import load_turn_executors
-from synodx.project_capability_matrix import sync_project_capability_matrix
-from synodx.runtime_model_probe import load_probe_specs
-from synodx.scheduler_executor_inspector import inspect_project_executors
-from synodx.session_intent_consumer import consume_pending_session_intents
+from synodx.orchestration.sessions.cross_session_messenger import register_session_thread, submit_start_session_intent
+from synodx.interfaces.dashboard.dashboard_control_center_routes import run_control_center_scan
+from synodx.interfaces.dashboard.dashboard_server import make_dashboard_server
+from synodx.interfaces.governance.dispatch_governance_gate import _extract_write_set, verify_dispatch_governance
+from synodx.orchestration.mobile.mobile_task_executor import load_turn_executors
+from synodx.orchestration.projects.project_capability_matrix import sync_project_capability_matrix
+from synodx.runtime.discovery.runtime_model_probe import load_probe_specs
+from synodx.telemetry.watchdog.scheduler_executor_inspector import inspect_project_executors
+from synodx.orchestration.sessions.session_intent_consumer import consume_pending_session_intents
 from tests.test_s6_dispatch_gate_and_carry import _commit, _git, _seat_audit
 
 
@@ -95,7 +92,7 @@ class BackendAndGateTests(unittest.TestCase):
             self.assertEqual(load_probe_specs(sub, fallback_paths=(global_probes,)), [spec])
             config = {"enforce_pool_gates": True, "pool_gates": {"pool-p": False}}
             calls = []
-            with mock.patch("synodx.runtime_model_probe._run_argv",
+            with mock.patch("synodx.runtime.discovery.runtime_model_probe._run_argv",
                             side_effect=lambda argv, *a, **k: calls.append(argv) or ("", None)):
                 self.exercise_http(base, root, config, calls)
                 run_control_center_scan(root, effective_config=config, force_probe=True)

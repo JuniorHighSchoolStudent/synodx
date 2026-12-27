@@ -14,26 +14,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx.capability_evidence_ledger import record_evidence
-from synodx.dispatch_command import (
-    execute_dispatch_subcommand, register_dispatch_subcommand,
-)
-from synodx.dispatch_governance_gate import (
-    _DENY_RE, _FORBIDDEN_AUDIT_KEYS, _POST_RUN_AUDIT_VERDICT_REJECT_CODES,
-    _PRE_DISPATCH_AUDIT_REJECT_CODES, _SECT_DENY_RE,
-    _apply_superseded_mutual_exclusion, _check_task_scope, _extract_write_set,
-    _is_standalone_other_deny, _is_standalone_outside_deny, _observed_pools, _path_key, _py_commit_files,
-    _resolve_confined_ref, _validate_superseded_audit_receipts,
-    _validate_superseded_failed_exec_receipts, verify_dispatch_governance,
-)
-from synodx.layered_config_manager import (
-    compute_effective_governance_policy_digest, load_effective_config,
-)
-from synodx.plan_cross_review_engine import (
-    finalize_plan_review, freeze_plan_candidate, seal_r1_and_start_r2,
-    start_blind_round1, submit_r1_review,
-)
-from synodx.store_project_capability_matrix import load_project_capability_matrix
+from synodx.runtime.evidence.capability_evidence_ledger import record_evidence
+from synodx.interfaces.cli.dispatch_command import execute_dispatch_subcommand, register_dispatch_subcommand
+from synodx.interfaces.governance.dispatch_governance_gate import _DENY_RE, _FORBIDDEN_AUDIT_KEYS, _POST_RUN_AUDIT_VERDICT_REJECT_CODES, _PRE_DISPATCH_AUDIT_REJECT_CODES, _SECT_DENY_RE, _apply_superseded_mutual_exclusion, _check_task_scope, _extract_write_set, _is_standalone_other_deny, _is_standalone_outside_deny, _observed_pools, _path_key, _py_commit_files, _resolve_confined_ref, _validate_superseded_audit_receipts, _validate_superseded_failed_exec_receipts, verify_dispatch_governance
+from synodx.policy.config.layered_config_manager import compute_effective_governance_policy_digest, load_effective_config
+from synodx.orchestration.plan_review.plan_cross_review_engine import finalize_plan_review, freeze_plan_candidate, seal_r1_and_start_r2, start_blind_round1, submit_r1_review
+from synodx.storage.ledgers.store_project_capability_matrix import load_project_capability_matrix
 
 _NOW = 12345
 _SHA = lambda data: hashlib.sha256(data).hexdigest()
@@ -642,17 +628,17 @@ class PerWorkPackageAuditGateTests(unittest.TestCase):
 
     def test_g07_relative_and_absolute_import_ast_trigger_integration(self):
         for name, wp2_path, wp2_code in (
-            ("relative-one", "synodx/dispatch_seats.py",
+            ("relative-one", "synodx/orchestration/dispatch/dispatch_seats.py",
              "from .dispatch_probe import probe_items\nVALUE = 1\n"),
-            ("relative-two", "synodx/pkg/a.py",
+            ("relative-two", "synodx/orchestration/dispatch/pkg/a.py",
              "from ..dispatch_probe import probe_items\nVALUE = 1\n"),
-            ("absolute", "synodx/dispatch_seats.py",
-             "from synodx.dispatch_probe import probe_items\nVALUE = 1\n"),
+            ("absolute", "synodx/orchestration/dispatch/dispatch_seats.py",
+             "from synodx.orchestration.dispatch.dispatch_probe import probe_items\nVALUE = 1\n"),
         ):
             with self.subTest(case=name):
                 fx = _WpSlice(self._subroot(f"g07-{name}"))
                 fx.add_wp_commit("WP-1", "deepseek", writes={
-                    "synodx/dispatch_probe.py": "def probe_items():\n    return []\n"})
+                    "synodx/orchestration/dispatch/dispatch_probe.py": "def probe_items():\n    return []\n"})
                 fx.add_wp_commit("WP-2", "google-gemini",
                                  writes={wp2_path: wp2_code})
                 fx.configure_wp_audits("WP-1")

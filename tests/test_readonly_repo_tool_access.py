@@ -12,58 +12,25 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx import capability_evidence_ledger as ledger_mod
-from synodx import dispatch_command as dc
-from synodx.acp_stdio_client import AcpTransportError, classify_acp_error
-from synodx import dispatch_executor_profile as profile_mod
-from synodx import dispatch_plan_draft
-from synodx import dispatch_probe as probe_mod
-from synodx import mobile_task_executor
-from synodx.capability_evidence_ledger import (
-    invalidate_from_outcome,
-    read_valid_evidence,
-    record_evidence,
-    renew_evidence_on_invocation,
-)
-from synodx.capability_evidence_policy import (
-    DEFAULT_DISPATCH_FAILURE_INVALIDATION,
-    resolve_evidence_policy,
-    with_dispatch_evidence_defaults,
-)
-from synodx.cli_commands import (
-    execute_product_subcommand,
-    register_product_subcommands,
-)
-from synodx.dispatch_executor_profile import (
-    DispatchProfileError,
-    capture_git_workspace_snapshot,
-    compute_executor_fingerprint,
-    has_permission_boundary_marker,
-    non_interactive_capability,
-    resolve_entry_for_mode,
-    resolve_sensitive_read_isolation,
-    snapshots_content_differ,
-    validate_readonly_tool_access,
-    validate_work_approval_mode,
-)
-from synodx.dispatch_probe import probe_one
-from synodx.dispatch_seats import select_seats
-from synodx.layered_config_manager import (
-    LayeredConfigError,
-    load_effective_config,
-)
-from synodx.mobile_task_executor import (
-    _acp_envelope_outcome,
-    _json_response_outcome,
-    run_declarative_executor,
-    select_turn_executor,
-)
-from synodx.user_selection_policy import validate_selection_policy
+from synodx.runtime.evidence import capability_evidence_ledger as ledger_mod
+from synodx.interfaces.cli import dispatch_command as dc
+from synodx.runtime.acp.acp_stdio_client import AcpTransportError, classify_acp_error
+from synodx.orchestration.dispatch import dispatch_executor_profile as profile_mod
+from synodx.orchestration.dispatch import dispatch_plan_draft
+from synodx.orchestration.dispatch import dispatch_probe as probe_mod
+from synodx.orchestration.mobile import mobile_task_executor
+from synodx.runtime.evidence.capability_evidence_ledger import invalidate_from_outcome, read_valid_evidence, record_evidence, renew_evidence_on_invocation
+from synodx.runtime.evidence.capability_evidence_policy import DEFAULT_DISPATCH_FAILURE_INVALIDATION, resolve_evidence_policy, with_dispatch_evidence_defaults
+from synodx.interfaces.cli.cli_commands import execute_product_subcommand, register_product_subcommands
+from synodx.orchestration.dispatch.dispatch_executor_profile import DispatchProfileError, capture_git_workspace_snapshot, compute_executor_fingerprint, has_permission_boundary_marker, non_interactive_capability, resolve_entry_for_mode, resolve_sensitive_read_isolation, snapshots_content_differ, validate_readonly_tool_access, validate_work_approval_mode
+from synodx.orchestration.dispatch.dispatch_probe import probe_one
+from synodx.orchestration.dispatch.dispatch_seats import select_seats
+from synodx.policy.config.layered_config_manager import LayeredConfigError, load_effective_config
+from synodx.orchestration.mobile.mobile_task_executor import _acp_envelope_outcome, _json_response_outcome, run_declarative_executor, select_turn_executor
+from synodx.policy.routing.user_selection_policy import validate_selection_policy
 
 try:
-    from synodx.capability_evidence_policy import (
-        DEFAULT_CAPABILITY_EVIDENCE_POLICY,
-    )
+    from synodx.runtime.evidence.capability_evidence_policy import DEFAULT_CAPABILITY_EVIDENCE_POLICY
 except ImportError:
     DEFAULT_CAPABILITY_EVIDENCE_POLICY = with_dispatch_evidence_defaults(
         resolve_evidence_policy({}),

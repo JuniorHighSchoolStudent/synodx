@@ -6,8 +6,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import synodx.fenced_workspace_commit as fencing
-from synodx.fenced_workspace_commit import FencedEpochCoordinator
+import synodx.storage.fencing.fenced_workspace_commit as fencing
+from synodx.storage.fencing.fenced_workspace_commit import FencedEpochCoordinator
 
 
 def _boom(*_args, **_kwargs):

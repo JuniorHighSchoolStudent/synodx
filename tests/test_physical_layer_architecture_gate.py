@@ -8,17 +8,15 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from synodx import arch_layer_catalog as catalog
-from synodx import code_size_and_bloat_gate as bloat
-from synodx.api_response_envelope import DEPRECATED_API_MAP as ENVELOPE_MAP
-from synodx.policy.api_deprecation_registry import (
-    DEPRECATED_API_MAP,
-    deprecation_headers_for,
-)
+from synodx.interfaces.governance import arch_layer_catalog as catalog
+from synodx.interfaces.governance import code_size_and_bloat_gate as bloat
+from synodx.interfaces.api.api_response_envelope import DEPRECATED_API_MAP as ENVELOPE_MAP
+from synodx.policy.lifecycle.api_deprecation_registry import DEPRECATED_API_MAP, deprecation_headers_for
 
 ROOT = Path(__file__).resolve().parent.parent
 SUBPACKAGES = {
-    "policy": 2, "storage": 3, "orchestration": 4, "telemetry": 5, "interfaces": 6,
+    "runtime": 1, "policy": 2, "storage": 3,
+    "orchestration": 4, "telemetry": 5, "interfaces": 6,
 }
 
 
@@ -50,8 +48,8 @@ class RuntimeSubpackageImportTests(unittest.TestCase):
     def test_new_process_imports_runtime_and_checks(self):
         code = (
             "import json\n"
-            "import synodx.runtime as rt\n"
-            "import synodx.checks as checks\n"
+            "import synodx.runtime.execution.runtime as rt\n"
+            "import synodx.interfaces.governance.checks as checks\n"
             "print(json.dumps({'runtime': rt.__file__, 'checks': checks.__file__, "
             "'symbols': all(hasattr(rt, n) for n in "
             "('run_bounded', 'invoke', '_build_env'))}))\n"
@@ -62,9 +60,9 @@ class RuntimeSubpackageImportTests(unittest.TestCase):
         data = json.loads(proc.stdout)
         self.assertTrue(data["symbols"])
         self.assertEqual(Path(data["runtime"]).resolve(),
-                         (ROOT / "synodx" / "runtime.py").resolve())
+                         (ROOT / "synodx" / "runtime" / "execution" / "runtime.py").resolve())
         self.assertEqual(Path(data["checks"]).resolve(),
-                         (ROOT / "synodx" / "checks.py").resolve())
+                         (ROOT / "synodx" / "interfaces" / "governance" / "checks.py").resolve())
 
 
 class LayerSubpackageCatalogTests(unittest.TestCase):
@@ -77,9 +75,9 @@ class LayerSubpackageCatalogTests(unittest.TestCase):
         self.assertEqual(catalog.PHYSICAL_LAYER_PACKAGES,
                          {"runtime": 1, "policy": 2, "storage": 3,
                           "orchestration": 4, "telemetry": 5, "interfaces": 6})
-        self.assertFalse((ROOT / "synodx" / "runtime").exists())
+        self.assertTrue((ROOT / "synodx" / "runtime").is_dir())
         top_level = len(list((ROOT / "synodx").glob("*.py")))
-        self.assertEqual(top_level, 363)
+        self.assertEqual(top_level, 2)
         result = catalog.audit_architecture_catalog_and_imports(ROOT)
         self.assertTrue(result["aligned"], result)
         self.assertEqual(result["unmapped_modules"], [])
@@ -130,12 +128,12 @@ class LayerSubpackageCatalogTests(unittest.TestCase):
 
     def test_upward_layer_import_subpackage_to_higher_flat(self):
         _write_in(self.root, "synodx/policy/a.py",
-                  "import synodx.verification\n")
+                  "import synodx.interfaces.governance.verification\n")
         result = catalog.audit_architecture_catalog_and_imports(self.root)
         self.assertFalse(result["aligned"])
         self.assertIn({
             "importer": "synodx/policy/a.py",
-            "imported": "synodx/verification.py",
+            "imported": "synodx/interfaces/governance/verification.py",
             "code": "upward_layer_import", "importer_rank": 2, "imported_rank": 6,
         }, result["dependency_violations"])
         self.assertIsNone(_find_violation(result, "core_imports_outer_interface"))
@@ -219,13 +217,13 @@ class LayerSubpackageCatalogTests(unittest.TestCase):
                           "synodx/storage/__init__.py"})
 
     def test_core_imports_outer_interface_from_subpackage(self):
-        _write_in(self.root, "synodx/policy/a.py", "import synodx.cli\n")
-        _write_in(self.root, "synodx/interfaces/b.py", "import synodx.cli\n")
+        _write_in(self.root, "synodx/policy/a.py", "import synodx.interfaces.cli.cli\n")
+        _write_in(self.root, "synodx/interfaces/b.py", "import synodx.interfaces.cli.cli\n")
         result = catalog.audit_architecture_catalog_and_imports(self.root)
         self.assertFalse(result["aligned"])
         self.assertIn({
             "importer": "synodx/policy/a.py",
-            "imported": "synodx/cli.py",
+            "imported": "synodx/interfaces/cli/cli.py",
             "code": "core_imports_outer_interface",
         }, result["dependency_violations"])
         self.assertIsNone(_find_violation(

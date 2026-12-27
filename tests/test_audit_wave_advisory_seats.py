@@ -10,19 +10,15 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-import synodx.capability_discovery_allocator as cda
-import synodx.dispatch_audit_wave as daw
-import synodx.dispatch_command as dc
-import synodx.dispatch_governance_gate as gate
-import synodx.dispatch_seats as ds
-import synodx.layered_config_manager as lcm
-from synodx.capability_evidence_ledger import record_evidence
-from synodx.dispatch_executor_profile import compute_executor_fingerprint
-from synodx.user_selection_policy import (
-    evaluate_pool_role_allowed,
-    is_protected_audit_seat,
-    validate_selection_policy,
-)
+import synodx.policy.allocator.capability_discovery_allocator as cda
+import synodx.interfaces.cli.dispatch_audit_wave as daw
+import synodx.interfaces.cli.dispatch_command as dc
+import synodx.interfaces.governance.dispatch_governance_gate as gate
+import synodx.orchestration.dispatch.dispatch_seats as ds
+import synodx.policy.config.layered_config_manager as lcm
+from synodx.runtime.evidence.capability_evidence_ledger import record_evidence
+from synodx.orchestration.dispatch.dispatch_executor_profile import compute_executor_fingerprint
+from synodx.policy.routing.user_selection_policy import evaluate_pool_role_allowed, is_protected_audit_seat, validate_selection_policy
 
 _NOW = 12345
 

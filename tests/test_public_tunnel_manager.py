@@ -1,10 +1,7 @@
 import subprocess
 import unittest
 
-from synodx.public_tunnel_manager import (
-    PublicTunnelError, PublicTunnelManager, TUNNEL_PROVIDERS,
-    detect_tunnel_providers, generate_nginx_reverse_proxy_snippet,
-)
+from synodx.interfaces.remote.public_tunnel_manager import PublicTunnelError, PublicTunnelManager, TUNNEL_PROVIDERS, detect_tunnel_providers, generate_nginx_reverse_proxy_snippet
 
 
 class FakeProcess:

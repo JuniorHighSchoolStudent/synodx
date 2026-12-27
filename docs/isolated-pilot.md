@@ -8,7 +8,7 @@
 
 CodeBuddy对象包含：adapter=`codebuddy`、executable=Node绝对路径、entry=CodeBuddy JS入口绝对路径、executable_sha256、entry_sha256、model、tools、timeout_seconds=600、output_limit_bytes=8388608、max_turns=20。实现模型推荐`deepseek-v4-pro`，两席评审分别`glm-5.3`与`kimi-k3-2`，均独立会话。实现工具列表是Read/Glob/Grep/Write/Edit，评审是Read/Glob/Grep。
 
-原生Kimi对象adapter=`kimi`、model=null，仍固定Node与JS入口及摘要，另含agent_file和agent_file_sha256；只用于本样例监督。agent_file指向本仓[只读模板](../synodx/supervisor-agent.md)或内容相同的副本；程序核对模板及摘要，不能只在profile自报只读却加载另一个工具权限文件。实际模型保持unknown，不能把CodeBuddy Kimi当作原生Kimi。
+原生Kimi对象adapter=`kimi`、model=null，仍固定Node与JS入口及摘要，另含agent_file和agent_file_sha256；只用于本样例监督。agent_file指向本仓[只读模板](../synodx/interfaces/governance/supervisor-agent.md)或内容相同的副本；程序核对模板及摘要，不能只在profile自报只读却加载另一个工具权限文件。实际模型保持unknown，不能把CodeBuddy Kimi当作原生Kimi。
 
 本轮不自动猜安装路径或创建账号，也不提供伪造真实票的fake命令。profile通过参数绑定到只读SQLite配置快照。可执行入口、实现代码或配置变化会阻断原run，不能静默用latest继续。
 

@@ -6,37 +6,19 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx.bootstrap_optimization_engine import ingest_runtime_observations
-from synodx.capability_discovery_allocator import allocate_diverse_topology
-from synodx.capability_evidence_ledger import record_evidence
-from synodx.dispatch_analytics import (
-    load_dispatch_telemetry,
-    record_dispatch_telemetry,
-    resolve_dispatch_telemetry_path,
-    resolve_telemetry_project_id,
-)
-from synodx.dispatch_governance_gate import _receipt_tainted, verify_dispatch_governance
-from synodx.dispatch_roster_audit import audit_preferred_roster_skips
-from synodx.dispatch_seats import select_seats
-from synodx.session_lifecycle_projector import (
-    get_project_session_detail,
-    list_project_sessions,
-)
-from synodx.store_bootstrap_lessons import (
-    list_lessons,
-    read_bootstrap_ledger,
-)
-from synodx.store_project_capability_matrix import mark_project_model_quota
-from synodx.store_session_thread_ledger import (
-    SESSION_LEDGER_SCHEMA,
-    save_session_ledger,
-)
-from synodx.task_complexity_router import (
-    classify_task_complexity,
-    parse_allowed_write_set_paths,
-    resolve_exec_role_plan,
-)
-from synodx.user_selection_policy import validate_selection_policy
+from synodx.telemetry.bootstrap.bootstrap_optimization_engine import ingest_runtime_observations
+from synodx.policy.allocator.capability_discovery_allocator import allocate_diverse_topology
+from synodx.runtime.evidence.capability_evidence_ledger import record_evidence
+from synodx.storage.analytics.dispatch_analytics import load_dispatch_telemetry, record_dispatch_telemetry, resolve_dispatch_telemetry_path, resolve_telemetry_project_id
+from synodx.interfaces.governance.dispatch_governance_gate import _receipt_tainted, verify_dispatch_governance
+from synodx.policy.quorum.dispatch_roster_audit import audit_preferred_roster_skips
+from synodx.orchestration.dispatch.dispatch_seats import select_seats
+from synodx.telemetry.trace.session_lifecycle_projector import get_project_session_detail, list_project_sessions
+from synodx.storage.ledgers.store_bootstrap_lessons import list_lessons, read_bootstrap_ledger
+from synodx.storage.ledgers.store_project_capability_matrix import mark_project_model_quota
+from synodx.storage.ledgers.store_session_thread_ledger import SESSION_LEDGER_SCHEMA, save_session_ledger
+from synodx.policy.routing.task_complexity_router import classify_task_complexity, parse_allowed_write_set_paths, resolve_exec_role_plan
+from synodx.policy.routing.user_selection_policy import validate_selection_policy
 from tests.test_s6_dispatch_gate_and_carry import (
     _baseline,
     _receipt,
@@ -612,11 +594,11 @@ class DispatchRosterAuditAndTaintTests(unittest.TestCase):
                 "pagination": {"next_cursor": None},
             }
             with mock.patch(
-                    "synodx.bootstrap_optimization_engine."
+                    "synodx.telemetry.bootstrap.bootstrap_optimization_engine."
                     "read_dispatch_telemetry_records",
                     return_value={"records": watched + [audit_blocked],
                                   "diagnostics": {}}) as reader, mock.patch(
-                    "synodx.bootstrap_optimization_engine.build_trace_timeline",
+                    "synodx.telemetry.bootstrap.bootstrap_optimization_engine.build_trace_timeline",
                     return_value=timeline) as builder:
                 result = ingest_runtime_observations(root, now_ts=200)
             self.assertEqual(

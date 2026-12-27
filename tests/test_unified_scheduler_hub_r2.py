@@ -11,10 +11,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx.mobile_task_turn_isolation import get_active_isolation
-from synodx.mobile_task_turn_store import (
-    create_task_turn, get_task_turn, resolve_turn_store_dir)
-from synodx.unified_scheduler_hub import UnifiedSchedulerHub
+from synodx.orchestration.mobile.mobile_task_turn_isolation import get_active_isolation
+from synodx.orchestration.mobile.mobile_task_turn_store import create_task_turn, get_task_turn, resolve_turn_store_dir
+from synodx.orchestration.scheduler.unified_scheduler_hub import UnifiedSchedulerHub
 
 
 def _project(base: Path, name: str, *, pools=("pool-a",), readonly=True, mode="active", **overrides) -> dict:

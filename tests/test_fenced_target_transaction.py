@@ -7,9 +7,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import synodx.fenced_workspace_commit as fencing
-from synodx.fenced_workspace_commit import FencedEpochCoordinator
-from synodx.recovery_wal_journal import is_interrupted_tx_overlay
+import synodx.storage.fencing.fenced_workspace_commit as fencing
+from synodx.storage.fencing.fenced_workspace_commit import FencedEpochCoordinator
+from synodx.storage.fencing.recovery_wal_journal import is_interrupted_tx_overlay
 
 
 def _boom(stage, idx=0):
@@ -34,7 +34,7 @@ def _absent_intent(wt, intent_id, journal_seq, rel_path, backup_file):
 
 _KILL_CHILD_CODE = '''
 import os, sys
-import synodx.fenced_workspace_commit as fencing
+import synodx.storage.fencing.fenced_workspace_commit as fencing
 wt_str, jdir_str, stop_stage, stop_idx_str = sys.argv[1:5]
 fencing.reconcile_write_intents(wt_str, jdir_str, committed_epochs_by_claim={},
     _apply_fault_hook=lambda st, ix: os._exit(9) if (st, ix) == (stop_stage, int(stop_idx_str)) else None)

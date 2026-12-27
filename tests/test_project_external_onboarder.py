@@ -9,26 +9,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from synodx.onboarded_project_registry import (
-    list_registered_projects,
-    prune_stale_registered_projects,
-    resolve_registered_project,
-)
-from synodx.owner_intent_gateway import resolve_mobile_sync_dir
-from synodx.project_external_onboarder import (
-    ONBOARDING_RECEIPT_SCHEMA,
-    PROJECT_SNAPSHOT_SCHEMA,
-    ExternalOnboardingError,
-    import_remote_project,
-    inspect_allowed_project,
-    inspect_external_project,
-    onboard_external_project,
-)
-from synodx.project_swimlane_topology import (
-    PROJECT_WORKFLOW_SCHEMA,
-    _explicit as explicit_swimlane_workflow,
-    build_project_swimlane_topology,
-)
+from synodx.orchestration.projects.onboarded_project_registry import list_registered_projects, prune_stale_registered_projects, resolve_registered_project
+from synodx.orchestration.scheduler.owner_intent_gateway import resolve_mobile_sync_dir
+from synodx.orchestration.projects.project_external_onboarder import ONBOARDING_RECEIPT_SCHEMA, PROJECT_SNAPSHOT_SCHEMA, ExternalOnboardingError, import_remote_project, inspect_allowed_project, inspect_external_project, onboard_external_project
+from synodx.orchestration.projects.project_swimlane_topology import PROJECT_WORKFLOW_SCHEMA, _explicit as explicit_swimlane_workflow, build_project_swimlane_topology
 
 def _git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(

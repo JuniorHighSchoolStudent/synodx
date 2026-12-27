@@ -6,12 +6,15 @@ import unittest
 from contextlib import ExitStack
 from unittest.mock import patch
 
-from synodx import review_prepared_cold_resume as cold
-from synodx import review_prepared_recovery as owner
-from synodx import goal_authorization, project_execution, project_execution_read
-from synodx import project_prestart_evidence, resource_policy, runner, work_dispatch
-from synodx.authority_guard import ConfigError
-from synodx.store import canonical_digest
+from synodx.orchestration.pipeline import review_prepared_cold_resume as cold
+from synodx.orchestration.pipeline import review_prepared_recovery as owner
+from synodx.policy.quorum import goal_authorization
+from synodx.orchestration.pipeline import project_execution, project_execution_read
+from synodx.orchestration.pipeline import project_prestart_evidence, runner
+from synodx.telemetry.resources import resource_policy
+from synodx.orchestration.dispatch import work_dispatch
+from synodx.policy.quorum.authority_guard import ConfigError
+from synodx.storage.store.store import canonical_digest
 
 
 class ColdRecoverySingleCallReuseTests(unittest.TestCase):
@@ -136,7 +139,7 @@ class ColdRecoverySingleCallReuseTests(unittest.TestCase):
         binding = resource_policy.controller_binding(
             owner.PreparedReviewContinuationHandler._prepare_children)
         self.assertTrue(binding['path'].replace('\\', '/').endswith(
-            'synodx/review_prepared_recovery.py'))
+            'synodx/orchestration/pipeline/review_prepared_recovery.py'))
 
 
 if __name__ == '__main__':

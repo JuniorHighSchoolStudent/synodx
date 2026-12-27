@@ -9,11 +9,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx.capability_evidence_ledger import record_evidence
-from synodx.dashboard_preview_candidates import _pool_cap, build_preview_candidates
-from synodx.dashboard_snapshot_service import preview_dashboard_config
-from synodx.dispatch_seats import select_seats
-from synodx.user_selection_policy import validate_selection_policy
+from synodx.runtime.evidence.capability_evidence_ledger import record_evidence
+from synodx.interfaces.dashboard.dashboard_preview_candidates import _pool_cap, build_preview_candidates
+from synodx.interfaces.dashboard.dashboard_snapshot_service import preview_dashboard_config
+from synodx.orchestration.dispatch.dispatch_seats import select_seats
+from synodx.policy.routing.user_selection_policy import validate_selection_policy
 
 _PY = sys.executable
 _AUDIT_EVID = 'verified_readonly_invocation'
@@ -99,7 +99,7 @@ class DispatchPreferenceAlignmentTests(unittest.TestCase):
             exec_roles=(), audit_roles=audit_roles, now_ts=1000, quota_evidence=quota)
 
     def test_isolated_test_home_restores_environment(self):
-        from synodx.verification import _isolated_test_home
+        from synodx.interfaces.governance.verification import _isolated_test_home
         os.environ['HOME'] = 'original-home'
         os.environ['USERPROFILE'] = 'original-profile'
         os.environ.pop('SYNODX_REGISTRY_PATH', None)
@@ -115,7 +115,7 @@ class DispatchPreferenceAlignmentTests(unittest.TestCase):
         self.assertNotIn('SYNODX_REGISTRY_PATH', os.environ)
 
     def test_isolated_test_home_forwards_and_restores_archify_renderer(self):
-        from synodx.verification import _isolated_test_home
+        from synodx.interfaces.governance.verification import _isolated_test_home
         fake_real_home = Path(self._tmp.name) / 'real-home'
         renderer = (fake_real_home / '.agents' / 'skills' / 'archify'
                     / 'renderers' / 'workflow' / 'render-workflow.mjs')

@@ -8,9 +8,9 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from synodx import dispatch_command as dc
-from synodx import dispatch_governance_gate as dgg
-from synodx import dispatch_wave as dw
+from synodx.interfaces.cli import dispatch_command as dc
+from synodx.interfaces.governance import dispatch_governance_gate as dgg
+from synodx.interfaces.cli import dispatch_wave as dw
 
 
 class StructuredWritesetNormalizationTests(unittest.TestCase):
@@ -64,7 +64,7 @@ class TrellisAndPackagedRunTests(unittest.TestCase):
                 encoding="utf-8",
             )
             args = SimpleNamespace(trellis_task="t1", wp_id="WP-1")
-            with mock.patch("synodx.trellis_dispatch_context.resolve_trellis_plugin_state", return_value="enabled"):
+            with mock.patch("synodx.telemetry.bootstrap.trellis_dispatch_context.resolve_trellis_plugin_state", return_value="enabled"):
                 with self.assertRaises(dc.DispatchProfileError) as ctx:
                     dc._precheck_trellis_manifest_write_set(root, args)
             self.assertEqual(ctx.exception.code, "declared_write_set_empty")
@@ -149,7 +149,7 @@ class WaveStructuredWritesetTests(unittest.TestCase):
             tdir.mkdir(parents=True)
             (tdir / "implement.jsonl").write_text("{bad json\n", encoding="utf-8")
             args = SimpleNamespace(write_set=None, trellis_task="t1", wp_id="WP-1")
-            with mock.patch("synodx.trellis_dispatch_context.resolve_trellis_plugin_state", return_value="enabled"):
+            with mock.patch("synodx.telemetry.bootstrap.trellis_dispatch_context.resolve_trellis_plugin_state", return_value="enabled"):
                 with self.assertRaises(dc.DispatchProfileError) as ctx:
                     dw._resolve_wave_stage_write_set(
                         "s1", {"write_set": ["a.py"]}, args, root, "## Exclusive Write Set\n- `a.py`\n", dc
@@ -220,7 +220,7 @@ class GovernanceGateStructuredWritesetTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             args_trav = SimpleNamespace(trellis_task="../../outside", wp_id="WP-1")
-            with mock.patch("synodx.trellis_dispatch_context.resolve_trellis_plugin_state", return_value="enabled"):
+            with mock.patch("synodx.telemetry.bootstrap.trellis_dispatch_context.resolve_trellis_plugin_state", return_value="enabled"):
                 with self.assertRaises(dc.DispatchProfileError) as ctx:
                     dc._precheck_trellis_manifest_write_set(root, args_trav)
                 self.assertEqual(str(ctx.exception), "invalid_trellis_task_id")
@@ -248,7 +248,7 @@ class GovernanceGateStructuredWritesetTests(unittest.TestCase):
                 evidence_ttl_seconds=None, exec_roles=None, complexity="auto", auto_escalate=None,
                 now_ts=None, author_family=[],
             )
-            with mock.patch("synodx.trellis_dispatch_context.resolve_trellis_plugin_state", return_value="enabled"):
+            with mock.patch("synodx.telemetry.bootstrap.trellis_dispatch_context.resolve_trellis_plugin_state", return_value="enabled"):
                 with self.assertRaises(dc.DispatchProfileError) as ctx:
                     dc._dispatch(args)
             self.assertEqual(str(ctx.exception), "write_set_metadata_conflict")
@@ -289,7 +289,7 @@ class GovernanceGateStructuredWritesetTests(unittest.TestCase):
             proxy_task = root / "proxy_task.md"
             proxy_task.write_text("# Proxy task without markdown write set\n", encoding="utf-8")
             v3 = []
-            with mock.patch("synodx.dispatch_governance_gate._prompt_digest_ok", return_value=True):
+            with mock.patch("synodx.interfaces.governance.dispatch_governance_gate._prompt_digest_ok", return_value=True):
                 ok3 = dgg._check_task_scope(
                     {"commit": "c3", "files": [{"path": "src/a.py"}]},
                     {"prompt": {"task_file": "proxy_task.md"}},
@@ -312,7 +312,7 @@ class GovernanceGateStructuredWritesetTests(unittest.TestCase):
 
     def test_no_mock_real_config_trellis_precheck_and_dispatch(self) -> None:
         from types import SimpleNamespace
-        from synodx import cli, dispatch_command as dc
+        from synodx.interfaces.cli import cli, dispatch_command as dc
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -369,7 +369,7 @@ class GovernanceGateStructuredWritesetTests(unittest.TestCase):
 
     def test_gate_empty_allowed_paths_and_proxy_inheritance_conflict(self) -> None:
         from unittest import mock
-        from synodx import dispatch_governance_gate as dgg
+        from synodx.interfaces.governance import dispatch_governance_gate as dgg
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -389,7 +389,7 @@ class GovernanceGateStructuredWritesetTests(unittest.TestCase):
 
             # (f) Legacy proxy receipt inheriting author's ["a.py", "b.py"] with allowed_paths=["a.py"]
             v_f: list[dict] = []
-            with mock.patch("synodx.dispatch_governance_gate._prompt_digest_ok", return_value=True):
+            with mock.patch("synodx.interfaces.governance.dispatch_governance_gate._prompt_digest_ok", return_value=True):
                 ok_f = dgg._check_task_scope(
                     {"commit": "cf", "allowed_paths": ["a.py"], "files": [{"path": "a.py"}]},
                     {"prompt": {"task_file": "task.md"}},

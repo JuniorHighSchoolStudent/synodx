@@ -13,16 +13,14 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx.mobile_task_bridge import MobileTaskBridge
-from synodx.mobile_task_executor import load_turn_executors, run_declarative_executor
-from synodx.mobile_task_executor_render import canonical_prompt_sha256
-from synodx.mobile_task_turn_approval import build_approval_binding, transition_approval_turn
-from synodx.mobile_task_turn_isolation import get_active_isolation
-from synodx.mobile_task_turn_store import (
-    create_task_turn, get_task_turn, resolve_turn_store_dir, update_task_turn)
-from synodx.scheduler_executor_inspector import (
-    inspect_project_executors, redact_scheduler_routing_for_viewer)
-from synodx.unified_scheduler_hub import HubBridgeProxy, UnifiedSchedulerHub
+from synodx.orchestration.mobile.mobile_task_bridge import MobileTaskBridge
+from synodx.orchestration.mobile.mobile_task_executor import load_turn_executors, run_declarative_executor
+from synodx.orchestration.mobile.mobile_task_executor_render import canonical_prompt_sha256
+from synodx.orchestration.mobile.mobile_task_turn_approval import build_approval_binding, transition_approval_turn
+from synodx.orchestration.mobile.mobile_task_turn_isolation import get_active_isolation
+from synodx.orchestration.mobile.mobile_task_turn_store import create_task_turn, get_task_turn, resolve_turn_store_dir, update_task_turn
+from synodx.telemetry.watchdog.scheduler_executor_inspector import inspect_project_executors, redact_scheduler_routing_for_viewer
+from synodx.orchestration.scheduler.unified_scheduler_hub import HubBridgeProxy, UnifiedSchedulerHub
 from tests.test_unified_scheduler_hub_r3 import _outcome
 
 def _project(base: Path, name: str, *, pools=("pool-a",), readonly=True, mode="active", **overrides) -> dict:
@@ -206,8 +204,8 @@ class UnifiedSchedulerHubTests(unittest.TestCase):
         self.assertEqual((get_task_turn(oroot, turn["turn_id"])["status"], proxy.status()["project_count"]),
                          ("cancelled", 1))
     def test_executor_and_approval_imports_are_bidirectional(self):
-        executor = importlib.import_module("synodx.mobile_task_executor")
-        approval = importlib.import_module("synodx.mobile_task_turn_approval")
+        executor = importlib.import_module("synodx.orchestration.mobile.mobile_task_executor")
+        approval = importlib.import_module("synodx.orchestration.mobile.mobile_task_turn_approval")
         self.assertNotIn("run_declarative_executor", vars(approval))
         self.assertNotIn("verify_launch_binding", vars(executor))
     def test_prompt_file_stdin_and_argv_keep_frozen_bytes(self):
@@ -234,7 +232,7 @@ class UnifiedSchedulerHubTests(unittest.TestCase):
                 read_turn=lambda tid, strict_corrupt=False: get_task_turn(
                     root, tid, strict_corrupt=strict_corrupt),
                 update_turn=lambda tid, patch: update_task_turn(root, tid, patch))
-            drift = mock.patch("synodx.mobile_task_turn_approval.build_turn_prompt",
+            drift = mock.patch("synodx.orchestration.mobile.mobile_task_turn_approval.build_turn_prompt",
                                return_value="mutated workspace")
             with (drift if name == "approval" else contextlib.nullcontext()):
                 hub.tick_once()

@@ -8,12 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from synodx.dashboard_archify_bridge import (
-    ARCHIFY_WORKFLOW_SCHEMA_VERSION,
-    build_archify_workflow_spec,
-    discover_archify_renderer,
-    render_archify_workflow_html,
-)
+from synodx.interfaces.dashboard.dashboard_archify_bridge import ARCHIFY_WORKFLOW_SCHEMA_VERSION, build_archify_workflow_spec, discover_archify_renderer, render_archify_workflow_html
 
 _FAKE_RENDERER = (
     "import pathlib, sys\n"
@@ -180,13 +175,8 @@ class DashboardArchifyBridgeTest(unittest.TestCase):
         self.assertNotIn('data-motion="still"', live_html)
         self.assertNotIn("data-coop-idle-motion", live_html)
 
-    def test_dashboard_svg_client_layout_and_idle_edge_flow_contract(self) -> None:
-        from synodx.dashboard_snapshot_service import build_dashboard_snapshot
-        from synodx.dashboard_swimlane_client import get_dashboard_client_js
-        script = get_dashboard_client_js()
-        for marker in ("gutter = 148", "colW = 272", "w: 182", "ready · idle", "graph.activeTasks > 0"):
-            self.assertIn(marker, script)
-        self.assertNotIn("gutter = 300", script)
+    def test_dashboard_archify_workflow_idle_motion_contract(self) -> None:
+        from synodx.interfaces.dashboard.dashboard_snapshot_service import build_dashboard_snapshot
         if discover_archify_renderer() is None or not shutil.which("node"):
             return
         snap = build_dashboard_snapshot(Path(__file__).resolve().parent.parent)

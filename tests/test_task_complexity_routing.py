@@ -2,17 +2,7 @@
 
 import unittest
 
-from synodx.task_complexity_router import (
-    COMPLEXITY_LEVELS,
-    COMPLEXITY_TO_ROLE,
-    ESCALATION_CHAINS,
-    ComplexityRoutingError,
-    classify_task_complexity,
-    next_escalation_role,
-    parse_allowed_write_set_paths,
-    parse_declared_complexity,
-    resolve_exec_role_plan,
-)
+from synodx.policy.routing.task_complexity_router import COMPLEXITY_LEVELS, COMPLEXITY_TO_ROLE, ESCALATION_CHAINS, ComplexityRoutingError, classify_task_complexity, next_escalation_role, parse_allowed_write_set_paths, parse_declared_complexity, resolve_exec_role_plan
 
 
 def _write_set_prompt(count):

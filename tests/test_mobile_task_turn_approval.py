@@ -9,13 +9,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx import mobile_task_executor_render as render
-from synodx import mobile_task_turn_approval as ap
-from synodx.mobile_task_turn_store import (
-    cancel_task_turn, create_task_turn, get_task_turn, iter_active_turns, list_task_turns,
-    resolve_turn_store_dir, turn_dir_lock, update_task_turn,
-)
-from synodx.store_locked_json import dir_lock
+from synodx.orchestration.mobile import mobile_task_executor_render as render
+from synodx.orchestration.mobile import mobile_task_turn_approval as ap
+from synodx.orchestration.mobile.mobile_task_turn_store import cancel_task_turn, create_task_turn, get_task_turn, iter_active_turns, list_task_turns, resolve_turn_store_dir, turn_dir_lock, update_task_turn
+from synodx.storage.ledgers.store_locked_json import dir_lock
 
 _IMMUTABLE = ("revision", "idempotency_key", "request_payload_digest", "created_actor_id",
               "approval_required", "project_id", "session_id", "approved_pool", "approved_model",
@@ -221,10 +218,10 @@ class ApprovalStateMachineTests(ApprovalCase):
 
 class LayeringTests(unittest.TestCase):
     def test_import_orders_and_shared_lock_identity(self):
-        pairs = (("synodx.mobile_task_turn_store", "synodx.mobile_task_turn_approval"),
-                 ("synodx.mobile_task_turn_approval", "synodx.mobile_task_turn_store"),
-                 ("synodx.mobile_task_turn_isolation", "synodx.mobile_task_turn_store"),
-                 ("synodx.mobile_task_turn_store", "synodx.mobile_task_turn_isolation"))
+        pairs = (("synodx.orchestration.mobile.mobile_task_turn_store", "synodx.orchestration.mobile.mobile_task_turn_approval"),
+                 ("synodx.orchestration.mobile.mobile_task_turn_approval", "synodx.orchestration.mobile.mobile_task_turn_store"),
+                 ("synodx.orchestration.mobile.mobile_task_turn_isolation", "synodx.orchestration.mobile.mobile_task_turn_store"),
+                 ("synodx.orchestration.mobile.mobile_task_turn_store", "synodx.orchestration.mobile.mobile_task_turn_isolation"))
         for first, second in pairs:
             done = subprocess.run([sys.executable, "-B", "-c", f"import {first}; import {second}"],
                                   capture_output=True, text=True, encoding="utf-8")

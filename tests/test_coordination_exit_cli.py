@@ -11,13 +11,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx import (
-    coordination_exit_orchestrator as exit_orch,
-    request_archive_compressor as compressor,
-    store_locked_json,
-    store_plan_cross_review as cross_review,
-)
-from synodx.telemetry import coordination_exit_runner as runner
+from synodx.telemetry.gc import coordination_exit_orchestrator as exit_orch, request_archive_compressor as compressor
+from synodx.storage.ledgers import store_locked_json, store_plan_cross_review as cross_review
+from synodx.telemetry.gc import coordination_exit_runner as runner
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 

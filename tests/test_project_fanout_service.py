@@ -10,25 +10,13 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx import fanout_confirmation_store, mobile_task_turn_store
-from synodx.fanout_confirmation_store import (
-    cancel_staged_fanout,
-    confirm_and_submit_fanout,
-    stage_fanout_proposal,
-)
-from synodx.project_fanout_coordinator import (
-    FanoutCoordinatorError,
-    build_fanout_proposal,
-)
-from synodx.project_fanout_service import (
-    FANOUT_LEDGER_SCHEMA,
-    FanoutLedgerCorruptError,
-    FanoutLedgerLockError,
-    query_project_inbox,
-    submit_fanout_to_scheduler_queue,
-)
+from synodx.orchestration.scheduler import fanout_confirmation_store
+from synodx.orchestration.mobile import mobile_task_turn_store
+from synodx.orchestration.scheduler.fanout_confirmation_store import cancel_staged_fanout, confirm_and_submit_fanout, stage_fanout_proposal
+from synodx.orchestration.scheduler.project_fanout_coordinator import FanoutCoordinatorError, build_fanout_proposal
+from synodx.orchestration.scheduler.project_fanout_service import FANOUT_LEDGER_SCHEMA, FanoutLedgerCorruptError, FanoutLedgerLockError, query_project_inbox, submit_fanout_to_scheduler_queue
 
-from synodx.project_needs_me_inbox import INBOX_SCHEMA
+from synodx.orchestration.projects.project_needs_me_inbox import INBOX_SCHEMA
 
 
 def _role(**overrides: object) -> dict:
@@ -258,7 +246,7 @@ class QueryFanoutResultTests(FanoutServiceCase):
         super().setUp()
         self.ledger_dir = self.base / "state"
         self.digest = ""
-        from synodx.fanout_confirmation_store import query_fanout_result
+        from synodx.orchestration.scheduler.fanout_confirmation_store import query_fanout_result
         self._query_fn = query_fanout_result
 
     def _live(self, _root: Path) -> str:

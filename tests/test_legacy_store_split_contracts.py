@@ -4,30 +4,30 @@ import unittest
 from unittest import mock
 
 MODULES = (
-    'synodx.store_opinion', 'synodx.store_probe',
-    'synodx.store_terminal', 'synodx.store_documents',
-    'synodx.store_lifecycle',
+    'synodx.storage.store.store_opinion', 'synodx.storage.store.store_probe',
+    'synodx.storage.store.store_terminal', 'synodx.storage.store.store_documents',
+    'synodx.storage.store.store_lifecycle',
 )
 SPLIT_MODULES = (
-    'synodx.store_opinion_v2', 'synodx.store_probe_validation',
-    'synodx.store_terminal_v2',
+    'synodx.storage.store.store_opinion_v2', 'synodx.storage.store.store_probe_validation',
+    'synodx.storage.store.store_terminal_v2',
 )
 EXPORTS = {
-    'synodx.store_opinion': (
+    'synodx.storage.store.store_opinion': (
         'REQUEST_SCHEMA', 'REQUEST_SCHEMA_V2', '_fields',
         'bind_opinion_from_stored_terminal', 'mutate_managed_transaction'),
-    'synodx.store_probe': (
+    'synodx.storage.store.store_probe': (
         '_load_carriers', '_validate_probe_request', 'read_capability_evidence'),
-    'synodx.store_terminal': (
+    'synodx.storage.store.store_terminal': (
         'COLLECTION', 'REQUEST_SCHEMA_V2', '_v2_launch',
         'append_typed_terminal_transaction'),
 }
 PATCH_TARGETS = {
-    'synodx.store_opinion': (
+    'synodx.storage.store.store_opinion': (
         '_bind_inputs', '_bind_seat', '_policy_v2',
         'mutate_managed_transaction'),
-    'synodx.store_probe': ('_load_carriers',),
-    'synodx.store_terminal': ('_prepare_v2', '_v2_launch'),
+    'synodx.storage.store.store_probe': ('_load_carriers',),
+    'synodx.storage.store.store_terminal': ('_prepare_v2', '_v2_launch'),
 }
 
 
@@ -62,18 +62,18 @@ class SplitImportTests(unittest.TestCase):
                         self.assertIs(getattr(module, target), patched)
 
     def test_helpers_stay_bound(self):
-        opinion = _module('synodx.store_opinion')
+        opinion = _module('synodx.storage.store.store_opinion')
         self.assertTrue(callable(opinion._fields))
         self.assertTrue(callable(opinion._policy_v2))
-        probe = _module('synodx.store_probe')
+        probe = _module('synodx.storage.store.store_probe')
         self.assertTrue(callable(probe._load_carriers))
-        terminal = _module('synodx.store_terminal')
+        terminal = _module('synodx.storage.store.store_terminal')
         self.assertTrue(callable(terminal._v2_launch))
 
 
 class DynamicDispatchTests(unittest.TestCase):
     def test_opinion_bind_uses_patched_inputs(self):
-        module = _module('synodx.store_opinion')
+        module = _module('synodx.storage.store.store_opinion')
         with mock.patch.object(module, '_bind_inputs',
                                return_value=(None, 'blocked')):
             result = module.bind_opinion_from_stored_terminal(
@@ -83,7 +83,7 @@ class DynamicDispatchTests(unittest.TestCase):
         self.assertEqual(result['decision'], 'rejected')
 
     def test_opinion_bind_uses_patched_seat(self):
-        module = _module('synodx.store_opinion')
+        module = _module('synodx.storage.store.store_opinion')
         inputs = {'seal': {}, 'document': {}, 'parsed': {}}
         with mock.patch.object(module, '_bind_inputs',
                                return_value=(inputs, None)):
@@ -95,7 +95,7 @@ class DynamicDispatchTests(unittest.TestCase):
         self.assertEqual(result['code'], 'seat_blocked')
 
     def test_terminal_append_uses_patched_prepare(self):
-        module = _module('synodx.store_terminal')
+        module = _module('synodx.storage.store.store_terminal')
         with mock.patch.object(module, '_prepare',
                                return_value=(None, 'blocked')):
             result = module.append_typed_terminal_transaction(
@@ -104,7 +104,7 @@ class DynamicDispatchTests(unittest.TestCase):
         self.assertEqual(result['code'], 'blocked')
 
     def test_probe_read_uses_patched_loader(self):
-        module = _module('synodx.store_probe')
+        module = _module('synodx.storage.store.store_probe')
         with mock.patch.object(module, '_load_carriers',
                                return_value=([{'row': 1}], [])):
             rows = module.read_capability_evidence({'data': {}})

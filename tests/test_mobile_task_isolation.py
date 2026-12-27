@@ -8,12 +8,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx import mobile_task_turn_isolation as iso
-from synodx.mobile_task_turn_store import (
-    TaskTurnError, create_task_turn, iter_active_turns, list_task_turns,
-    recover_interrupted_turns, resolve_turn_store_dir, update_task_turn,
-)
-from synodx.unified_scheduler_hub import UnifiedSchedulerHub
+from synodx.orchestration.mobile import mobile_task_turn_isolation as iso
+from synodx.orchestration.mobile.mobile_task_turn_store import TaskTurnError, create_task_turn, iter_active_turns, list_task_turns, recover_interrupted_turns, resolve_turn_store_dir, update_task_turn
+from synodx.orchestration.scheduler.unified_scheduler_hub import UnifiedSchedulerHub
 
 
 def _record(turns: Path, **extra) -> dict:

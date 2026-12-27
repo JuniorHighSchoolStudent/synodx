@@ -6,10 +6,10 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from synodx import dashboard_control_center_routes as routes
-from synodx import dashboard_fanout_intent_routes as fanout_routes
-from synodx import dashboard_snapshot_service as snapshot_service
-from synodx.paths import resolve_project_runtime_dir
+from synodx.interfaces.dashboard import dashboard_control_center_routes as routes
+from synodx.interfaces.dashboard import dashboard_fanout_intent_routes as fanout_routes
+from synodx.interfaces.dashboard import dashboard_snapshot_service as snapshot_service
+from synodx.runtime.paths import resolve_project_runtime_dir
 
 
 class Handler:
@@ -504,7 +504,7 @@ class AnalyticsRoutePhase2Tests(unittest.TestCase):
         self.assertNotIn('slice-mapped', json.dumps(payload))
 
     def test_slice_filter_single_read_atomic_under_concurrent_append(self):
-        from synodx import dispatch_analytics
+        from synodx.storage.analytics import dispatch_analytics
 
         self.slice_map = {
             'd-atom-1': 'slice-atom',
@@ -658,7 +658,7 @@ class AnalyticsRoutePhase2Tests(unittest.TestCase):
                 self.assertEqual(summary[k], v, (label, k))
 
     def test_concurrent_append_atomic_cost_report_and_analytics_owner_and_viewer(self):
-        from synodx import dispatch_analytics
+        from synodx.storage.analytics import dispatch_analytics
 
         self.slice_map = {'d-c1': 'slice-conc', 'd-c2': 'slice-conc'}
         rec_known = self._record('d-c1', cost_usd=1.0, input_tokens=100, output_tokens=50)
@@ -699,7 +699,7 @@ class AnalyticsRoutePhase2Tests(unittest.TestCase):
                     self.assertEqual(tok['token_coverage_bucket'], 'full', endpoint)
 
     def test_three_branch_viewer_report_compatibility(self):
-        from synodx.cost_quota_policy import CostQuotaPolicyError
+        from synodx.policy.routing.cost_quota_policy import CostQuotaPolicyError
 
         non_empty_obs = {
             'cost_summary': {'known_count': 5, 'total_count': 10, 'cost_coverage_ratio': 0.5},
@@ -768,7 +768,7 @@ class AnalyticsRoutePhase2Tests(unittest.TestCase):
 
     def test_five_endpoints_and_sse_viewer_zero_leak_with_local_catalog(self):
         import threading
-        from synodx.dashboard_server import make_dashboard_server
+        from synodx.interfaces.dashboard.dashboard_server import make_dashboard_server
 
         g_cfg = self.root / 'g.json'
         p_cfg = self.root / 'p.json'

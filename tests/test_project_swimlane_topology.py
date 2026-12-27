@@ -7,12 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from synodx.project_swimlane_topology import (
-    PROJECT_SWIMLANE_TOPOLOGY_SCHEMA,
-    ProjectSwimlaneError,
-    build_project_swimlane_topology,
-    validate_swimlane_declarations,
-)
+from synodx.orchestration.projects.project_swimlane_topology import PROJECT_SWIMLANE_TOPOLOGY_SCHEMA, ProjectSwimlaneError, build_project_swimlane_topology, validate_swimlane_declarations
 
 
 def _business_lanes() -> list[dict]:

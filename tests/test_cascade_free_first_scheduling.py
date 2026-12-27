@@ -16,48 +16,18 @@ import types
 import unittest
 from unittest import mock
 
-from synodx import dispatch_command, dispatch_seats, dispatch_wave
-from synodx.business_dag_orchestrator import (
-    BusinessDagOrchestrator,
-    OrchestrationError,
-    TRAIT_TO_MIN_RANK,
-)
-from synodx.capability_discovery_allocator import (
-    AllocationHoldError,
-    allocate_diverse_topology,
-    allocate_package_topology,
-)
-from synodx.capability_evidence_ledger import record_evidence
-from synodx.dispatch_analytics import (
-    load_dispatch_telemetry,
-    record_dispatch_telemetry,
-    resolve_telemetry_project_id,
-)
-from synodx.dispatch_roster_audit import audit_preferred_roster_skips
-from synodx.dispatch_seats import (
-    _extract_fingerprint_str,
-    encode_model_key,
-    select_seats,
-)
-from synodx.layered_config_manager import (
-    LayeredConfigError,
-    apply_config_patch,
-    load_effective_config,
-)
-from synodx.mobile_task_executor_process import register_attempt_launch
-from synodx.store_project_capability_matrix import (
-    load_project_active_cooldowns,
-)
-from synodx.user_selection_policy import (
-    DEFAULT_TRAIT_MIN_EXEC_RANKS,
-    HARD_FLOOR_TRAITS,
-    SelectionPolicyError,
-    apply_user_selection_policy,
-    default_cascade_routing_policy,
-    evaluate_free_trial_circuit,
-    normalize_cascade_routing_policy,
-    resolve_cascade_floor_plan,
-)
+from synodx.interfaces.cli import dispatch_command, dispatch_wave
+from synodx.orchestration.dispatch import dispatch_seats
+from synodx.orchestration.dispatch.business_dag_orchestrator import BusinessDagOrchestrator, OrchestrationError, TRAIT_TO_MIN_RANK
+from synodx.policy.allocator.capability_discovery_allocator import AllocationHoldError, allocate_diverse_topology, allocate_package_topology
+from synodx.runtime.evidence.capability_evidence_ledger import record_evidence
+from synodx.storage.analytics.dispatch_analytics import load_dispatch_telemetry, record_dispatch_telemetry, resolve_telemetry_project_id
+from synodx.policy.quorum.dispatch_roster_audit import audit_preferred_roster_skips
+from synodx.orchestration.dispatch.dispatch_seats import _extract_fingerprint_str, encode_model_key, select_seats
+from synodx.policy.config.layered_config_manager import LayeredConfigError, apply_config_patch, load_effective_config
+from synodx.telemetry.watchdog.mobile_task_executor_process import register_attempt_launch
+from synodx.storage.ledgers.store_project_capability_matrix import load_project_active_cooldowns
+from synodx.policy.routing.user_selection_policy import DEFAULT_TRAIT_MIN_EXEC_RANKS, HARD_FLOOR_TRAITS, SelectionPolicyError, apply_user_selection_policy, default_cascade_routing_policy, evaluate_free_trial_circuit, normalize_cascade_routing_policy, resolve_cascade_floor_plan
 from tests.test_business_dag_and_parallel_claims import (
     _StubPoolTracker,
     _candidates as _dag_candidates,
@@ -740,7 +710,7 @@ class WritesetPollutionAndHandoffTests(unittest.TestCase):
             ign_dir.mkdir(parents=True, exist_ok=True)
             for idx in range(5):
                 (ign_dir / f'f{idx}.log').write_text(f'v1-{idx}\n', encoding='utf-8')
-            with mock.patch('synodx.dispatch_executor_profile._IGNORED_SNAPSHOT_CAP', 3):
+            with mock.patch('synodx.orchestration.dispatch.dispatch_executor_profile._IGNORED_SNAPSHOT_CAP', 3):
                 base_ov = dispatch_command._capture_escalation_workspace_state(ov_repo)
                 self.assertTrue(base_ov['ok'])
                 self.assertTrue(base_ov['has_ignored_overflow'])
@@ -1171,14 +1141,14 @@ class TestR1AuditRegressions(unittest.TestCase):
         proc.pid = 42424
         proc.poll.return_value = 0
         proc.wait.return_value = 0
-        with mock.patch('synodx.dispatch_command.os.name', 'nt'):
-            with mock.patch('synodx.dispatch_command.subprocess.run',
+        with mock.patch('synodx.interfaces.cli.dispatch_command.os.name', 'nt'):
+            with mock.patch('synodx.interfaces.cli.dispatch_command.subprocess.run',
                             return_value=subprocess.CompletedProcess(['taskkill'], 1)):
                 self.assertFalse(dispatch_command._stop_verify_process_tree(proc))
-            with mock.patch('synodx.dispatch_command.subprocess.run',
+            with mock.patch('synodx.interfaces.cli.dispatch_command.subprocess.run',
                             side_effect=OSError('access denied')):
                 self.assertFalse(dispatch_command._stop_verify_process_tree(proc))
-            with mock.patch('synodx.dispatch_command.subprocess.run',
+            with mock.patch('synodx.interfaces.cli.dispatch_command.subprocess.run',
                             return_value=subprocess.CompletedProcess(['taskkill'], 0)):
                 self.assertTrue(dispatch_command._stop_verify_process_tree(proc))
 
@@ -1188,8 +1158,8 @@ class TestR1AuditRegressions(unittest.TestCase):
             subprocess.TimeoutExpired('echo hi', 1),
             subprocess.TimeoutExpired('echo hi', 5),
         ]
-        with mock.patch('synodx.dispatch_command.subprocess.Popen', return_value=fake_proc):
-            with mock.patch('synodx.dispatch_command._stop_verify_process_tree',
+        with mock.patch('synodx.interfaces.cli.dispatch_command.subprocess.Popen', return_value=fake_proc):
+            with mock.patch('synodx.interfaces.cli.dispatch_command._stop_verify_process_tree',
                             return_value=True):
                 rc, _st, _en, _out, timed_out, stop_proven = (
                     dispatch_command._run_explicit_verify('echo hi', Path('.'))
@@ -1224,7 +1194,7 @@ class TestR1AuditRegressions(unittest.TestCase):
                     return fake_proc
                 return real_popen(*a, **kw)
 
-            with mock.patch('synodx.dispatch_command.subprocess.Popen',
+            with mock.patch('synodx.interfaces.cli.dispatch_command.subprocess.Popen',
                             side_effect=_selective_popen):
                 with mock.patch.object(dispatch_command, '_stop_verify_process_tree',
                                        return_value=False):
@@ -1375,7 +1345,7 @@ class TestR1AuditRegressions(unittest.TestCase):
             tok_clm = dispatch_wave._ACTIVE_CLAIM_CTX.set((orch, 'WP-DOM', claim))
             try:
                 with mock.patch(
-                    'synodx.plan_cross_review_engine.check_plan_approval_gate',
+                    'synodx.orchestration.plan_review.plan_cross_review_engine.check_plan_approval_gate',
                     return_value={'ok': True},
                 ):
                     e3_prof = encode_model_key('pool-e3', 'model-e3')
@@ -1730,7 +1700,7 @@ class BytecodeEscalationWritesetAndVerifyEnvTests(unittest.TestCase):
                 _git(repo, 'add', '.gitignore')
                 _git(repo, 'commit', '-m', 'ignore')
             cap = (mock.patch(
-                'synodx.dispatch_executor_profile._IGNORED_SNAPSHOT_CAP', 3)
+                'synodx.orchestration.dispatch.dispatch_executor_profile._IGNORED_SNAPSHOT_CAP', 3)
                 if overflow else contextlib.nullcontext())
             with cap:
                 base = dispatch_command._capture_escalation_workspace_state(repo)

@@ -9,8 +9,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from synodx.cli_commands import execute_product_subcommand, register_product_subcommands
-from synodx.dispatch_quorum import resolve_audit_seats
+from synodx.interfaces.cli.cli_commands import execute_product_subcommand, register_product_subcommands
+from synodx.policy.quorum.dispatch_quorum import resolve_audit_seats
 
 
 def _view(effective, provenance=None, global_sha='g' * 64, project_sha='p' * 64):

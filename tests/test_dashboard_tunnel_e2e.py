@@ -11,10 +11,8 @@ from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlsplit
 from urllib.request import Request, urlopen
 
-from synodx.dashboard_mobile_pwa import render_mobile_sync_pane_html
-from synodx.dashboard_server import make_dashboard_server
-from synodx.dashboard_ui_assets import render_dashboard_html
-from synodx.device_pairing_policy import default_device_ledger_path
+from synodx.interfaces.dashboard.dashboard_server import make_dashboard_server
+from synodx.policy.lifecycle.device_pairing_policy import default_device_ledger_path
 
 _ENV = ('SYNODX_NO_BROWSER', 'SYNODX_WATCHDOG_TELEMETRY_PATH', 'SYNODX_DASHBOARD_SERVICE_PATH')
 _TUNNEL_IDS = (
@@ -231,22 +229,6 @@ class DashboardTunnelE2ETests(unittest.TestCase):
         result = subprocess.run([node, '--check', str(path)], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
 
-    def test_subpath_shim_and_tunnel_controls(self):
-        html = render_dashboard_html(self.token, 'sample-repo')
-        pane = render_mobile_sync_pane_html()
-        box = pane[pane.index('id="mobile-pairing-box"'):pane.index('id="mobile-stage-list"')]
-        for marker in _TUNNEL_IDS:
-            self.assertIn('id="%s"' % marker, box)
-        for bit in ('免 Tailscale 外网一键直连 (HTTPS)', 'id="btn-tunnel-start" class="btn-primary"', '一键打通外网并生成二维码', '断开隧道', '172.17.0.1 Docker 网桥', '127.0.0.1 宿主机直装 Nginx', 'id="tunnel-docker-nginx" type="checkbox" checked'):
-            self.assertIn(bit, box)
-        self.assertNotIn('0.0.0.0', box); self.assertIn(pane, html)
-        script = html.split('<script>', 1)[1].split('</script>', 1)[0]
-        for marker in _SHIM_MARKERS:
-            self.assertIn(marker, script)
-        self.assertIn('/api/v1/tunnel/start', script); self.assertIn('/api/v1/tunnel/prefs', script)
-        fetched = self._call('/legacy')[1]; page = html + fetched
-        self.assertIn('id="voice-submit-feedback"', fetched); self.assertNotIn('value="https://server.example.com/coop"', page); self.assertNotIn('value="root@server.example.com"', page)
-        self.assertIn('pair-qr-host', script); self.assertIn('qr_svg', script); self._check_js(script); self._check_js(fetched.split('<script>', 1)[1].split('</script>', 1)[0])
 
     def test_prefs_persist_hide_and_reject(self):
         prefs = {'provider': 'custom_ssh', 'public_base_url': 'https://edge.example/coop', 'ssh_target': 'tunnel@edge.example', 'ssh_port': 22, 'remote_port': 18765, 'remote_bind_host': '127.0.0.1', 'docker_nginx': False, 'identity_file': 'id_ed25519'}

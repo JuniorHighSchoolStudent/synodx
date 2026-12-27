@@ -13,37 +13,22 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx import cli, dispatch_command, dispatch_plan_draft
-from synodx.capability_evidence_ledger import mark_stale, record_evidence
-from synodx.dispatch_analytics import (
-    load_dispatch_telemetry, resolve_dispatch_telemetry_path,
-)
-from synodx.layered_config_manager import (
-    compute_effective_governance_policy_digest, load_effective_config,
-)
-from synodx.dispatch_governance_gate import _receipt_tainted
-from synodx.dispatch_prompt import load_task_prompt
-from synodx.mobile_task_executor_process import (
-    load_registered_attempt_launch, register_attempt_launch,
-    resolve_attempt_launch_path,
-)
-from synodx.mobile_task_turn_store import get_task_turn, list_task_turns
-from synodx.paths import resolve_project_runtime_dir
-from synodx.process_tree_stop_proof import issue_bound_stop_proof
-from synodx.semantic_checkpoint_policy import (
-    build_checkpoint_handoff_envelope, normalize_semantic_checkpoint,
-)
-from synodx.session_rotation_coordinator import (
-    SessionRotationError, plan_and_commit_session_rotation,
-)
-from synodx.store_cost_quota_ledger import read_quota_ledger_summary
-from synodx.store_semantic_checkpoints import (
-    commit_rotation_intent, freeze_execution_anchor, list_pending_rotation_intents,
-    read_execution_anchor, read_rotation_intent, record_semantic_checkpoint,
-)
-from synodx.store_session_thread_ledger import (
-    empty_session_ledger, load_session_ledger, save_session_ledger,
-)
+from synodx.interfaces.cli import cli, dispatch_command
+from synodx.orchestration.dispatch import dispatch_plan_draft
+from synodx.runtime.evidence.capability_evidence_ledger import mark_stale, record_evidence
+from synodx.storage.analytics.dispatch_analytics import load_dispatch_telemetry, resolve_dispatch_telemetry_path
+from synodx.policy.config.layered_config_manager import compute_effective_governance_policy_digest, load_effective_config
+from synodx.interfaces.governance.dispatch_governance_gate import _receipt_tainted
+from synodx.orchestration.dispatch.dispatch_prompt import load_task_prompt
+from synodx.telemetry.watchdog.mobile_task_executor_process import load_registered_attempt_launch, register_attempt_launch, resolve_attempt_launch_path
+from synodx.orchestration.mobile.mobile_task_turn_store import get_task_turn, list_task_turns
+from synodx.runtime.paths import resolve_project_runtime_dir
+from synodx.telemetry.watchdog.process_tree_stop_proof import issue_bound_stop_proof
+from synodx.policy.lifecycle.semantic_checkpoint_policy import build_checkpoint_handoff_envelope, normalize_semantic_checkpoint
+from synodx.orchestration.sessions.session_rotation_coordinator import SessionRotationError, plan_and_commit_session_rotation
+from synodx.storage.ledgers.store_cost_quota_ledger import read_quota_ledger_summary
+from synodx.storage.ledgers.store_semantic_checkpoints import commit_rotation_intent, freeze_execution_anchor, list_pending_rotation_intents, read_execution_anchor, read_rotation_intent, record_semantic_checkpoint
+from synodx.storage.ledgers.store_session_thread_ledger import empty_session_ledger, load_session_ledger, save_session_ledger
 from tests.test_dispatch_command import (
     make_project, seed_evidence, write_quota_evidence,
 )
@@ -103,7 +88,7 @@ def _write_json(path, payload):
 
 
 def _dead_pid():
-    from synodx.watchdog_runtime_telemetry import is_pid_alive
+    from synodx.telemetry.watchdog.watchdog_runtime_telemetry import is_pid_alive
     for candidate in range(999_999_996, 999_999_000, -4):
         if not is_pid_alive(candidate):
             return candidate
@@ -119,7 +104,7 @@ def _anchor_payload(anchor_id='ea-1', *, project_id='project-1', roster=None):
         'plan_sha256': 'a' * 64, 'base_commit': 'b' * 40,
         'goal_digest': 'goal-1', 'plan_anchor_digest': 'd' * 64,
         'plan_receipt_digest': 'r' * 64,
-        'write_set': ['synodx/sample.py'],
+        'write_set': ['synodx/interfaces/governance/sample.py'],
         'execution_roster_intent': roster, 'superseded_by': None,
     }
 

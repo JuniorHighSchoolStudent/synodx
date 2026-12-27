@@ -11,29 +11,20 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-import synodx.capability_discovery_allocator as cda
-import synodx.dispatch_audit_wave as daw
-import synodx.dispatch_command as dc
-import synodx.dispatch_seats as ds
-import synodx.layered_config_manager as lcm
-from synodx.capability_evidence_ledger import record_evidence
-from synodx.dispatch_prompt import (
-    evaluate_wp_clarity_score,
-    safe_wp_clarity_diagnostics,
-)
-from synodx.interfaces.audit_wave_preflight import _validate_wave_package_entry
-from synodx.interfaces.audit_wave_shortage_rebind import (
-    _AuditWaveHooks,
-    _try_activate_shortage_impl,
-)
-from synodx.interfaces.gate_shortage_snapshot import _shortage_policy_from_effective
-from synodx.interfaces.audit_wave_shortage_dispatch import _dispatch_shortage_round_impl
-from synodx.orchestration.seat_coverage_probes import _coverage_audit_roles
-from synodx.orchestration.seat_probe_simulation import _simulate_allocation
-from synodx.policy.config_schema_and_merge import (
-    DEFAULT_ADVISORY_SEATS_ENABLED,
-    shortage_advisory_allowed,
-)
+import synodx.policy.allocator.capability_discovery_allocator as cda
+import synodx.interfaces.cli.dispatch_audit_wave as daw
+import synodx.interfaces.cli.dispatch_command as dc
+import synodx.orchestration.dispatch.dispatch_seats as ds
+import synodx.policy.config.layered_config_manager as lcm
+from synodx.runtime.evidence.capability_evidence_ledger import record_evidence
+from synodx.orchestration.dispatch.dispatch_prompt import evaluate_wp_clarity_score, safe_wp_clarity_diagnostics
+from synodx.interfaces.cli.audit_wave_preflight import _validate_wave_package_entry
+from synodx.interfaces.cli.audit_wave_shortage_rebind import _AuditWaveHooks, _try_activate_shortage_impl
+from synodx.interfaces.governance.gate_shortage_snapshot import _shortage_policy_from_effective
+from synodx.interfaces.cli.audit_wave_shortage_dispatch import _dispatch_shortage_round_impl
+from synodx.orchestration.dispatch.seat_coverage_probes import _coverage_audit_roles
+from synodx.orchestration.dispatch.seat_probe_simulation import _simulate_allocation
+from synodx.policy.config.config_schema_and_merge import DEFAULT_ADVISORY_SEATS_ENABLED, shortage_advisory_allowed
 from tests.test_audit_wave_advisory_seats import _author_receipt, _package
 from tests.test_dispatch_command import (
     make_project,
@@ -566,7 +557,7 @@ class WpClarityDiagnosticsTests(unittest.TestCase):
             "clarity_score": None,
             "warnings": ["clarity_evaluation_unavailable"],
         })
-        with mock.patch("synodx.dispatch_prompt.evaluate_wp_clarity_score", side_effect=RuntimeError("boom")):
+        with mock.patch("synodx.orchestration.dispatch.dispatch_prompt.evaluate_wp_clarity_score", side_effect=RuntimeError("boom")):
             broken = safe_wp_clarity_diagnostics("ok", write_set=["a.py"], verify_cmd="pytest")
         self.assertEqual(broken["state"], "unavailable")
         self.assertIsNone(broken["clarity_score"])
@@ -576,10 +567,7 @@ class WpClarityDiagnosticsTests(unittest.TestCase):
         import argparse
         import contextlib
         import io
-        from synodx.cli_commands import (
-            execute_product_subcommand,
-            register_product_subcommands,
-        )
+        from synodx.interfaces.cli.cli_commands import execute_product_subcommand, register_product_subcommands
         parser = argparse.ArgumentParser()
         register_product_subcommands(parser.add_subparsers(dest="command", required=True))
         with tempfile.TemporaryDirectory() as tmp:

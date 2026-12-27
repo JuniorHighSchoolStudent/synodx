@@ -10,13 +10,8 @@ from tempfile import TemporaryDirectory
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from synodx.dashboard_control_center_ui import get_control_center_client_js
-from synodx.dashboard_ui_assets import render_dashboard_html
-from synodx.dashboard_server import make_dashboard_server
-from synodx.dashboard_swimlane_client import get_dashboard_client_js
-from synodx.device_pairing_policy import (
-    complete_device_pairing, create_pairing_challenge, default_device_ledger_path,
-)
+from synodx.interfaces.dashboard.dashboard_server import make_dashboard_server
+from synodx.policy.lifecycle.device_pairing_policy import complete_device_pairing, create_pairing_challenge, default_device_ledger_path
 
 _PATCH = {
     "pool_gates": {"pool-alpha": False, "pool-beta": True},
@@ -115,38 +110,6 @@ class PairedDevicePoolControlTests(unittest.TestCase):
         self._assert_controls(summary["effective_config"])
 
 
-class ClientScriptPoolControlTests(unittest.TestCase):
-    def test_control_center_save_apply_and_session_fallback(self):
-        script = get_control_center_client_js()
-        for item in _CENTER:
-            self.assertIn(item, script)
-        apply = script[script.index("async function onApply"):script.index("async function onSaveAndApply")]
-        self.assertIn("previewSha", apply)
-        self.assertIn(
-            'new CustomEvent("coop:config-applied", {detail: {project_id: project, '
-            'source: "control-center-ui", applied_sha256: result.applied_sha256 || null}})',
-            apply,
-        )
-        save = script[script.index("async function onSaveAndApply"):]
-        self.assertLess(save.index("onPreview()"), save.index("onApply()"))
-
-    def test_dashboard_bearer_fallback_and_applied_listener(self):
-        script = get_dashboard_client_js()
-        for item in _BOARD:
-            self.assertIn(item, script)
-        post = script[script.index("async function post"):script.index("async function refresh")]
-        self.assertIn("X-Synodx-Session-Token", post)
-        self.assertIn("synodx_device_token", post)
-        self.assertIn('Authorization = "Bearer " + device', post)
-        listener = script[script.index('addEventListener("coop:config-applied"'):]
-        self.assertLess(listener.index("dirty = false"), listener.index("refresh()"))
-
-    def test_swimlane_patch_skips_missing_pools_table(self):
-        script = get_dashboard_client_js()
-        draw = script[script.index("function drawPools"):script.index("function fillControls")]
-        body = script[script.index("function patch()"):script.index("function seatCard")]
-        self.assertIn("if (!body) return", draw)
-        self.assertLess(body.index("if (pools)"), body.index("body.pool_gates"))
 
 
 _PROBE_HEAD = r"""
@@ -245,23 +208,6 @@ def _probe_pool_model_patch():
     return json.loads(done.stdout)
 
 
-class PoolModelSelectorBehaviorTests(unittest.TestCase):
-    def test_shell_uses_chinese_labels_and_digest_badge(self):
-        html = render_dashboard_html("session", "sample-repo")
-        for item in ("切换主题", "文档审计", "开放源池", "工作流阶段", "看门狗退出", "跨泳道转换", 'id="digest" class="badge digest-badge"', "max-width: 9ch"):
-            self.assertIn(item, html)
-        for item in (">Toggle theme<", ">Run Docs Audit<", ">Open pools<", ">Workflow stages<", ">Watchdog exits<", ">Cross-lane transitions<"):
-            self.assertNotIn(item, html)
-
-    def test_default_model_and_enabled_switch_build_patch(self):
-        payload = _probe_pool_model_patch()
-        self.assertEqual(payload["preferred"][0], "model-b")
-        self.assertEqual(payload["preferred"], ["model-b", "model-a"])
-        self.assertIn("model-a", payload["excluded_non_default"])
-        self.assertEqual(payload["preferred_non_default"], ["model-b"])
-        self.assertNotIn("model-a", payload["preferred_non_default"])
-        self.assertIn("model-b", payload["excluded"])
-        self.assertNotIn("model-b", payload["preferred_after"] or [])
 
 
 if __name__ == "__main__":

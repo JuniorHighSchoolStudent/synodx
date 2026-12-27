@@ -11,26 +11,18 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx import capability_evidence_ledger as ledger
-from synodx import dispatch_command as dc
-from synodx import dispatch_probe
-from synodx.capability_evidence_ledger import (
-    plan_retests, read_valid_evidence, record_evidence,
-)
-from synodx.capability_evidence_policy import with_dispatch_evidence_defaults
-from synodx.capability_evidence_store import (
-    load_evidence_records, load_global_evidence_records,
-)
-from synodx.cli_commands import (
-    execute_product_subcommand, register_product_subcommands,
-)
-from synodx.dispatch_executor_profile import compute_executor_fingerprint
-from synodx.dispatch_probe import (
-    DEFAULT_RETEST_REASONS, REFRESH_STALE_REASONS, retest_reasons,
-)
-from synodx.dispatch_seats import select_seats
-from synodx.mobile_task_executor import run_declarative_executor
-from synodx.user_selection_policy import validate_selection_policy
+from synodx.runtime.evidence import capability_evidence_ledger as ledger
+from synodx.interfaces.cli import dispatch_command as dc
+from synodx.orchestration.dispatch import dispatch_probe
+from synodx.runtime.evidence.capability_evidence_ledger import plan_retests, read_valid_evidence, record_evidence
+from synodx.runtime.evidence.capability_evidence_policy import with_dispatch_evidence_defaults
+from synodx.runtime.evidence.capability_evidence_store import load_evidence_records, load_global_evidence_records
+from synodx.interfaces.cli.cli_commands import execute_product_subcommand, register_product_subcommands
+from synodx.orchestration.dispatch.dispatch_executor_profile import compute_executor_fingerprint
+from synodx.orchestration.dispatch.dispatch_probe import DEFAULT_RETEST_REASONS, REFRESH_STALE_REASONS, retest_reasons
+from synodx.orchestration.dispatch.dispatch_seats import select_seats
+from synodx.orchestration.mobile.mobile_task_executor import run_declarative_executor
+from synodx.policy.routing.user_selection_policy import validate_selection_policy
 
 _NOW = 20000
 _WRITE_TIER = 'verified_isolated_write'
@@ -620,7 +612,7 @@ class MismatchAndFailureTests(_EvidenceCase):
                     root, pool=item['pool'], model=item['model'],
                     evidence_tier=item['evidence_tier'], now_ts=105,
                     ttl_seconds=600)
-                with mock.patch('synodx.mobile_task_executor.time.time',
+                with mock.patch('synodx.orchestration.mobile.mobile_task_executor.time.time',
                                 return_value=120):
                     dispatch_probe.probe_one(
                         item, executors=[executor], project_root=root,

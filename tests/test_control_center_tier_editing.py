@@ -12,9 +12,7 @@ from tempfile import TemporaryDirectory
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from synodx.dashboard_control_center_ui import get_control_center_client_js
-from synodx.dashboard_server import make_dashboard_server
-from synodx.dashboard_ui_assets import render_dashboard_html
+from synodx.interfaces.dashboard.dashboard_server import make_dashboard_server
 
 _CANONICAL_TIER_LABELS = {
     "tier_s1": "S1 · 顶级旗舰",
@@ -136,49 +134,6 @@ class TierQuorumHttpTests(unittest.TestCase):
         self.assertEqual(rejected, {"error": "quorum_invalid"})
 
 
-class TierQuorumScriptTests(unittest.TestCase):
-    def test_panel_and_script_wire_tier_and_quorum(self):
-        html = render_dashboard_html("session", "sample-repo")
-        for item in ('id="cfg-quorum-reviewers"', 'id="cfg-quorum-supervisors"',
-                     'data-tier-override="1"', "执行档", "审监档", "分级未知",
-                     "自动（探针）", "审监、成本与排序策略", 'id="cc-quorum-source"',
-                     "quorum_min_reviewers，下限 2", "quorum_min_supervisors，下限 1",
-                     "Credit 消耗倍率"):
-            self.assertIn(item, html)
-        for tier, label in _CANONICAL_TIER_LABELS.items():
-            self.assertIn(f"{label} ({tier})", html)
-            self.assertIn(f'data-credit-tier="{tier}"', html)
-        self.assertNotIn('data-credit-tier="tier_s"', html)
-        script = get_control_center_client_js()
-        for item in ("model_tier_overrides: readTierOverrides()",
-                     "quorum_min_reviewers", "quorum_min_supervisors",
-                     'select[data-tier-override="1"]',
-                     'node.hasAttribute("data-tier-override")',
-                     'node.hasAttribute("data-quorum")',
-                     "tier-pill exec", "tier-pill audit", "来源层：评审席=",
-                     "readQuorumPatch()",
-                     'model_credit_multipliers: readCreditMultipliers()',
-                     'data-credit-model="1"',
-                     'node.hasAttribute("data-credit-model")',
-                     'node.hasAttribute("data-credit-tier")',
-                     "function normalizeTierValue", "function tierDisplayLabel",
-                     "function withTierTaxonomyVersion",
-                     "tier_taxonomy_version: 2"):
-            self.assertIn(item, script)
-        for tier, label in _CANONICAL_TIER_LABELS.items():
-            self.assertIn(f'{tier}: "{label} ({tier})"', script)
-
-    def test_client_js_passes_node_check(self):
-        node = shutil.which("node")
-        if not node:
-            raise unittest.SkipTest("node is not on PATH")
-        directory = TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        path = Path(directory.name) / "client.js"
-        path.write_text(get_control_center_client_js(), encoding="utf-8")
-        done = subprocess.run([node, "--check", str(path)],
-                              capture_output=True, text=True)
-        self.assertEqual(done.returncode, 0, done.stderr)
 
 
 _PROBE_HEAD = r"""
@@ -220,33 +175,6 @@ _PROBE_TAIL = r"""
 """
 
 
-class TierQuorumBehaviorTests(unittest.TestCase):
-    def test_preview_patch_carries_tier_overrides_and_quorum(self):
-        node = shutil.which("node")
-        if not node:
-            raise unittest.SkipTest("node is not on PATH")
-        directory = TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        path = Path(directory.name) / "probe.js"
-        path.write_text(_PROBE_HEAD + get_control_center_client_js() + _PROBE_TAIL,
-                        encoding="utf-8")
-        done = subprocess.run([node, str(path)], capture_output=True, text=True)
-        self.assertEqual(done.returncode, 0, done.stderr or done.stdout)
-        payload = json.loads(done.stdout)
-        self.assertEqual(payload["patch"]["model_tier_overrides"],
-                         {"model-a": "tier_e1", "model-b": None})
-        self.assertEqual(payload["patch"]["quorum_min_reviewers"], 4)
-        self.assertEqual(payload["patch"]["quorum_min_supervisors"], 3)
-        self.assertEqual(payload["patch"]["tier_taxonomy_version"], 2)
-        self.assertEqual(payload["source"], "来源层：评审席=project · 监督席=default")
-        matrix = payload["matrix"]
-        self.assertIn('执行档 E1 · 复杂架构 (tier_e1)', matrix)
-        self.assertIn('审监档 S1 · 顶级旗舰 (tier_s1)', matrix)
-        for item in ('data-tier-override="1"', "自动（探针）",
-                     'data-model="model-a"', "model-a", "model-b"):
-            self.assertIn(item, matrix)
-        for tier, label in _CANONICAL_TIER_LABELS.items():
-            self.assertIn(f'<option value="{tier}">{label} ({tier})</option>', matrix)
 
 
 if __name__ == "__main__":

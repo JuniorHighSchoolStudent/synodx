@@ -8,10 +8,10 @@ import tomllib
 import unittest
 from pathlib import Path
 
-import synodx.cli
-from synodx.dashboard_snapshot_service import build_dashboard_snapshot
-from synodx.layered_config_manager import apply_config_patch
-from synodx.project_external_onboarder import onboard_external_project
+import synodx.interfaces.cli.cli as synodx_cli
+from synodx.interfaces.dashboard.dashboard_snapshot_service import build_dashboard_snapshot
+from synodx.policy.config.layered_config_manager import apply_config_patch
+from synodx.orchestration.projects.project_external_onboarder import onboard_external_project
 
 PYTHON_GATE = ["python", "-m", "unittest", "discover"]
 CONFIG_PATCH = {
@@ -112,8 +112,8 @@ class PackagingAndOnboardE2ETest(unittest.TestCase):
         project = document["project"]
         self.assertEqual(project["name"], "synodx")
         self.assertEqual(project["dependencies"], [])
-        self.assertEqual(project["scripts"]["synodx"], "synodx.cli:main")
-        self.assertTrue(callable(synodx.cli.main))
+        self.assertEqual(project["scripts"]["synodx"], "synodx.interfaces.cli.cli:main")
+        self.assertTrue(callable(synodx_cli.main))
         self.assertEqual(project["version"], "0.1.0")
         self.assertEqual(project["description"], PROJECT_DESCRIPTION)
         self.assertEqual(project["readme"], "README.md")

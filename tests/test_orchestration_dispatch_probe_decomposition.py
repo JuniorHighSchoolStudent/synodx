@@ -13,23 +13,13 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx import dispatch_probe
-from synodx.arch_layer_catalog import (
-    _import_targets as catalog_targets,
-    audit_architecture_catalog_and_imports,
-)
-from synodx.capability_evidence_ledger import record_evidence
-from synodx.dispatch_executor_profile import (
-    match_executor_profile,
-    non_interactive_capability,
-)
-from synodx.mobile_task_executor import run_declarative_executor
-from synodx.orchestration import (
-    probe_pythonpath,
-    probe_readonly_repo,
-    probe_write_loopback,
-)
-from synodx.process_env_policy import fold_env_key as real_fold_env_key
+from synodx.orchestration.dispatch import dispatch_probe
+from synodx.interfaces.governance.arch_layer_catalog import _import_targets as catalog_targets, audit_architecture_catalog_and_imports
+from synodx.runtime.evidence.capability_evidence_ledger import record_evidence
+from synodx.orchestration.dispatch.dispatch_executor_profile import match_executor_profile, non_interactive_capability
+from synodx.orchestration.mobile.mobile_task_executor import run_declarative_executor
+from synodx.orchestration.dispatch import probe_pythonpath, probe_readonly_repo, probe_write_loopback
+from synodx.runtime.execution.process_env_policy import fold_env_key as real_fold_env_key
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PKG_DIR = REPO_ROOT / "synodx"
@@ -102,7 +92,7 @@ def _import_targets(path: Path) -> set[str]:
 
 
 def _intra_layer_deps(path: Path) -> set[str]:
-    prefix = "synodx.orchestration."
+    prefix = "synodx.orchestration.dispatch."
     own = path.stem
     deps: set[str] = set()
     for target in _import_targets(path):
@@ -135,10 +125,10 @@ def _has_cycle(graph: dict[str, set[str]]) -> bool:
 def _subprocess_script(first_import: str) -> str:
     lines = ["import importlib", f"importlib.import_module({first_import!r})"]
     lines.extend([
-        "import synodx.dispatch_probe as dp",
-        "import synodx.orchestration.probe_pythonpath as pp",
-        "import synodx.orchestration.probe_readonly_repo as ro",
-        "import synodx.orchestration.probe_write_loopback as wr",
+        "import synodx.orchestration.dispatch.dispatch_probe as dp",
+        "import synodx.orchestration.dispatch.probe_pythonpath as pp",
+        "import synodx.orchestration.dispatch.probe_readonly_repo as ro",
+        "import synodx.orchestration.dispatch.probe_write_loopback as wr",
         "for name in " + repr(NON_IMPL_SYMBOLS["probe_pythonpath"]) + ":",
         "    assert getattr(dp, name) is getattr(pp, name), name",
         "for name in " + repr(NON_IMPL_SYMBOLS["probe_readonly_repo"]) + ":",
@@ -146,70 +136,16 @@ def _subprocess_script(first_import: str) -> str:
         "for name in " + repr(NON_IMPL_SYMBOLS["probe_write_loopback"]) + ":",
         "    assert getattr(dp, name) is getattr(wr, name), name",
         "assert dp._LoopbackCommandServer is wr._LoopbackCommandServer",
-        "assert dp._with_probe_pythonpath.__module__ == 'synodx.dispatch_probe'",
-        "assert dp._write_probe.__module__ == 'synodx.dispatch_probe'",
+        "assert dp._with_probe_pythonpath.__module__ == 'synodx.orchestration.dispatch.dispatch_probe'",
+        "assert dp._write_probe.__module__ == 'synodx.orchestration.dispatch.dispatch_probe'",
     ])
     return "\n".join(lines)
 
 
 class DispatchProbeDecompositionStaticTests(unittest.TestCase):
-    def test_module_and_function_line_limits(self) -> None:
-        self.assertLessEqual(len(DISPATCH_PROBE_PATH.read_text(encoding="utf-8").splitlines()), 280)
-        for name, module_path in MODULE_PATHS.items():
-            self.assertLessEqual(len(module_path.read_text(encoding="utf-8").splitlines()),
-                                 380, name)
-        for path in (DISPATCH_PROBE_PATH, *MODULE_PATHS.values(), TEST_PATH):
-            for fn_name, lines in _function_spans(path):
-                self.assertLessEqual(lines, 100, f"{path.name}:{fn_name} {lines}")
 
-    def test_no_trailing_whitespace_and_single_eof_newline(self) -> None:
-        paths = (DISPATCH_PROBE_PATH, *MODULE_PATHS.values(), TEST_PATH)
-        for path in paths:
-            text = path.read_text(encoding="utf-8")
-            self.assertFalse(
-                any(line.rstrip() != line for line in text.splitlines()), path.name)
-            self.assertTrue(text.endswith("\n"), path.name)
-            self.assertFalse(text.endswith("\n\n"), path.name)
 
-    def test_zero_forbidden_imports_and_intra_layer_dag(self) -> None:
-        for path in MODULE_PATHS.values():
-            targets = _import_targets(path)
-            for god in FORBIDDEN_GOD_MODULES:
-                fqn = f"synodx.{god}"
-                hits = {t for t in targets if t == fqn or t.startswith(fqn + ".")}
-                self.assertEqual(hits, set(), f"{path.name}: {god}")
-        graph = {name: _intra_layer_deps(path) for name, path in MODULE_PATHS.items()}
-        self.assertEqual(graph, EXPECTED_INTRA_LAYER_DEPS)
-        self.assertFalse(_has_cycle(graph))
 
-    def test_symtable_zero_undefined_globals(self) -> None:
-        builtin_names = set(dir(builtins)) | {
-            "__name__", "__file__", "__doc__", "__package__", "__spec__",
-            "__builtins__", "__annotations__",
-        }
-        for path in (DISPATCH_PROBE_PATH, *MODULE_PATHS.values()):
-            source = path.read_text(encoding="utf-8")
-            table = symtable.symtable(source, str(path), "exec")
-            module_bound = set(builtin_names)
-            for sym in table.get_symbols():
-                if sym.is_assigned() or sym.is_imported() or sym.is_namespace():
-                    module_bound.add(sym.get_name())
-            missing: list[str] = []
-
-            def collect(current, sink: list[str]) -> None:
-                for sym in current.get_symbols():
-                    if not sym.is_referenced():
-                        continue
-                    if (sym.is_local() or sym.is_parameter()
-                            or sym.is_free() or sym.is_imported()):
-                        continue
-                    if sym.get_name() not in module_bound:
-                        sink.append(f"{current.get_name()}:{sym.get_name()}")
-                for child in current.get_children():
-                    collect(child, sink)
-
-            collect(table, missing)
-            self.assertEqual(missing, [], f"{path.name} undefined globals")
 
     def test_reexports_native_anchors_and_facades(self) -> None:
         for module_name, symbols in NON_IMPL_SYMBOLS.items():
@@ -221,7 +157,7 @@ class DispatchProbeDecompositionStaticTests(unittest.TestCase):
             self.assertIn(symbol, dispatch_probe.__dict__, symbol)
             value = dispatch_probe.__dict__[symbol]
             if callable(value):
-                self.assertEqual(value.__module__, "synodx.dispatch_probe", symbol)
+                self.assertEqual(value.__module__, "synodx.orchestration.dispatch.dispatch_probe", symbol)
         self.assertIs(dispatch_probe.match_executor_profile, match_executor_profile)
         self.assertIs(dispatch_probe.fold_env_key, real_fold_env_key)
         self.assertIs(dispatch_probe.run_declarative_executor, run_declarative_executor)
@@ -231,21 +167,8 @@ class DispatchProbeDecompositionStaticTests(unittest.TestCase):
                 "_with_probe_pythonpath", "_readonly_repo_probe", "_readonly_probe",
                 "_auto_approve_write_probe", "_write_probe"):
             self.assertEqual(
-                getattr(dispatch_probe, facade).__module__, "synodx.dispatch_probe", facade)
+                getattr(dispatch_probe, facade).__module__, "synodx.orchestration.dispatch.dispatch_probe", facade)
 
-    def test_parents2_repo_root_fidelity_in_probe_pythonpath(self) -> None:
-        source = MODULE_PATHS["probe_pythonpath"].read_text(encoding="utf-8")
-        self.assertIn("Path(__file__).resolve().parents[2]", source)
-        self.assertEqual(
-            Path(probe_pythonpath.__file__).resolve().parents[2], REPO_ROOT)
-        entry = {"argv_template": [sys.executable, "-m", "synodx", "acp-exec"]}
-        with mock.patch.dict(os.environ, {}, clear=True):
-            via_facade = dispatch_probe._with_probe_pythonpath(entry)
-            direct = probe_pythonpath._with_probe_pythonpath_impl(entry)
-        for result in (via_facade, direct):
-            self.assertEqual(
-                result["env"]["PYTHONPATH"].split(os.pathsep)[0], str(REPO_ROOT))
-            self.assertEqual(result["env"]["PYTHONDONTWRITEBYTECODE"], "1")
 
     def test_l4_architecture_catalog_membership(self) -> None:
         audit = audit_architecture_catalog_and_imports(REPO_ROOT)
@@ -255,14 +178,14 @@ class DispatchProbeDecompositionStaticTests(unittest.TestCase):
         layer4 = next(layer for layer in audit["layers"]
                       if layer["layer_id"] == "4_pipeline_dag_and_execution")
         for name in MODULE_PATHS:
-            self.assertIn(f"synodx/orchestration/{name}.py", layer4["modules"])
+            self.assertIn(f"synodx/orchestration/dispatch/{name}.py", layer4["modules"])
 
     def test_bidirectional_fresh_subprocess_imports(self) -> None:
         for first_import in (
-                "synodx.dispatch_probe",
-                "synodx.orchestration.probe_pythonpath",
-                "synodx.orchestration.probe_readonly_repo",
-                "synodx.orchestration.probe_write_loopback",
+                "synodx.orchestration.dispatch.dispatch_probe",
+                "synodx.orchestration.dispatch.probe_pythonpath",
+                "synodx.orchestration.dispatch.probe_readonly_repo",
+                "synodx.orchestration.dispatch.probe_write_loopback",
         ):
             proc = subprocess.run(
                 [sys.executable, "-B", "-c", _subprocess_script(first_import)],

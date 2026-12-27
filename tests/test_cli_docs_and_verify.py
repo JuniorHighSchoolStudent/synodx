@@ -10,9 +10,10 @@ import unittest
 import unittest.mock as mock
 from pathlib import Path
 
-from synodx import cli, verification
-from synodx.cli_docs_commands import KNOWN_CLI_SUBCOMMANDS
-from synodx.collaboration_status_projector import render_markdown_status_projection
+from synodx.interfaces.cli import cli
+from synodx.interfaces.governance import verification
+from synodx.interfaces.cli.cli_docs_commands import KNOWN_CLI_SUBCOMMANDS
+from synodx.interfaces.governance.collaboration_status_projector import render_markdown_status_projection
 
 
 class DocsCliTests(unittest.TestCase):
@@ -147,7 +148,7 @@ class DocsCliTests(unittest.TestCase):
         request_dir.mkdir()
         policy_path = self.write('policy.json', '{}')
         gate_result = {'ok': True, 'violations': []}
-        with mock.patch('synodx.cli_docs_commands.verify_dispatch_governance',
+        with mock.patch('synodx.interfaces.cli.cli_docs_commands.verify_dispatch_governance',
                         return_value=gate_result) as gate:
             result, output = self.invoke(
                 'audit', '--root', self.root, '--check-dispatch-request', request_dir,
@@ -161,7 +162,7 @@ class DocsCliTests(unittest.TestCase):
     def test_sync_uses_roadmap_and_writes_projection(self):
         capability = {'roadmap_item_id': 'item-a', 'capability_id': 'cap-a',
                       'arch_layer': '1. Layer', 'work_ref': 'work-cap-a',
-                      'component_modules': ['synodx/cli.py'],
+                      'component_modules': ['synodx/interfaces/cli/cli.py'],
                       'design_refs': ['docs/design.md#overview'],
                       'coverage': 'bounded_component', 'maturity_stage': 'dogfood_verified',
                       'merged_to_main': False, 'released': False,

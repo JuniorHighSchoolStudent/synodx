@@ -9,14 +9,13 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx import dashboard_server, dispatch_command, layered_config_manager
-from synodx import runtime_gc_executor as executor
-from synodx.dashboard_server import (
-    make_dashboard_server, serve_dashboard, start_periodic_auto_gc)
-from synodx.runtime_gc_admission import verify_archive_and_backup
-from synodx.runtime_gc_executor import (
-    RuntimeGcExecutionError, _git_worktree_remove, apply_runtime_gc,
-    maybe_auto_gc_on_terminal, plan_runtime_gc)
+from synodx.interfaces.dashboard import dashboard_server
+from synodx.interfaces.cli import dispatch_command
+from synodx.policy.config import layered_config_manager
+from synodx.telemetry.gc import runtime_gc_executor as executor
+from synodx.interfaces.dashboard.dashboard_server import make_dashboard_server, serve_dashboard, start_periodic_auto_gc
+from synodx.telemetry.gc.runtime_gc_admission import verify_archive_and_backup
+from synodx.telemetry.gc.runtime_gc_executor import RuntimeGcExecutionError, _git_worktree_remove, apply_runtime_gc, maybe_auto_gc_on_terminal, plan_runtime_gc
 
 NOW = time.time() + 3600
 SKIP = {"require_archive_verification": False, "backup_mode": "local_only_exception",

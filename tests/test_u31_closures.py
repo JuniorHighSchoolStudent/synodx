@@ -4,11 +4,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from synodx.dashboard_snapshot_service import build_dashboard_snapshot, preview_dashboard_config
-from synodx.dispatch_governance_gate import _extract_write_set
-from synodx.store_project_capability_matrix import (
-    load_project_known_quota, mark_project_model_quota, save_synced_project_matrix)
-from tests.test_frontend_layout_fullpage import _run_full
+from synodx.interfaces.dashboard.dashboard_snapshot_service import build_dashboard_snapshot, preview_dashboard_config
+from synodx.interfaces.governance.dispatch_governance_gate import _extract_write_set
+from synodx.storage.ledgers.store_project_capability_matrix import load_project_known_quota, mark_project_model_quota, save_synced_project_matrix
 from tests.test_s6_dispatch_gate_and_carry import (
     _baseline, _codes, _receipt, _save_receipt, _seat_audit, _verify)
 from tests.test_u16_backend_and_gate import write_json
@@ -130,29 +128,6 @@ def _receipt_fixture(mutate):
 
 
 class U31ClosureTests(unittest.TestCase):
-    def test_r30_b01_and_m04_wal_sustained_storage_outage_and_controlled_lock_recovery(self):
-        out = json.loads(_run_full(_B01))
-        key_task, key_other = out['keys']['keyTask'], out['keys']['keyOther']
-        self.assertTrue(key_task and key_other and key_task != key_other)
-        outage = out['outage']
-        self.assertTrue(outage['status'].startswith('⛔'))
-        self.assertFalse(outage['keyReset'])
-        restored = out['restored']
-        self.assertEqual(restored['keys'], sorted([key_task, key_other]))
-        self.assertIsNone(restored['wal'])
-        self.assertEqual(restored['posts'], 2)
-        self.assertTrue(restored['status'].startswith('⛔'))
-        lock = out['lock']
-        self.assertTrue(lock['button'])
-        self.assertTrue(lock['status'].startswith('⛔'))
-        lock_fail = out['lockFail']
-        self.assertTrue(lock_fail['status'].startswith('⛔'))
-        self.assertEqual(lock_fail['flag'], '1')
-        unlocked = out['unlocked']
-        self.assertIsNone(unlocked['flag'])
-        self.assertTrue(unlocked['status'].startswith('✅'))
-        self.assertEqual(out['normal']['posts'], 1)
-        self.assertNotIn('⛔', out['normal']['status'])
 
     def test_r30_m01_explicit_candidates_preview_respects_effective_quorum(self):
         patch = {'quorum_min_reviewers': 3, 'quorum_min_supervisors': 2}
@@ -205,14 +180,6 @@ class U31ClosureTests(unittest.TestCase):
             self.assertEqual([(row['alert_id'], row['hideable']) for row in alerts],
                              [('pool_blocked:P', False)])
 
-    def test_r30_m03_get_sse_interleaving_keeps_banner_open_and_preserves_valid_alerts(self):
-        out = json.loads(_run_full(_M03))
-        self.assertEqual(out['initial'], {'empty': '1', 'unverified': False, 'quota': False})
-        self.assertEqual(out['loading']['empty'], '0')
-        self.assertEqual(out['sseWhilePending']['empty'], '0')
-        self.assertEqual(out['failed'], {'empty': '0', 'unverified': True, 'quota': False})
-        self.assertEqual(out['recovered']['empty'], '1')
-        self.assertEqual(out['stale'], {'empty': '0', 'unverified': True, 'quota': True})
 
     def test_r30_g01_g02_g03_restriction_sections_audit_attestation_and_exec_allocation_parity(self):
         head = '## Allowed Write Set\n- `tests/test_a.py`\n- `tests/test_b.py`\n\n'

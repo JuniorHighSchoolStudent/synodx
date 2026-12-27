@@ -10,10 +10,10 @@ import unittest
 from unittest import mock
 from pathlib import Path
 
-from synodx import dispatch_command as dc
-from synodx import packaged_patch_executor as ppe
-from synodx.arch_layer_catalog import classify_module_name
-from synodx.verification import KNOWN_CLI_SUBCOMMANDS
+from synodx.interfaces.cli import dispatch_command as dc
+from synodx.orchestration.dispatch import packaged_patch_executor as ppe
+from synodx.interfaces.governance.arch_layer_catalog import classify_module_name
+from synodx.interfaces.governance.verification import KNOWN_CLI_SUBCOMMANDS
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -428,8 +428,13 @@ class WriteProbeTests(unittest.TestCase):
 
 class GovernanceTests(unittest.TestCase):
     def test_no_brand_literals_and_bounded_function_length(self):
-        source = Path(ppe.__file__).read_text(encoding="utf-8")
-        lowered = source.lower()
+        sources = [
+            Path(ppe.__file__).read_text(encoding="utf-8"),
+            Path(ppe._packaged_patch_validation.__file__).read_text(encoding="utf-8"),
+            Path(ppe._packaged_patch_apply.__file__).read_text(encoding="utf-8"),
+        ]
+        combined = "\n".join(sources)
+        lowered = combined.lower()
         for brand in (
             "claude", "codex", "gpt", "gemini", "openai", "anthropic",
             "copilot", "llama", "qwen", "deepseek", "grok", "mistral",
@@ -437,14 +442,15 @@ class GovernanceTests(unittest.TestCase):
         ):
             with self.subTest(brand=brand):
                 self.assertNotIn(brand, lowered)
-        self.assertIn(ppe.PATCH_SCHEMA, source)
-        self.assertIn(ppe.RESULT_SCHEMA, source)
-        tree = ast.parse(source)
-        for node in ast.walk(tree):
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                length = node.end_lineno - node.lineno + 1
-                with self.subTest(func=node.name):
-                    self.assertLessEqual(length, 100)
+        self.assertIn(ppe.PATCH_SCHEMA, combined)
+        self.assertIn(ppe.RESULT_SCHEMA, combined)
+        for src in sources:
+            tree = ast.parse(src)
+            for node in ast.walk(tree):
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    length = node.end_lineno - node.lineno + 1
+                    with self.subTest(func=node.name):
+                        self.assertLessEqual(length, 100)
 
     def test_result_schema_is_stable(self):
         self.assertEqual(ppe.PATCH_SCHEMA, "packaged-patch/1")

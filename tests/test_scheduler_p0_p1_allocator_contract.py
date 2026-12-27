@@ -1,9 +1,9 @@
 import unittest
 from unittest.mock import patch
 
-from synodx import capability_discovery_allocator as allocator
-from synodx import dispatch_seats
-from synodx.user_selection_policy import SelectionPolicyError, update_pool_deficits
+from synodx.policy.allocator import capability_discovery_allocator as allocator
+from synodx.orchestration.dispatch import dispatch_seats
+from synodx.policy.routing.user_selection_policy import SelectionPolicyError, update_pool_deficits
 from tests.test_advisory_seats_and_quorum_shortage import _cand, _exec_cand
 
 

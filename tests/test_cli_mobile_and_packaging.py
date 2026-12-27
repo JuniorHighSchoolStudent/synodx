@@ -11,10 +11,10 @@ from unittest.mock import patch
 from urllib.error import URLError
 from urllib.request import urlopen
 
-from synodx import cli
-from synodx.e2ee_blind_relay import BLIND_ENVELOPE_SCHEMA, has_mobile_crypto
-from synodx.qr_matrix_svg import render_qr_ansi, render_qr_svg
-from synodx.verification import KNOWN_CLI_SUBCOMMANDS
+from synodx.interfaces.cli import cli
+from synodx.interfaces.remote.e2ee_blind_relay import BLIND_ENVELOPE_SCHEMA, has_mobile_crypto
+from synodx.interfaces.remote.qr_matrix_svg import render_qr_ansi, render_qr_svg
+from synodx.interfaces.governance.verification import KNOWN_CLI_SUBCOMMANDS
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -48,12 +48,12 @@ class MobileCliAndPackagingTests(unittest.TestCase):
         self.assertEqual(challenge['role'], 'operator')
         done = self._pair(
             'complete', ledger, '--challenge-id', challenge['challenge_id'],
-            '--code', challenge['one_time_code'], '--label', 'peer-device',
+            f"--code={challenge['one_time_code']}", '--label', 'peer-device',
         )
         self.assertEqual((done[0], done[1]['device_label'], done[1]['role']), (0, 'peer-device', 'operator'))
         replay = self._pair(
             'complete', ledger, '--challenge-id', challenge['challenge_id'],
-            '--code', challenge['one_time_code'],
+            f"--code={challenge['one_time_code']}",
         )
         self.assertEqual(replay[0], 2)
         self.assertEqual(replay[1]['ok'], False)
@@ -95,7 +95,7 @@ class MobileCliAndPackagingTests(unittest.TestCase):
             self.assertEqual(code, 2)
             self.assertEqual(keys['ok'], False)
             self.assertEqual(keys['code'], 'capability_missing')
-        with patch('synodx.e2ee_blind_relay._FORCE_DISABLE_CRYPTO', True):
+        with patch('synodx.interfaces.remote.e2ee_blind_relay._FORCE_DISABLE_CRYPTO', True):
             blocked_code, blocked = self._run(['relay', 'keygen'])
         self.assertEqual(blocked_code, 2)
         self.assertEqual(blocked['ok'], False)

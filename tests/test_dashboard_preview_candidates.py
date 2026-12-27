@@ -7,10 +7,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx.capability_evidence_ledger import record_evidence
-from synodx.dashboard_preview_candidates import build_preview_candidates
-from synodx.dashboard_snapshot_service import preview_dashboard_config
-from synodx.layered_config_manager import LayeredConfigError
+from synodx.runtime.evidence.capability_evidence_ledger import record_evidence
+from synodx.interfaces.dashboard.dashboard_preview_candidates import build_preview_candidates
+from synodx.interfaces.dashboard.dashboard_snapshot_service import preview_dashboard_config
+from synodx.policy.config.layered_config_manager import LayeredConfigError
 
 _PY = sys.executable
 _OVERRIDES = {'exec-one': 'tier_e1', 'exec-two': 'tier_e1', 'audit-one': 'tier_s1',
@@ -137,7 +137,7 @@ class DashboardPreviewCandidatesTests(unittest.TestCase):
         self.assertEqual(verified, {('pool-multi', 'exec-one')})
 
     def test_invalid_patch_fails_before_scan(self):
-        with mock.patch('synodx.dashboard_control_center_routes.'
+        with mock.patch('synodx.interfaces.dashboard.dashboard_control_center_routes.'
                         'run_control_center_scan') as scan:
             for patch in ({}, ['not-a-mapping']):
                 with self.assertRaises(LayeredConfigError):

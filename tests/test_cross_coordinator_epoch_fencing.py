@@ -7,21 +7,13 @@ import threading
 import unittest
 from pathlib import Path
 
-from synodx.business_dag_orchestrator import (
-    BusinessDagOrchestrator,
-    OrchestrationError,
-)
-from synodx.disjoint_writeset_claims import DisjointWriteSetClaimManager
-from synodx.fenced_workspace_commit import (
-    FencedEpochCoordinator,
-    FencingError,
-    fenced_write_file,
-    reconcile_write_intents,
-)
+from synodx.orchestration.dispatch.business_dag_orchestrator import BusinessDagOrchestrator, OrchestrationError
+from synodx.storage.fencing.disjoint_writeset_claims import DisjointWriteSetClaimManager
+from synodx.storage.fencing.fenced_workspace_commit import FencedEpochCoordinator, FencingError, fenced_write_file, reconcile_write_intents
 
 _CHILD_SCRIPT = """
 import sys
-from synodx.fenced_workspace_commit import FencedEpochCoordinator
+from synodx.storage.fencing.fenced_workspace_commit import FencedEpochCoordinator
 
 coord = FencedEpochCoordinator(journal_dir=sys.argv[2])
 assert coord.advance_epoch("w", "c3", qualified_stop_proven=True) == 3

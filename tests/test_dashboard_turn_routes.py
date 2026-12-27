@@ -11,10 +11,10 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from synodx.dashboard_server import make_dashboard_server
-from synodx.device_pairing_policy import default_device_ledger_path
-from synodx.mobile_task_turn_store import create_task_turn, update_task_turn
-from synodx.onboarded_project_registry import register_onboarded_project
+from synodx.interfaces.dashboard.dashboard_server import make_dashboard_server
+from synodx.policy.lifecycle.device_pairing_policy import default_device_ledger_path
+from synodx.orchestration.mobile.mobile_task_turn_store import create_task_turn, update_task_turn
+from synodx.orchestration.projects.onboarded_project_registry import register_onboarded_project
 
 
 def _bearer(token):

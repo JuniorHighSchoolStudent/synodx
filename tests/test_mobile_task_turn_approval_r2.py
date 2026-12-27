@@ -5,10 +5,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from synodx import mobile_task_turn_approval as ap
-from synodx.mobile_task_turn_store import (
-    create_task_turn, get_task_turn, resolve_turn_store_dir, update_task_turn,
-)
+from synodx.orchestration.mobile import mobile_task_turn_approval as ap
+from synodx.orchestration.mobile.mobile_task_turn_store import create_task_turn, get_task_turn, resolve_turn_store_dir, update_task_turn
 
 
 def _executor() -> dict:

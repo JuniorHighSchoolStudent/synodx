@@ -4,9 +4,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from synodx.capability_evidence_ledger import record_evidence
-from synodx.dispatch_seats import select_seats
-from synodx.user_selection_policy import validate_selection_policy
+from synodx.runtime.evidence.capability_evidence_ledger import record_evidence
+from synodx.orchestration.dispatch.dispatch_seats import select_seats
+from synodx.policy.routing.user_selection_policy import validate_selection_policy
 
 _NOW = 12345
 _AUDIT_TIERS = {'tier_s1', 'tier_s', 'tier_s2'}

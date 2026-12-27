@@ -11,42 +11,14 @@ import threading
 import unittest
 from pathlib import Path
 
-from synodx.authority_guard import ConfigError
-from synodx.current_view import build_projection
-from synodx.plan_cross_review_engine import freeze_plan_candidate
-from synodx.plan_cross_review_policy import (
-    PlanCrossReviewPolicyError,
-    normalize_semantic_anchor,
-)
-from synodx.semantic_checkpoint_policy import (
-    MAX_HANDOFF_ENVELOPE_BYTES,
-    SemanticCheckpointPolicyError,
-    build_checkpoint_handoff_envelope,
-    evaluate_convergence,
-    normalize_execution_anchor,
-    normalize_semantic_checkpoint,
-)
-from synodx.store import (
-    Store,
-    ensure_project_store_initialized,
-    resolve_project_store,
-)
-from synodx.store_locked_json import canonical_digest
-from synodx.store_semantic_checkpoints import (
-    ProjectSemanticStoreError,
-    advance_rotation_intent_stage,
-    commit_rotation_intent,
-    freeze_execution_anchor,
-    list_execution_anchors,
-    list_pending_rotation_intents,
-    list_semantic_checkpoints,
-    read_execution_anchor,
-    read_latest_semantic_checkpoint,
-    read_rotation_activation,
-    read_rotation_intent,
-    record_semantic_checkpoint,
-    sync_rotation_activation,
-)
+from synodx.policy.quorum.authority_guard import ConfigError
+from synodx.interfaces.views.current_view import build_projection
+from synodx.orchestration.plan_review.plan_cross_review_engine import freeze_plan_candidate
+from synodx.policy.plan_review.plan_cross_review_policy import PlanCrossReviewPolicyError, normalize_semantic_anchor
+from synodx.policy.lifecycle.semantic_checkpoint_policy import MAX_HANDOFF_ENVELOPE_BYTES, SemanticCheckpointPolicyError, build_checkpoint_handoff_envelope, evaluate_convergence, normalize_execution_anchor, normalize_semantic_checkpoint
+from synodx.storage.store.store import Store, ensure_project_store_initialized, resolve_project_store
+from synodx.storage.ledgers.store_locked_json import canonical_digest
+from synodx.storage.ledgers.store_semantic_checkpoints import ProjectSemanticStoreError, advance_rotation_intent_stage, commit_rotation_intent, freeze_execution_anchor, list_execution_anchors, list_pending_rotation_intents, list_semantic_checkpoints, read_execution_anchor, read_latest_semantic_checkpoint, read_rotation_activation, read_rotation_intent, record_semantic_checkpoint, sync_rotation_activation
 
 PLAN_SHA = "a" * 64
 BASE_COMMIT = "b" * 40
@@ -113,7 +85,7 @@ def _anchor_data(anchor_id: str = "ea-1", plan_id: str = "plan-1",
         "goal_digest": GOAL_DIGEST,
         "plan_anchor_digest": anchor_digest,
         "plan_receipt_digest": receipt_digest,
-        "write_set": ["synodx/store.py"],
+        "write_set": ["synodx/storage/store/store.py"],
         "execution_roster_intent": {
             "declared_by": "owner",
             "preferred_profiles": ["exec-profile"],

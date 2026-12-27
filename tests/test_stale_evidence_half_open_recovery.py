@@ -7,27 +7,14 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx import dispatch_seats as seats
-from synodx.capability_evidence_ledger import (
-    mark_stale,
-    plan_retests,
-    read_merged_evidence_rows,
-    read_valid_evidence,
-    record_evidence,
-)
-from synodx.capability_evidence_policy import resolve_evidence_policy
-from synodx.orchestration import seat_coverage_probes as probes_mod
-from synodx.orchestration import seat_probe_cooldown as cooldown_mod
-from synodx.orchestration import seat_probe_simulation as sim_mod
-from synodx.store_project_capability_matrix import (
-    load_project_capability_matrix,
-    record_project_model_cooldown,
-    record_project_pool_dispatch,
-    release_stale_half_open,
-    save_synced_project_matrix,
-    try_claim_stale_half_open,
-)
-from synodx.user_selection_policy import validate_selection_policy
+from synodx.orchestration.dispatch import dispatch_seats as seats
+from synodx.runtime.evidence.capability_evidence_ledger import mark_stale, plan_retests, read_merged_evidence_rows, read_valid_evidence, record_evidence
+from synodx.runtime.evidence.capability_evidence_policy import resolve_evidence_policy
+from synodx.orchestration.dispatch import seat_coverage_probes as probes_mod
+from synodx.orchestration.dispatch import seat_probe_cooldown as cooldown_mod
+from synodx.orchestration.dispatch import seat_probe_simulation as sim_mod
+from synodx.storage.ledgers.store_project_capability_matrix import load_project_capability_matrix, record_project_model_cooldown, record_project_pool_dispatch, release_stale_half_open, save_synced_project_matrix, try_claim_stale_half_open
+from synodx.policy.routing.user_selection_policy import validate_selection_policy
 
 _WRITE = 'verified_isolated_write'
 _READONLY = 'verified_readonly_invocation'
@@ -55,9 +42,7 @@ def _selection_free_first():
 
 
 def _expected_fp(executors, pool, model, tier=_WRITE):
-    from synodx.orchestration.seat_catalog_and_targets import (
-        _expected_fingerprints,
-    )
+    from synodx.orchestration.dispatch.seat_catalog_and_targets import _expected_fingerprints
     wanted = [{
         'pool': pool, 'model': model, 'evidence_tier': tier,
         'kind': 'exec' if tier == _WRITE else 'audit',

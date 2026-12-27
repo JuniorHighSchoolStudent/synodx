@@ -4,12 +4,7 @@ import threading
 import time
 import unittest
 
-from synodx.event_stream_cursor import (
-    CURSOR_STREAM_SCHEMA,
-    EventCursorBuffer,
-    format_sse_frame,
-    parse_cursor_id,
-)
+from synodx.storage.ledgers.event_stream_cursor import CURSOR_STREAM_SCHEMA, EventCursorBuffer, format_sse_frame, parse_cursor_id
 
 
 def _record_wait(buffer, after_seq, sink, errors, guard):

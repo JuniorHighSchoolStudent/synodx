@@ -9,8 +9,8 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from synodx.dashboard_server import make_dashboard_server
-from synodx.onboarded_project_registry import register_onboarded_project
+from synodx.interfaces.dashboard.dashboard_server import make_dashboard_server
+from synodx.orchestration.projects.onboarded_project_registry import register_onboarded_project
 
 TOKEN = 'observe-session'
 

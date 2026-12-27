@@ -1,8 +1,8 @@
 import unittest
 
-from synodx.capability_discovery_allocator import AllocationHoldError, allocate_diverse_topology
-from synodx.live_capability_scanner import AdaptivePoolConcurrencyTracker, CapabilityParameterError, compile_model_invocation_params, expand_discovered_runtime_catalog
-from synodx.preflight_probe_builder import PreflightProbeError, build_verified_profile_record, classify_probe_outcome
+from synodx.policy.allocator.capability_discovery_allocator import AllocationHoldError, allocate_diverse_topology
+from synodx.runtime.discovery.live_capability_scanner import AdaptivePoolConcurrencyTracker, CapabilityParameterError, compile_model_invocation_params, expand_discovered_runtime_catalog
+from synodx.runtime.discovery.preflight_probe_builder import PreflightProbeError, build_verified_profile_record, classify_probe_outcome
 
 
 FAMILY_MAP = {f"m{i}": f"fam_{i}" for i in range(1, 8)}

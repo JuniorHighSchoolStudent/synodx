@@ -6,18 +6,14 @@ import time
 import unittest
 from pathlib import Path
 from unittest import mock
-from synodx import mobile_task_executor_process as mep
-from synodx import scheduler_instance_lease as lease
-from synodx.epoch_authority_registry import shared_advance_epoch, shared_max_epoch
-from synodx.mobile_task_executor import run_declarative_executor
-from synodx.mobile_task_executor_process import launch_executor_process
-from synodx.mobile_task_turn_store import (
-    create_task_turn, iter_active_turns, recover_interrupted_turns, resolve_turn_store_dir,
-)
-from synodx.process_tree_stop_proof import (
-    ProcessSnapshotError, verify_or_terminate_process_set,
-)
-from synodx.scheduler_hub_capacity import scan_project_occupancy
+from synodx.telemetry.watchdog import mobile_task_executor_process as mep
+from synodx.storage.fencing import scheduler_instance_lease as lease
+from synodx.storage.fencing.epoch_authority_registry import shared_advance_epoch, shared_max_epoch
+from synodx.orchestration.mobile.mobile_task_executor import run_declarative_executor
+from synodx.telemetry.watchdog.mobile_task_executor_process import launch_executor_process
+from synodx.orchestration.mobile.mobile_task_turn_store import create_task_turn, iter_active_turns, recover_interrupted_turns, resolve_turn_store_dir
+from synodx.telemetry.watchdog.process_tree_stop_proof import ProcessSnapshotError, verify_or_terminate_process_set
+from synodx.orchestration.scheduler.scheduler_hub_capacity import scan_project_occupancy
 def _acquire(turns, instance="a", *, pid=100, now=100.0, ttl=15.0, alive=None,
              create=None, platform=None):
     return lease.acquire_or_renew_lease(

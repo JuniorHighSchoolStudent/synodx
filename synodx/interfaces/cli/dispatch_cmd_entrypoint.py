@@ -1,0 +1,231 @@
+"""Extracted submodule ``dispatch_cmd_entrypoint`` from ``dispatch_command.py``."""
+
+import copy
+import sys
+import tempfile
+import time
+from collections.abc import Mapping
+from pathlib import Path
+from synodx.runtime.evidence.capability_evidence_tiers import CURRENT_TIER_TAXONOMY_VERSION
+from synodx.orchestration.dispatch.dispatch_prompt import dump_json_bytes, load_task_prompt
+from synodx.interfaces.cli.cli_dispatch_parser import _validate_execution_claim_args
+from synodx.policy.config.layered_config_manager import compute_effective_governance_policy_digest
+from synodx.runtime.paths import resolve_project_runtime_dir
+from synodx.telemetry.watchdog.dispatch_diagnostics_offload import (
+    SchedulingEvidenceBudgetError,
+    compact_dispatch_receipt_diagnostics,
+)
+
+from synodx.interfaces.cli.dispatch_cmd_constants import _ERRORS, _RECEIPT_SCHEMA
+from synodx.interfaces.cli.dispatch_cmd_plan_binding import _scheduling_decision
+from synodx.interfaces.cli.dispatch_cmd_local_targets import (
+    _merged_dispatch_materials,
+    _repo_rel_if_confined,
+    _resolve_actual_read_path,
+    _resolve_safe_local_target,
+)
+from synodx.interfaces.cli.dispatch_cmd_plan_draft import _run_plan_draft_command
+from synodx.interfaces.cli.dispatch_cmd_dispatch_loop_core import _dispatch
+from synodx.interfaces.cli.dispatch_cmd_dispatch_loop_ext import _audit_request_fields
+from synodx.interfaces.cli.dispatch_cmd_audit_preflight import (
+    _audit_author_context,
+    _audit_capability_policy,
+    _audit_overflow_budget,
+    _audit_seat_tier,
+)
+from synodx.interfaces.cli.dispatch_cmd_audit_seats import (
+    _atomic_write_file_bytes,
+    _audit_seat_requirement,
+    _publish_with_archive_lock,
+)
+from synodx.interfaces.cli.dispatch_cmd_audit_telemetry import (
+    _audit_pricing_bundle,
+    _audit_telemetry_setup,
+    _emit_audit_raw_output_write_failed,
+)
+from synodx.interfaces.cli.dispatch_cmd_advisory_bridge import (
+    _audit_can_failover,
+    _audit_config_view,
+    _dispatch_host_native_advisory_bridge,
+)
+from synodx.interfaces.cli.dispatch_cmd_audit_staging import (
+    _audit_first_attempt_index,
+    _audit_stable_attempt_id,
+    _audit_staged_args,
+    _publish_staged_audit_files,
+    _record_audit_failover,
+    _stamp_staged_wp_audit_receipt,
+)
+from synodx.interfaces.cli.dispatch_cmd_audit_runner import (
+    _attach_audit_receipt_metadata,
+    _resolve_audit_attempt_context,
+    _run_audit_single_attempt,
+)
+
+
+def _dispatch_audit(args) -> tuple[dict, int]:
+    if getattr(args, 'advisory_bridge_raw', None) is not None:
+        return _dispatch_host_native_advisory_bridge(args)
+    root = (Path(args.project_root).resolve() if Path(args.project_root).exists()
+            else Path(args.project_root))
+    base_fields = _audit_request_fields(args)
+    for key in ('logical_audit_id', 'wave_id'):
+        value = getattr(args, key, None)
+        if value:
+            base_fields[key] = value
+    config_view = _audit_config_view(root, args)
+    effective = config_view['effective']
+    digest = compute_effective_governance_policy_digest(effective)
+    author_ctx = _audit_author_context(args)
+    seat_req = _audit_seat_requirement(args, effective, base_fields)
+    tier_mode = _audit_seat_tier(base_fields)
+    audit_policy = _audit_capability_policy(effective)
+    overflow_budget = _audit_overflow_budget(args, effective)
+    max_retries = (int(audit_policy.get('audit_max_failover_attempts', 1))
+                   if (tier_mode != 'explicit'
+                       and audit_policy.get('audit_auto_failover_enabled', True))
+                   else 0)
+    actual_task = (_resolve_actual_read_path(args.task_file, root)
+                   if args.task_file is not None else None)
+    task_label = (_repo_rel_if_confined(actual_task, root)
+                  if actual_task is not None else None)
+    exclude_profiles: set[str] = set()
+    failover_attempts: list[dict] = []
+    use_staging = max_retries > 0
+    tmp_ctx = tempfile.TemporaryDirectory(prefix='coop-audit-attempts-') if use_staging else None
+    staging_dir = Path(tmp_ctx.name) if tmp_ctx is not None else None
+    start_attempt_index = _audit_first_attempt_index(args)
+    try:
+        frozen_pricing_bundle = _audit_pricing_bundle(root, config_view)
+        for local_idx in range(1, max_retries + 2):
+            attempt_idx = start_attempt_index + local_idx - 1
+            attempt_started_at_ms = int(time.time() * 1000)
+            attempt_start_ts = (
+                int(args.now_ts) if getattr(args, 'now_ts', None) is not None
+                else int(attempt_started_at_ms // 1000))
+            task_prompt = load_task_prompt(actual_task) if actual_task is not None else ''
+            merged_materials = _merged_dispatch_materials(
+                getattr(args, 'inline_file', []) or [], root, ())
+            fields, eff_req, family, profile, prompt, materials, pkg_summary, rerouted = (
+                _resolve_audit_attempt_context(
+                    root, args, config_view, effective, base_fields, seat_req,
+                    author_ctx, tier_mode, attempt_start_ts, exclude_profiles,
+                    task_prompt, merged_materials, overflow_budget))
+            seat_req = eff_req
+            try:
+                _resolve_safe_local_target(args.raw_output)
+            except OSError:
+                telemetry, credit_source, _ = _audit_telemetry_setup(
+                    root, args, config_view, effective, fields, family, digest,
+                    attempt_start_ts, pricing_bundle=frozen_pricing_bundle)
+                _emit_audit_raw_output_write_failed(
+                    args, root, fields, telemetry, credit_source,
+                    timed_out=False, duration_ms=0)
+                raise
+            attempt_args, staged_raw, staged_wp = _audit_staged_args(
+                args, staging_dir, attempt_idx)
+            receipt, code, outcome_map, launch_err, disp_id = _run_audit_single_attempt(
+                attempt_args, root, config_view, effective, digest, fields, family,
+                profile, prompt, materials, task_label, attempt_start_ts,
+                attempt_idx=attempt_idx, attempt_started_at_ms=attempt_started_at_ms,
+                logical_audit_id=fields.get('logical_audit_id'),
+                wave_id=fields.get('wave_id'),
+                pricing_bundle=frozen_pricing_bundle)
+            if (local_idx <= max_retries
+                    and _audit_can_failover(receipt, code, outcome_map, tier_mode, audit_policy)):
+                _record_audit_failover(
+                    root, fields, family, profile, receipt, outcome_map,
+                    launch_err, exclude_profiles, failover_attempts,
+                    attempt_idx, disp_id)
+                continue
+            if launch_err is not None:
+                launch_err._process_spawned = bool(outcome_map.get('process_spawned', False))
+                raise launch_err
+            _stamp_staged_wp_audit_receipt(
+                staged_wp, dispatch_id=disp_id, attempt_index=attempt_idx,
+                logical_audit_id=fields.get('logical_audit_id'),
+                wave_id=fields.get('wave_id'),
+                failover_attempts=failover_attempts)
+            _publish_staged_audit_files(args, root, staged_raw, staged_wp, receipt)
+            _attach_audit_receipt_metadata(
+                receipt, seat_req, author_ctx, pkg_summary, failover_attempts, rerouted)
+            return receipt, code
+    finally:
+        if tmp_ctx is not None:
+            tmp_ctx.cleanup()
+    raise ValueError('audit_seat_unavailable')
+
+
+def execute_dispatch_subcommand(args) -> int:
+    audit_state = None
+    if getattr(args, 'audit_exec_seat', None) is not None:
+        audit_state = {'attempt_id': _audit_stable_attempt_id(copy.copy(args)),
+                       'process_spawned': False}
+        args._audit_execution_state = audit_state
+    try:
+        _validate_execution_claim_args(args)
+        if getattr(args, 'plan_draft', False):
+            receipt, code = _run_plan_draft_command(args)
+        elif getattr(args, 'audit_exec_seat', None) is not None:
+            receipt, code = _dispatch_audit(args)
+        else:
+            receipt, code = _dispatch(args)
+    except _ERRORS as error:
+        receipt = {
+            'schema': _RECEIPT_SCHEMA, 'status': 'invalid_dispatch_request',
+            'tier_taxonomy_version': CURRENT_TIER_TAXONOMY_VERSION,
+            'code': getattr(error, 'code', None) or str(error)[:200],
+            'message': str(error)[:400],
+            'scheduling_decision': _scheduling_decision(
+                'invalid_dispatch_request', {}, None),
+        }
+        renewal = getattr(error, 'evidence_renewal', None)
+        if isinstance(renewal, Mapping):
+            receipt['evidence_renewal'] = dict(renewal)
+        invalidation = getattr(error, 'evidence_invalidation', None)
+        if isinstance(invalidation, Mapping):
+            receipt['evidence_invalidation'] = dict(invalidation)
+        if getattr(error, 'packaged_context_overflow', False):
+            receipt['packaged_context_overflow'] = True
+        code = 2
+    if audit_state is not None:
+        receipt.setdefault('attempt_id', audit_state['attempt_id'])
+        receipt.setdefault('process_spawned', audit_state['process_spawned'])
+    try:
+        receipt = _compact_receipt_diagnostics(receipt, getattr(args, 'project_root', None))
+    except SchedulingEvidenceBudgetError as exc:
+        receipt['scheduling_evidence_error'] = str(exc)
+        receipt['status'] = 'failed'
+        code = 2 if code == 0 else code
+    _emit(receipt, args.receipt, root=getattr(args, 'project_root', None))
+    return code
+
+
+def _compact_receipt_diagnostics(receipt, root):
+    """在 ``_emit`` 前治理等价分流大回执；非法 id/不可解析 root 保持原样内联。"""
+    dispatch_id = receipt.get('dispatch_id') if isinstance(receipt, Mapping) else None
+    if not isinstance(dispatch_id, str) or not dispatch_id.strip() or root is None:
+        return receipt
+    try:
+        runtime_root = resolve_project_runtime_dir(root)
+        return compact_dispatch_receipt_diagnostics(
+            receipt, runtime_root=runtime_root, decision_id=dispatch_id,
+            inline_threshold_bytes=16384)
+    except SchedulingEvidenceBudgetError:
+        raise
+    except (OSError, ValueError):
+        return receipt
+
+
+def _emit(receipt, receipt_path, root=None) -> None:
+    payload = dump_json_bytes(receipt)
+    if receipt_path is not None:
+        target = Path(receipt_path)
+        _publish_with_archive_lock(root, (target,),
+                                   lambda: _atomic_write_file_bytes(target, payload))
+    stream = getattr(sys.stdout, 'buffer', None)
+    if stream is not None:
+        stream.write(payload)
+        stream.flush()
+    else:
+        sys.stdout.write(payload.decode('utf-8'))

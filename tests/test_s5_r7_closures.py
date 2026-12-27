@@ -7,12 +7,9 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from synodx.dashboard_mobile_pwa import get_mobile_pwa_client_js
-from synodx.dashboard_mobile_routing_ui import get_mobile_routing_client_js
-from synodx.dashboard_mobile_voice_ui import get_mobile_voice_and_autopair_js
-from synodx.dashboard_turn_routes import enqueue_and_wake_turn
-from synodx.mobile_task_turn_approval import compute_request_payload_digest, create_idempotent_turn, deterministic_session_id, deterministic_turn_id
-from synodx.mobile_task_turn_store import TaskTurnError
+from synodx.interfaces.dashboard.dashboard_turn_routes import enqueue_and_wake_turn
+from synodx.orchestration.mobile.mobile_task_turn_approval import compute_request_payload_digest, create_idempotent_turn, deterministic_session_id, deterministic_turn_id
+from synodx.orchestration.mobile.mobile_task_turn_store import TaskTurnError
 
 _HARNESS_JS = r"""
 const fs = require("fs"), pwaJs = fs.readFileSync(process.argv[2], "utf8"), routingJs = fs.readFileSync(process.argv[3], "utf8"), voiceJs = fs.readFileSync(process.argv[4], "utf8");
@@ -129,100 +126,14 @@ function setup(initial, state) {
 """
 
 
-def _run_node_harness():
-    node = shutil.which("node")
-    if not node:
-        return None
-    with tempfile.TemporaryDirectory() as tmp:
-        base = Path(tmp)
-        for name, text in (("pwa.js", get_mobile_pwa_client_js()), ("routing.js", get_mobile_routing_client_js()),
-                           ("voice.js", get_mobile_voice_and_autopair_js()), ("harness.js", _HARNESS_JS)):
-            (base / name).write_text(text, encoding="utf-8")
-        done = subprocess.run([node, str(base / "harness.js"), str(base / "pwa.js"), str(base / "routing.js"), str(base / "voice.js")],
-                              capture_output=True, text=True, encoding="utf-8")
-    if done.returncode:
-        raise AssertionError(done.stderr or done.stdout)
-    return json.loads(done.stdout)
 
 
 class S5R7ClosureTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.node = _run_node_harness()
 
-    def _node_result(self):
-        if self.node is None:
-            self.skipTest("node runtime unavailable")
-        return self.node
 
-    def test_m04_recover_aborts_and_preserves_draft_and_button(self):
-        result = self._node_result()
-        switched, failed, unknown, gone = result["m04a"], result["m04b"], result["m04c"], result["m04d"]
-        shown, same, posted = result["m04shown"], result["m04same"], result["m04samePost"]
-        self.assertEqual((switched["project"], switched["draft"], switched["posts"]), ("beta", "beta new draft", 0), switched)
-        self.assertTrue(switched["button"] and not switched["domLeak"], switched)
-        self.assertFalse(switched["success"], switched)
-        self.assertEqual((failed["draft"], failed["posts"]), ("keep my draft", 0), failed)
-        self.assertTrue(failed["button"] and not failed["domLeak"], failed)
-        self.assertFalse(failed["success"], failed)
-        self.assertEqual((unknown["draft"], gone["draft"]), ("keep c draft", "keep d draft"))
-        for item in (unknown, gone):
-            self.assertTrue(item["button"] and item["posts"] == 0 and not item["success"], item)
-        self.assertIn("目标项目实时版本不可用或已隔离", unknown["status"])
-        self.assertIn("原指定源池（pool-gone）当前不可用", gone["status"])
-        self.assertTrue(shown["button"] and not shown["domLeak"], shown)
-        self.assertEqual((same["project"], same["draft"], same["route"], same["mode"], same["posts"]),
-                         ("alpha", "original alpha work", "approval_gated", "work", 0), same)
-        self.assertTrue(same["success"] and not same["button"] and not same["domLeak"], same)
-        self.assertEqual((posted["posts"], posted["prompt"], posted["mode"], posted["route"], posted["project"]),
-                         (1, "original alpha work", "work", "approval_gated", "alpha"), posted)
 
-    def test_m09_refresh_failure_keeps_real_voice_submit_and_non_blocking_feedback(self):
-        m09 = self._node_result()["m09"]
-        self.assertTrue(m09["disabled"], m09)
-        self.assertEqual((m09["hookReturn"], m09["postsBefore"], m09["voicePosts"]), (False, 0, 0), m09)
-        self.assertNotIn("正在提交任务", m09["voiceFeedback"], m09)
-        self.assertIn("当前项目不可提交", m09["voiceFeedback"], m09)
-        self.assertTrue(m09["refreshedOk"], m09)
-        self.assertIs(m09["submitted"], True, m09)
-        self.assertEqual((m09["project"], m09["route"], m09["postCount"]), ("beta", "approval_gated", 1), m09)
 
-    def test_m12_late_cross_project_responses_never_pollute_key_or_draft(self):
-        result = self._node_result()
-        late, success = result["m12a"], result["m12b"]
-        posts = late["posts"]
-        self.assertEqual(len(posts), 2, late)
-        self.assertEqual(posts[0], posts[1], late)
-        self.assertEqual((posts[0]["project_id"], posts[0]["prompt"], posts[0]["mode"], posts[0]["route"]),
-                         ("beta", "beta task", "work", "direct_turn"), late)
-        self.assertIn("已排队", late["statusAfterRetry"], late)
-        self.assertEqual(self._dedup_retry(posts[0]), (False, True, 1))
-        self.assertEqual((success["draft"], success["project"]), ("beta fresh draft", "beta"), success)
-        self.assertEqual(success["statusAfter"], success["statusBefore"], success)
-        self.assertNotIn("已排队", success["statusAfter"], success)
 
-    def _dedup_retry(self, post):
-        with tempfile.TemporaryDirectory() as tmp:
-            actor_id = "local-loopback"
-            session_id = deterministic_session_id(actor_id, post["project_id"])
-            turn_id = deterministic_turn_id(post["project_id"], actor_id, post["idempotency_key"])
-            digest = compute_request_payload_digest(project_id=post["project_id"], actor_id=actor_id, session_id=session_id,
-                route=post["route"], mode=post["mode"], prompt=post["prompt"], requested_pool=post["requested_pool"],
-                expected_revision=post["expected_revision"])
-            store = {}
-
-            def write_turn():
-                store[turn_id] = {"turn_id": turn_id, "request_payload_digest": digest}
-                return store[turn_id]
-
-            def read_turn(turn_id_arg, strict_corrupt=False):
-                return store.get(turn_id_arg)
-
-            options = {"turn_id": turn_id, "payload_digest": digest, "expected_revision": post["expected_revision"],
-                       "live_revision": post["expected_revision"], "read_turn": read_turn, "write_turn": write_turn}
-            _first, first_dedup = create_idempotent_turn(tmp, **options)
-            _second, second_dedup = create_idempotent_turn(tmp, **options)
-            return first_dedup, second_dedup, len(store)
 
     def test_m03_legacy_ask_fails_closed_on_corrupt_config(self):
         with tempfile.TemporaryDirectory() as tmp:

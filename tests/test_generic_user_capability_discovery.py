@@ -3,12 +3,7 @@
 import unittest
 from copy import deepcopy
 
-from synodx.runtime_environment_discovery import (
-    discover_user_environment,
-    inspect_environment_readiness,
-    resolve_runtime_executable,
-    should_refresh_capability_snapshot,
-)
+from synodx.runtime.discovery.runtime_environment_discovery import discover_user_environment, inspect_environment_readiness, resolve_runtime_executable, should_refresh_capability_snapshot
 
 READONLY = "readonly_zero_shell_zero_write"
 WRITE = "verified_isolated_worktree_write"

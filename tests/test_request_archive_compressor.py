@@ -12,15 +12,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx import cli
-from synodx import doc_truth_auditor
-from synodx import request_archive_compressor as rac
-from synodx.request_archive_compressor import (
-    ARCHIVE_FILENAME, MANIFEST_FILENAME, MANIFEST_SCHEMA, PLAN_SCHEMA,
-    RequestArchiveCompressionError, apply_request_archive_compression,
-    plan_request_archive_compression, restore_request_archive,
-    verify_request_archives,
-)
+from synodx.interfaces.cli import cli
+from synodx.interfaces.governance import doc_truth_auditor
+from synodx.telemetry.gc import request_archive_compressor as rac
+from synodx.telemetry.gc.request_archive_compressor import ARCHIVE_FILENAME, MANIFEST_FILENAME, MANIFEST_SCHEMA, PLAN_SCHEMA, RequestArchiveCompressionError, apply_request_archive_compression, plan_request_archive_compression, restore_request_archive, verify_request_archives
 
 
 def payload(index, size=4096):

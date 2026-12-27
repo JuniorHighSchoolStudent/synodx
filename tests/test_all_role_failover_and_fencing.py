@@ -8,11 +8,11 @@ import threading
 import unittest
 from pathlib import Path
 
-from synodx import audit_quorum_replacer as replacer
-from synodx import capability_discovery_allocator as allocator
-from synodx import family_quorum_policy as policy
-from synodx import fenced_workspace_commit as fencing
-from synodx import preflight_probe_builder as preflight
+from synodx.policy.quorum import audit_quorum_replacer as replacer
+from synodx.policy.allocator import capability_discovery_allocator as allocator
+from synodx.policy.quorum import family_quorum_policy as policy
+from synodx.storage.fencing import fenced_workspace_commit as fencing
+from synodx.runtime.discovery import preflight_probe_builder as preflight
 from tests import fixtures_quorum_tiers as fx
 
 INPUT_DIGEST, POLICY_DIGEST = "digest-input-1", "digest-policy-1"

@@ -14,43 +14,20 @@ from unittest import mock
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from synodx import dashboard_snapshot_service as snapshot_service
-from synodx import dashboard_mobile_routes
-from synodx.dashboard_turn_routes import handle_turn_get
-from synodx.arch_layer_catalog import (
-    OUTER_INTERFACE_MODULES,
-    audit_architecture_catalog_and_imports,
-)
-from synodx.dashboard_server import _DashboardHandler, make_dashboard_server
-from synodx.dashboard_viewer_redaction import (
-    redact_cost_summary_for_viewer,
-    redact_gc_health_for_viewer,
-    redact_pool_quotas_for_viewer,
-    redact_public_prior_for_viewer,
-    redact_roster_drift_alerts_for_viewer,
-    redact_runtime_lifecycle_for_viewer,
-    redact_snapshot_for_viewer,
-    redact_sse_envelope_for_viewer,
-    redact_summary_for_viewer,
-    redact_token_summary_for_viewer,
-    redact_turns_payload_for_viewer,
-)
-from synodx.dashboard_simple_mode import build_simple_mode_projection
-from synodx.watchdog_runtime_telemetry import (
-    _in_scope, read_dev_execution_telemetry, record_watched_finish, record_watched_start,
-)
-from synodx.mobile_task_turn_approval import deterministic_turn_id
-from synodx.mobile_task_turn_store import create_task_turn
-from synodx.session_lifecycle_projector import get_project_session_detail
-from synodx.store import Store
-from synodx.store_semantic_checkpoints import (
-    freeze_execution_anchor,
-    record_semantic_checkpoint,
-)
-from synodx.store_session_thread_ledger import (
-    SESSION_LEDGER_SCHEMA,
-    save_session_ledger,
-)
+from synodx.interfaces.dashboard import dashboard_snapshot_service as snapshot_service
+from synodx.interfaces.dashboard import dashboard_mobile_routes
+from synodx.interfaces.dashboard.dashboard_turn_routes import handle_turn_get
+from synodx.interfaces.governance.arch_layer_catalog import OUTER_INTERFACE_MODULES, audit_architecture_catalog_and_imports
+from synodx.interfaces.dashboard.dashboard_server import _DashboardHandler, make_dashboard_server
+from synodx.interfaces.dashboard.dashboard_viewer_redaction import redact_cost_summary_for_viewer, redact_gc_health_for_viewer, redact_pool_quotas_for_viewer, redact_public_prior_for_viewer, redact_roster_drift_alerts_for_viewer, redact_runtime_lifecycle_for_viewer, redact_snapshot_for_viewer, redact_sse_envelope_for_viewer, redact_summary_for_viewer, redact_token_summary_for_viewer, redact_turns_payload_for_viewer
+from synodx.interfaces.dashboard.dashboard_simple_mode import build_simple_mode_projection
+from synodx.telemetry.watchdog.watchdog_runtime_telemetry import _in_scope, read_dev_execution_telemetry, record_watched_finish, record_watched_start
+from synodx.orchestration.mobile.mobile_task_turn_approval import deterministic_turn_id
+from synodx.orchestration.mobile.mobile_task_turn_store import create_task_turn
+from synodx.telemetry.trace.session_lifecycle_projector import get_project_session_detail
+from synodx.storage.store.store import Store
+from synodx.storage.ledgers.store_semantic_checkpoints import freeze_execution_anchor, record_semantic_checkpoint
+from synodx.storage.ledgers.store_session_thread_ledger import SESSION_LEDGER_SCHEMA, save_session_ledger
 
 ROOT = Path(__file__).resolve().parent.parent
 SESSION_TOKEN = "slice-c-session-token"
@@ -328,7 +305,7 @@ class DashboardSliceCRedactionTests(unittest.TestCase):
             "goal_digest": "goal-sentinel",
             "plan_anchor_digest": "d" * 64,
             "plan_receipt_digest": "e" * 64,
-            "write_set": ["synodx/session_lifecycle_projector.py"],
+            "write_set": ["synodx/telemetry/trace/session_lifecycle_projector.py"],
             "execution_roster_intent": {
                 "declared_by": "owner",
                 "preferred_profiles": ["pool-sentinel-checkpoint/model-sentinel-http"],
@@ -750,7 +727,7 @@ class DashboardSliceCRedactionTests(unittest.TestCase):
         self._assert_viewer_clean(raw, "session-detail-viewer")
         for leaked in ("OPEN-GAP-PROSE-SENTINEL", "OPEN-FINDING-PROSE-SENTINEL",
                        "criterion-prose-sentinel",
-                       "synodx/session_lifecycle_projector.py"):
+                       "synodx/telemetry/trace/session_lifecycle_projector.py"):
             self.assertNotIn(leaked, raw)
         query = "?check_keys=owner-key-1,viewer-key-1,blank-key,missing-key"
         status, owner_raw, _ = self._get("/api/v1/turns" + query, "owner")
@@ -1077,12 +1054,12 @@ class DashboardSliceCRedactionTests(unittest.TestCase):
             _resolve_target=lambda _selector: (root, {"project_id": "paired"}, {}, {}),
             _send=lambda status, payload: sent.update(status=status, payload=payload))
         with mock.patch(
-                "synodx.dashboard_mobile_routes.authorize_read", return_value=True), \
+                "synodx.interfaces.dashboard.dashboard_mobile_routes.authorize_read", return_value=True), \
                 mock.patch(
-                    "synodx.dashboard_mobile_routes.resolve_actor",
+                    "synodx.interfaces.dashboard.dashboard_mobile_routes.resolve_actor",
                     return_value={"actor_id": "x"}), \
                 mock.patch(
-                    "synodx.dashboard_mobile_routes.is_tunnel_active",
+                    "synodx.interfaces.dashboard.dashboard_mobile_routes.is_tunnel_active",
                     return_value=False):
             handle_turn_get(
                 handler, "/api/v1/turns", {"check_keys": ["paired-key"]}, None)
@@ -1149,8 +1126,8 @@ class DashboardSliceCRedactionTests(unittest.TestCase):
                 self.assertFalse((runtime / "dispatch-telemetry.jsonl").exists())
 
     def test_web_status_read_with_publish_false_store_leaks_zero_state_files(self):
-        from synodx.paths import create_root
-        from synodx.web import make_server
+        from synodx.runtime.paths import create_root
+        from synodx.interfaces.dashboard.web import make_server
 
         root = create_root(self.base / "web-publish-false")
         Store(root).initialize({"mode": "test"}, ["one"], publish=False)
@@ -1180,7 +1157,7 @@ class DashboardSliceCRedactionTests(unittest.TestCase):
         self.assertEqual(result["dependency_violations"], [])
         layer = next(item for item in result["layers"]
                      if item["layer_id"] == "6_doc_governance_and_interfaces")
-        self.assertIn("synodx/dashboard_viewer_redaction.py",
+        self.assertIn("synodx/interfaces/dashboard/dashboard_viewer_redaction.py",
                       layer["modules"])
         self.assertNotIn("dashboard_viewer_redaction", OUTER_INTERFACE_MODULES)
 

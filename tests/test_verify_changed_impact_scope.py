@@ -6,14 +6,8 @@ import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 
-from synodx import cli
-from synodx.verification import (
-    discover_changed_files,
-    doc_governance_checks,
-    resolve_impacted_test_modules,
-    run_changed_verification,
-    run_repository_doc_audit,
-)
+from synodx.interfaces.cli import cli
+from synodx.interfaces.governance.verification import discover_changed_files, doc_governance_checks, resolve_impacted_test_modules, run_changed_verification, run_repository_doc_audit
 
 
 def _git(root: Path, *args: str) -> None:
@@ -44,7 +38,7 @@ class SoftPluginDocAuditBoundaryTests(unittest.TestCase):
             self.assertEqual(doc_governance_checks(root), [])
 
     def test_repo_with_synodx_dir_runs_full_audit(self):
-        from synodx.collaboration_doc_governance import DocGovernanceError
+        from synodx.interfaces.governance.collaboration_doc_governance import DocGovernanceError
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / 'synodx').mkdir()
@@ -125,11 +119,12 @@ class ImpactResolutionTests(unittest.TestCase):
             root = Path(tmp)
             (root / 'synodx').mkdir()
             (root / 'tests').mkdir()
-            (root / 'synodx' / 'verification.py').write_text('X = 1\n', encoding='utf-8')
+            (root / 'synodx' / 'interfaces' / 'governance').mkdir(parents=True, exist_ok=True)
+            (root / 'synodx' / 'interfaces' / 'governance' / 'verification.py').write_text('X = 1\n', encoding='utf-8')
             (root / 'tests' / 'test_v.py').write_text(
-                'import synodx.verification\n', encoding='utf-8',
+                'import synodx.interfaces.governance.verification\n', encoding='utf-8',
             )
-            core_impact = resolve_impacted_test_modules(root, ['synodx/verification.py'])
+            core_impact = resolve_impacted_test_modules(root, ['synodx/interfaces/governance/verification.py'])
             self.assertTrue(core_impact['fallback_full'])
             self.assertEqual(core_impact['reason'], 'core_gate_changed')
 

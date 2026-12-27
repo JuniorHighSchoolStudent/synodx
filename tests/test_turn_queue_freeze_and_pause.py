@@ -4,11 +4,8 @@ from __future__ import annotations
 import json, sys, tempfile, unittest
 from pathlib import Path
 
-from synodx.mobile_task_bridge import MobileTaskBridge
-from synodx.mobile_task_turn_store import (
-    TaskTurnError, cancel_task_turn, create_task_turn, get_task_turn,
-    pause_queued_turns_after_failure, update_task_turn,
-)
+from synodx.orchestration.mobile.mobile_task_bridge import MobileTaskBridge
+from synodx.orchestration.mobile.mobile_task_turn_store import TaskTurnError, cancel_task_turn, create_task_turn, get_task_turn, pause_queued_turns_after_failure, update_task_turn
 
 FROZEN_FIELDS = ("frozen_model_id", "frozen_effort", "frozen_pool", "fanout_id", "assistant_role")
 

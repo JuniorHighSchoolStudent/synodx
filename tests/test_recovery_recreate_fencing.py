@@ -9,12 +9,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import synodx.fenced_workspace_commit as fencing
-import synodx.recovery_recreate_fencing as rrf
+import synodx.storage.fencing.fenced_workspace_commit as fencing
+import synodx.storage.fencing.recovery_recreate_fencing as rrf
 
 _KILL_APPLY_CHILD = '''
 import os, sys
-import synodx.fenced_workspace_commit as fencing
+import synodx.storage.fencing.fenced_workspace_commit as fencing
 wt_str, jdir_str = sys.argv[1:3]
 fencing.reconcile_write_intents(wt_str, jdir_str, committed_epochs_by_claim={},
     _apply_fault_hook=lambda st, ix: os._exit(9) if (st, ix) == ('before_journal_save', 3) else None)
@@ -22,7 +22,7 @@ fencing.reconcile_write_intents(wt_str, jdir_str, committed_epochs_by_claim={},
 
 _KILL_WAL_CHILD = '''
 import os, sys
-import synodx.fenced_workspace_commit as fencing
+import synodx.storage.fencing.fenced_workspace_commit as fencing
 wt_str, jdir_str, stop_stage = sys.argv[1:4]
 fencing.reconcile_write_intents(wt_str, jdir_str, committed_epochs_by_claim={},
     _wal_fault_hook=lambda st: os._exit(9) if st == stop_stage else None)

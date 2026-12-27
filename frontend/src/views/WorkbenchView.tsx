@@ -182,7 +182,6 @@ export function WorkbenchView({
     <ViewShell
       title="工作台"
       description="实时快照总览 · 待处理动作、活跃任务与运行控制"
-      legacyHash="view-simple"
       activeProjectId={activeProjectId}
       snapshot={snapshot}
       isLoading={isLoading}

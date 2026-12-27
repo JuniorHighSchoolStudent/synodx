@@ -12,11 +12,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from synodx.cli_commands import (
-    execute_product_subcommand,
-    register_product_subcommands,
-)
-from synodx.dispatch_analytics import resolve_telemetry_project_id
+from synodx.interfaces.cli.cli_commands import execute_product_subcommand, register_product_subcommands
+from synodx.storage.analytics.dispatch_analytics import resolve_telemetry_project_id
 
 
 class ProductCommandTests(unittest.TestCase):
@@ -114,7 +111,7 @@ class ProductCommandTests(unittest.TestCase):
         spec = {'adapter_specs': [], 'lineage_policy': {}, 'tier_policy': {},
                 'probe_outcomes': {}}
         path = self.write_json('spec.json', spec)
-        with patch('synodx.cli_commands.inspect_environment_readiness',
+        with patch('synodx.interfaces.cli.cli_commands.inspect_environment_readiness',
                    return_value={'can_proceed': True}):
             code, text = self.run_command('discover', '--spec', path, '--now-ts', '1000')
         self.assertEqual(code, 1)
@@ -130,9 +127,9 @@ class ProductCommandTests(unittest.TestCase):
         for sources in (['official'], ['official', 'custom']):
             with self.subTest(sources=sources):
                 policy = self.write_json('policy.json', {'allowed_model_sources': sources})
-                with patch('synodx.cli_commands.discover_user_environment',
+                with patch('synodx.interfaces.cli.cli_commands.discover_user_environment',
                            return_value=snapshot), patch(
-                               'synodx.cli_commands.inspect_environment_readiness',
+                               'synodx.interfaces.cli.cli_commands.inspect_environment_readiness',
                                return_value={'ready': True}) as inspect:
                     code, text = self.run_command('discover', '--spec', path, '--now-ts', '1000',
                                                   '--selection-policy', policy)
@@ -260,11 +257,11 @@ class ProductCommandTests(unittest.TestCase):
         output_json = self.root / 'status.json'
         output_md = self.root / 'status.md'
         both_view = object()
-        with patch('synodx.cli_commands.get_effective_audit_quorum',
+        with patch('synodx.interfaces.cli.cli_commands.get_effective_audit_quorum',
                    return_value=both_view) as quorum:
-            with patch('synodx.cli_commands.project_collaboration_and_roadmap_status',
+            with patch('synodx.interfaces.cli.cli_commands.project_collaboration_and_roadmap_status',
                        return_value=projection) as project:
-                with patch('synodx.cli_commands.render_markdown_status_projection',
+                with patch('synodx.interfaces.cli.cli_commands.render_markdown_status_projection',
                            return_value=markdown) as render:
                     code, text = self.run_command(
                         'project-status', '--input', path, '--format', 'both',
@@ -279,11 +276,11 @@ class ProductCommandTests(unittest.TestCase):
         self.assertIs(project.call_args.kwargs.get('config_view'), both_view)
         render.assert_called_once_with(projection)
         json_view = object()
-        with patch('synodx.cli_commands.get_effective_audit_quorum',
+        with patch('synodx.interfaces.cli.cli_commands.get_effective_audit_quorum',
                    return_value=json_view) as quorum:
-            with patch('synodx.cli_commands.project_collaboration_and_roadmap_status',
+            with patch('synodx.interfaces.cli.cli_commands.project_collaboration_and_roadmap_status',
                        return_value=projection) as project:
-                with patch('synodx.cli_commands.render_markdown_status_projection',
+                with patch('synodx.interfaces.cli.cli_commands.render_markdown_status_projection',
                            return_value=markdown):
                     _, text = self.run_command(
                         'project-status', '--input', path, '--format', 'json',
@@ -357,17 +354,17 @@ class ProductCommandTests(unittest.TestCase):
         self.assertEqual(sum(1 for r in records if r['timed_out'] is True), 1)
 
     def test_watched_exec_no_telemetry_outside_coop_repo(self):
-        with patch('synodx.cli_commands.git_root', return_value=None), patch(
-                'synodx.cli_commands.Path.cwd', return_value=self.root), patch(
-                'synodx.cli_commands._maybe_record_watched_telemetry') as record:
+        with patch('synodx.interfaces.cli.cli_commands.git_root', return_value=None), patch(
+                'synodx.interfaces.cli.cli_commands.Path.cwd', return_value=self.root), patch(
+                'synodx.interfaces.cli.cli_commands._maybe_record_watched_telemetry') as record:
             code, _ = self.run_command(
                 'watched-exec', '--', sys.executable, '-c', 'pass')
         self.assertEqual(code, 0)
         record.assert_not_called()
         plain = self.root / 'plain'
         plain.mkdir()
-        with patch('synodx.cli_commands.git_root', return_value=None), patch(
-                'synodx.cli_commands._maybe_record_watched_telemetry') as record:
+        with patch('synodx.interfaces.cli.cli_commands.git_root', return_value=None), patch(
+                'synodx.interfaces.cli.cli_commands._maybe_record_watched_telemetry') as record:
             code, _ = self.run_command(
                 'watched-exec', '--cwd', str(plain), '--',
                 sys.executable, '-c', 'pass')

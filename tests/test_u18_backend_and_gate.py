@@ -6,16 +6,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
-from synodx.dashboard_server import make_dashboard_server
-from synodx.layered_config_manager import load_effective_config
-from synodx.mobile_task_executor import load_turn_executors, select_turn_executor
-from synodx.mobile_task_turn_store import TaskTurnError
-from synodx.project_capability_matrix import sync_project_capability_matrix
-from synodx.scheduler_executor_inspector import inspect_project_executors
-from synodx.store_project_capability_matrix import (
-    ProjectCapabilityMatrixError, load_project_capability_matrix,
-    load_project_known_quota, mark_project_model_quota, save_synced_project_matrix,
-)
+from synodx.interfaces.dashboard.dashboard_server import make_dashboard_server
+from synodx.policy.config.layered_config_manager import load_effective_config
+from synodx.orchestration.mobile.mobile_task_executor import load_turn_executors, select_turn_executor
+from synodx.orchestration.mobile.mobile_task_turn_store import TaskTurnError
+from synodx.orchestration.projects.project_capability_matrix import sync_project_capability_matrix
+from synodx.telemetry.watchdog.scheduler_executor_inspector import inspect_project_executors
+from synodx.storage.ledgers.store_project_capability_matrix import ProjectCapabilityMatrixError, load_project_capability_matrix, load_project_known_quota, mark_project_model_quota, save_synced_project_matrix
 from tests.test_s6_dispatch_gate_and_carry import _commit, _git
 from tests.test_u16_backend_and_gate import executor, request, write_json
 from tests.test_u17_backend_and_gate import add_commit, check_manifest, codes, create_catalog, make_receipt
@@ -128,7 +125,7 @@ class U18BackendAndGateTests(unittest.TestCase):
             self.assertIs(load_project_known_quota(root)[("P", "M1")]["quota_exhausted"], True)
             matrix = sync(root, allow_live_probe=True, force_probe=False, now_ts=4000000020)
             self.assert_model(matrix["models"]["P:M1"], True, False, "quota_exhausted")
-            with mock.patch("synodx.runtime_model_probe.datetime", wraps=datetime) as clock:
+            with mock.patch("synodx.runtime.discovery.runtime_model_probe.datetime", wraps=datetime) as clock:
                 clock.now.return_value = datetime.fromtimestamp(4000000030, timezone.utc)
                 matrix = sync(root, allow_live_probe=True, force_probe=True, now_ts=4000000030)
             self.assert_model(matrix["models"]["P:M1"], False, True, None)

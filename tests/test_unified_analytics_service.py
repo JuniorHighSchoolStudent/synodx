@@ -1,4 +1,4 @@
-"""Unit tests for synodx.unified_analytics_service."""
+"""Unit tests for synodx.telemetry.trace.unified_analytics_service."""
 from __future__ import annotations
 
 import json
@@ -6,12 +6,9 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from synodx.onboarded_project_registry import register_onboarded_project
-from synodx.paths import resolve_project_runtime_dir
-from synodx.unified_analytics_service import (
-    ANALYTICS_UNIFIED_SCHEMA,
-    build_unified_analytics,
-)
+from synodx.orchestration.projects.onboarded_project_registry import register_onboarded_project
+from synodx.runtime.paths import resolve_project_runtime_dir
+from synodx.telemetry.trace.unified_analytics_service import ANALYTICS_UNIFIED_SCHEMA, build_unified_analytics
 
 
 def _write_telemetry(project_root: Path, records: list[dict]) -> Path:

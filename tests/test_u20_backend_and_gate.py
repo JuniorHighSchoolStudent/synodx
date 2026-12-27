@@ -6,19 +6,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx.dispatch_governance_gate import (
-    _extract_write_set, _run_git as real_run_git, check_slice_hygiene,
-    verify_dispatch_governance,
-)
-from synodx.mobile_task_executor import select_turn_executor
-from synodx.mobile_task_turn_store import TaskTurnError
-from synodx.project_capability_matrix import sync_project_capability_matrix
-from synodx.scheduler_executor_inspector import inspect_project_executors
-from synodx.store_project_capability_matrix import (
-    ProjectCapabilityMatrixCorruptError, load_project_capability_matrix,
-    load_project_known_quota, mark_project_model_quota,
-    resolve_project_matrix_path,
-)
+from synodx.interfaces.governance.dispatch_governance_gate import _extract_write_set, _run_git as real_run_git, check_slice_hygiene, verify_dispatch_governance
+from synodx.orchestration.mobile.mobile_task_executor import select_turn_executor
+from synodx.orchestration.mobile.mobile_task_turn_store import TaskTurnError
+from synodx.orchestration.projects.project_capability_matrix import sync_project_capability_matrix
+from synodx.telemetry.watchdog.scheduler_executor_inspector import inspect_project_executors
+from synodx.storage.ledgers.store_project_capability_matrix import ProjectCapabilityMatrixCorruptError, load_project_capability_matrix, load_project_known_quota, mark_project_model_quota, resolve_project_matrix_path
 from tests.test_s6_dispatch_gate_and_carry import _seat_audit
 from tests.test_u16_backend_and_gate import executor, write_json
 from tests.test_u17_backend_and_gate import add_commit, codes, create_catalog, make_receipt
@@ -145,7 +138,7 @@ class U20BackendAndGateTests(unittest.TestCase):
         exercises = (self.exercise_quota_disappearance_late_recovery,
                      self.exercise_quota_monotonic_history,
                      self.exercise_corrupt_historical_quotas)
-        probe = mock.patch("synodx.runtime_model_probe._run_argv",
+        probe = mock.patch("synodx.runtime.discovery.runtime_model_probe._run_argv",
                            return_value=('{"models": [{"id": "M1"}]}', None))
         with probe:
             for exercise in exercises:
@@ -191,7 +184,7 @@ class U20BackendAndGateTests(unittest.TestCase):
             def patched(repo_root, args, verb=verb):
                 return None if args and args[0] == verb else real_run_git(repo_root, args)
             with self.subTest(verb=verb), mock.patch(
-                    "synodx.dispatch_governance_gate._run_git", side_effect=patched):
+                    "synodx.interfaces.governance.dispatch_governance_gate._run_git", side_effect=patched):
                 result = verify_dispatch_governance(repo, base_commit=base_commit,
                                                     request_dir=evidence)
                 self.assertIs(result["ok"], False, result)

@@ -3,14 +3,10 @@
 import time
 import unittest
 
-from synodx.capability_evidence_allocation_options import (
-    allocation_options_from_effective, quorum_audit_roles,
-)
-from synodx.capability_evidence_prune import prune_by_family
-from synodx.capability_evidence_tiers import derive_tier
-from synodx.capability_discovery_allocator import (
-    AllocationHoldError, allocate_diverse_topology,
-)
+from synodx.policy.allocator.capability_evidence_allocation_options import allocation_options_from_effective, quorum_audit_roles
+from synodx.policy.allocator.capability_evidence_prune import prune_by_family
+from synodx.runtime.evidence.capability_evidence_tiers import derive_tier
+from synodx.policy.allocator.capability_discovery_allocator import AllocationHoldError, allocate_diverse_topology
 
 
 def entry(profile, family, *, model=None, pool=None, tier="tier_e2",

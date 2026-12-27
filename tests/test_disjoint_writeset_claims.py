@@ -5,8 +5,7 @@ import shutil
 import tempfile
 import unittest
 
-from synodx.disjoint_writeset_claims import (ClaimConflictError, DisjointWriteSetClaimManager, canonical_worktree_root,
-                                                 normalize_writeset, resolve_worktree_root, roots_overlap, writesets_overlap)
+from synodx.storage.fencing.disjoint_writeset_claims import ClaimConflictError, DisjointWriteSetClaimManager, canonical_worktree_root, normalize_writeset, resolve_worktree_root, roots_overlap, writesets_overlap
 
 
 def _code(fn, *args, **kwargs):

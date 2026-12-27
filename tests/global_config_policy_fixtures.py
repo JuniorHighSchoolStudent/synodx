@@ -1,5 +1,5 @@
 """repair13 T2B2：selection、compatibility、degradation 与能力证据的合法形状。"""
-from synodx.store import canonical_digest
+from synodx.storage.store.store import canonical_digest
 
 from tests.global_config_contract_fixtures import global_document, interpreter_document
 

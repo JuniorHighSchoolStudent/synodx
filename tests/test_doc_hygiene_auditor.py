@@ -10,22 +10,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx import cli
-from synodx.cli_docs_commands import KNOWN_CLI_SUBCOMMANDS
-from synodx.collaboration_doc_governance import DocGovernanceError
-from synodx.doc_hygiene_auditor import (
-    _clean_rel_path,
-    _has_outer_pipes,
-    _table_cells,
-    audit_doc_hygiene_and_freshness,
-    is_doc_governance_plugin_enabled,
-    validate_doc_governance_policy,
-)
-from synodx.doc_truth_auditor import (
-    _split_table_cells as truth_split_table_cells,
-    compute_code_binding_digest,
-)
-from synodx.verification import doc_governance_checks
+from synodx.interfaces.cli import cli
+from synodx.interfaces.cli.cli_docs_commands import KNOWN_CLI_SUBCOMMANDS
+from synodx.interfaces.governance.collaboration_doc_governance import DocGovernanceError
+from synodx.interfaces.governance.doc_hygiene_auditor import _clean_rel_path, _has_outer_pipes, _table_cells, audit_doc_hygiene_and_freshness, is_doc_governance_plugin_enabled, validate_doc_governance_policy
+from synodx.interfaces.governance.doc_truth_auditor import _split_table_cells as truth_split_table_cells, compute_code_binding_digest
+from synodx.interfaces.governance.verification import doc_governance_checks
 
 
 class DocHygieneAuditorTests(unittest.TestCase):
@@ -802,13 +792,13 @@ class DocHygieneAuditorTests(unittest.TestCase):
         }
         policy['doc_size_limits_by_path'] = {
             'docs/roadmap.md': {'max_bytes': 16384}}
-        with mock.patch('synodx.doc_hygiene_auditor.os.path.normcase',
+        with mock.patch('synodx.interfaces.governance.doc_hygiene_auditor.os.path.normcase',
                         ntpath.normcase):
             result = audit_doc_hygiene_and_freshness(self.root, policy)
         self.assertTrue(result['ok'], result['violations'])
         self.assertIn('docs/roadmap.md', result['checked_paths'])
         self.write('docs/roadmap.md', 'y' * 9001 + '\n')
-        with mock.patch('synodx.doc_hygiene_auditor.os.path.normcase',
+        with mock.patch('synodx.interfaces.governance.doc_hygiene_auditor.os.path.normcase',
                         ntpath.normcase):
             result = audit_doc_hygiene_and_freshness(self.root, policy)
         self.assertEqual(result['violations'], [{
@@ -824,7 +814,7 @@ class DocHygieneAuditorTests(unittest.TestCase):
             return real_scandir(path)
 
         return mock.patch(
-            'synodx.doc_hygiene_auditor.os.scandir',
+            'synodx.interfaces.governance.doc_hygiene_auditor.os.scandir',
             side_effect=fake_scandir)
 
     def test_doc_size_glob_scan_failure_is_reported_and_never_silently_ok(self):
@@ -923,7 +913,7 @@ class DocHygieneAuditorTests(unittest.TestCase):
             'docs//evil/secret.md': ['FORBIDDEN-SECRET'],
             'DOCS/EVIL/Secret.md': ['FORBIDDEN-SECRET'],
         }
-        with mock.patch('synodx.doc_hygiene_auditor.os.path.normcase',
+        with mock.patch('synodx.interfaces.governance.doc_hygiene_auditor.os.path.normcase',
                         ntpath.normcase), \
                 mock.patch.object(Path, 'resolve', fake_resolve), \
                 mock.patch.object(Path, 'read_text', guard_read):

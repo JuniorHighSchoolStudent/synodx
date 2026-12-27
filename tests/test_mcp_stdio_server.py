@@ -5,10 +5,7 @@ import json
 import unittest
 from pathlib import Path
 
-from synodx.mcp_stdio_server import (
-    MCP_PROTOCOL_VERSION, DASHBOARD_URI, handle_mcp_request, read_jsonrpc_message,
-    serve_mcp_stdio, write_jsonrpc_message,
-)
+from synodx.interfaces.remote.mcp_stdio_server import MCP_PROTOCOL_VERSION, DASHBOARD_URI, handle_mcp_request, read_jsonrpc_message, serve_mcp_stdio, write_jsonrpc_message
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOL_NAMES = (

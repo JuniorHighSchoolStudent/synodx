@@ -14,12 +14,12 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from synodx.cli import main as handle_product_extension_command
-from synodx.dashboard_server import make_dashboard_server, probe_coop_dashboard_api, serve_dashboard
-from synodx.dashboard_snapshot_service import build_dashboard_snapshot
-from synodx.headless_subprocess_watchdog import run_watched_headless_subprocess
-from synodx.mcp_stdio_server import handle_mcp_request
-from synodx.project_external_onboarder import onboard_external_project
+from synodx.interfaces.cli.cli import main as handle_product_extension_command
+from synodx.interfaces.dashboard.dashboard_server import make_dashboard_server, probe_coop_dashboard_api, serve_dashboard
+from synodx.interfaces.dashboard.dashboard_snapshot_service import build_dashboard_snapshot
+from synodx.telemetry.watchdog.headless_subprocess_watchdog import run_watched_headless_subprocess
+from synodx.interfaces.remote.mcp_stdio_server import handle_mcp_request
+from synodx.orchestration.projects.project_external_onboarder import onboard_external_project
 
 
 class DashboardServerTests(unittest.TestCase):
@@ -78,13 +78,10 @@ class DashboardServerTests(unittest.TestCase):
         except HTTPError as error:
             return error.code, error.read().decode('utf-8')
     def test_reads_and_events(self):
-        status, html = self.request('/legacy')
+        status, html = self.request('/')
         self.assertEqual(status, 200)
         self.assertIn('content="test-session"', html)
-        self.assertIn('id="cc-pool-model-matrix"', html)
-        self.assertNotIn('Pool Gates &amp; Usage Weights Radar', html)
-        self.assertIn('id="audit-result"', html)
-        self.assertIn('id="dev-exec-status" class="badge">Dev Tasks: Idle', html)
+        self.assertIn('./assets/', html)
         status, raw = self.request('/api/v1/snapshot')
         snapshot = json.loads(raw)
         self.assertEqual(status, 200)
@@ -157,10 +154,9 @@ class DashboardServerTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertTrue(json.loads(raw)['applied'])
     def test_swimlane_ui_and_archify_endpoints(self):
-        status, html = self.request('/legacy')
+        status, html = self.request('/')
         self.assertEqual(status, 200)
-        for marker in ('id="swimlane-svg"', 'id="passport-panel"', 'id="archify-external-link"', 'drawSwimlanes'):
-            self.assertIn(marker, html)
+        self.assertIn('./assets/', html)
         lanes = [
             {'id': 'ui', 'label': 'Web Storefront'},
             {'id': 'api', 'label': 'Order Service'},
@@ -198,10 +194,9 @@ class DashboardServerTests(unittest.TestCase):
         (shop / 'README.md').write_text('# shop\n', encoding='utf-8')
         onboard_external_project(
             shop, mode='observe', project_id='shop-service', registry_path=self.registry_path)
-        status, html = self.request('/legacy')
+        status, html = self.request('/')
         self.assertEqual(status, 200)
-        self.assertIn('id="project-switcher"', html)
-        self.assertIn('id="bound-root"', html)
+        self.assertIn('./assets/', html)
         status, raw = self.request('/api/v1/projects')
         body = json.loads(raw)
         self.assertEqual(status, 200)
@@ -304,7 +299,7 @@ class DashboardServerTests(unittest.TestCase):
         self.addCleanup(lambda: (victim.kill(), victim.wait()))
         stale_state = self.root / 'stale-service.json'
         stale_state.write_text(json.dumps({'schema': 'dashboard-monitoring-service/1', 'pid': victim.pid, 'port': self.server.server_port, 'control_token': 'stale-token-not-matching-unowned-server', 'started_at': 1.0}), encoding='utf-8')
-        from synodx.dashboard_service_manager import stop_dashboard_service
+        from synodx.interfaces.dashboard.dashboard_service_manager import stop_dashboard_service
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         sock.bind(('127.0.0.1', 0))
         unused_port = sock.getsockname()[1]

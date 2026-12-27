@@ -19,12 +19,11 @@ from importlib import import_module
 from pathlib import Path
 from unittest import mock
 
-from synodx import sample
-from synodx.authority_guard import ConfigError
-from synodx.paths import create_root
-from synodx.store import Store, canonical_digest
-from synodx.store_lifecycle import (
-    invoke_process_request, submit_lifecycle_receipt)
+from synodx.interfaces.governance import sample
+from synodx.policy.quorum.authority_guard import ConfigError
+from synodx.runtime.paths import create_root
+from synodx.storage.store.store import Store, canonical_digest
+from synodx.storage.store.store_lifecycle import invoke_process_request, submit_lifecycle_receipt
 
 OWNER_TEXT = '# SynodX\n'
 DISPLAY_TEXT = '1  # SynodX\n'

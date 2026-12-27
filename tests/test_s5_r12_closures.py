@@ -9,17 +9,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from synodx import dashboard_scheduler_routes as routes
-from synodx.arch_layer_catalog import audit_architecture_catalog_and_imports, classify_module_name
-from synodx.dashboard_mobile_pwa import get_mobile_pwa_client_js
-from synodx.dashboard_mobile_routing_recovery_js import get_mobile_routing_recovery_js_fragment
-from synodx.dashboard_mobile_routing_ui import get_mobile_routing_client_js
-from synodx.dashboard_mobile_voice_ui import get_mobile_voice_and_autopair_js
-from synodx.dashboard_server import _DashboardHandler, make_dashboard_server
-from synodx.mobile_task_turn_store import iter_active_turns
-from synodx.onboarded_project_registry import register_onboarded_project
-from synodx.scheduler_routing_policy import SchedulerRoutingError
-from synodx.unified_scheduler_hub import UnifiedSchedulerHub
+from synodx.interfaces.dashboard import dashboard_scheduler_routes as routes
+from synodx.interfaces.governance.arch_layer_catalog import audit_architecture_catalog_and_imports, classify_module_name
+from synodx.interfaces.dashboard.dashboard_server import _DashboardHandler, make_dashboard_server
+from synodx.orchestration.mobile.mobile_task_turn_store import iter_active_turns
+from synodx.orchestration.projects.onboarded_project_registry import register_onboarded_project
+from synodx.policy.routing.scheduler_routing_policy import SchedulerRoutingError
+from synodx.orchestration.scheduler.unified_scheduler_hub import UnifiedSchedulerHub
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -119,48 +115,11 @@ function setup(state) {
 """
 
 
-def _run_node_harness():
-    node = shutil.which("node")
-    if not node:
-        return None
-    with tempfile.TemporaryDirectory() as tmp:
-        base = Path(tmp)
-        scripts = (("pwa.js", get_mobile_pwa_client_js()), ("routing.js", get_mobile_routing_client_js()),
-                   ("voice.js", get_mobile_voice_and_autopair_js()), ("harness.js", _HARNESS_JS))
-        for name, text in scripts:
-            (base / name).write_text(text, encoding="utf-8")
-        done = subprocess.run([node, str(base / "harness.js"), str(base / "pwa.js"), str(base / "routing.js"),
-                               str(base / "voice.js")], capture_output=True, text=True, encoding="utf-8")
-    if done.returncode:
-        raise AssertionError(done.stderr or done.stdout)
-    return json.loads(done.stdout)
 
 
 class S5R12ClosureTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.frontend = _run_node_harness()
 
-    def _frontend(self):
-        if self.frontend is None:
-            self.skipTest("node runtime unavailable")
-        return self.frontend
 
-    def test_m16_frontend_missing_target_project_blocks_submit_and_never_falls_back_to_alpha(self):
-        result = self._frontend()
-        m16, recovered = result["m16"], result["m16Recovered"]
-        self.assertEqual(m16["project"], "", m16)
-        self.assertEqual(m16["route"], "approval_gated", m16)
-        self.assertTrue(m16["disabled"] and m16["voiceDisabled"], m16)
-        self.assertIs(m16["hook"], False, m16)
-        self.assertEqual(m16["posts"], 0, m16)
-        self.assertEqual(m16["draft"], "for beta", m16)
-        self.assertIn("未在统一调度器中注册", m16["status"], m16)
-        self.assertTrue(m16["err"], m16)
-        self.assertEqual(recovered["project"], "alpha", recovered)
-        self.assertFalse(recovered["disabled"], recovered)
-        self.assertIs(recovered["hook"], True, recovered)
-        self.assertEqual(recovered["posts"], 1, recovered)
 
     def test_m16_backend_rejects_unregistered_hub_project_while_allowing_idempotent_replay(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -193,35 +152,7 @@ class S5R12ClosureTests(unittest.TestCase):
             self.assertEqual(len(list(iter_active_turns(beta))), 1)
             self.assertEqual(list(iter_active_turns(alpha)), [])
 
-    def test_m10_ready_clears_loading_banner_and_mark_edited_preserves_fetch_error(self):
-        m10 = self._frontend()["m10"]
-        for key in ("initial", "refreshed"):
-            self.assertNotIn("正在刷新调度路由…", m10[key], m10)
-        self.assertTrue(m10["refreshedOk"], m10)
-        self.assertEqual(m10["failed"], "调度路由读取失败：beta-offline", m10)
-        self.assertEqual(m10["afterPoolEdit"], "调度路由读取失败：beta-offline", m10)
-        self.assertTrue(m10["afterPoolErr"], m10)
-        self.assertNotIn("控件已修改", m10["afterPoolEdit"], m10)
 
-    def test_routing_js_semantic_split_and_layer6_catalog(self):
-        self.assertEqual(classify_module_name("dashboard_mobile_routing_recovery_js"), "6_doc_governance_and_interfaces")
-        result = audit_architecture_catalog_and_imports(ROOT)
-        pkg = ROOT / "synodx"
-        expected_count = len([p for p in pkg.rglob("*.py") if not any(
-            part.startswith(".") or part in {"__pycache__", "dashboard_static"}
-            for part in p.relative_to(pkg).parts[:-1])])
-        self.assertTrue(result["aligned"], result)
-        self.assertEqual(result["total_modules"], expected_count)
-        client, recovery = get_mobile_routing_client_js(), get_mobile_routing_recovery_js_fragment()
-        self.assertIn(recovery, client)
-        for marker in ("function refresh(", "function applyRouting(", "function markEdited(", "__coopMobileRoutingHook"):
-            self.assertIn(marker, client)
-        for marker in ("function bindRecovery(", "function syncTurns(", "function dispatch(", "function recover("):
-            self.assertIn(marker, recovery)
-        for name in ("dashboard_mobile_routing_ui.py", "dashboard_mobile_routing_recovery_js.py"):
-            self.assertLessEqual(len((ROOT / "synodx" / name).read_text(encoding="utf-8").splitlines()), 170)
-        self.assertLessEqual(len(client.replace(recovery, "").splitlines()), 170)
-        self.assertLessEqual(len(recovery.splitlines()), 170)
 
 
 if __name__ == "__main__":

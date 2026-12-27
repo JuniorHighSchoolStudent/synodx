@@ -7,12 +7,12 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from synodx import dashboard_scheduler_routes as routes
-from synodx.dashboard_server import make_dashboard_server
-from synodx.device_pairing_policy import default_device_ledger_path
-from synodx.mobile_task_turn_isolation import record_worktree_isolation
-from synodx.mobile_task_turn_store import get_task_turn, resolve_turn_store_dir
-from synodx.onboarded_project_registry import register_onboarded_project
+from synodx.interfaces.dashboard import dashboard_scheduler_routes as routes
+from synodx.interfaces.dashboard.dashboard_server import make_dashboard_server
+from synodx.policy.lifecycle.device_pairing_policy import default_device_ledger_path
+from synodx.orchestration.mobile.mobile_task_turn_isolation import record_worktree_isolation
+from synodx.orchestration.mobile.mobile_task_turn_store import get_task_turn, resolve_turn_store_dir
+from synodx.orchestration.projects.onboarded_project_registry import register_onboarded_project
 
 SESSION = 'sched-session'
 EXECUTOR = {'pool': 'pool-a', 'modes': ['ask', 'work'], 'argv_template': ['python', '-c', 'pass'], 'skip_which_check': True, 'model_id': 'model-a', 'declared_readonly': True}

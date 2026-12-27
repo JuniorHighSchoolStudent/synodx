@@ -16,44 +16,20 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from synodx import dashboard_session_routes as session_routes
-from synodx.event_stream_cursor import EventCursorBuffer
-from synodx.journal_fencing_primitives import FencingError
-from synodx.layered_config_manager import (
-    GLOBAL_ONLY_SECURITY_FIELDS,
-    GLOBAL_USER_CONFIG_SCHEMA,
-    PROJECT_COOP_CONFIG_SCHEMA,
-    _GLOBAL_ONLY_SECURITY_FIELDS,
-    LayeredConfigError,
-    apply_config_patch,
-    read_project_layer_config,
-)
-from synodx.mobile_task_turn_store import (
-    create_task_turn,
-    resolve_turn_store_dir,
-    update_task_turn,
-)
-from synodx.project_external_onboarder import (
-    ExternalOnboardingError,
-    _derive_dest_name,
-    _git_clone_env,
-    import_remote_project,
-)
-from synodx.scheduler_instance_lease import (
-    LEASE_SCHEMA,
-    LeaseCorruptError,
-    LeaseFencingError,
-    lease_journal_dir,
-    lease_state_path,
-    peek_lease_state,
-)
-from synodx.trace_lane_registry import TraceLaneRegistry, build_trace_timeline
-from synodx.trellis_spec_plugin import TRELLIS_PLUGIN_ID
+from synodx.interfaces.dashboard import dashboard_session_routes as session_routes
+from synodx.storage.ledgers.event_stream_cursor import EventCursorBuffer
+from synodx.storage.fencing.journal_fencing_primitives import FencingError
+from synodx.policy.config.layered_config_manager import GLOBAL_ONLY_SECURITY_FIELDS, GLOBAL_USER_CONFIG_SCHEMA, PROJECT_COOP_CONFIG_SCHEMA, _GLOBAL_ONLY_SECURITY_FIELDS, LayeredConfigError, apply_config_patch, read_project_layer_config
+from synodx.orchestration.mobile.mobile_task_turn_store import create_task_turn, resolve_turn_store_dir, update_task_turn
+from synodx.orchestration.projects.project_external_onboarder import ExternalOnboardingError, _derive_dest_name, _git_clone_env, import_remote_project
+from synodx.storage.fencing.scheduler_instance_lease import LEASE_SCHEMA, LeaseCorruptError, LeaseFencingError, lease_journal_dir, lease_state_path, peek_lease_state
+from synodx.telemetry.trace.trace_lane_registry import TraceLaneRegistry, build_trace_timeline
+from synodx.telemetry.bootstrap.trellis_spec_plugin import TRELLIS_PLUGIN_ID
 
 _CHILD_SCRIPT = r'''
 import json, sys, time
 from pathlib import Path
-from synodx.layered_config_manager import LayeredConfigError, apply_config_patch
+from synodx.policy.config.layered_config_manager import LayeredConfigError, apply_config_patch
 root, global_path, project_path = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
 ready, go = Path(sys.argv[4]), Path(sys.argv[5])
 ready.write_text("ready", encoding="utf-8")

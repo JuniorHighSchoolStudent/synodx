@@ -11,17 +11,13 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx import coordination_exit_orchestrator
-from synodx import dispatch_audit_wave
-from synodx import dispatch_governance_gate
-from synodx import dispatch_prompt
-from synodx import trace_unified_dto
-from synodx.telemetry import dispatch_diagnostics_offload as offload
-from synodx.telemetry.dispatch_diagnostics_offload import (
-    SCHEDULING_EVIDENCE_MAX_BYTES,
-    build_scheduling_evidence_v1,
-    compact_dispatch_receipt_diagnostics,
-)
+from synodx.telemetry.gc import coordination_exit_orchestrator
+from synodx.interfaces.cli import dispatch_audit_wave
+from synodx.interfaces.governance import dispatch_governance_gate
+from synodx.orchestration.dispatch import dispatch_prompt
+from synodx.policy.trace import trace_unified_dto
+from synodx.telemetry.watchdog import dispatch_diagnostics_offload as offload
+from synodx.telemetry.watchdog.dispatch_diagnostics_offload import SCHEDULING_EVIDENCE_MAX_BYTES, build_scheduling_evidence_v1, compact_dispatch_receipt_diagnostics
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 REAL_RECEIPT = Path(__file__).resolve().parent / "fixtures" / "wp1-policy-boundary-dispatch.json"

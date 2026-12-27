@@ -5,23 +5,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from synodx.layered_config_manager import (
-    DEFAULT_QUORUM_MIN_REVIEWERS, DEFAULT_QUORUM_MIN_SUPERVISORS,
-    GLOBAL_USER_CONFIG_SCHEMA, PROJECT_COOP_CONFIG_SCHEMA,
-    LayeredConfigError, apply_config_patch, load_effective_config,
-    preview_config_patch, resolve_advisory_and_shortage_policy,
-)
-from synodx.model_selection_config_helper import (
-    binding_explicitly_targets_pool, filter_role_bound_options,
-    normalize_pool_model_controls, pool_control_forbids_model,
-    resolve_effective_pool_model_controls,
-)
-from synodx.project_external_onboarder import onboard_external_project
-from synodx.user_selection_policy import (
-    SelectionPolicyError, _digest, apply_user_selection_policy,
-    decay_pool_deficits, evaluate_model_selection_block,
-    normalize_family_tokens, update_pool_deficits, validate_selection_policy,
-)
+from synodx.policy.config.layered_config_manager import DEFAULT_QUORUM_MIN_REVIEWERS, DEFAULT_QUORUM_MIN_SUPERVISORS, GLOBAL_USER_CONFIG_SCHEMA, PROJECT_COOP_CONFIG_SCHEMA, LayeredConfigError, apply_config_patch, load_effective_config, preview_config_patch, resolve_advisory_and_shortage_policy
+from synodx.policy.config.model_selection_config_helper import binding_explicitly_targets_pool, filter_role_bound_options, normalize_pool_model_controls, pool_control_forbids_model, resolve_effective_pool_model_controls
+from synodx.orchestration.projects.project_external_onboarder import onboard_external_project
+from synodx.policy.routing.user_selection_policy import SelectionPolicyError, _digest, apply_user_selection_policy, decay_pool_deficits, evaluate_model_selection_block, normalize_family_tokens, update_pool_deficits, validate_selection_policy
 
 
 def _write(path: Path, payload: dict) -> None:

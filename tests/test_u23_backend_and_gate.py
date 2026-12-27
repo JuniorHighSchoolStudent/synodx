@@ -4,16 +4,15 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
-from synodx.capability_evidence_ledger import record_evidence
-from synodx import dispatch_command, dispatch_seats, runtime_model_probe
-from synodx.mobile_task_executor import select_turn_executor
-from synodx.mobile_task_turn_store import TaskTurnError
-from synodx.scheduler_executor_inspector import inspect_project_executors
-from synodx.store_project_capability_matrix import (
-    ProjectCapabilityMatrixCorruptError, ProjectCapabilityMatrixError,
-    load_project_capability_matrix, load_project_known_quota,
-    mark_project_model_quota, resolve_project_matrix_path)
-from synodx.user_selection_policy import apply_user_selection_policy
+from synodx.runtime.evidence.capability_evidence_ledger import record_evidence
+from synodx.interfaces.cli import dispatch_command
+from synodx.orchestration.dispatch import dispatch_seats
+from synodx.runtime.discovery import runtime_model_probe
+from synodx.orchestration.mobile.mobile_task_executor import select_turn_executor
+from synodx.orchestration.mobile.mobile_task_turn_store import TaskTurnError
+from synodx.telemetry.watchdog.scheduler_executor_inspector import inspect_project_executors
+from synodx.storage.ledgers.store_project_capability_matrix import ProjectCapabilityMatrixCorruptError, ProjectCapabilityMatrixError, load_project_capability_matrix, load_project_known_quota, mark_project_model_quota, resolve_project_matrix_path
+from synodx.policy.routing.user_selection_policy import apply_user_selection_policy
 from tests.test_u16_backend_and_gate import executor, write_json
 from tests.test_u17_backend_and_gate import add_commit, check_manifest, codes, make_receipt
 from tests.test_u18_backend_and_gate import make_repo
@@ -33,12 +32,12 @@ class U23BackendAndGateTests(unittest.TestCase):
         old = {**PROBE_SPEC, "family_rules": [{"prefix": "M", "family": "old"}]}
         new = {**PROBE_SPEC, "family_rules": [{"prefix": "M", "family": "new"}]}
         setup_probe_project(root, old)
-        with mock.patch("synodx.runtime_model_probe._run_argv", return_value=PROBE_OUTPUT):
+        with mock.patch("synodx.runtime.discovery.runtime_model_probe._run_argv", return_value=PROBE_OUTPUT):
             sync(root, {}, live=True, force=True, now_ts=100)
         setup_probe_project(root, new)
         cfg = {"exclude_families": ["new"]}
-        with mock.patch("synodx.runtime_model_probe._run_argv", return_value=PROBE_OUTPUT):
-            with mock.patch("synodx.runtime_model_probe.save_catalog_cache", return_value=False):
+        with mock.patch("synodx.runtime.discovery.runtime_model_probe._run_argv", return_value=PROBE_OUTPUT):
+            with mock.patch("synodx.runtime.discovery.runtime_model_probe.save_catalog_cache", return_value=False):
                 sync(root, cfg, live=True, force=True, now_ts=200)
         runtime_model_probe._CACHE.clear()
         matrix = sync(root, cfg, live=False, now_ts=210)
@@ -137,7 +136,7 @@ class U23BackendAndGateTests(unittest.TestCase):
 
     def exercise_inherited_recovery_source(self, root):
         setup_probe_project(root)
-        with mock.patch("synodx.runtime_model_probe._run_argv", return_value=PROBE_OUTPUT):
+        with mock.patch("synodx.runtime.discovery.runtime_model_probe._run_argv", return_value=PROBE_OUTPUT):
             sync(root, {}, live=True, force=True, now_ts=100)
             mark_project_model_quota(root, "P", "M1", quota_exhausted=True, now_ts=400)
             recovered = sync(root, {}, live=True, force=True, now_ts=500)

@@ -9,19 +9,13 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from synodx.interfaces.api_mobile_feed_routes import MOBILE_FEED_SCHEMA
-from synodx.dashboard_server import make_dashboard_server
-from synodx.device_pairing_policy import (
-    complete_device_pairing, create_pairing_challenge,
-)
-from synodx.event_stream_cursor import (
-    EventCursorBuffer, NOTIFY_SUMMARY_EVENT_TYPES, sanitize_notify_summary,
-)
-from synodx.mobile_task_turn_store import create_task_turn
-from synodx.owner_intent_gateway import submit_owner_help_request
-from synodx.public_tunnel_manager import (
-    PublicTunnelManager, TUNNEL_PROVIDERS, detect_tunnel_providers,
-)
+from synodx.interfaces.api.api_mobile_feed_routes import MOBILE_FEED_SCHEMA
+from synodx.interfaces.dashboard.dashboard_server import make_dashboard_server
+from synodx.policy.lifecycle.device_pairing_policy import complete_device_pairing, create_pairing_challenge
+from synodx.storage.ledgers.event_stream_cursor import EventCursorBuffer, NOTIFY_SUMMARY_EVENT_TYPES, sanitize_notify_summary
+from synodx.orchestration.mobile.mobile_task_turn_store import create_task_turn
+from synodx.orchestration.scheduler.owner_intent_gateway import submit_owner_help_request
+from synodx.interfaces.remote.public_tunnel_manager import PublicTunnelManager, TUNNEL_PROVIDERS, detect_tunnel_providers
 
 
 def _http_get(url: str, headers: dict[str, str] | None = None) -> tuple[int, dict]:

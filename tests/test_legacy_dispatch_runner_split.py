@@ -2,9 +2,10 @@ import inspect
 import unittest
 from unittest import mock
 
-from synodx import (resource_policy, runner, runner_registered_exec,
-                        work_dispatch)
-from synodx.authority_guard import ConfigError
+from synodx.telemetry.resources import resource_policy
+from synodx.orchestration.pipeline import runner, runner_registered_exec
+from synodx.orchestration.dispatch import work_dispatch
+from synodx.policy.quorum.authority_guard import ConfigError
 
 
 class _FakeStore:
@@ -31,7 +32,7 @@ class LegacyDispatchRunnerSplitTests(unittest.TestCase):
             {'path': 'b', 'sha256': '2' * 64})
         binding = resource_policy.controller_binding(gate)
         self.assertTrue(binding['path'].replace('\\', '/').endswith(
-            'synodx/work_dispatch.py'))
+            'synodx/orchestration/dispatch/work_dispatch.py'))
 
     def test_runner_controller_bindings(self):
         for controller in (runner.Runner._run_locked,
@@ -39,7 +40,7 @@ class LegacyDispatchRunnerSplitTests(unittest.TestCase):
             with self.subTest(controller=controller):
                 binding = resource_policy.controller_binding(controller)
                 self.assertTrue(binding['path'].replace('\\', '/').endswith(
-                    'synodx/runner.py'))
+                    'synodx/orchestration/pipeline/runner.py'))
 
     def test_dispatch_exports(self):
         names = (
@@ -75,10 +76,10 @@ class LegacyDispatchRunnerSplitTests(unittest.TestCase):
                                return_value=registered) as lookup, \
                 mock.patch.object(runner, '_seat_kinds', return_value={}), \
                 mock.patch.object(runner, '_accept_after_review') as accept, \
-                mock.patch('synodx.project_execution_read.read_json_ref',
+                mock.patch('synodx.orchestration.pipeline.project_execution_read.read_json_ref',
                            return_value={}), \
                 mock.patch(
-                    'synodx.pipeline_acceptance_contracts.validate_policy',
+                    'synodx.orchestration.pipeline.pipeline_acceptance_contracts.validate_policy',
                     return_value={}):
             summary = handler(current)
         lookup.assert_called_once_with(store, current, 'review')
@@ -113,7 +114,7 @@ class LegacyDispatchRunnerSplitTests(unittest.TestCase):
         validated = {'work_ref': 'project:p:execution',
                      'observation': {'operation': 'register'}}
         with mock.patch(
-                'synodx.project_execution_contracts.validate_registration_request',
+                'synodx.orchestration.pipeline.project_execution_contracts.validate_registration_request',
                 return_value=validated):
             with self.assertRaises(ConfigError) as caught:
                 work_dispatch.apply_registration(

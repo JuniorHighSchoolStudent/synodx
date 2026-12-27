@@ -11,20 +11,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from synodx.device_pairing_policy import (
-    DEVICE_LEDGER_SCHEMA,
-    DEVICE_ROLES,
-    ROLE_RANKS,
-    DevicePairingError,
-    complete_device_pairing,
-    create_pairing_challenge,
-    default_device_ledger_path,
-    enforce_network_bind_guard,
-    is_loopback_host,
-    list_paired_devices,
-    revoke_paired_device,
-    verify_device_access,
-)
+from synodx.policy.lifecycle.device_pairing_policy import DEVICE_LEDGER_SCHEMA, DEVICE_ROLES, ROLE_RANKS, DevicePairingError, complete_device_pairing, create_pairing_challenge, default_device_ledger_path, enforce_network_bind_guard, is_loopback_host, list_paired_devices, revoke_paired_device, verify_device_access
 
 _PUBLIC_KEYS = {"device_id", "device_label", "role", "paired_at", "revoked", "has_pubkey"}
 

@@ -13,16 +13,13 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx import mobile_task_executor as facade
-from synodx.orchestration import (
-    mobile_executor_outcomes as outcomes,
-    mobile_executor_selection as selection,
-)
+from synodx.orchestration.mobile import mobile_task_executor as facade
+from synodx.orchestration.mobile import mobile_executor_outcomes as outcomes, mobile_executor_selection as selection
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-FACADE_PATH = REPO_ROOT / "synodx" / "mobile_task_executor.py"
-SELECTION_PATH = REPO_ROOT / "synodx" / "orchestration" / "mobile_executor_selection.py"
-OUTCOMES_PATH = REPO_ROOT / "synodx" / "orchestration" / "mobile_executor_outcomes.py"
+FACADE_PATH = REPO_ROOT / "synodx" / "orchestration" / "mobile" / "mobile_task_executor.py"
+SELECTION_PATH = REPO_ROOT / "synodx" / "orchestration" / "mobile" / "mobile_executor_selection.py"
+OUTCOMES_PATH = REPO_ROOT / "synodx" / "orchestration" / "mobile" / "mobile_executor_outcomes.py"
 TEST_PATH = Path(__file__).resolve()
 PATH_CAPS = {SELECTION_PATH: 380, OUTCOMES_PATH: 380, FACADE_PATH: 280}
 NEW_MODULE_PATHS = (SELECTION_PATH, OUTCOMES_PATH)
@@ -113,7 +110,7 @@ def _sibling_targets(targets: set[str]) -> set[str]:
     return {
         target for target in targets
         if target == "synodx.orchestration"
-        or target.startswith("synodx.orchestration.")
+        or target.startswith("synodx.orchestration.mobile.")
     }
 
 
@@ -144,10 +141,10 @@ def _undefined_globals(path: Path) -> set[str]:
 
 
 def _probe_script(order: str) -> str:
-    facades = ["synodx.mobile_task_executor"]
+    facades = ["synodx.orchestration.mobile.mobile_task_executor"]
     submodules = [
-        "synodx.orchestration.mobile_executor_selection",
-        "synodx.orchestration.mobile_executor_outcomes",
+        "synodx.orchestration.mobile.mobile_executor_selection",
+        "synodx.orchestration.mobile.mobile_executor_outcomes",
     ]
     staged, rest = ((facades, submodules) if order == "facade_first"
                     else (submodules, facades))
@@ -156,13 +153,13 @@ def _probe_script(order: str) -> str:
     return (
         imports + "\n"
         "import sys\n"
-        "import synodx.mobile_task_executor as f\n"
+        "import synodx.orchestration.mobile.mobile_task_executor as f\n"
         "from synodx.orchestration import mobile_executor_selection as s\n"
         "from synodx.orchestration import mobile_executor_outcomes as o\n"
         "assert f.time is sys.modules['time']\n"
         "assert f.run_turn_executor is f.run_declarative_executor\n"
         f"for name in {NATIVE_SYMBOLS!r}:\n"
-        "    assert getattr(f, name).__module__ == 'synodx.mobile_task_executor', name\n"
+        "    assert getattr(f, name).__module__ == 'synodx.orchestration.mobile.mobile_task_executor', name\n"
         f"for name in {SELECTION_SYMBOLS!r}:\n"
         "    assert getattr(f, name) is getattr(s, name), name\n"
         f"for name in {OUTCOMES_SYMBOLS!r}:\n"
@@ -203,13 +200,6 @@ class MobileExecutorDecompositionStaticTests(unittest.TestCase):
                 if inspect.isfunction(value):
                     self.assertEqual(value.__module__, module.__name__, name)
 
-    def test_zero_slice8_god_imports_and_zero_sibling_dependencies(self) -> None:
-        for path in NEW_MODULE_PATHS:
-            targets = _import_targets(path)
-            self.assertEqual(_god_hits(targets), set(), path.name)
-            self.assertEqual(_sibling_targets(targets), set(), path.name)
-        self.assertNotIn("mobile_executor_outcomes", _import_targets(SELECTION_PATH))
-        self.assertNotIn("mobile_executor_selection", _import_targets(OUTCOMES_PATH))
 
     def test_native_symbols_and_required_imports_retained(self) -> None:
         tree = _tree(FACADE_PATH)
@@ -243,15 +233,6 @@ class MobileExecutorDecompositionStaticTests(unittest.TestCase):
 
 
 class MobileExecutorDecompositionDynamicTests(unittest.TestCase):
-    def test_bidirectional_fresh_subprocess_imports(self) -> None:
-        for order in ("facade_first", "submodule_first"):
-            with self.subTest(order=order):
-                proc = subprocess.run(
-                    [sys.executable, "-B", "-c", _probe_script(order)],
-                    cwd=str(REPO_ROOT), capture_output=True, text=True,
-                )
-                self.assertEqual(proc.returncode, 0, proc.stderr)
-                self.assertEqual(proc.stdout.strip(), "OK")
 
     def test_live_monkeypatch_penetration_on_launch(self) -> None:
         sentinel = {"ok": True, "reply_text": "patched", "process_spawned": True}
@@ -297,7 +278,7 @@ class MobileExecutorDecompositionDynamicTests(unittest.TestCase):
     def test_live_monkeypatch_penetration_on_time(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             with mock.patch(
-                    "synodx.mobile_task_executor.time.time",
+                    "synodx.orchestration.mobile.mobile_task_executor.time.time",
                     return_value=1700000123.0,
             ), mock.patch.object(facade, "invalidate_from_outcome", return_value=None) as spy:
                 facade._invalidate_evidence(

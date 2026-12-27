@@ -19,20 +19,11 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from synodx.cli_commands import _allocate_options, execute_product_subcommand, register_product_subcommands
-from synodx.dashboard_control_center_layout import render_control_center_panel_html
-from synodx.dashboard_control_center_ui import get_control_center_client_js
-from synodx.dashboard_server import make_dashboard_server
-from synodx.dashboard_ui_assets import render_dashboard_html
-from synodx.layered_config_manager import (
-    PROJECT_COOP_CONFIG_SCHEMA,
-    LayeredConfigError,
-    apply_config_patch,
-    load_effective_config,
-    preview_config_patch,
-)
-from synodx.mobile_task_executor import _uses_model_slot, resolve_pool_model, select_turn_executor
-from synodx.mobile_task_turn_store import TaskTurnError
+from synodx.interfaces.cli.cli_commands import _allocate_options, execute_product_subcommand, register_product_subcommands
+from synodx.interfaces.dashboard.dashboard_server import make_dashboard_server
+from synodx.policy.config.layered_config_manager import PROJECT_COOP_CONFIG_SCHEMA, LayeredConfigError, apply_config_patch, load_effective_config, preview_config_patch
+from synodx.orchestration.mobile.mobile_task_executor import _uses_model_slot, resolve_pool_model, select_turn_executor
+from synodx.orchestration.mobile.mobile_task_turn_store import TaskTurnError
 
 _SLOT_ARGS = [sys.executable, "-c", "pass", "{model}"]
 
@@ -303,7 +294,7 @@ class ControlCenterHttpTests(unittest.TestCase):
 
     def test_config_apply_os_error_never_leaks_local_path(self):
         secret = r"C:\secret\path\config.json"
-        with patch("synodx.dashboard_server.apply_dashboard_config",
+        with patch("synodx.interfaces.dashboard.dashboard_server.apply_dashboard_config",
                    side_effect=PermissionError("denied: " + secret)):
             status, payload = self._apply({"cost_tolerance_ratio": 0.07}, "0" * 64)
         self.assertEqual(status, 400, payload)
@@ -314,34 +305,6 @@ class ControlCenterHttpTests(unittest.TestCase):
         self.assertNotIn("denied", text)
 
 
-class ControlCenterUiTests(unittest.TestCase):
-    def test_panel_and_script_expose_pool_controls_without_syntax_errors(self):
-        script = get_control_center_client_js()
-        html = render_dashboard_html("session", "sample-repo")
-        for item in (
-            'id="cfg-cost-tolerance-ratio"', 'id="cfg-advisory-paid-cost-cap-ratio"',
-            "cost_tolerance_ratio", "advisory_paid_cost_cap_ratio",
-            "pool_model_controls", "denied_models", "allowed_models",
-            "default_auto_call", "provenance",
-        ):
-            self.assertIn(item, html)
-        for item in (
-            '"cost_tolerance_ratio"', '"advisory_paid_cost_cap_ratio"',
-            '"pool_model_controls"', "pool_model_controls: readPoolModelControls()",
-            "readPoolModelControls", "data-pmc-denied", "data-pmc-allowed", "data-pmc-auto",
-            "effective_pool_model_controls", "来源层 provenance",
-            "summary.pool_model_controls_provenance", "(poolModelControlsProvenance || {})[pool]",
-        ):
-            self.assertIn(item, script)
-        node = shutil.which("node")
-        if not node:
-            self.skipTest("node is not on PATH")
-        directory = tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        path = Path(directory.name) / "client.js"
-        path.write_text(script, encoding="utf-8")
-        done = subprocess.run([node, "--check", str(path)], capture_output=True, text=True)
-        self.assertEqual(done.returncode, 0, done.stderr)
 
 
 class CliAllocationOptionTests(unittest.TestCase):
@@ -411,7 +374,7 @@ class CliAllocationOptionTests(unittest.TestCase):
         candidates = self.root / "candidates.json"
         candidates.write_text(json.dumps({"candidates": []}), encoding="utf-8")
         sentinel = {"exec_assignments": {}, "audit_assignments": {}}
-        with patch("synodx.cli_commands.allocate_diverse_topology",
+        with patch("synodx.interfaces.cli.cli_commands.allocate_diverse_topology",
                    return_value=sentinel) as allocate:
             code, text = self._run(
                 "allocate", "--candidates", str(candidates), "--now-ts", "1000",
@@ -585,239 +548,8 @@ class MobileExecutorPoolControlTests(unittest.TestCase):
             "pool-b", {**entry, "pool": "pool-b"}, allowed, role="EXEC-E1"))
 
 
-class ControlCenterPoolRoleDomTests(unittest.TestCase):
-    """§3.6 DOM/HTML structure and real node --check verification."""
-
-    def test_advanced_details_wraps_pool_allowed_roles_textarea_with_exact_id(self):
-        for html in (render_dashboard_html("session", "sample-repo"),
-                     render_control_center_panel_html()):
-            with self.subTest(source=html[:24]):
-                match = re.search(
-                    r'<details data-pool-allowed-roles-advanced="1">(.*?)</details>',
-                    html, re.S)
-                self.assertIsNotNone(match)
-                self.assertIn("<textarea", match.group(1))
-                self.assertIn('id="cfg-pool-allowed-roles"', match.group(1))
-                self.assertEqual(html.count('id="cfg-pool-allowed-roles"'), 1)
-                self.assertIn("高级 JSON 视图", match.group(1))
-
-    def test_rendered_pool_panel_colocates_role_checkboxes_with_default_auto_call(self):
-        result = _run_js_state_scenario(
-            'const out = { panel: T.poolControlHtml("pool-a") };\n'
-            'console.log("__RESULT__" + JSON.stringify(out));')
-        panel = result["panel"]
-        self.assertIn('data-pool-controls-panel="1"', panel)
-        self.assertIn('data-pmc-auto="1"', panel)
-        self.assertIn("default_auto_call", panel)
-        self.assertIn('data-pool-roles-group="1"', panel)
-        self.assertIn('data-pool-roles-hint="1"', panel)
-        for role in ("EXEC", "REVIEW", "SUP", "ADVISORY"):
-            self.assertIn('data-pool-role="%s"' % role, panel)
-        self.assertLess(panel.index("default_auto_call"),
-                        panel.index('data-pool-roles-group="1"'))
-        self.assertLess(panel.index('data-pool-roles-group="1"'),
-                        panel.index('data-pool-role="ADVISORY"'))
-        script = get_control_center_client_js()
-        self.assertIn("pool_gates", script)
-        self.assertIn("至少保留 1 个允许角色", script)
-
-    def test_client_js_passes_real_node_syntax_check(self):
-        node = shutil.which("node")
-        if not node:
-            self.skipTest("node is not on PATH")
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "client.js"
-            path.write_text(get_control_center_client_js(), encoding="utf-8")
-            done = subprocess.run([node, "--check", str(path)], capture_output=True, text=True)
-            self.assertEqual(done.returncode, 0, done.stderr)
 
 
-class ControlCenterPoolRoleStateMachineNodeTests(unittest.TestCase):
-    """§3.6 items 1-4 executed against the real client JS state machine in Node.js."""
-
-    def test_js_missing_and_empty_roles_render_all_four_checked(self):
-        result = _run_js_state_scenario(r"""
-        const out = {};
-        baseline({});
-        out.missing = { checked: checked("p"), detail: detail("p"), text: T.text() };
-        baseline({ p: [] });
-        out.empty = { checked: checked("p"), detail: detail("p") };
-        T.fillPolicy({ pool_allowed_roles: {} });
-        out.fillMissing = checked("p");
-        T.fillPolicy({ pool_allowed_roles: { p: [] } });
-        out.fillEmpty = checked("p");
-        console.log("__RESULT__" + JSON.stringify(out));
-        """)
-        all_four = ["EXEC", "REVIEW", "SUP", "ADVISORY"]
-        self.assertEqual(result["missing"]["checked"], all_four)
-        self.assertFalse(result["missing"]["detail"])
-        self.assertEqual(result["missing"]["text"], "{}")
-        self.assertEqual(result["empty"]["checked"], all_four)
-        self.assertFalse(result["empty"]["detail"])
-        self.assertEqual(result["fillMissing"], all_four)
-        self.assertEqual(result["fillEmpty"], all_four)
-
-    def test_js_ordinary_uncheck_check_and_last_checkbox_guard(self):
-        result = _run_js_state_scenario(r"""
-        const out = {};
-        baseline({ p: ["EXEC", "REVIEW", "SUP"] });
-        checkbox("p", "REVIEW", false);
-        out.ordinaryReview = T.roles.p;
-        baseline({ p: ["EXEC", "SUP-1", "SUP-2"] });
-        checkbox("p", "SUP", false);
-        out.ordinarySup = T.roles.p;
-        baseline({});
-        checkbox("p", "EXEC", false);
-        out.uncheckExec = T.roles.p;
-        checkbox("p", "EXEC", true);
-        out.recheckExec = { roles: T.roles, text: T.text(), checked: checked("p") };
-        baseline({ p: ["REVIEW-1"] });
-        const bouncedReview = checkbox("p", "REVIEW", false);
-        out.guardReview = { checked: bouncedReview.checked, roles: T.roles.p, hint: T.hints.p };
-        baseline({ p: ["SUP-1"] });
-        const bouncedSup = checkbox("p", "SUP", false);
-        out.guardSup = { checked: bouncedSup.checked, roles: T.roles.p, hint: T.hints.p };
-        console.log("__RESULT__" + JSON.stringify(out));
-        """)
-        self.assertEqual(result["ordinaryReview"], ["EXEC", "SUP"])
-        self.assertEqual(result["ordinarySup"], ["EXEC"])
-        self.assertEqual(result["uncheckExec"], ["REVIEW", "SUP", "ADVISORY"])
-        self.assertNotIn("p", result["recheckExec"]["roles"])
-        self.assertEqual(result["recheckExec"]["text"], "{}")
-        self.assertEqual(result["recheckExec"]["checked"], ["EXEC", "REVIEW", "SUP", "ADVISORY"])
-        for key in ("guardReview", "guardSup"):
-            guard = result[key]
-            self.assertTrue(guard["checked"])
-            self.assertEqual(len(guard["roles"]), 1)
-            self.assertIn("pool_gates", guard["hint"])
-            self.assertIn("至少保留 1 个允许角色", guard["hint"])
-
-    def test_js_audit_lossless_split_cases(self):
-        result = _run_js_state_scenario(r"""
-        const out = {};
-        const cases = [
-          ["auditOnly", ["AUDIT"], "REVIEW"],
-          ["auditSup1", ["AUDIT", "SUP-1"], "REVIEW"],
-          ["auditReview1", ["AUDIT", "REVIEW-1"], "SUP"],
-          ["trimmedAudit", [" AUDIT ", "SUP-1"], "REVIEW"],
-        ];
-        for (const [name, rules, group] of cases) {
-          baseline({ p: rules });
-          out[name] = { normalized: T.roles.p.slice(), result: (checkbox("p", group, false), T.roles.p) };
-        }
-        console.log("__RESULT__" + JSON.stringify(out));
-        """)
-        self.assertEqual(result["auditOnly"], {"normalized": ["AUDIT"], "result": ["SUP"]})
-        self.assertEqual(result["auditSup1"]["result"], ["SUP-1", "SUP"])
-        self.assertEqual(result["auditReview1"]["result"], ["REVIEW-1", "REVIEW"])
-        self.assertEqual(result["trimmedAudit"], {
-            "normalized": ["AUDIT", "SUP-1"], "result": ["SUP-1", "SUP"]})
-
-    def test_js_fine_grained_non_widening_badge(self):
-        result = _run_js_state_scenario(r"""
-        const out = {};
-        const rules = ["EXEC-E3", "REVIEW", "SUP"];
-        baseline({ p: rules });
-        out.checked = checked("p");
-        out.detail = detail("p");
-        out.detailHtml = T.rolesDetailHtml("p");
-        checkbox("p", "ADVISORY", true);
-        out.afterCheck = { roles: T.roles.p, rolesMap: T.roles, checked: checked("p"), detail: detail("p") };
-        console.log("__RESULT__" + JSON.stringify(out));
-        """)
-        self.assertEqual(result["checked"], ["EXEC", "REVIEW", "SUP"])
-        self.assertTrue(result["detail"])
-        self.assertIn('data-pool-roles-detail="1"', result["detailHtml"])
-        self.assertIn("EXEC-E3", result["detailHtml"])
-        self.assertEqual(result["afterCheck"], {
-            "roles": ["EXEC-E3", "REVIEW", "SUP", "ADVISORY"],
-            "rolesMap": {"p": ["EXEC-E3", "REVIEW", "SUP", "ADVISORY"]},
-            "checked": ["EXEC", "REVIEW", "SUP", "ADVISORY"],
-            "detail": True})
-        self.assertIn("EXEC-E3", result["afterCheck"]["roles"])
-        self.assertIn("p", result["afterCheck"]["rolesMap"])
-        self.assertNotIn("EXEC", result["afterCheck"]["roles"])
-
-    def test_js_fill_policy_invalid_config_keeps_last_legal_roles_and_blocks_preview(self):
-        result = _run_js_state_scenario(r"""
-        const out = {};
-        for (const badCfg of [{ p: ["REVEIW"] }, { p: null }]) {
-          baseline({ p: ["EXEC"] });
-          T.fillPolicy({ pool_allowed_roles: badCfg });
-          const key = JSON.stringify(badCfg);
-          out[key] = { bad: T.bad, roles: T.roles, checked: checked("p"), text: T.text() };
-          await T.onPreview();
-          out[key].calls = fetchCalls().length;
-          out[key].policy = T.policyHtml();
-          out[key].applyDisabled = T.applyDisabled();
-        }
-        console.log("__RESULT__" + JSON.stringify(out));
-        """)
-        for key, expected in (('{"p":["REVEIW"]}', "REVEIW"), ('{"p":null}', "null")):
-            with self.subTest(key=key):
-                state = result[key]
-                self.assertTrue(state["bad"])
-                self.assertEqual(state["roles"], {"p": ["EXEC"]})
-                self.assertEqual(state["checked"], ["EXEC"])
-                self.assertIn(expected, state["text"])
-                self.assertEqual(state["calls"], 0)
-                self.assertIn("非法", state["policy"])
-                self.assertTrue(state["applyDisabled"])
-
-    def test_js_strict_parser_rejects_invalid_text_and_blocks_preview(self):
-        cases = [
-            "", "   ", "{bad", '{"p":null}', '{"p":"EXEC"}', '{"p":[null]}',
-            '{"p":[""]}', '{"p":["EXEC"]," p ":["SUP"]}', '{"p":["EXEC","REVEIW"]}',
-            '{"p":["EXEC-E4"]}', '{"p":["ADVISORY-0"]}', '{"p":["REVIEW-"]}',
-            '{"p":["EXEC"],"p":[]}', '{"p":["EXEC"],"\\u0070":[]}',
-        ]
-        result = _run_js_state_scenario(
-            "baseline({ p: ['EXEC'] });\n"
-            "const out = [];\n"
-            "for (const raw of " + json.dumps(cases) + ") {\n"
-            "  setText(raw);\n"
-            "  await T.onPreview();\n"
-            "  out.push({ bad: T.bad, roles: T.roles.p, checked: checked('p'),\n"
-            "             calls: fetchCalls().length, policy: T.policyHtml(),\n"
-            "             applyDisabled: T.applyDisabled() });\n"
-            "}\n"
-            'console.log("__RESULT__" + JSON.stringify(out));')
-        self.assertEqual(len(result), len(cases))
-        for raw, state in zip(cases, result):
-            with self.subTest(raw=raw):
-                self.assertTrue(state["bad"])
-                self.assertEqual(state["roles"], ["EXEC"])
-                self.assertEqual(state["checked"], ["EXEC"])
-                self.assertEqual(state["calls"], 0)
-                self.assertIn("非法", state["policy"])
-                self.assertTrue(state["applyDisabled"])
-
-    def test_js_valid_trimmed_rule_uncheck_and_recovery_delete_diff(self):
-        result = _run_js_state_scenario(r"""
-        const out = {};
-        baseline({ p: ["EXEC", "REVIEW", " REVIEW-1 "] });
-        out.normalized = T.roles.p;
-        checkbox("p", "REVIEW", false);
-        out.afterUncheck = T.roles.p;
-        setText("{bad");
-        await T.onPreview();
-        out.bad = { bad: T.bad, calls: fetchCalls().length };
-        setText("{}");
-        await T.onPreview();
-        out.recovered = {
-          bad: T.bad, roles: T.roles, text: T.text(),
-          patch: fetchCalls().at(-1).body.patch,
-        };
-        console.log("__RESULT__" + JSON.stringify(out));
-        """)
-        self.assertEqual(result["normalized"], ["EXEC", "REVIEW", "REVIEW-1"])
-        self.assertEqual(result["afterUncheck"], ["EXEC"])
-        self.assertEqual(result["bad"], {"bad": True, "calls": 0})
-        self.assertEqual(result["recovered"]["bad"], False)
-        self.assertEqual(result["recovered"]["roles"], {})
-        self.assertEqual(result["recovered"]["text"], "{}")
-        self.assertEqual(result["recovered"]["patch"],
-                         {"pool_allowed_roles": {"p": None}})
 
 
 class ControlCenterPoolRoleBackendTests(unittest.TestCase):

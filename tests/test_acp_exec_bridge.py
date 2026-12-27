@@ -9,23 +9,17 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx import (
-    acp_exec_bridge as bridge,
-    acp_stdio_client as client_mod,
-    capability_evidence_ledger as ledger,
-    dispatch_command as dc,
-    dispatch_executor_profile as profile_mod,
-    dispatch_probe as probe_mod,
-    dispatch_seats as seats_mod,
-    mobile_task_executor as mte,
-    project_capability_matrix as capability_matrix,
-    runtime_model_probe as runtime_probe,
-    runtime_usage_extractor as usage_ext,
-    scheduler_executor_inspector as inspector_mod,
-    store_project_capability_matrix as matrix_store,
-)
-from synodx.arch_layer_catalog import classify_module_name
-from synodx.verification import KNOWN_CLI_SUBCOMMANDS
+from synodx.orchestration.dispatch import acp_exec_bridge as bridge, dispatch_executor_profile as profile_mod, dispatch_probe as probe_mod, dispatch_seats as seats_mod
+from synodx.runtime.acp import acp_stdio_client as client_mod
+from synodx.runtime.evidence import capability_evidence_ledger as ledger
+from synodx.interfaces.cli import dispatch_command as dc
+from synodx.orchestration.mobile import mobile_task_executor as mte
+from synodx.orchestration.projects import project_capability_matrix as capability_matrix
+from synodx.runtime.discovery import runtime_model_probe as runtime_probe, runtime_usage_extractor as usage_ext
+from synodx.telemetry.watchdog import scheduler_executor_inspector as inspector_mod
+from synodx.storage.ledgers import store_project_capability_matrix as matrix_store
+from synodx.interfaces.governance.arch_layer_catalog import classify_module_name
+from synodx.interfaces.governance.verification import KNOWN_CLI_SUBCOMMANDS
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -1219,9 +1213,9 @@ class AcpBridgeContractTests(unittest.TestCase):
         ]
         stats = client_mod._new_turn_stats()
         for rel in (
-            "synodx/dispatch_probe.py",
-            "synodx/dispatch_command.py",
-            "synodx/dispatch_seats.py",
+            "synodx/orchestration/dispatch/dispatch_probe.py",
+            "synodx/interfaces/cli/dispatch_command.py",
+            "synodx/orchestration/dispatch/dispatch_seats.py",
             "synodx/write_probe.py",
         ):
             with self.subTest(rel=rel):
@@ -1237,7 +1231,7 @@ class AcpBridgeContractTests(unittest.TestCase):
         self.assertEqual(stats["denied_mutating_tool_calls"], 0)
         self.assertEqual(stats["denied_tool_calls"], 0)
         mutating_cases = (
-            {"kind": "read", "title": "Edit synodx/dispatch_probe.py"},
+            {"kind": "read", "title": "Edit synodx/orchestration/dispatch/dispatch_probe.py"},
             {"kind": "read", "name": "apply_patch",
              "title": "Apply patch to dispatch_probe.py"},
         )
@@ -1376,9 +1370,9 @@ class AcpBridgeContractTests(unittest.TestCase):
             return dict(fresh_result)
 
         with mock.patch(
-                "synodx.runtime_model_probe.time.time",
+                "synodx.runtime.discovery.runtime_model_probe.time.time",
                 side_effect=lambda: clock["now"]), mock.patch(
-                "synodx.runtime_model_probe.time.monotonic",
+                "synodx.runtime.discovery.runtime_model_probe.time.monotonic",
                 side_effect=lambda: clock["mono"]), mock.patch.dict(
                 runtime_probe._CACHE, {}, clear=True), mock.patch.object(
                 runtime_probe, "probe_pool", side_effect=fake_probe_pool):
@@ -1422,7 +1416,7 @@ class AcpBridgeContractTests(unittest.TestCase):
         ws.mkdir()
         (ws / ".env").write_text("SECRET=1\n", encoding="utf-8")
         for rel in (
-            "synodx/runtime_model_probe.py",
+            "synodx/runtime/discovery/runtime_model_probe.py",
             "src/search.py",
             "src/list_models.py",
         ):
@@ -1437,7 +1431,7 @@ class AcpBridgeContractTests(unittest.TestCase):
             {
                 "kind": "read",
                 "title": "Read model list",
-                "rawInput": {"path": "synodx/runtime_model_probe.py"},
+                "rawInput": {"path": "synodx/runtime/discovery/runtime_model_probe.py"},
             },
             {
                 "kind": "read",

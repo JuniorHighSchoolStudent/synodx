@@ -56,7 +56,7 @@ Repository = "https://github.com/JuniorHighSchoolStudent/synodx"
 Issues = "https://github.com/JuniorHighSchoolStudent/synodx/issues"
 
 [project.scripts]
-synodx = "synodx.cli:main"
+synodx = "synodx.interfaces.cli.cli:main"
 
 [tool.setuptools]
 include-package-data = false
@@ -67,4 +67,9 @@ include = ["synodx*"]
 exclude = ["tests*", "coordination*", "docs*", "examples*"]
 
 [tool.setuptools.package-data]
-synodx = ["dashboard_static/index.html", "dashboard_static/assets/*", "dashboard_static/assets/**/*"]
+synodx = [
+    "dashboard_static/index.html",
+    "dashboard_static/assets/*",
+    "dashboard_static/assets/**/*",
+    "interfaces/governance/supervisor-agent.md",
+]

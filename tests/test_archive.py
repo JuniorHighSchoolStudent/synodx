@@ -8,8 +8,9 @@ import unittest
 from unittest.mock import patch
 from pathlib import Path
 
-from synodx import archive, paths
-from synodx.store import Store, canonical_digest
+from synodx.telemetry.resources import archive
+from synodx.runtime import paths
+from synodx.storage.store.store import Store, canonical_digest
 
 
 def make_link(link_path, target_path):
@@ -73,7 +74,7 @@ class ArchiveTests(unittest.TestCase):
             created.clear()
             target = self.tmp / ('default' if mode is None else mode)
             options = {} if mode is None else {'validation_mode': mode}
-            with patch('synodx.archive.tempfile.TemporaryDirectory', temporary):
+            with patch('synodx.telemetry.resources.archive.tempfile.TemporaryDirectory', temporary):
                 archive._copy_verified(source, target, size, sha, **options)
             self.assertEqual(len(created), count)
             self.assertEqual(target.read_bytes(), source.read_bytes())

@@ -5,8 +5,8 @@ import ast
 import unittest
 from pathlib import Path
 
-import synodx.arch_layer_catalog as catalog
-from synodx import scheduler_routing_policy as policy
+import synodx.interfaces.governance.arch_layer_catalog as catalog
+from synodx.policy.routing import scheduler_routing_policy as policy
 
 
 def _gate(enforce=True, default=True, gates=None) -> dict:
@@ -122,14 +122,17 @@ class AuthorizeDispatchTests(unittest.TestCase):
 
 class LayeringTests(unittest.TestCase):
     def test_zero_layer_ge_three_imports(self):
-        path = Path(catalog.__file__).with_name("scheduler_routing_policy.py")
+        path = Path(policy.__file__)
         tree = ast.parse(path.read_text(encoding="utf-8"))
         siblings = set()
         for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom) and node.level == 1 and node.module:
-                siblings.add(node.module)
+            if isinstance(node, ast.ImportFrom) and node.module:
+                if node.level == 1:
+                    siblings.add(node.module)
+                elif node.level == 0 and node.module.startswith("synodx."):
+                    siblings.add(node.module.rsplit(".", 1)[-1])
             elif isinstance(node, ast.Import):
-                siblings.update(alias.name.split(".")[1] for alias in node.names
+                siblings.update(alias.name.rsplit(".", 1)[-1] for alias in node.names
                                 if alias.name.startswith("synodx."))
         self.assertEqual(siblings, {"pool_gate_policy"})
         self.assertEqual(_rank("pool_gate_policy"), 2)

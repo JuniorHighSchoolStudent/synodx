@@ -8,30 +8,18 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx.capability_discovery_allocator import (
-    AllocationHoldError, allocate_diverse_topology,
-)
-from synodx.capability_evidence_ledger import record_evidence
-from synodx.capability_evidence_prune import prune_by_family
-from synodx.cost_quota_policy import PUBLIC_PRIOR_SCHEMA, free_first_cost_bucket
-from synodx.dashboard_control_center_layout import render_control_center_panel_html
-from synodx.dashboard_control_center_ui import get_control_center_client_js
-from synodx.dashboard_preview_candidates import (
-    _policy_blocked_profiles, build_preview_candidates,
-)
-from synodx.dashboard_snapshot_service import preview_dashboard_config
-from synodx.dispatch_seats import select_seats
-from synodx.layered_config_manager import (
-    load_public_prior_for_config, preview_config_patch,
-)
-from synodx.mobile_task_executor import (
-    TaskTurnError, _candidate_list, _credit_keys, select_turn_executor,
-)
-from synodx.project_capability_matrix import sync_project_capability_matrix
-from synodx.store_project_capability_matrix import (
-    encode_model_key, load_project_known_quota, save_synced_project_matrix,
-)
-from synodx.user_selection_policy import validate_selection_policy
+from synodx.policy.allocator.capability_discovery_allocator import AllocationHoldError, allocate_diverse_topology
+from synodx.runtime.evidence.capability_evidence_ledger import record_evidence
+from synodx.policy.allocator.capability_evidence_prune import prune_by_family
+from synodx.policy.routing.cost_quota_policy import PUBLIC_PRIOR_SCHEMA, free_first_cost_bucket
+from synodx.interfaces.dashboard.dashboard_preview_candidates import _policy_blocked_profiles, build_preview_candidates
+from synodx.interfaces.dashboard.dashboard_snapshot_service import preview_dashboard_config
+from synodx.orchestration.dispatch.dispatch_seats import select_seats
+from synodx.policy.config.layered_config_manager import load_public_prior_for_config, preview_config_patch
+from synodx.orchestration.mobile.mobile_task_executor import TaskTurnError, _candidate_list, _credit_keys, select_turn_executor
+from synodx.orchestration.projects.project_capability_matrix import sync_project_capability_matrix
+from synodx.storage.ledgers.store_project_capability_matrix import encode_model_key, load_project_known_quota, save_synced_project_matrix
+from synodx.policy.routing.user_selection_policy import validate_selection_policy
 
 _PY = sys.executable
 _ECHO = "import sys; sys.stdout.write('ok')"
@@ -1453,25 +1441,6 @@ class ProjectionAndControlCenterTests(WorkspaceTestCase):
             'quota_exhausted': False, 'credit_multiplier': None,
             'cost_source': None, 'credit_origin': None})
 
-    def test_u08_control_center_exposes_new_controls_and_alignment_preview(self):
-        html = render_control_center_panel_html()
-        js = get_control_center_client_js()
-        control_ids = (
-            'cfg-cost-balance-mode', 'cfg-pool-allowed-roles',
-            'cfg-public-prior-path', 'cfg-probe-budget-per-dispatch',
-            'cfg-allowed-audit-granularities', 'cfg-alignment-preview',
-        )
-        for control_id in control_ids:
-            self.assertIn(f'id="{control_id}"', html)
-            self.assertIn(control_id, js)
-        self.assertIn('const align = byId("cfg-alignment-preview"); '
-                      'if (align) align.innerHTML = "";', js)
-        self.assertIn('const node = byId("cfg-alignment-preview"); '
-                      'if (!node) return;', js)
-        self.assertIn('function alignmentHtml(preview)', js)
-        self.assertIn('esc(poolName)', js)
-        self.assertIn('esc(role)', js)
-        self.assertIn('esc(model && model.model_id != null ? model.model_id : "")', js)
 
 
 class CacheAndSimulationTests(WorkspaceTestCase):

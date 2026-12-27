@@ -7,25 +7,18 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from synodx.arch_layer_catalog import (
-    ARCHITECTURE_LAYERS, OUTER_INTERFACE_MODULES, audit_architecture_catalog_and_imports, classify_module_name)
-from synodx.dashboard_mobile_routing_ui import get_mobile_routing_client_js
-from synodx.dashboard_mobile_voice_ui import get_mobile_voice_and_autopair_js
-from synodx.dashboard_scheduler_routing_ui import (
-    get_scheduler_routing_client_js, render_scheduler_routing_card_html)
-from synodx.dashboard_server import make_dashboard_server
-from synodx.dashboard_snapshot_service import build_dashboard_snapshot, preview_dashboard_config
-from synodx.dashboard_ui_assets import render_dashboard_html
-from synodx.layered_config_manager import load_effective_config
-from synodx.scheduler_executor_inspector import inspect_project_executors
-from synodx.unified_scheduler_hub import UnifiedSchedulerHub
+from synodx.interfaces.governance.arch_layer_catalog import ARCHITECTURE_LAYERS, OUTER_INTERFACE_MODULES, audit_architecture_catalog_and_imports, classify_module_name
+from synodx.interfaces.dashboard.dashboard_server import make_dashboard_server
+from synodx.interfaces.dashboard.dashboard_snapshot_service import build_dashboard_snapshot, preview_dashboard_config
+from synodx.policy.config.layered_config_manager import load_effective_config
+from synodx.telemetry.watchdog.scheduler_executor_inspector import inspect_project_executors
+from synodx.orchestration.scheduler.unified_scheduler_hub import UnifiedSchedulerHub
 
 ROOT = Path(__file__).resolve().parent.parent
 RANK = {layer['layer_id']: layer['rank'] for layer in ARCHITECTURE_LAYERS}
 L4_MODULES = ('mobile_task_executor_render', 'mobile_task_failover', 'mobile_task_turn_isolation',
               'mobile_task_turn_approval', 'scheduler_hub_capacity', 'unified_scheduler_hub')
-L6_MODULES = ('dashboard_scheduler_routes', 'dashboard_scheduler_routing_ui',
-              'dashboard_mobile_routing_ui', 'dashboard_mobile_routing_recovery_js')
+L6_MODULES = ('dashboard_scheduler_routes',)
 
 
 def _rank(stem: str):
@@ -33,67 +26,18 @@ def _rank(stem: str):
 
 
 def _sibling_imports(stem: str) -> set[str]:
-    tree = ast.parse((ROOT / 'synodx' / f'{stem}.py').read_text(encoding='utf-8'))
-    return {node.module.split('.')[0] for node in ast.walk(tree)
-            if isinstance(node, ast.ImportFrom) and node.level == 1 and node.module}
+    path = next((ROOT / 'synodx').rglob(f'{stem}.py'))
+    tree = ast.parse(path.read_text(encoding='utf-8'))
+    found = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module:
+            if node.level == 1:
+                found.add(node.module.split('.')[0])
+            elif node.level == 0 and node.module.startswith('synodx.'):
+                found.add(node.module.rsplit('.', 1)[-1])
+    return found
 
 
-class DashboardSchedulerUiTests(unittest.TestCase):
-    def test_dashboard_markup_carries_card_and_mobile_controls(self):
-        html = render_dashboard_html('tok', 'demo')
-        card = html.index('id="sched-routing-card"')
-        view_cfg = html.index('<section id="view-config"')
-        self.assertLess(view_cfg, card)
-        self.assertIn('data-panel-id="config_center_matrix"',
-                      html[view_cfg:html.index('>', view_cfg) + 1])
-        tag_start = html.rfind('<details', 0, card)
-        tag = html[tag_start:html.index('>', card) + 1]
-        self.assertIn('id="sched-routing-card"', tag)
-        self.assertNotIn('data-expert-only', tag)
-        self.assertNotIn('data-panel-id', tag)
-        for marker in ('id="sched-default-route"', 'id="sched-default-pool"', 'id="sched-auto-failover"',
-                       'id="sched-max-projects"', 'id="sched-executor-table"', 'id="mobile-routing-controls"'):
-            self.assertIn(marker, html)
-
-    def test_idempotency_lifecycle_and_recovery_tokens_shipped(self):
-        html = render_dashboard_html('tok', 'demo')
-        for marker in ('__coopMobileRoutingHook', 'crypto.randomUUID', 'idempotency_key', '"mob-" + Date.now()',
-                       'revision_conflict', '重新发起审批', 'approval_binding_drifted', 'approval_expired', 'requested_pool',
-                       'expected_revision', '/api/v1/scheduler/dispatch', '/api/v1/scheduler/routing'):
-            self.assertIn(marker, html)
-
-    def test_card_writes_only_through_cas_apis_and_flags_readonly_gaps(self):
-        card, script = render_scheduler_routing_card_html(), get_scheduler_routing_client_js()
-        self.assertIn('<details id="sched-routing-card"', card)
-        self.assertNotIn('data-expert-only="1"', card)
-        self.assertNotIn('data-panel-id="config_center_matrix"', card)
-        for marker in ('id="sched-default-route"', 'id="sched-default-pool"',
-                       'id="sched-auto-failover"', 'id="sched-max-projects"',
-                       'id="sched-executor-table"', 'colspan="6"'):
-            self.assertIn(marker, card)
-        self.assertIn('hub_primary', card)
-        for route in ('direct_turn', 'approval_gated'):
-            self.assertIn(route, card)
-        for marker in ('/api/v1/config/preview', '/api/v1/config/apply', 'expected_sha256',
-                       'declared_readonly', 'executor_readonly_not_declared', 'turn-executors.json'):
-            self.assertIn(marker, script)
-        self.assertNotIn('/api/v1/turns', script)
-        mobile = get_mobile_routing_client_js()
-        for marker in ('__follow_default__', 'revision_status', 'live_revision',
-                       'button.disabled = !row || live == null', 'ensureKey', 'resetKey'):
-            self.assertIn(marker, mobile)
-
-    def test_mobile_static_contracts_and_voice_no_fallback(self):
-        routing_js, voice_js = get_mobile_routing_client_js(), get_mobile_voice_and_autopair_js()
-        self.assertIn('option.value = String(row.project_id);', routing_js)
-        self.assertNotIn('option.value = option.textContent', routing_js)
-        self.assertIn('当前项目不可提交（实时版本 unknown 或工作树已隔离）', routing_js)
-        self.assertIn('/api/v1/scheduler/routing?project=', routing_js)
-        self.assertIn('addEventListener("coop:turns-updated"', routing_js)
-        self.assertNotIn('typeof routeHook.submit === "function" && routeHook.submit(', voice_js)
-        self.assertIn('if (submitting && routeHook && typeof routeHook.submit === "function") {', voice_js)
-        self.assertIn('routeHook.submit({prompt: blurtText(), mode: modeValue()})', voice_js)
-        self.assertNotIn('if (routeHook.submit({prompt: blurtText(), mode: modeValue()})) input.value = "";', voice_js)
 
 class ConfigPathConsistencyTests(unittest.TestCase):
     def setUp(self):

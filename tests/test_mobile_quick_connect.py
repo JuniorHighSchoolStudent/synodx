@@ -12,19 +12,11 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 from unittest.mock import patch
 
-from synodx.dashboard_server import make_dashboard_server, probe_coop_dashboard_api
-from synodx.dashboard_service_manager import (
-    get_dashboard_service_status, start_dashboard_service, stop_dashboard_service,
-)
-from synodx.device_pairing_policy import DevicePairingError, enforce_network_bind_guard
-from synodx.mobile_quick_connect import (
-    build_android_scan_url,
-    build_quick_connect_bundle,
-    classify_ipv4_host,
-    detect_local_connect_urls,
-    resolve_pairing_endpoint,
-)
-from synodx.qr_matrix_svg import render_qr_ansi, render_qr_svg
+from synodx.interfaces.dashboard.dashboard_server import make_dashboard_server, probe_coop_dashboard_api
+from synodx.interfaces.dashboard.dashboard_service_manager import get_dashboard_service_status, start_dashboard_service, stop_dashboard_service
+from synodx.policy.lifecycle.device_pairing_policy import DevicePairingError, enforce_network_bind_guard
+from synodx.interfaces.remote.mobile_quick_connect import build_android_scan_url, build_quick_connect_bundle, classify_ipv4_host, detect_local_connect_urls, resolve_pairing_endpoint
+from synodx.interfaces.remote.qr_matrix_svg import render_qr_ansi, render_qr_svg
 
 
 class _RouteSocket:
@@ -133,7 +125,7 @@ class BundleTests(unittest.TestCase):
 
     def test_original_payload_is_retained_and_qr_is_optional(self):
         challenge = {'challenge_id': 'cid', 'one_time_code': 'code', 'qr_payload': 'original'}
-        with patch('synodx.mobile_quick_connect.create_pairing_challenge', return_value=challenge):
+        with patch('synodx.interfaces.remote.mobile_quick_connect.create_pairing_challenge', return_value=challenge):
             result = build_quick_connect_bundle(
                 Path('unused'), candidate_hosts=[], include_svg=False, include_ansi=False,
             )
@@ -145,14 +137,14 @@ class BundleTests(unittest.TestCase):
 
 class PairingEndpointTests(unittest.TestCase):
     def test_resolve_pairing_endpoint_uses_detected_url_for_loopback(self):
-        with patch('synodx.mobile_quick_connect._local_ipv4_hosts', return_value=['192.168.208.1', '100.88.1.2']):
+        with patch('synodx.interfaces.remote.mobile_quick_connect._local_ipv4_hosts', return_value=['192.168.208.1', '100.88.1.2']):
             detected = 'http://100.88.1.2:8765'
             self.assertEqual(resolve_pairing_endpoint('127.0.0.1:8765', 8765), detected)
             self.assertEqual(resolve_pairing_endpoint('[::1]:8765', 8765), detected)
             self.assertEqual(resolve_pairing_endpoint('localhost:8765', 8765), detected)
             self.assertEqual(resolve_pairing_endpoint(None, 8765), detected)
             self.assertEqual(resolve_pairing_endpoint('  ', 8765), detected)
-        with patch('synodx.mobile_quick_connect._local_ipv4_hosts', return_value=['192.168.1.91']):
+        with patch('synodx.interfaces.remote.mobile_quick_connect._local_ipv4_hosts', return_value=['192.168.1.91']):
             self.assertEqual(resolve_pairing_endpoint('127.0.0.1:80', 80), 'http://192.168.1.91:80')
         self.assertEqual(resolve_pairing_endpoint('192.168.1.50:8765', 8765), 'http://192.168.1.50:8765')
         explicit = resolve_pairing_endpoint('127.0.0.1:8765', 8765, explicit_url=' http://203.0.113.8:9 ')
@@ -162,8 +154,8 @@ class PairingEndpointTests(unittest.TestCase):
         routes = {'8.8.8.8': '192.168.1.91', '100.100.100.100': '100.64.1.8'}
         names = ('198.18.0.1', '169.254.1.9', '0.0.0.0', '224.0.0.1', '192.168.208.1')
         records = [(socket.AF_INET, socket.SOCK_STREAM, 0, '', (host, 0)) for host in names]
-        with patch('synodx.mobile_quick_connect.socket.getaddrinfo', return_value=records), \
-                patch('synodx.mobile_quick_connect.socket.socket', side_effect=lambda *_a, **_k: _RouteSocket(routes)):
+        with patch('synodx.interfaces.remote.mobile_quick_connect.socket.getaddrinfo', return_value=records), \
+                patch('synodx.interfaces.remote.mobile_quick_connect.socket.socket', side_effect=lambda *_a, **_k: _RouteSocket(routes)):
             found = detect_local_connect_urls(8765)
         hosts = [item['host'] for item in found['candidates']]
         self.assertEqual(hosts, ['192.168.1.91', '100.64.1.8', '192.168.208.1'])
@@ -182,8 +174,8 @@ class PairingEndpointTests(unittest.TestCase):
         names = ('127.0.0.1', '127.0.1.1', '192.168.1.20')
         records = [(socket.AF_INET, socket.SOCK_STREAM, 0, '', (host, 0)) for host in names]
         routes = {'8.8.8.8': '127.0.0.1', '100.100.100.100': '192.168.1.20'}
-        sock = patch('synodx.mobile_quick_connect.socket.socket', side_effect=lambda *_a, **_k: _RouteSocket(routes))
-        info = patch('synodx.mobile_quick_connect.socket.getaddrinfo', return_value=records)
+        sock = patch('synodx.interfaces.remote.mobile_quick_connect.socket.socket', side_effect=lambda *_a, **_k: _RouteSocket(routes))
+        info = patch('synodx.interfaces.remote.mobile_quick_connect.socket.getaddrinfo', return_value=records)
         with sock, info:
             found = detect_local_connect_urls(8765)
         hosts = [item['host'] for item in found['candidates']]

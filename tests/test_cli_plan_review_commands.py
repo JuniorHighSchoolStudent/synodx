@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from synodx import cli
+from synodx.interfaces.cli import cli
 
 PLAN_SHA = "a" * 64
 ALT_PLAN_SHA = "c" * 64

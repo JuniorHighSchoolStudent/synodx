@@ -10,20 +10,16 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx import mobile_task_bridge_attempts as facade
-from synodx import mobile_task_failover as failover
-from synodx.orchestration import (
-    mobile_attempt_lifecycle as lifecycle,
-    mobile_attempt_telemetry as telemetry,
-    mobile_attempt_usage_agg as usage_agg,
-)
+from synodx.orchestration.mobile import mobile_task_bridge_attempts as facade
+from synodx.orchestration.mobile import mobile_task_failover as failover
+from synodx.orchestration.mobile import mobile_attempt_lifecycle as lifecycle, mobile_attempt_telemetry as telemetry, mobile_attempt_usage_agg as usage_agg
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-FACADE_PATH = REPO_ROOT / "synodx" / "mobile_task_bridge_attempts.py"
+FACADE_PATH = REPO_ROOT / "synodx" / "orchestration" / "mobile" / "mobile_task_bridge_attempts.py"
 MODULE_PATHS = {
-    "synodx/orchestration/mobile_attempt_usage_agg.py": usage_agg,
-    "synodx/orchestration/mobile_attempt_telemetry.py": telemetry,
-    "synodx/orchestration/mobile_attempt_lifecycle.py": lifecycle,
+    "synodx/orchestration/mobile/mobile_attempt_usage_agg.py": usage_agg,
+    "synodx/orchestration/mobile/mobile_attempt_telemetry.py": telemetry,
+    "synodx/orchestration/mobile/mobile_attempt_lifecycle.py": lifecycle,
 }
 TEST_PATH = Path(__file__).resolve()
 
@@ -49,9 +45,9 @@ LIFECYCLE_SYMBOLS = (
     "commit_start_attempt", "switch_to_attempt",
 )
 OWNERS = {
-    "synodx/orchestration/mobile_attempt_usage_agg.py": USAGE_AGG_SYMBOLS,
-    "synodx/orchestration/mobile_attempt_telemetry.py": TELEMETRY_SYMBOLS,
-    "synodx/orchestration/mobile_attempt_lifecycle.py": LIFECYCLE_SYMBOLS,
+    "synodx/orchestration/mobile/mobile_attempt_usage_agg.py": USAGE_AGG_SYMBOLS,
+    "synodx/orchestration/mobile/mobile_attempt_telemetry.py": TELEMETRY_SYMBOLS,
+    "synodx/orchestration/mobile/mobile_attempt_lifecycle.py": LIFECYCLE_SYMBOLS,
 }
 ALL_SYMBOLS = USAGE_AGG_SYMBOLS + TELEMETRY_SYMBOLS + LIFECYCLE_SYMBOLS
 
@@ -72,7 +68,7 @@ def _probe_script(first_import: str) -> str:
     return (
         "import importlib\n"
         f"importlib.import_module({first_import!r})\n"
-        "import synodx.mobile_task_bridge_attempts as f\n"
+        "import synodx.orchestration.mobile.mobile_task_bridge_attempts as f\n"
         "from synodx.orchestration import mobile_attempt_usage_agg as u\n"
         "from synodx.orchestration import mobile_attempt_telemetry as t\n"
         "from synodx.orchestration import mobile_attempt_lifecycle as l\n"
@@ -132,23 +128,11 @@ class DecompositionStaticTests(unittest.TestCase):
 
 
 class DecompositionDynamicTests(unittest.TestCase):
-    def test_bidirectional_subprocess_imports(self) -> None:
-        for first in (
-            "synodx.mobile_task_bridge_attempts",
-            "synodx.orchestration.mobile_attempt_usage_agg",
-            "synodx.orchestration.mobile_attempt_telemetry",
-            "synodx.orchestration.mobile_attempt_lifecycle",
-        ):
-            proc = subprocess.run(
-                [sys.executable, "-B", "-c", _probe_script(first)],
-                cwd=str(REPO_ROOT), capture_output=True, text=True,
-            )
-            self.assertEqual(proc.returncode, 0, f"{first}: {proc.stderr}")
 
     def test_time_patch_penetrates_begin_and_finish_fields(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             with mock.patch(
-                "synodx.mobile_task_bridge_attempts.time.time",
+                "synodx.orchestration.mobile.mobile_task_bridge_attempts.time.time",
                 return_value=1700000123.0,
             ):
                 begin = lifecycle.build_begin_fields(

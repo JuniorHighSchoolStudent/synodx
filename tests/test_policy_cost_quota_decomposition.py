@@ -10,24 +10,18 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from synodx import capability_evidence_tiers
-from synodx import cost_quota_policy as facade
-from synodx.policy import (
-    cost_pricing_catalog as pricing_catalog,
-    cost_public_prior as public_prior,
-    cost_quota_primitives as primitives,
-    cost_record_summary as record_summary,
-    cost_usage_estimator as usage_estimator,
-)
+from synodx.runtime.evidence import capability_evidence_tiers
+from synodx.policy.routing import cost_quota_policy as facade
+from synodx.policy.routing import cost_pricing_catalog as pricing_catalog, cost_public_prior as public_prior, cost_quota_primitives as primitives, cost_record_summary as record_summary, cost_usage_estimator as usage_estimator
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-FACADE_PATH = REPO_ROOT / "synodx/cost_quota_policy.py"
+FACADE_PATH = REPO_ROOT / "synodx/policy/routing/cost_quota_policy.py"
 SUBMODULE_PATHS = {
-    "cost_quota_primitives.py": REPO_ROOT / "synodx/policy/cost_quota_primitives.py",
-    "cost_public_prior.py": REPO_ROOT / "synodx/policy/cost_public_prior.py",
-    "cost_pricing_catalog.py": REPO_ROOT / "synodx/policy/cost_pricing_catalog.py",
-    "cost_usage_estimator.py": REPO_ROOT / "synodx/policy/cost_usage_estimator.py",
-    "cost_record_summary.py": REPO_ROOT / "synodx/policy/cost_record_summary.py",
+    "cost_quota_primitives.py": REPO_ROOT / "synodx/policy/routing/cost_quota_primitives.py",
+    "cost_public_prior.py": REPO_ROOT / "synodx/policy/routing/cost_public_prior.py",
+    "cost_pricing_catalog.py": REPO_ROOT / "synodx/policy/routing/cost_pricing_catalog.py",
+    "cost_usage_estimator.py": REPO_ROOT / "synodx/policy/routing/cost_usage_estimator.py",
+    "cost_record_summary.py": REPO_ROOT / "synodx/policy/routing/cost_record_summary.py",
 }
 MODULE_CAP = 380
 FACADE_CAP = 240
@@ -176,22 +170,22 @@ class PhysicalBudgetAndDoorTests(unittest.TestCase):
 
     def test_bidirectional_independent_subprocess_imports(self):
         modules = [
-            "synodx.policy.cost_quota_primitives",
-            "synodx.policy.cost_public_prior",
-            "synodx.policy.cost_pricing_catalog",
-            "synodx.policy.cost_usage_estimator",
-            "synodx.policy.cost_record_summary",
+            "synodx.policy.routing.cost_quota_primitives",
+            "synodx.policy.routing.cost_public_prior",
+            "synodx.policy.routing.cost_pricing_catalog",
+            "synodx.policy.routing.cost_usage_estimator",
+            "synodx.policy.routing.cost_record_summary",
         ]
-        pairs = [("synodx.cost_quota_policy", mod) for mod in modules]
-        pairs += [(mod, "synodx.cost_quota_policy") for mod in modules]
+        pairs = [("synodx.policy.routing.cost_quota_policy", mod) for mod in modules]
+        pairs += [(mod, "synodx.policy.routing.cost_quota_policy") for mod in modules]
         for first, second in pairs:
             code = (
                 "import importlib; "
                 f"importlib.import_module({first!r}); "
                 f"importlib.import_module({second!r}); "
-                "m=importlib.import_module('synodx.cost_quota_policy'); "
-                "p=importlib.import_module('synodx.policy.cost_quota_primitives'); "
-                "r=importlib.import_module('synodx.policy.cost_record_summary'); "
+                "m=importlib.import_module('synodx.policy.routing.cost_quota_policy'); "
+                "p=importlib.import_module('synodx.policy.routing.cost_quota_primitives'); "
+                "r=importlib.import_module('synodx.policy.routing.cost_record_summary'); "
                 "assert m.CostQuotaPolicyError is p.CostQuotaPolicyError; "
                 "assert m.summarize_cost_breakdown is r.summarize_cost_breakdown"
             )

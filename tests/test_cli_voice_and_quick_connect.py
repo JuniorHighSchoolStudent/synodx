@@ -7,9 +7,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from synodx import cli
-from synodx.arch_layer_catalog import audit_architecture_catalog_and_imports
-from synodx.verification import KNOWN_CLI_SUBCOMMANDS
+from synodx.interfaces.cli import cli
+from synodx.interfaces.governance.arch_layer_catalog import audit_architecture_catalog_and_imports
+from synodx.interfaces.governance.verification import KNOWN_CLI_SUBCOMMANDS
 
 
 class VoiceAndQuickConnectCliTests(unittest.TestCase):
@@ -77,7 +77,7 @@ class VoiceAndQuickConnectCliTests(unittest.TestCase):
         audio = self.root / 'clip.webm'
         audio.write_bytes(b'\x1a\x45\xdf\xa3not-a-real-model')
         missing = {'available': False, 'backends': [], 'local_only': True, 'cloud_upload': False}
-        target = 'synodx.voice_input_intake.detect_local_stt_backends'
+        target = 'synodx.orchestration.scheduler.voice_input_intake.detect_local_stt_backends'
         with patch(target, return_value=missing):
             code, body = self._run([
                 'voice', 'transcribe', '--audio-file', audio, '--locale', 'zh-CN',

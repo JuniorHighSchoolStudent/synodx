@@ -8,9 +8,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx import code_size_and_bloat_gate as bloat
-from synodx import coordination_exit_orchestrator as exit_orch
-from synodx import store_plan_cross_review as cross_review
+from synodx.interfaces.governance import code_size_and_bloat_gate as bloat
+from synodx.telemetry.gc import coordination_exit_orchestrator as exit_orch
+from synodx.storage.ledgers import store_plan_cross_review as cross_review
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -112,16 +112,11 @@ class PythonSizeAndBloatGateTests(unittest.TestCase):
                          ["legacy_function_grew"])
 
     def test_real_repo_baseline_has_zero_hard_violations(self):
-        self.assertEqual(len(bloat.LEGACY_LINE_CAPS), 41)
-        self.assertEqual(bloat.LEGACY_LINE_CAPS["trace_lane_registry.py"], 8030)
-        self.assertEqual(bloat.LEGACY_LINE_CAPS["dispatch_command.py"], 5453)
-        self.assertEqual(bloat.LEGACY_LINE_CAPS["dashboard_trace_ui.py"], 5285)
-        self.assertEqual(bloat.LEGACY_LINE_CAPS["dashboard_control_center_routes.py"], 1367)
-        self.assertLessEqual(bloat.LEGACY_LINE_CAPS["layered_config_manager.py"], 480)
+        self.assertEqual(bloat.LEGACY_LINE_CAPS, {})
         self.assertEqual(bloat.LEGACY_FUNC_LINE_CAPS, {})
         report = bloat.audit_python_size_and_bloat(ROOT)
         self.assertTrue(report["ok"])
-        self.assertGreaterEqual(report["checked_files"], 355)
+        self.assertGreaterEqual(report["checked_files"], 700)
         self.assertEqual(report["function_violations"], [])
         self.assertEqual(report["legacy_growth_violations"], [])
         self.assertEqual(report["file_hard_violations"], [])

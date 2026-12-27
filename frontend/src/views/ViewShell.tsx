@@ -1,14 +1,11 @@
 import type { ReactNode } from 'react';
-import { AlertTriangle, ArrowUpRight, Eye, Loader2 } from 'lucide-react';
+import { AlertTriangle, Eye, Loader2 } from 'lucide-react';
 import type { DashboardSnapshot } from '../lib/api';
-import { buildLegacyUrl } from '../lib/routes';
 import { Badge } from '../components/ui/badge';
-import { Button } from '../components/ui/button';
 
 export interface ViewShellProps {
   title: string;
   description: string;
-  legacyHash: string;
   activeProjectId?: string;
   snapshot?: DashboardSnapshot;
   isLoading: boolean;
@@ -19,8 +16,6 @@ export interface ViewShellProps {
 export function ViewShell({
   title,
   description,
-  legacyHash,
-  activeProjectId,
   snapshot,
   isLoading,
   error,
@@ -40,13 +35,6 @@ export function ViewShell({
           </div>
           <p className="mt-1 text-xs text-muted">{description}</p>
         </div>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => window.location.assign(buildLegacyUrl(activeProjectId, legacyHash))}
-        >
-          旧版详情 <ArrowUpRight className="h-3.5 w-3.5" />
-        </Button>
       </div>
 
       {error && (

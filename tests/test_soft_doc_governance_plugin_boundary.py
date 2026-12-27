@@ -4,15 +4,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from synodx.collaboration_doc_governance import DocGovernanceError
-from synodx.doc_hygiene_auditor import (
-    DOC_GOVERNANCE_PLUGIN_ID,
-    discover_default_doc_governance_policy_path,
-    is_doc_governance_plugin_enabled,
-)
-from synodx.governed_doc_lifecycle import doc_governance_plugin_enabled
-from synodx.layered_config_manager import EFFECTIVE_CONFIG_VIEW_SCHEMA
-from synodx.project_external_onboarder import _project_config
+from synodx.interfaces.governance.collaboration_doc_governance import DocGovernanceError
+from synodx.interfaces.governance.doc_hygiene_auditor import DOC_GOVERNANCE_PLUGIN_ID, discover_default_doc_governance_policy_path, is_doc_governance_plugin_enabled
+from synodx.interfaces.governance.governed_doc_lifecycle import doc_governance_plugin_enabled
+from synodx.policy.config.layered_config_manager import EFFECTIVE_CONFIG_VIEW_SCHEMA
+from synodx.orchestration.projects.project_external_onboarder import _project_config
 
 
 class SoftDocGovernancePluginBoundaryTests(unittest.TestCase):

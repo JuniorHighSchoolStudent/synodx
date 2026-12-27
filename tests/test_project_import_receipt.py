@@ -9,16 +9,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import synodx.project_import_receipt as receipt_module
-from synodx.import_source_adapter import is_sensitive_relative_path as shared_is_sensitive
-from synodx.project_import_receipt import (
-    IMPORT_RECEIPT_SCHEMA,
-    RESUME_PLAN_SCHEMA,
-    ZERO_INTRUSION_DISCLAIMER,
-    build_native_resume_plan,
-    capture_allowlist_snapshot,
-    compare_allowlist_snapshots,
-)
+import synodx.orchestration.projects.project_import_receipt as receipt_module
+from synodx.runtime.adapters.import_source_adapter import is_sensitive_relative_path as shared_is_sensitive
+from synodx.orchestration.projects.project_import_receipt import IMPORT_RECEIPT_SCHEMA, RESUME_PLAN_SCHEMA, ZERO_INTRUSION_DISCLAIMER, build_native_resume_plan, capture_allowlist_snapshot, compare_allowlist_snapshots
 
 _SENSITIVE_NAMES = (".credentials.json", "settings.json", "state_5.sqlite")
 

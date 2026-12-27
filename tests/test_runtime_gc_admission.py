@@ -11,15 +11,13 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx import owner_intent_gateway as gateway
-from synodx import runtime_gc_admission as admission
-from synodx import runtime_lifecycle_scanner as scanner
-from synodx.cli_commands import execute_product_subcommand, register_product_subcommands
-from synodx.runtime_gc_admission import (
-    GcAdmissionError, acquire_object_fence, acquire_plan_lock_safe, create_verified_runtime_archive,
-    probe_pid_liveness, release_object_fence, release_plan_lock_safe, verify_target_gc_admission)
-from synodx.runtime_gc_executor import RuntimeGcExecutionError, apply_runtime_gc, compute_plan_digest, plan_runtime_gc
-from synodx.runtime_lifecycle_scanner import scan_runtime_lifecycle
+from synodx.orchestration.scheduler import owner_intent_gateway as gateway
+from synodx.telemetry.gc import runtime_gc_admission as admission
+from synodx.telemetry.gc import runtime_lifecycle_scanner as scanner
+from synodx.interfaces.cli.cli_commands import execute_product_subcommand, register_product_subcommands
+from synodx.telemetry.gc.runtime_gc_admission import GcAdmissionError, acquire_object_fence, acquire_plan_lock_safe, create_verified_runtime_archive, probe_pid_liveness, release_object_fence, release_plan_lock_safe, verify_target_gc_admission
+from synodx.telemetry.gc.runtime_gc_executor import RuntimeGcExecutionError, apply_runtime_gc, compute_plan_digest, plan_runtime_gc
+from synodx.telemetry.gc.runtime_lifecycle_scanner import scan_runtime_lifecycle
 
 NOW = time.time() + 3600
 POLICY = {"enabled": True}

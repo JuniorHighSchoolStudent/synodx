@@ -11,15 +11,15 @@ import time
 import unittest
 from unittest import mock
 
-from synodx import preflight_probe_builder as ppb_mod
-from synodx.audit_quorum_replacer import QuorumHoldError, allocate_relay_epoch, select_audit_quorum
-from synodx.family_quorum_policy import QuorumStateController, revalidate_quorum_state
-from synodx.fenced_workspace_commit import FencedEpochCoordinator, FencingError, _wt_key, reconcile_write_intents
-from synodx.preflight_probe_builder import build_verified_profile_record, classify_probe_outcome
+from synodx.runtime.discovery import preflight_probe_builder as ppb_mod
+from synodx.policy.quorum.audit_quorum_replacer import QuorumHoldError, allocate_relay_epoch, select_audit_quorum
+from synodx.policy.quorum.family_quorum_policy import QuorumStateController, revalidate_quorum_state
+from synodx.storage.fencing.fenced_workspace_commit import FencedEpochCoordinator, FencingError, _wt_key, reconcile_write_intents
+from synodx.runtime.discovery.preflight_probe_builder import build_verified_profile_record, classify_probe_outcome
 
 try:
-    from synodx import reconciliation
-    from synodx.store_begin import _writer_allows
+    from synodx.orchestration.pipeline import reconciliation
+    from synodx.storage.store.store_begin import _writer_allows
 except ImportError:
     reconciliation = None
     _writer_allows = None

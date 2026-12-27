@@ -8,15 +8,15 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx import session_rotation_coordinator as rotation
-from synodx.semantic_checkpoint_policy import normalize_execution_anchor
-from synodx.cross_session_messenger import link_sessions, send_session_message
-from synodx.store_locked_json import canonical_digest
-from synodx.store_semantic_checkpoints import read_rotation_intent
-from synodx.store_semantic_checkpoints import record_semantic_checkpoint, sync_rotation_activation
-from synodx.mobile_task_turn_store import create_task_turn, update_task_turn
-from synodx.unified_scheduler_hub import UnifiedSchedulerHub
-from synodx import unified_scheduler_hub as hub_module
+from synodx.orchestration.sessions import session_rotation_coordinator as rotation
+from synodx.policy.lifecycle.semantic_checkpoint_policy import normalize_execution_anchor
+from synodx.orchestration.sessions.cross_session_messenger import link_sessions, send_session_message
+from synodx.storage.ledgers.store_locked_json import canonical_digest
+from synodx.storage.ledgers.store_semantic_checkpoints import read_rotation_intent
+from synodx.storage.ledgers.store_semantic_checkpoints import record_semantic_checkpoint, sync_rotation_activation
+from synodx.orchestration.mobile.mobile_task_turn_store import create_task_turn, update_task_turn
+from synodx.orchestration.scheduler.unified_scheduler_hub import UnifiedSchedulerHub
+from synodx.orchestration.scheduler import unified_scheduler_hub as hub_module
 from tests.test_session_rotation_and_hub_queue import (
     ROTATION_ID, _RotationEnv, _anchor, _append_ledger_session, _checkpoint,
 )
@@ -235,7 +235,7 @@ class HubRotationTests(unittest.TestCase):
 
 class DrainedRotationTests(unittest.TestCase):
     def test_hub_does_not_import_stop_proof_layer(self):
-        path = Path(__file__).resolve().parents[1] / "synodx" / "unified_scheduler_hub.py"
+        path = Path(__file__).resolve().parents[1] / "synodx" / "orchestration" / "scheduler" / "unified_scheduler_hub.py"
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if isinstance(node, ast.ImportFrom):

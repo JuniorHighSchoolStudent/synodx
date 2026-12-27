@@ -16,27 +16,17 @@ from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlsplit
 from urllib.request import ProxyHandler, Request, build_opener
 
-from synodx import trace_lane_registry as trace_registry
-from synodx.dashboard_server import make_dashboard_server
-from synodx.dashboard_session_routes import _project_plan
-from synodx.onboarded_project_registry import register_onboarded_project
-from synodx.paths import resolve_project_runtime_dir
-from synodx.plan_cross_review_engine import (
-    check_plan_approval_gate,
-    finalize_plan_review,
-    freeze_plan_candidate,
-    seal_r1_and_start_r2,
-    start_blind_round1,
-    submit_r1_review,
-)
-from synodx.store_locked_json import canonical_digest
-from synodx.store_plan_cross_review import load_plan_review_ledger
-from synodx.trace_lane_registry import query_trace_tasks
-from synodx.trace_timeline_contract import export_chrome_trace_from_task_graph
-from synodx.trace_unified_dto import (
-    project_unified_trace_tasks,
-    project_unified_trace_timeline,
-)
+from synodx.telemetry.trace import trace_lane_registry as trace_registry
+from synodx.interfaces.dashboard.dashboard_server import make_dashboard_server
+from synodx.interfaces.dashboard.dashboard_session_routes import _project_plan
+from synodx.orchestration.projects.onboarded_project_registry import register_onboarded_project
+from synodx.runtime.paths import resolve_project_runtime_dir
+from synodx.orchestration.plan_review.plan_cross_review_engine import check_plan_approval_gate, finalize_plan_review, freeze_plan_candidate, seal_r1_and_start_r2, start_blind_round1, submit_r1_review
+from synodx.storage.ledgers.store_locked_json import canonical_digest
+from synodx.storage.ledgers.store_plan_cross_review import load_plan_review_ledger
+from synodx.telemetry.trace.trace_lane_registry import query_trace_tasks
+from synodx.policy.trace.trace_timeline_contract import export_chrome_trace_from_task_graph
+from synodx.policy.trace.trace_unified_dto import project_unified_trace_tasks, project_unified_trace_timeline
 
 _PROJECT_ID = "proj-a"
 _POLICY = "p" * 64

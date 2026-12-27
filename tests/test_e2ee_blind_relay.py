@@ -7,7 +7,7 @@ from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-from synodx import e2ee_blind_relay as relay
+from synodx.interfaces.remote import e2ee_blind_relay as relay
 
 
 def post(url, body):

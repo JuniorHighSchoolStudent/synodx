@@ -11,16 +11,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
-from synodx import runtime_lifecycle_scanner as scanner
-from synodx.layered_config_manager import (
-    GLOBAL_USER_CONFIG_SCHEMA, PROJECT_COOP_CONFIG_SCHEMA, LayeredConfigError,
-    load_effective_config)
-from synodx.runtime_gc_policy import (
-    DEFAULT_ALLOWED_EVIDENCE_CLASSES, DEFAULT_PROTECTED_SUBDIRS, RuntimeGcPolicyError,
-    default_runtime_gc_policy, evaluate_gc_eligibility, normalize_runtime_gc_policy)
-from synodx.runtime_gc_executor import plan_runtime_gc
-from synodx.runtime_lifecycle_scanner import (
-    RUNTIME_LIFECYCLE_SCHEMA, scan_runtime_lifecycle, summarize_runtime_lifecycle)
+from synodx.telemetry.gc import runtime_lifecycle_scanner as scanner
+from synodx.policy.config.layered_config_manager import GLOBAL_USER_CONFIG_SCHEMA, PROJECT_COOP_CONFIG_SCHEMA, LayeredConfigError, load_effective_config
+from synodx.policy.lifecycle.runtime_gc_policy import DEFAULT_ALLOWED_EVIDENCE_CLASSES, DEFAULT_PROTECTED_SUBDIRS, RuntimeGcPolicyError, default_runtime_gc_policy, evaluate_gc_eligibility, normalize_runtime_gc_policy
+from synodx.telemetry.gc.runtime_gc_executor import plan_runtime_gc
+from synodx.telemetry.gc.runtime_lifecycle_scanner import RUNTIME_LIFECYCLE_SCHEMA, scan_runtime_lifecycle, summarize_runtime_lifecycle
 
 _DAY = 86400.0
 _STAMP = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())

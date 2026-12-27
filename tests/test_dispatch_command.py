@@ -12,16 +12,13 @@ import unittest
 import unittest.mock as mock
 from pathlib import Path
 
-from synodx import dispatch_probe
-from synodx.capability_evidence_ledger import record_evidence
-from synodx.cli_commands import execute_product_subcommand, register_product_subcommands
-from synodx.dispatch_analytics import load_dispatch_telemetry, summarize_dispatch_analytics
-from synodx.dispatch_command import (
-    _load_executors, _seat_credit_multiplier, _use_global_executor_fallbacks,
-    _use_global_fallbacks, _use_global_probe_fallbacks,
-)
-from synodx.dispatch_executor_profile import match_executor_profile
-from synodx.layered_config_manager import apply_config_patch
+from synodx.orchestration.dispatch import dispatch_probe
+from synodx.runtime.evidence.capability_evidence_ledger import record_evidence
+from synodx.interfaces.cli.cli_commands import execute_product_subcommand, register_product_subcommands
+from synodx.storage.analytics.dispatch_analytics import load_dispatch_telemetry, summarize_dispatch_analytics
+from synodx.interfaces.cli.dispatch_command import _load_executors, _seat_credit_multiplier, _use_global_executor_fallbacks, _use_global_fallbacks, _use_global_probe_fallbacks
+from synodx.orchestration.dispatch.dispatch_executor_profile import match_executor_profile
+from synodx.policy.config.layered_config_manager import apply_config_patch
 
 _ECHO_SHA = (
     'import hashlib, sys\n'
@@ -576,7 +573,7 @@ class DispatchCliTests(unittest.TestCase):
             {'pool': f'pool-r{i}', 'model': f'model-r{i}',
              'quota_exhausted': False, 'credit_multiplier': 0.8} for i in range(5)]
         with mock.patch(
-            'synodx.dashboard_control_center_routes.probe_all_pools',
+            'synodx.interfaces.dashboard.dashboard_control_center_routes.probe_all_pools',
             side_effect=fake_probe_all_pools,
         ):
             code1, _ = self.run_dispatch(
@@ -625,7 +622,7 @@ class DispatchCliTests(unittest.TestCase):
             return {}
 
         with mock.patch(
-            'synodx.dashboard_control_center_routes.probe_all_pools',
+            'synodx.interfaces.dashboard.dashboard_control_center_routes.probe_all_pools',
             side_effect=fake_probe_all_pools,
         ):
             code, receipt = self.run_dispatch(

@@ -2,7 +2,7 @@
 import datetime
 from pathlib import Path
 
-from synodx.resource_review import subject
+from synodx.telemetry.resources.resource_review import subject
 from tests.resource_support import reference
 
 

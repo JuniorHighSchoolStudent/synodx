@@ -12,8 +12,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx import dispatch_command as dc
-from synodx.store_project_capability_matrix import load_project_pool_usage
+from synodx.interfaces.cli import dispatch_command as dc
+from synodx.storage.ledgers.store_project_capability_matrix import load_project_pool_usage
 from tests.test_dispatch_command import (
     make_project, seed_evidence, write_quota_evidence,
 )

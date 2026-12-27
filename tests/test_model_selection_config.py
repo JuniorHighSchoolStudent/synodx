@@ -13,21 +13,10 @@ _TESTS_PKG = sys.modules.get("tests")
 if _TESTS_PKG is not None:
     setattr(_TESTS_PKG, "test_user_selection_policy",
             sys.modules["tests.test_user_selection_policy"])
-from synodx.capability_discovery_allocator import (
-    AllocationHoldError, allocate_diverse_topology,
-)
-from synodx.layered_config_manager import (
-    LayeredConfigError, apply_config_patch, load_effective_config, preview_config_patch,
-)
-from synodx.model_selection_config_helper import (
-    MODEL_CONTROL_DEFAULTS, MODEL_DICT_FIELDS, MODEL_LIST_FIELDS,
-    annotate_model_preferences, build_selection_policy_from_effective_config,
-    normalize_pool_model_lists, normalize_pool_preferred_models, normalize_role_model_bindings,
-    normalize_string_list, validate_model_control_config,
-)
-from synodx.user_selection_policy import (
-    ALL_TIERS, SelectionPolicyError, apply_user_selection_policy, validate_selection_policy,
-)
+from synodx.policy.allocator.capability_discovery_allocator import AllocationHoldError, allocate_diverse_topology
+from synodx.policy.config.layered_config_manager import LayeredConfigError, apply_config_patch, load_effective_config, preview_config_patch
+from synodx.policy.config.model_selection_config_helper import MODEL_CONTROL_DEFAULTS, MODEL_DICT_FIELDS, MODEL_LIST_FIELDS, annotate_model_preferences, build_selection_policy_from_effective_config, normalize_pool_model_lists, normalize_pool_preferred_models, normalize_role_model_bindings, normalize_string_list, validate_model_control_config
+from synodx.policy.routing.user_selection_policy import ALL_TIERS, SelectionPolicyError, apply_user_selection_policy, validate_selection_policy
 
 def _exec(profile, model, pool, family="family-a", tier="tier_e1"):
     return {

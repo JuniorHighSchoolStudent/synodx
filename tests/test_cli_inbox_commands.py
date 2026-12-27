@@ -8,11 +8,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from synodx.arch_layer_catalog import audit_architecture_catalog_and_imports
-from synodx.cli_commands import execute_product_subcommand, register_product_subcommands
-from synodx.mobile_task_turn_store import (
-    create_task_turn, list_task_turns, update_task_turn,
-)
+from synodx.interfaces.governance.arch_layer_catalog import audit_architecture_catalog_and_imports
+from synodx.interfaces.cli.cli_commands import execute_product_subcommand, register_product_subcommands
+from synodx.orchestration.mobile.mobile_task_turn_store import create_task_turn, list_task_turns, update_task_turn
 
 
 class InboxCliTests(unittest.TestCase):

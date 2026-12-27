@@ -1,8 +1,13 @@
 import unittest
 
-from synodx import current_view, global_config, goal_scope, history_view
-from synodx import monitor, onboarding_binding, profile_launch, work_item
-from synodx.authority_guard import ConfigError
+from synodx.interfaces.views import current_view, history_view
+from synodx.policy.config import global_config
+from synodx.policy.quorum import goal_scope
+from synodx.telemetry.watchdog import monitor
+from synodx.policy.config import onboarding_binding
+from synodx.runtime.launch import profile_launch
+from synodx.orchestration.dispatch import work_item
+from synodx.policy.quorum.authority_guard import ConfigError
 from tests.profile_launch_bundle_fixtures import global_config_document
 
 

@@ -11,12 +11,12 @@ import unittest
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from synodx.dashboard_server import make_dashboard_server
-from synodx.onboarded_project_registry import register_onboarded_project
-from synodx.paths import resolve_project_runtime_dir
-from synodx.policy.trace_unified_helpers import _owner_lane_label
-from synodx.trace_lane_registry import build_trace_timeline
-from synodx.trace_unified_dto import project_unified_trace_timeline
+from synodx.interfaces.dashboard.dashboard_server import make_dashboard_server
+from synodx.orchestration.projects.onboarded_project_registry import register_onboarded_project
+from synodx.runtime.paths import resolve_project_runtime_dir
+from synodx.policy.trace.trace_unified_helpers import _owner_lane_label
+from synodx.telemetry.trace.trace_lane_registry import build_trace_timeline
+from synodx.policy.trace.trace_unified_dto import project_unified_trace_timeline
 
 _REQUIRE_PLAYWRIGHT = os.environ.get("COOP_REQUIRE_PLAYWRIGHT") == "1"
 _PLAYWRIGHT_IMPORT_ERROR: Exception | None = None

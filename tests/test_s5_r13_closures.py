@@ -10,13 +10,13 @@ from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
-from synodx import dashboard_scheduler_routes as routes
-from synodx.dashboard_server import _DashboardHandler, make_dashboard_server
-from synodx.mobile_task_turn_store import iter_active_turns
-from synodx.onboarded_project_registry import register_onboarded_project
-from synodx.scheduler_executor_inspector import hub_matches_project_identity
-from synodx.scheduler_routing_policy import SchedulerRoutingError
-from synodx.unified_scheduler_hub import UnifiedSchedulerHub
+from synodx.interfaces.dashboard import dashboard_scheduler_routes as routes
+from synodx.interfaces.dashboard.dashboard_server import _DashboardHandler, make_dashboard_server
+from synodx.orchestration.mobile.mobile_task_turn_store import iter_active_turns
+from synodx.orchestration.projects.onboarded_project_registry import register_onboarded_project
+from synodx.telemetry.watchdog.scheduler_executor_inspector import hub_matches_project_identity
+from synodx.policy.routing.scheduler_routing_policy import SchedulerRoutingError
+from synodx.orchestration.scheduler.unified_scheduler_hub import UnifiedSchedulerHub
 
 
 class _FakeHandler:

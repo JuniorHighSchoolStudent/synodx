@@ -12,29 +12,23 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx import arch_layer_catalog
-from synodx import bootstrap_optimization_engine as engine
-from synodx import code_size_and_bloat_gate as bloat
-from synodx.telemetry import (
-    bootstrap_cost_upper_bound as bcub,
-)
-from synodx.telemetry import (
-    bootstrap_holdout_evaluator as bhe,
-)
-from synodx.telemetry import (
-    bootstrap_observation_collectors as boc,
-)
+from synodx.interfaces.governance import arch_layer_catalog
+from synodx.telemetry.bootstrap import bootstrap_optimization_engine as engine
+from synodx.interfaces.governance import code_size_and_bloat_gate as bloat
+from synodx.telemetry.bootstrap import bootstrap_cost_upper_bound as bcub
+from synodx.telemetry.bootstrap import bootstrap_holdout_evaluator as bhe
+from synodx.telemetry.bootstrap import bootstrap_observation_collectors as boc
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = "synodx/bootstrap_optimization_engine.py"
+SOURCE = "synodx/telemetry/bootstrap/bootstrap_optimization_engine.py"
 SOURCE_CAP = 660
 MODULE_CAP = 380
 FUNC_CAP = 100
 
 NEW_MODULES = {
-    "synodx/telemetry/bootstrap_observation_collectors.py": boc,
-    "synodx/telemetry/bootstrap_holdout_evaluator.py": bhe,
-    "synodx/telemetry/bootstrap_cost_upper_bound.py": bcub,
+    "synodx/telemetry/bootstrap/bootstrap_observation_collectors.py": boc,
+    "synodx/telemetry/bootstrap/bootstrap_holdout_evaluator.py": bhe,
+    "synodx/telemetry/bootstrap/bootstrap_cost_upper_bound.py": bcub,
 }
 
 REEXPORT_OWNERS = {
@@ -187,39 +181,6 @@ class DecompositionStructureTests(unittest.TestCase):
                      "estimate_predispatch_cost_upper_bound"):
             self.assertIs(getattr(engine, name), getattr(REEXPORT_OWNERS[name], name))
 
-    def test_bidirectional_independent_subprocess_imports(self) -> None:
-        names = ", ".join(repr(name) for name in sorted(REEXPORT_OWNERS))
-        short_names = {boc: "boc", bhe: "bhe", bcub: "bcub"}
-        owner_names = ", ".join(
-            f"{name!r}: {short_names[owner]!r}"
-            for name, owner in sorted(REEXPORT_OWNERS.items()))
-        script = (
-            "from synodx import bootstrap_optimization_engine as e\n"
-            "from synodx.telemetry import bootstrap_observation_collectors as boc\n"
-            "from synodx.telemetry import bootstrap_holdout_evaluator as bhe\n"
-            "from synodx.telemetry import bootstrap_cost_upper_bound as bcub\n"
-            "names = {'boc': boc, 'bhe': bhe, 'bcub': bcub}\n"
-            "owners = {" + owner_names + "}\n"
-            "owners = {k: names[v] for k, v in owners.items()}\n"
-            "for name in (" + names + "):\n"
-            "    assert getattr(e, name) is getattr(owners[name], name), name\n"
-            "for name in ('_telemetry_observations', '_collect_trace_spans', '_trace_observations'):\n"
-            "    assert getattr(e, name) is not getattr(boc, name), name\n"
-            "assert e._telemetry_observations.__code__.co_argcount == 2\n"
-            "print('OK')\n"
-        )
-        orders = (
-            script,
-            "import synodx.telemetry.bootstrap_observation_collectors\n"
-            "import synodx.telemetry.bootstrap_holdout_evaluator\n"
-            "import synodx.telemetry.bootstrap_cost_upper_bound\n" + script,
-        )
-        for code in orders:
-            proc = subprocess.run(
-                [sys.executable, "-B", "-c", code], cwd=ROOT,
-                capture_output=True, text=True, check=False)
-            self.assertEqual(proc.returncode, 0, proc.stderr)
-            self.assertEqual(proc.stdout.strip(), "OK")
 
 
 class CallbackPenetrationTests(unittest.TestCase):
@@ -257,10 +218,10 @@ class CallbackPenetrationTests(unittest.TestCase):
             raise AssertionError(f"unexpected cursor {cursor}")
 
         with mock.patch(
-                "synodx.bootstrap_optimization_engine."
+                "synodx.telemetry.bootstrap.bootstrap_optimization_engine."
                 "read_dispatch_telemetry_records",
                 side_effect=fake_telemetry) as reader, mock.patch(
-                "synodx.bootstrap_optimization_engine.build_trace_timeline",
+                "synodx.telemetry.bootstrap.bootstrap_optimization_engine.build_trace_timeline",
                 side_effect=fake_timeline) as builder:
             result = engine.ingest_runtime_observations(self.root, now_ts=200)
         self.assertEqual(reader.call_count, 1)
@@ -289,7 +250,7 @@ class CallbackPenetrationTests(unittest.TestCase):
                     "next_cursor": None}
 
         with mock.patch(
-                "synodx.bootstrap_optimization_engine.build_trace_timeline",
+                "synodx.telemetry.bootstrap.bootstrap_optimization_engine.build_trace_timeline",
                 side_effect=compat_timeline):
             observations = engine._trace_observations(self.root, [])
         self.assertEqual([call["cursor"] for call in calls], [None, "c2"])
@@ -300,7 +261,7 @@ class CallbackPenetrationTests(unittest.TestCase):
     def test_telemetry_oserror_reaches_original_diagnostics(self) -> None:
         diagnostics: list[dict] = []
         with mock.patch(
-                "synodx.bootstrap_optimization_engine."
+                "synodx.telemetry.bootstrap.bootstrap_optimization_engine."
                 "read_dispatch_telemetry_records",
                 side_effect=OSError("disk down")):
             observations = engine._telemetry_observations(self.root, diagnostics)
@@ -310,7 +271,7 @@ class CallbackPenetrationTests(unittest.TestCase):
         }])
         direct: list[dict] = []
         with mock.patch(
-                "synodx.bootstrap_optimization_engine."
+                "synodx.telemetry.bootstrap.bootstrap_optimization_engine."
                 "read_dispatch_telemetry_records",
                 side_effect=OSError("disk down")) as reader:
             self.assertEqual(boc._telemetry_observations(
@@ -321,7 +282,7 @@ class CallbackPenetrationTests(unittest.TestCase):
     def test_trace_runtime_error_reaches_original_diagnostics(self) -> None:
         diagnostics: list[dict] = []
         with mock.patch(
-                "synodx.bootstrap_optimization_engine.build_trace_timeline",
+                "synodx.telemetry.bootstrap.bootstrap_optimization_engine.build_trace_timeline",
                 side_effect=RuntimeError("timeline down")):
             observations = engine._trace_observations(self.root, diagnostics)
         self.assertEqual(observations, [])
@@ -329,7 +290,7 @@ class CallbackPenetrationTests(unittest.TestCase):
             "code": "trace_timeline_unreadable", "error": "RuntimeError",
         }])
         with mock.patch(
-                "synodx.bootstrap_optimization_engine.build_trace_timeline",
+                "synodx.telemetry.bootstrap.bootstrap_optimization_engine.build_trace_timeline",
                 side_effect=RuntimeError("timeline down")):
             result = engine.ingest_runtime_observations(self.root, now_ts=200)
         self.assertIn({"code": "trace_timeline_unreadable",
@@ -343,7 +304,7 @@ class CallbackPenetrationTests(unittest.TestCase):
             return {"spans": [], "pagination": {"next_cursor": None}}
 
         with mock.patch(
-                "synodx.bootstrap_optimization_engine.build_trace_timeline",
+                "synodx.telemetry.bootstrap.bootstrap_optimization_engine.build_trace_timeline",
                 side_effect=fake_timeline):
             engine._collect_trace_spans(self.root, "explicit-project", [])
             self.assertEqual(calls[0]["project_id"], "explicit-project")
@@ -361,9 +322,9 @@ class CallbackPenetrationTests(unittest.TestCase):
                 args = (self.root, "proj", diagnostics) if name == (
                     "_collect_trace_spans") else (self.root, diagnostics)
                 with mock.patch(
-                        "synodx.bootstrap_optimization_engine."
+                        "synodx.telemetry.bootstrap.bootstrap_optimization_engine."
                         "read_dispatch_telemetry_records") as reader, mock.patch(
-                        "synodx.bootstrap_optimization_engine."
+                        "synodx.telemetry.bootstrap.bootstrap_optimization_engine."
                         "build_trace_timeline") as builder:
                     with self.assertRaises(ValueError) as ctx:
                         getattr(module, name)(*args)

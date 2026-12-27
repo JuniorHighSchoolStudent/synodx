@@ -5,10 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from synodx.headless_subprocess_watchdog import (
-    WatchdogConfigError,
-    run_watched_headless_subprocess,
-)
+from synodx.telemetry.watchdog.headless_subprocess_watchdog import WatchdogConfigError, run_watched_headless_subprocess
 
 # Silent on stdout/stderr for ~1.5s while burning CPU and rewriting a file.
 BUSY_PROGRAM = (
@@ -59,7 +56,7 @@ class WatchdogProcessLivenessTests(unittest.TestCase):
         self.assertIs(outcome["qualified_stop_proven"], True)
 
     def test_activity_probe_unavailable_stalls_as_idle(self):
-        with patch("synodx.headless_subprocess_watchdog._sample_process_activity",
+        with patch("synodx.telemetry.watchdog.headless_subprocess_watchdog._sample_process_activity",
                    return_value=None):
             outcome = run_watched_headless_subprocess(
                 argv=[sys.executable, "-c", "import time; time.sleep(30)"],
@@ -79,7 +76,7 @@ class WatchdogProcessLivenessTests(unittest.TestCase):
             self.assertEqual(caught.exception.code, "invalid_liveness_mode")
 
     def test_watched_exec_cli_parses_and_forwards_liveness_mode(self):
-        from synodx import cli, cli_commands
+        from synodx.interfaces.cli import cli, cli_commands
 
         parser = cli.parser()
         parsed = parser.parse_args(

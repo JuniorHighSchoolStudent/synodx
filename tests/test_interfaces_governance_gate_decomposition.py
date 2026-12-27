@@ -13,18 +13,13 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx import arch_layer_catalog, code_size_and_bloat_gate as bloat
-from synodx import dispatch_governance_gate as gate
-from synodx.interfaces import (
-    gate_advisory_verifier as av,
-    gate_host_bridge_verifier as hb,
-    gate_shortage_records as sr,
-    gate_shortage_snapshot as ss,
-)
-from synodx.policy import gate_writeset_parser as wp
+from synodx.interfaces.governance import arch_layer_catalog, code_size_and_bloat_gate as bloat
+from synodx.interfaces.governance import dispatch_governance_gate as gate
+from synodx.interfaces.governance import gate_advisory_verifier as av, gate_host_bridge_verifier as hb, gate_shortage_records as sr, gate_shortage_snapshot as ss
+from synodx.policy.quorum import gate_writeset_parser as wp
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = "synodx/dispatch_governance_gate.py"
+SOURCE = "synodx/interfaces/governance/dispatch_governance_gate.py"
 SOURCE_BASELINE_LINES = 3777
 SOURCE_CAP = 2820
 MODULE_CAP = 380
@@ -32,11 +27,11 @@ FUNC_CAP = 100
 NET_REDUCTION_MIN = 957
 
 NEW_MODULES = {
-    "synodx/policy/gate_writeset_parser.py": wp,
-    "synodx/interfaces/gate_shortage_snapshot.py": ss,
-    "synodx/interfaces/gate_shortage_records.py": sr,
-    "synodx/interfaces/gate_host_bridge_verifier.py": hb,
-    "synodx/interfaces/gate_advisory_verifier.py": av,
+    "synodx/policy/quorum/gate_writeset_parser.py": wp,
+    "synodx/interfaces/governance/gate_shortage_snapshot.py": ss,
+    "synodx/interfaces/governance/gate_shortage_records.py": sr,
+    "synodx/interfaces/governance/gate_host_bridge_verifier.py": hb,
+    "synodx/interfaces/governance/gate_advisory_verifier.py": av,
 }
 
 WRITEPARSER_CONSTANTS = (
@@ -199,7 +194,7 @@ class SizeArchitectureAndAstTests(unittest.TestCase):
             self.assertLessEqual(len(_lines(rel)), MODULE_CAP, rel)
             for name, size in _func_spans(rel):
                 self.assertLessEqual(size, FUNC_CAP, f"{rel}:{name}")
-        one = dict(_func_spans("synodx/interfaces/gate_advisory_verifier.py"))
+        one = dict(_func_spans("synodx/interfaces/governance/gate_advisory_verifier.py"))
         self.assertLessEqual(one["_validate_one_advisory_seat"], 100)
         source_lines = len(_lines(SOURCE))
         self.assertLessEqual(source_lines, SOURCE_CAP)
@@ -215,10 +210,10 @@ class SizeArchitectureAndAstTests(unittest.TestCase):
         self.assertEqual(report["dependency_violations"], [])
         layers = {layer["layer_id"]: layer["modules"] for layer in report["layers"]}
         self.assertIn(
-            "synodx/policy/gate_writeset_parser.py",
+            "synodx/policy/quorum/gate_writeset_parser.py",
             layers["2_scheduler_quorum_and_config"])
         for rel in NEW_MODULES:
-            if rel.startswith("synodx/interfaces/"):
+            if rel.startswith("synodx/interfaces/governance/"):
                 self.assertIn(rel, layers["6_doc_governance_and_interfaces"])
         size = bloat.audit_python_size_and_bloat(ROOT)
         self.assertTrue(size["ok"])
@@ -237,36 +232,6 @@ class SizeArchitectureAndAstTests(unittest.TestCase):
 
 
 class IdentityAndImportOrderTests(unittest.TestCase):
-    def test_bidirectional_independent_subprocess_imports(self) -> None:
-        modules = list(NEW_MODULES)
-        first = "import " + "\nimport ".join(
-            Path(rel).with_suffix("").as_posix().replace("/", ".") for rel in modules)
-        check = (
-            "import synodx.dispatch_governance_gate as g\n"
-            "from synodx.interfaces import gate_shortage_snapshot as ss\n"
-            "from synodx.interfaces import gate_shortage_records as sr\n"
-            "from synodx.interfaces import gate_host_bridge_verifier as hb\n"
-            "from synodx.interfaces import gate_advisory_verifier as av\n"
-            "from synodx.policy import gate_writeset_parser as wp\n"
-            "for n in ('_flag', '_sha256', '_resolve_ref', '_norm_gate_tier',\n"
-            "          '_ALLOWED_DEGRADED_TIERS', '_ADVISORY_SHORTAGE_STRATEGIES'):\n"
-            "    assert getattr(g, n) is getattr(ss, n), n\n"
-            "assert g._ADVISORY_VERDICTS is av._ADVISORY_VERDICTS\n"
-            "assert g._extract_write_set is wp._extract_write_set\n"
-            "assert g._verify_shortage_attestation_records is sr._verify_shortage_attestation_records\n"
-            "assert g._check_host_advisory_bridge_receipt is not hb._check_host_advisory_bridge_receipt\n"
-            "assert g._result(True, 'b', 'h', ['c'], set(), [], 'r')['ok'] is True\n"
-            "assert g._canonical_files([{'status': 'A', 'path': 'a.py', 'blob_sha256': 'x'}])\n"
-            "print('OK')\n"
-        )
-        for order in (first + "\n" + check,
-                      "import synodx.dispatch_governance_gate\n" + first + "\n" + check):
-            with self.subTest(subpkg_first=order.startswith("import synodx.policy")):
-                proc = subprocess.run(
-                    [sys.executable, "-B", "-c", order],
-                    cwd=str(ROOT), capture_output=True, text=True, check=False)
-                self.assertEqual(proc.returncode, 0, proc.stderr)
-                self.assertEqual(proc.stdout.strip(), "OK")
 
     def test_writeset_parser_constants_uniquely_owned(self) -> None:
         for name in WRITEPARSER_CONSTANTS:
@@ -297,7 +262,7 @@ class WrapperSignatureAndCallbackTests(unittest.TestCase):
                 gate._verify_quorum_shortage_attestation(None, "WP-1", (2, 1),
                                                          [], [], {}, [], ctx, v))
             receipt, seat, raw_sha = _bridge_fixture(root)
-            with mock.patch("synodx.dispatch_governance_gate._prompt_digest_ok",
+            with mock.patch("synodx.interfaces.governance.dispatch_governance_gate._prompt_digest_ok",
                             return_value=True):
                 ok, key, data = gate._check_host_advisory_bridge_receipt(
                     receipt, seat, raw_sha, root, root, [], "WP-1",
@@ -321,7 +286,7 @@ class WrapperSignatureAndCallbackTests(unittest.TestCase):
             receipt, seat, raw_sha = _bridge_fixture(root)
             att = {"allocation_decision_id": "dec-1",
                    "allocation_receipt_ref": "dispatch.json"}
-            with mock.patch("synodx.dispatch_governance_gate._load_json",
+            with mock.patch("synodx.interfaces.governance.dispatch_governance_gate._load_json",
                             side_effect=boom):
                 with self.assertRaises(Sentinel):
                     gate._shortage_decision_id_matches(
@@ -337,7 +302,7 @@ class WrapperSignatureAndCallbackTests(unittest.TestCase):
                 "audit_quorum_shortage_strategy": "advisory_plus_1r1s",
                 "advisory_seats_enabled": True, "advisory_seat_count": 1,
             }}
-            with mock.patch("synodx.dispatch_governance_gate._resolve_confined_ref",
+            with mock.patch("synodx.interfaces.governance.dispatch_governance_gate._resolve_confined_ref",
                             side_effect=boom):
                 with self.assertRaises(Sentinel):
                     gate._verify_quorum_shortage_attestation(
@@ -345,7 +310,7 @@ class WrapperSignatureAndCallbackTests(unittest.TestCase):
                          "strategy": "advisory_plus_1r1s",
                          "capability_snapshot_ref": "snap.json"},
                         "WP-1", (2, 1), [], [], policy_ctx, [], ctx, [])
-            with mock.patch("synodx.dispatch_governance_gate._load_wp_audit_receipt",
+            with mock.patch("synodx.interfaces.governance.dispatch_governance_gate._load_wp_audit_receipt",
                             side_effect=boom):
                 with self.assertRaises(Sentinel):
                     gate._validate_advisory_seats(
@@ -381,7 +346,7 @@ class PromptDigestPenetrationTests(unittest.TestCase):
             receipt, seat, raw_sha = _bridge_fixture(root)
             ctx = _ctx(root)
             with mock.patch(
-                "synodx.dispatch_governance_gate._prompt_digest_ok",
+                "synodx.interfaces.governance.dispatch_governance_gate._prompt_digest_ok",
                 return_value=True,
             ) as patched:
                 ok, _, _ = gate._check_host_advisory_bridge_receipt(

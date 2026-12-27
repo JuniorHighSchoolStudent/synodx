@@ -8,30 +8,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from synodx.capability_discovery_allocator import allocate_diverse_topology
-from synodx.dispatch_analytics import (
-    load_dispatch_telemetry,
-    record_dispatch_telemetry,
-    resolve_dispatch_telemetry_path,
-)
-from synodx.dispatch_roster_audit import audit_preferred_roster_skips
-from synodx.orchestration.seat_selection_diagnostics import (
-    _build_selection_diagnostics,
-)
-from synodx.policy.allocator_trait_stats import (
-    _candidate_trait_stats,
-    _record_effective_ok,
-    _record_task_trait,
-    _record_verification,
-)
-from synodx.policy.roster_audit_diagnostics import (
-    _selected_profile_channels,
-)
-from synodx.policy.roster_audit_gates import _collect_diagnostics
-from synodx.task_complexity_router import (
-    classify_task_complexity,
-    resolve_exec_role_plan,
-)
+from synodx.policy.allocator.capability_discovery_allocator import allocate_diverse_topology
+from synodx.storage.analytics.dispatch_analytics import load_dispatch_telemetry, record_dispatch_telemetry, resolve_dispatch_telemetry_path
+from synodx.policy.quorum.dispatch_roster_audit import audit_preferred_roster_skips
+from synodx.orchestration.dispatch.seat_selection_diagnostics import _build_selection_diagnostics
+from synodx.policy.allocator.allocator_trait_stats import _candidate_trait_stats, _record_effective_ok, _record_task_trait, _record_verification
+from synodx.policy.quorum.roster_audit_diagnostics import _selected_profile_channels
+from synodx.policy.quorum.roster_audit_gates import _collect_diagnostics
+from synodx.policy.routing.task_complexity_router import classify_task_complexity, resolve_exec_role_plan
 
 
 def _read_jsonl(path: Path) -> list[dict]:

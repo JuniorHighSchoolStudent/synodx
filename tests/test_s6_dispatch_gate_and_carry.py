@@ -4,9 +4,9 @@ import argparse, hashlib, io, json, os, subprocess, tempfile, unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
-from synodx import cli_docs_commands, dashboard_mobile_routing_recovery_js as recovery_js
-from synodx.dispatch_governance_gate import _check_audit_seats, _extract_write_set, check_slice_hygiene, verify_dispatch_governance
-from synodx.scheduler_executor_inspector import hub_matches_project_identity, hub_status_projects
+from synodx.interfaces.cli import cli_docs_commands
+from synodx.interfaces.governance.dispatch_governance_gate import _check_audit_seats, _extract_write_set, check_slice_hygiene, verify_dispatch_governance
+from synodx.telemetry.watchdog.scheduler_executor_inspector import hub_matches_project_identity, hub_status_projects
 AUDIT_ROLES, AUDIT_FAMILIES = ("REVIEW-ARCH-QUALITY", "REVIEW-SPEC", "REVIEW-3", "SUP-1", "SUP-2"), ("fam-1", "fam-2", "fam-3", "fam-4", "fam-5")
 _sha = lambda data: hashlib.sha256(data).hexdigest()
 def _git(root, *args):
@@ -260,13 +260,5 @@ class S5CarryClosureTests(unittest.TestCase):
             self.assertFalse(hub_matches_project_identity(nul_row, root, "beta"))
         self.assertTrue(hub_matches_project_identity(_MatcherHub(), "ok", "beta"))
         self.assertFalse(hub_matches_project_identity(_MatcherHub(), "ok", "alpha"))
-    def test_carry05_recovery_js_docstring_pins_outer_iife_contract(self):
-        doc = recovery_js.__doc__ or ""
-        symbols = ("byId", "esc", "FOLLOW", "draft", "setStatus", "refreshSeq", "fetchRouting",
-                   "pendingPoolProject", "pendingPoolSeq", "loadedProject", "live", "syncControls",
-                   "rows", "fillPools", "routeTouched", "loading", "applyRouting", "resetKey",
-                   "ensureKey", "signature", "key", "api", "armedRecover", "window", "document")
-        for symbol in symbols:
-            self.assertIn(symbol, doc, symbol)
 if __name__ == "__main__":
     unittest.main()

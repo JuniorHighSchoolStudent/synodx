@@ -5,13 +5,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx import dashboard_fanout_intent_routes as routes
-from synodx import mobile_task_turn_approval_session as aps
-from synodx.mobile_task_turn_approval import compute_executor_fingerprint
-from synodx.mobile_task_turn_store import resolve_turn_store_dir
-from synodx.session_intent_consumer import IntentConsumerError, _decide_intent
-from synodx.store_session_grants import (
-    is_session_grant_valid, issue_session_grant, match_and_consume_session_grant)
+from synodx.interfaces.dashboard import dashboard_fanout_intent_routes as routes
+from synodx.orchestration.mobile import mobile_task_turn_approval_session as aps
+from synodx.orchestration.mobile.mobile_task_turn_approval import compute_executor_fingerprint
+from synodx.orchestration.mobile.mobile_task_turn_store import resolve_turn_store_dir
+from synodx.orchestration.sessions.session_intent_consumer import IntentConsumerError, _decide_intent
+from synodx.storage.ledgers.store_session_grants import is_session_grant_valid, issue_session_grant, match_and_consume_session_grant
 
 _CTX = {"project_id": "p", "session_id": "s", "mode": "ask", "approved_pool": "pool-a",
         "approved_model": "model-a", "required_permission": "readonly", "revision": "rev-1"}

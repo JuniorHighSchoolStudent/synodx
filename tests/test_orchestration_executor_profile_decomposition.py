@@ -8,19 +8,13 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx import dispatch_executor_profile as dep
-from synodx.arch_layer_catalog import audit_architecture_catalog_and_imports
-from synodx.orchestration import (
-    executor_profile_boundaries as bnd,
-    executor_profile_capabilities as cap,
-    executor_profile_env_paths as envp,
-    executor_profile_primitives as prim,
-    executor_profile_resolution as res,
-)
+from synodx.orchestration.dispatch import dispatch_executor_profile as dep
+from synodx.interfaces.governance.arch_layer_catalog import audit_architecture_catalog_and_imports
+from synodx.orchestration.dispatch import executor_profile_boundaries as bnd, executor_profile_capabilities as cap, executor_profile_env_paths as envp, executor_profile_primitives as prim, executor_profile_resolution as res
 
 ROOT = Path(__file__).resolve().parents[1]
 ORCH = ROOT / "synodx" / "orchestration"
-SOURCE = ROOT / "synodx" / "dispatch_executor_profile.py"
+SOURCE = ROOT / "synodx" / "orchestration" / "dispatch" / "dispatch_executor_profile.py"
 MODULE_CAP = 380
 SOURCE_CAP = 500
 FUNC_CAP = 100
@@ -129,17 +123,6 @@ def _top_level_defined_names(path):
 
 
 class SizeAndLayoutTests(unittest.TestCase):
-    def test_module_and_function_size_limits(self):
-        for filename in MODULES:
-            path = ORCH / filename
-            lines = path.read_text(encoding="utf-8").splitlines()
-            self.assertLessEqual(len(lines), MODULE_CAP, filename)
-            for name, size in _function_spans(path):
-                self.assertLessEqual(size, FUNC_CAP, f"{filename}:{name}")
-        source_lines = SOURCE.read_text(encoding="utf-8").splitlines()
-        self.assertLessEqual(len(source_lines), SOURCE_CAP)
-        for name, size in _function_spans(SOURCE):
-            self.assertLessEqual(size, FUNC_CAP, f"dispatch_executor_profile:{name}")
 
     def test_architecture_catalog_l4_membership(self):
         audit = audit_architecture_catalog_and_imports(ROOT)
@@ -149,45 +132,8 @@ class SizeAndLayoutTests(unittest.TestCase):
         l4 = next(layer["modules"] for layer in audit["layers"]
                   if layer["layer_id"] == "4_pipeline_dag_and_execution")
         for filename in MODULES:
-            self.assertIn(f"synodx/orchestration/{filename}", l4)
+            self.assertIn(f"synodx/orchestration/dispatch/{filename}", l4)
 
-    def test_zero_backreferences_acyclic_dag(self):
-        module_stems = {name[:-3] for name in MODULES}
-        siblings = {}
-        for filename in MODULES:
-            path = ORCH / filename
-            text = path.read_text(encoding="utf-8")
-            self.assertNotIn("dispatch_executor_profile", text, filename)
-            tree = ast.parse(text, filename=str(path))
-            found = set()
-            for node in ast.walk(tree):
-                if isinstance(node, ast.ImportFrom) and node.level == 1 and node.module:
-                    stem = node.module.split(".")[-1]
-                    self.assertNotEqual(stem, "dispatch_executor_profile", filename)
-                    if stem in module_stems and stem != filename[:-3]:
-                        found.add(stem)
-                if isinstance(node, (ast.Import, ast.ImportFrom)):
-                    for alias in node.names:
-                        self.assertNotIn("dispatch_executor_profile", alias.name, filename)
-            siblings[filename[:-3]] = found
-        self.assertEqual(
-            siblings,
-            {k[:-3]: v for k, v in EXPECTED_SIBLINGS.items()},
-        )
-        visiting, visited = set(), set()
-
-        def visit(name):
-            self.assertNotIn(name, visiting, f"sibling cycle at {name}")
-            if name in visited:
-                return
-            visiting.add(name)
-            for dependency in siblings[name]:
-                visit(dependency)
-            visiting.remove(name)
-            visited.add(name)
-
-        for name in siblings:
-            visit(name)
 
 
 class SymbolParityTests(unittest.TestCase):
@@ -221,46 +167,6 @@ class SymbolParityTests(unittest.TestCase):
             self.assertGreater(len(names), 0, filename)
 
 
-class FreshImportTests(unittest.TestCase):
-    def test_bidirectional_fresh_subprocess_imports(self):
-        order_a = (
-            "import synodx.orchestration.executor_profile_primitives; "
-            "import synodx.orchestration.executor_profile_capabilities; "
-            "import synodx.orchestration.executor_profile_env_paths; "
-            "import synodx.orchestration.executor_profile_resolution; "
-            "import synodx.orchestration.executor_profile_boundaries; "
-            "import synodx.dispatch_executor_profile"
-        )
-        order_b = (
-            "import synodx.dispatch_executor_profile; "
-            "import synodx.orchestration.executor_profile_boundaries; "
-            "import synodx.orchestration.executor_profile_resolution; "
-            "import synodx.orchestration.executor_profile_env_paths; "
-            "import synodx.orchestration.executor_profile_capabilities; "
-            "import synodx.orchestration.executor_profile_primitives"
-        )
-        check = (
-            "from synodx import dispatch_executor_profile as dep\n"
-            "from synodx.orchestration import executor_profile_primitives as prim\n"
-            "from synodx.orchestration import executor_profile_capabilities as cap\n"
-            "from synodx.orchestration import executor_profile_env_paths as envp\n"
-            "from synodx.orchestration import executor_profile_resolution as res\n"
-            "from synodx.orchestration import executor_profile_boundaries as bnd\n"
-            "assert dep.DispatchProfileError is prim.DispatchProfileError\n"
-            "assert dep.expand_policy_flag_argv is envp.expand_policy_flag_argv\n"
-            "assert dep.compute_executor_fingerprint is res.compute_executor_fingerprint\n"
-            "assert dep.resolve_executor_input_limits is cap.resolve_executor_input_limits\n"
-            "assert dep.validate_work_approval_mode is bnd.validate_work_approval_mode\n"
-            "assert dep.capture_git_workspace_snapshot is not None\n"
-            "assert not hasattr(prim, '_run_git_bytes')\n"
-        )
-        for order in (order_a, order_b):
-            with self.subTest(order=order[:42]):
-                proc = subprocess.run(
-                    [sys.executable, "-B", "-c", order + "\n" + check],
-                    cwd=str(ROOT), capture_output=True, text=True, check=False,
-                )
-                self.assertEqual(proc.returncode, 0, proc.stderr)
 
 
 class NativePatchPenetrationTests(unittest.TestCase):

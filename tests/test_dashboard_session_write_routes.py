@@ -13,28 +13,15 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from synodx.cross_session_messenger import (
-    link_sessions,
-    register_session_thread,
-    send_session_message,
-)
-from synodx.dashboard_server import MAX_JSON_BODY_BYTES, make_dashboard_server
-from synodx.dashboard_session_ui import (
-    get_session_manager_client_js,
-    render_session_manager_pane_html,
-)
-from synodx.mobile_task_executor_process import register_attempt_launch
-from synodx.mobile_task_turn_store import create_task_turn, list_task_turns
-from synodx.onboarded_project_registry import register_onboarded_project
-from synodx.paths import resolve_project_runtime_dir
-from synodx.session_rotation_coordinator import plan_and_commit_proactive_rotation
-from synodx.store_semantic_checkpoints import (
-    freeze_execution_anchor,
-    list_pending_rotation_intents,
-    read_rotation_intent,
-    record_semantic_checkpoint,
-)
-from synodx.store_session_thread_ledger import load_session_ledger
+from synodx.orchestration.sessions.cross_session_messenger import link_sessions, register_session_thread, send_session_message
+from synodx.interfaces.dashboard.dashboard_server import MAX_JSON_BODY_BYTES, make_dashboard_server
+from synodx.telemetry.watchdog.mobile_task_executor_process import register_attempt_launch
+from synodx.orchestration.mobile.mobile_task_turn_store import create_task_turn, list_task_turns
+from synodx.orchestration.projects.onboarded_project_registry import register_onboarded_project
+from synodx.runtime.paths import resolve_project_runtime_dir
+from synodx.orchestration.sessions.session_rotation_coordinator import plan_and_commit_proactive_rotation
+from synodx.storage.ledgers.store_semantic_checkpoints import freeze_execution_anchor, list_pending_rotation_intents, read_rotation_intent, record_semantic_checkpoint
+from synodx.storage.ledgers.store_session_thread_ledger import load_session_ledger
 
 SESSION_TOKEN = "write-route-session-token"
 PLAN_SHA = "a" * 64
@@ -439,24 +426,6 @@ class SessionRecoverRouteTests(SessionWriteRouteBase):
         }, role="owner", bearer=True)
         self.assertEqual((status, json.loads(raw)["error"]),
                          (409, "rotation_not_aborted"))
-
-
-class SessionOwnerUiContractTests(unittest.TestCase):
-    def test_owner_rotation_ui_binds_real_write_routes(self):
-        html = render_session_manager_pane_html()
-        js = get_session_manager_client_js()
-        for token in (
-            "session-owner-rotation-actions", "session-continue-btn",
-            "session-rotate-btn", "session-recover-btn",
-            "session-rotation-decision-status", "rotation-decision",
-        ):
-            self.assertIn(token, html)
-        for token in (
-            "/api/v1/sessions/continue", "/api/v1/sessions/rotate",
-            "/api/v1/sessions/recover-rotation", "isOwnerDetail",
-            "deduplicated", "rotation_decision",
-        ):
-            self.assertIn(token, js)
 
 
 if __name__ == "__main__":

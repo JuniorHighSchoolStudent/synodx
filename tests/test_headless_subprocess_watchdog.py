@@ -11,16 +11,8 @@ import time
 import unittest
 from unittest.mock import patch
 
-from synodx.headless_subprocess_watchdog import (
-    WatchdogConfigError,
-    WatchdogExecutionError,
-    WatchdogTamperError,
-    build_headless_env,
-    compile_headless_argv,
-    make_watched_probe_driver,
-    run_watched_headless_subprocess,
-)
-from synodx.runtime_environment_discovery import discover_user_environment
+from synodx.telemetry.watchdog.headless_subprocess_watchdog import WatchdogConfigError, WatchdogExecutionError, WatchdogTamperError, build_headless_env, compile_headless_argv, make_watched_probe_driver, run_watched_headless_subprocess
+from synodx.runtime.discovery.runtime_environment_discovery import discover_user_environment
 
 
 class HeadlessSubprocessWatchdogTests(unittest.TestCase):
@@ -83,7 +75,7 @@ class HeadlessSubprocessWatchdogTests(unittest.TestCase):
                 raise PermissionError(13, 'WinError 32')
             return real_rmtree(path, *args, **kwargs)
 
-        with patch("synodx.headless_subprocess_watchdog.shutil.rmtree", side_effect=transient_rmtree):
+        with patch("synodx.telemetry.watchdog.headless_subprocess_watchdog.shutil.rmtree", side_effect=transient_rmtree):
             outcome = run_watched_headless_subprocess([sys.executable, "-c", "pass"])
         self.assertEqual(outcome["status"], "completed")
         self.assertGreaterEqual(len(calls), 2)

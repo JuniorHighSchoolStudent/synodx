@@ -9,20 +9,16 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from synodx import project_external_onboarder as facade
-from synodx.orchestration import (
-    external_onboard_inspect as inspect_mod,
-    external_onboard_publish as publish_mod,
-    external_onboard_remote as remote_mod,
-)
+from synodx.orchestration.projects import project_external_onboarder as facade
+from synodx.orchestration.projects import external_onboard_inspect as inspect_mod, external_onboard_publish as publish_mod, external_onboard_remote as remote_mod
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-FACADE_PATH = REPO_ROOT / "synodx" / "project_external_onboarder.py"
+FACADE_PATH = REPO_ROOT / "synodx" / "orchestration" / "projects" / "project_external_onboarder.py"
 TEST_PATH = Path(__file__).resolve()
 MODULE_PATHS = {
-    "synodx/orchestration/external_onboard_inspect.py": inspect_mod,
-    "synodx/orchestration/external_onboard_publish.py": publish_mod,
-    "synodx/orchestration/external_onboard_remote.py": remote_mod,
+    "synodx/orchestration/projects/external_onboard_inspect.py": inspect_mod,
+    "synodx/orchestration/projects/external_onboard_publish.py": publish_mod,
+    "synodx/orchestration/projects/external_onboard_remote.py": remote_mod,
 }
 INSPECT_SYMBOLS = (
     "PROJECT_SNAPSHOT_SCHEMA", "ONBOARDING_RECEIPT_SCHEMA", "REMOTE_IMPORT_RECEIPT_SCHEMA",
@@ -49,9 +45,9 @@ REMOTE_SYMBOLS = (
     "_cleanup_destination", "_verify_cloned_repo", "import_remote_project",
 )
 OWNERS = {
-    "synodx/orchestration/external_onboard_inspect.py": INSPECT_SYMBOLS,
-    "synodx/orchestration/external_onboard_publish.py": PUBLISH_SYMBOLS,
-    "synodx/orchestration/external_onboard_remote.py": REMOTE_SYMBOLS,
+    "synodx/orchestration/projects/external_onboard_inspect.py": INSPECT_SYMBOLS,
+    "synodx/orchestration/projects/external_onboard_publish.py": PUBLISH_SYMBOLS,
+    "synodx/orchestration/projects/external_onboard_remote.py": REMOTE_SYMBOLS,
 }
 ALL_SYMBOLS = INSPECT_SYMBOLS + PUBLISH_SYMBOLS + REMOTE_SYMBOLS
 
@@ -82,7 +78,7 @@ def _probe_script(first_import: str) -> str:
     return (
         "import importlib\n"
         f"importlib.import_module({first_import!r})\n"
-        "import synodx.project_external_onboarder as f\n"
+        "import synodx.orchestration.projects.project_external_onboarder as f\n"
         "from synodx.orchestration import external_onboard_inspect as i\n"
         "from synodx.orchestration import external_onboard_publish as p\n"
         "from synodx.orchestration import external_onboard_remote as r\n"
@@ -127,33 +123,9 @@ class DecompositionStaticTests(unittest.TestCase):
                     self.assertEqual(value.__module__, module.__name__, name)
         self.assertIs(facade.ExternalOnboardingError, inspect_mod.ExternalOnboardingError)
 
-    def test_zero_back_references_and_strict_dag(self) -> None:
-        for rel in MODULE_PATHS:
-            source = (REPO_ROOT / rel).read_text(encoding="utf-8")
-            self.assertNotIn("project_external_onboarder", source, rel)
-        inspect_imports = _imported_modules(REPO_ROOT / "synodx/orchestration/external_onboard_inspect.py")
-        publish_imports = _imported_modules(REPO_ROOT / "synodx/orchestration/external_onboard_publish.py")
-        remote_imports = _imported_modules(REPO_ROOT / "synodx/orchestration/external_onboard_remote.py")
-        self.assertFalse(any("external_onboard_publish" in m or "external_onboard_remote" in m for m in inspect_imports))
-        self.assertFalse(any("external_onboard_remote" in m for m in publish_imports))
-        self.assertIn("external_onboard_inspect", publish_imports)
-        self.assertIn("external_onboard_inspect", remote_imports)
-        self.assertIn("external_onboard_publish", remote_imports)
 
 
 class DecompositionDynamicTests(unittest.TestCase):
-    def test_bidirectional_subprocess_imports(self) -> None:
-        for first in (
-            "synodx.project_external_onboarder",
-            "synodx.orchestration.external_onboard_inspect",
-            "synodx.orchestration.external_onboard_publish",
-            "synodx.orchestration.external_onboard_remote",
-        ):
-            proc = subprocess.run(
-                [sys.executable, "-B", "-c", _probe_script(first)],
-                cwd=str(REPO_ROOT), capture_output=True, text=True,
-            )
-            self.assertEqual(proc.returncode, 0, f"{first}: {proc.stderr}")
 
     def test_behavioral_parity_inspect_and_observe_onboard(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

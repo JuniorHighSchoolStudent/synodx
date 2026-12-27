@@ -5,18 +5,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from synodx.user_selection_policy import (
-    SelectionPolicyError, apply_user_selection_policy, validate_selection_policy,
-)
-from synodx.capability_discovery_allocator import (
-    AllocationHoldError, allocate_diverse_topology,
-)
-from synodx.audit_quorum_replacer import QuorumHoldError, select_audit_quorum
-from synodx.family_quorum_policy import validate_vote_submission
-from synodx.collaboration_doc_governance import DocGovernanceError
-from synodx.governed_doc_lifecycle import (
-    propose_doc_amendment, verify_doc_amendment_quorum,
-)
+from synodx.policy.routing.user_selection_policy import SelectionPolicyError, apply_user_selection_policy, validate_selection_policy
+from synodx.policy.allocator.capability_discovery_allocator import AllocationHoldError, allocate_diverse_topology
+from synodx.policy.quorum.audit_quorum_replacer import QuorumHoldError, select_audit_quorum
+from synodx.policy.quorum.family_quorum_policy import validate_vote_submission
+from synodx.interfaces.governance.collaboration_doc_governance import DocGovernanceError
+from synodx.interfaces.governance.governed_doc_lifecycle import propose_doc_amendment, verify_doc_amendment_quorum
 
 
 def audit_candidate(name, tier="tier_s", cost=0.1):

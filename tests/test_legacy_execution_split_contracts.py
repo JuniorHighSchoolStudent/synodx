@@ -2,10 +2,10 @@
 import copy
 import unittest
 from unittest import mock
-from synodx import project_execution_contracts as contracts
-from synodx import project_pin
-from synodx.authority_guard import ConfigError
-from synodx.resource_policy import controller_binding
+from synodx.orchestration.pipeline import project_execution_contracts as contracts
+from synodx.orchestration.pipeline import project_pin
+from synodx.policy.quorum.authority_guard import ConfigError
+from synodx.telemetry.resources.resource_policy import controller_binding
 
 
 class LegacyExecutionSplitContractsTests(unittest.TestCase):
@@ -104,7 +104,7 @@ class LegacyExecutionSplitContractsTests(unittest.TestCase):
 
     def test_project_pin_controller_binding(self):
         binding = controller_binding(project_pin.record_original_probe)
-        self.assertTrue(binding['path'].replace('\\', '/').endswith('synodx/project_pin.py'))
+        self.assertTrue(binding['path'].replace('\\', '/').endswith('synodx/orchestration/pipeline/project_pin.py'))
 
 
 if __name__ == '__main__':

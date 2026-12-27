@@ -1,4 +1,4 @@
-"""Unit tests for synodx.dispatch_analytics."""
+"""Unit tests for synodx.storage.analytics.dispatch_analytics."""
 
 from __future__ import annotations
 
@@ -17,46 +17,15 @@ from pathlib import Path
 from types import MappingProxyType
 from unittest import mock
 
-from synodx import cli, dispatch_command, runtime_model_probe, trace_lane_registry
-from synodx.cost_quota_policy import (
-    COST_QUOTA_POLICY_SCHEMA,
-    PRICING_CATALOG_SCHEMA,
-    PUBLIC_PRIOR_SCHEMA,
-)
-from synodx.dispatch_analytics import (
-    DISPATCH_ANALYTICS_SCHEMA,
-    DISPATCH_TELEMETRY_SCHEMA,
-    FILTER_SOURCE_KINDS,
-    RECORD_SOURCE_KINDS,
-    _known_free_share,
-    _reduce_slice_task_status,
-    _slice_group_wall_duration_ms,
-    build_execution_cost_report,
-    decode_utf8_head_strict,
-    extract_markdown_heading_from_head,
-    finalize_dispatch_telemetry_task,
-    format_analytics_text,
-    format_execution_cost_report_markdown,
-    load_dispatch_telemetry,
-    normalize_telemetry_timestamps,
-    parse_plan_wp_titles,
-    percentile,
-    read_dispatch_telemetry_records,
-    record_dispatch_telemetry,
-    resolve_dispatch_telemetry_path,
-    resolve_local_pricing_context,
-    resolve_telemetry_project_id,
-    sanitize_semantic_title,
-    summarize_dispatch_analytics,
-)
-from synodx.dashboard_snapshot_service import build_cost_quota_observability
-from synodx.mobile_task_bridge import MobileTaskBridge
-from synodx.mobile_task_executor import resolve_turn_executors_path
-from synodx.mobile_task_turn_store import (
-    cancel_task_turn,
-    create_task_turn,
-    get_task_turn,
-)
+from synodx.interfaces.cli import cli, dispatch_command
+from synodx.runtime.discovery import runtime_model_probe
+from synodx.telemetry.trace import trace_lane_registry
+from synodx.policy.routing.cost_quota_policy import COST_QUOTA_POLICY_SCHEMA, PRICING_CATALOG_SCHEMA, PUBLIC_PRIOR_SCHEMA
+from synodx.storage.analytics.dispatch_analytics import DISPATCH_ANALYTICS_SCHEMA, DISPATCH_TELEMETRY_SCHEMA, FILTER_SOURCE_KINDS, RECORD_SOURCE_KINDS, _known_free_share, _reduce_slice_task_status, _slice_group_wall_duration_ms, build_execution_cost_report, decode_utf8_head_strict, extract_markdown_heading_from_head, finalize_dispatch_telemetry_task, format_analytics_text, format_execution_cost_report_markdown, load_dispatch_telemetry, normalize_telemetry_timestamps, parse_plan_wp_titles, percentile, read_dispatch_telemetry_records, record_dispatch_telemetry, resolve_dispatch_telemetry_path, resolve_local_pricing_context, resolve_telemetry_project_id, sanitize_semantic_title, summarize_dispatch_analytics
+from synodx.interfaces.dashboard.dashboard_snapshot_service import build_cost_quota_observability
+from synodx.orchestration.mobile.mobile_task_bridge import MobileTaskBridge
+from synodx.orchestration.mobile.mobile_task_executor import resolve_turn_executors_path
+from synodx.orchestration.mobile.mobile_task_turn_store import cancel_task_turn, create_task_turn, get_task_turn
 
 
 class DispatchAnalyticsTests(unittest.TestCase):
@@ -1071,7 +1040,7 @@ class MobileTerminalTelemetryTests(unittest.TestCase):
 
 class WatchedExecTelemetryTests(unittest.TestCase):
     def test_watched_exec_telemetry_contract_and_scratch_isolation(self) -> None:
-        from synodx.cli_commands import execute_product_subcommand, register_product_subcommands
+        from synodx.interfaces.cli.cli_commands import execute_product_subcommand, register_product_subcommands
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / ".git" / "synodx").mkdir(parents=True)
@@ -1797,9 +1766,7 @@ class SemanticTitleResolutionTests(unittest.TestCase):
 
 class WatchedExecSemanticTitleTests(unittest.TestCase):
     def test_watched_exec_writes_safe_basename(self) -> None:
-        from synodx.cli_commands import (
-            execute_product_subcommand, register_product_subcommands,
-        )
+        from synodx.interfaces.cli.cli_commands import execute_product_subcommand, register_product_subcommands
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / ".git" / "synodx").mkdir(parents=True)
@@ -1946,7 +1913,7 @@ class TaskSummaryActivityEvidenceTests(unittest.TestCase):
         t_done = create_task_turn(
             self.root, prompt="done", state_dir=self.state,
             extra_fields={"project_id": "proj-r"})
-        from synodx.mobile_task_turn_store import update_task_turn
+        from synodx.orchestration.mobile.mobile_task_turn_store import update_task_turn
         update_task_turn(self.root, t_done["turn_id"], {"status": "completed"},
                          state_dir=self.state)
         t_legacy_fail = create_task_turn(
@@ -2050,7 +2017,7 @@ class TaskSummaryActivityEvidenceTests(unittest.TestCase):
             self.assertEqual(task["unknown_tasks"], 1)
 
     def test_fractional_now_ts_precision_both_entrypoints_and_default_clock(self) -> None:
-        from synodx import dispatch_analytics as da_mod
+        from synodx.storage.analytics import dispatch_analytics as da_mod
 
         self._append_raw({"dispatch_id": "d-frac", "attempt_index": 1, "ts": 1900,
                           "task_terminal": False, "semantic_state": "running"})
@@ -2112,7 +2079,7 @@ class TaskSummaryActivityEvidenceTests(unittest.TestCase):
             "project_id": "proj-r", "slice_id": "slice-r", "run_id": "run-1",
             "dispatch_id": "d-live", "attempt_index": 1, "expires_at": 2000,
         }]
-        from synodx import dispatch_analytics as da_mod
+        from synodx.storage.analytics import dispatch_analytics as da_mod
 
         p1 = _ControlledLeaseProvider("proj-r", lease)
         with mock.patch.object(da_mod.time, "time",
@@ -2351,7 +2318,7 @@ class TaskSummaryActivityEvidenceTests(unittest.TestCase):
 
     def test_conservation_viewer_whitelist_no_raw_leak_and_no_trace_import(self) -> None:
         import ast
-        from synodx.dashboard_viewer_redaction import redact_analytics_for_viewer
+        from synodx.interfaces.dashboard.dashboard_viewer_redaction import redact_analytics_for_viewer
 
         self._append_raw({"dispatch_id": "g-ok", "task_terminal": True,
                           "ok": True, "duration_ms": 100})
@@ -2407,7 +2374,7 @@ class TaskSummaryActivityEvidenceTests(unittest.TestCase):
             "known_free_call_share"})
 
         src = (Path(__file__).resolve().parents[1]
-               / "synodx" / "dispatch_analytics.py")
+               / "synodx" / "storage" / "analytics" / "dispatch_analytics.py")
         tree = ast.parse(src.read_text(encoding="utf-8"))
         imported: set[str] = set()
         for node in ast.walk(tree):
@@ -2422,8 +2389,8 @@ class TaskSummaryActivityEvidenceTests(unittest.TestCase):
     def test_edge_cases_mixed_terminal_wrong_project_lease_corrupt_turn_and_window_clock(
         self,
     ) -> None:
-        from synodx import dispatch_analytics as da_mod
-        from synodx.mobile_task_turn_store import resolve_turn_store_dir
+        from synodx.storage.analytics import dispatch_analytics as da_mod
+        from synodx.orchestration.mobile.mobile_task_turn_store import resolve_turn_store_dir
 
         # Mixed task_terminal True/False on same latest attempt -> unknown, no callback.
         self._append_raw({"dispatch_id": "d-mixed-term", "attempt_index": 1,
@@ -2822,9 +2789,7 @@ class SemanticPlanTitlesAndSliceStatsTests(unittest.TestCase):
         })
 
     def test_cross_manifest_conflict_dispatch_counts_unattributed(self):
-        from synodx.trace_lane_registry import (
-            build_verified_dispatch_slice_map,
-        )
+        from synodx.telemetry.trace.trace_lane_registry import build_verified_dispatch_slice_map
 
         self._write_conflict_manifest(
             "req-a", run_id="run-a", slice_id="slice-a",
@@ -3057,9 +3022,9 @@ class CostReportConvergenceTests(unittest.TestCase):
             for explicit in (None, {}):
                 with self.subTest(pricing_table=explicit):
                     with mock.patch(
-                        "synodx.dispatch_analytics._load_slice_pricing_context"
+                        "synodx.storage.analytics.dispatch_analytics._load_slice_pricing_context"
                     ) as mock_slice_ctx, mock.patch(
-                        "synodx.dispatch_analytics.resolve_local_pricing_context"
+                        "synodx.storage.analytics.dispatch_analytics.resolve_local_pricing_context"
                     ) as mock_local_ctx:
                         rep = build_execution_cost_report(
                             self.root, now_ts=1000, state_dir=self.state,
@@ -3240,7 +3205,7 @@ class CostReportConvergenceTests(unittest.TestCase):
             "token_usage": self._split_usage(),
         })
         with mock.patch(
-            "synodx.layered_config_manager.default_global_config_path",
+            "synodx.policy.config.layered_config_manager.default_global_config_path",
             return_value=self.global_cfg,
         ), mock.patch.object(
             trace_lane_registry, "build_verified_dispatch_slice_map",
@@ -3291,7 +3256,7 @@ class CostReportConvergenceTests(unittest.TestCase):
                     self.assertNotEqual(call(*extra)[0], 0)
 
     def test_stat05_forged_and_ambiguous_estimates_degrade_consistently(self):
-        from synodx.cost_quota_policy import resolve_effective_record_cost
+        from synodx.policy.routing.cost_quota_policy import resolve_effective_record_cost
         catalog_table = {"pool-a:model-a": {
             "input_per_1m_usd": 1.0, "cached_input_per_1m_usd": 0.5,
             "output_per_1m_usd": 2.0,
@@ -3348,9 +3313,7 @@ class CostReportConvergenceTests(unittest.TestCase):
 
 
     def test_r2_cross_entrypoint_partial_cost_and_token_truth_zero_double_count(self):
-        from synodx.trace_timeline_contract import (
-            summarize_task_usage_and_cost,
-        )
+        from synodx.policy.trace.trace_timeline_contract import summarize_task_usage_and_cost
 
         def git(*args):
             return subprocess.run(
@@ -3399,7 +3362,7 @@ class CostReportConvergenceTests(unittest.TestCase):
                 project_id="proj-test", dispatch_id=did, wp_id=wp,
                 token_usage=usage, cost_estimate=cost)
         with mock.patch(
-            "synodx.layered_config_manager.default_global_config_path",
+            "synodx.policy.config.layered_config_manager.default_global_config_path",
             return_value=self.global_cfg,
         ):
             report = build_execution_cost_report(

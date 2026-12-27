@@ -3,13 +3,13 @@ import importlib
 import unittest
 from unittest.mock import Mock, patch
 
-from synodx import pipeline_runtime as pipeline_runtime
+from synodx.orchestration.pipeline import pipeline_runtime
 
 
 class LegacyPipelineSplitContracts(unittest.TestCase):
     def test_modules_import_and_share_owner(self):
-        helper = importlib.import_module('synodx.pipeline_runtime_custody')
-        self.assertIs(importlib.import_module('synodx.pipeline_runtime'), pipeline_runtime)
+        helper = importlib.import_module('synodx.orchestration.pipeline.pipeline_runtime_custody')
+        self.assertIs(importlib.import_module('synodx.orchestration.pipeline.pipeline_runtime'), pipeline_runtime)
         self.assertIs(helper.owner_module, pipeline_runtime)
         self.assertIs(pipeline_runtime.ProductionCustody, helper.ProductionCustody)
         self.assertIs(pipeline_runtime._Custody, helper._Custody)
@@ -30,7 +30,7 @@ class LegacyPipelineSplitContracts(unittest.TestCase):
                 self.assertTrue(hasattr(pipeline_runtime, name), name)
 
     def test_owner_run_entry_points_are_patchable(self):
-        helper = importlib.import_module('synodx.pipeline_runtime_custody')
+        helper = importlib.import_module('synodx.orchestration.pipeline.pipeline_runtime_custody')
         store = object()
         for name in ('run_model', 'run_verification'):
             original = getattr(pipeline_runtime, name)

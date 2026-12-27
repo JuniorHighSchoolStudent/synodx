@@ -11,11 +11,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx import runtime_gc_executor as gc_executor
-from synodx import runtime_lifecycle_scanner as scanner
-from synodx.cli_commands import execute_product_subcommand, register_product_subcommands
-from synodx.runtime_gc_executor import apply_runtime_gc, plan_runtime_gc
-from synodx.runtime_lifecycle_scanner import scan_runtime_lifecycle
+from synodx.telemetry.gc import runtime_gc_executor as gc_executor
+from synodx.telemetry.gc import runtime_lifecycle_scanner as scanner
+from synodx.interfaces.cli.cli_commands import execute_product_subcommand, register_product_subcommands
+from synodx.telemetry.gc.runtime_gc_executor import apply_runtime_gc, plan_runtime_gc
+from synodx.telemetry.gc.runtime_lifecycle_scanner import scan_runtime_lifecycle
 
 NOW = time.time() + 3600
 SKIP = {"require_archive_verification": False, "backup_mode": "local_only_exception",
@@ -378,7 +378,7 @@ class ExternalWorktreeResumeTests(_CliCase):
                 "external_worktrees": external}
 
     def test_resume_partitions_external_worktrees(self):
-        from synodx import cli_gc_commands
+        from synodx.interfaces.cli import cli_gc_commands
         external = [
             {"entry_id": "e1", "lifecycle_state": "resumable_dirty_or_unmerged"},
             {"entry_id": "e2", "lifecycle_state": "unknown_protected"},
@@ -404,7 +404,7 @@ class ExternalWorktreeResumeTests(_CliCase):
         self.assertEqual(set(payload), {"resumable_items", "resumable_count", "runtime_health", "external_worktrees", "external_resumable_worktrees", "external_clean_worktrees"})
 
     def test_resume_empty_external_list_still_exposes_keys(self):
-        from synodx import cli_gc_commands
+        from synodx.interfaces.cli import cli_gc_commands
         with mock.patch.object(cli_gc_commands, "scan_runtime_lifecycle",
                                return_value=self._mock_scan([])):
             code, payload = self.cli("gc", "resume", str(self.root))
@@ -417,7 +417,7 @@ class ExternalWorktreeResumeTests(_CliCase):
 class CommittedWalBackupPruningTests(unittest.TestCase):
     @unittest.skipUnless(os.name == "nt", "NTFS fencing")
     def test_committed_overwrite_prunes_backup_while_prepared_retains_it(self):
-        from synodx.fenced_workspace_commit import FencedEpochCoordinator
+        from synodx.storage.fencing.fenced_workspace_commit import FencedEpochCoordinator
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
             wt, jdir = base / "wt", base / "jdir"

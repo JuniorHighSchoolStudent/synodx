@@ -3,17 +3,7 @@ from __future__ import annotations
 
 import unittest
 
-from synodx.project_needs_me_inbox import (
-    ALLOWED_APPROVAL_ACTIONS,
-    APPROVAL_DECISION_SCHEMA,
-    BUCKET_ORDER,
-    INBOX_SCHEMA,
-    InboxApprovalError,
-    build_needs_me_inbox,
-    extract_stalled_reason,
-    format_observed_model_label,
-    validate_approval_decision,
-)
+from synodx.orchestration.projects.project_needs_me_inbox import ALLOWED_APPROVAL_ACTIONS, APPROVAL_DECISION_SCHEMA, BUCKET_ORDER, INBOX_SCHEMA, InboxApprovalError, build_needs_me_inbox, extract_stalled_reason, format_observed_model_label, validate_approval_decision
 
 
 def _turn(turn_id: str, status: str, **extra: object) -> dict:

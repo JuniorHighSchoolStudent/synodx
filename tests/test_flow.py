@@ -15,7 +15,7 @@ VALID_FEATURE = (
 
 class FlowTests(unittest.TestCase):
     def setUp(self):
-        from synodx import sample
+        from synodx.interfaces.governance import sample
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         base = Path(self.directory.name)
@@ -36,8 +36,8 @@ class FlowTests(unittest.TestCase):
         self.root = base / 'run'
 
     def fixture_invoke(self, profile, prompt, cwd, log_dir, session_id):
-        from synodx.gates import subject
-        from synodx.store import Store
+        from synodx.interfaces.governance.gates import subject
+        from synodx.storage.store.store import Store
         if '-implement-' in session_id:
             source = Path(cwd) / 'workspace' / 'feature.py'
             source.write_text(VALID_FEATURE, encoding='utf-8')
@@ -50,12 +50,12 @@ class FlowTests(unittest.TestCase):
                 'raw_text': json.dumps(result), 'test_fixture': True}
 
     def test_pause_resume_archive_backup_and_cleanup_share_one_state(self):
-        from synodx.sample import initialize, handlers
-        from synodx.runner import Runner
-        from synodx.store import Store
+        from synodx.interfaces.governance.sample import initialize, handlers
+        from synodx.orchestration.pipeline.runner import Runner
+        from synodx.storage.store.store import Store
         initialize(self.root, self.profiles)
         store = Store(self.root)
-        with patch('synodx.runtime.invoke', side_effect=self.fixture_invoke) as invoke:
+        with patch('synodx.runtime.execution.runtime.invoke', side_effect=self.fixture_invoke) as invoke:
             Runner(self.root, handlers(self.root)).run(max_steps=2)
             self.assertEqual(invoke.call_count, 1)
             store.pause()
@@ -76,19 +76,19 @@ class FlowTests(unittest.TestCase):
         self.assertTrue((self.root / '.runtime' / 'state.sqlite').exists())
 
     def test_all_codebuddy_cannot_replace_native_supervisor(self):
-        from synodx.sample import initialize
+        from synodx.interfaces.governance.sample import initialize
         self.profiles['supervise'] = dict(self.profiles['review_a'])
         with self.assertRaisesRegex(ValueError, 'requires kimi'):
             initialize(self.root, self.profiles)
         self.assertFalse(self.root.exists())
 
     def test_bad_delivery_keeps_receipt_and_budget_without_redispatch(self):
-        from synodx.sample import initialize, handlers
-        from synodx.runner import Runner
-        from synodx.store import Store
+        from synodx.interfaces.governance.sample import initialize, handlers
+        from synodx.orchestration.pipeline.runner import Runner
+        from synodx.storage.store.store import Store
         initialize(self.root, self.profiles)
         receipt = {'result': {'artifact': 'wrong'}, 'session_id': 'fixture'}
-        with patch('synodx.runtime.invoke', return_value=receipt) as invoke:
+        with patch('synodx.runtime.execution.runtime.invoke', return_value=receipt) as invoke:
             Runner(self.root, handlers(self.root)).run()
             state = Store(self.root).read()
             self.assertEqual(state['phase'], 'blocked')
@@ -102,9 +102,9 @@ class FlowTests(unittest.TestCase):
             self.assertEqual(invoke.call_count, 1)
 
     def test_verification_failure_blocks_without_verification_evidence(self):
-        from synodx.sample import initialize, handlers
-        from synodx.runner import Runner
-        from synodx.store import Store
+        from synodx.interfaces.governance.sample import initialize, handlers
+        from synodx.orchestration.pipeline.runner import Runner
+        from synodx.storage.store.store import Store
         initialize(self.root, self.profiles)
 
         def bad_implement(profile, prompt, cwd, log_dir, session_id):
@@ -116,7 +116,7 @@ class FlowTests(unittest.TestCase):
                     'session_id': session_id, 'exit_code': 0, 'result': result,
                     'raw_text': json.dumps(result), 'test_fixture': True}
 
-        with patch('synodx.runtime.invoke', side_effect=bad_implement):
+        with patch('synodx.runtime.execution.runtime.invoke', side_effect=bad_implement):
             Runner(self.root, handlers(self.root)).run()
         state = Store(self.root).read()
         self.assertEqual(state['phase'], 'blocked')
@@ -125,10 +125,10 @@ class FlowTests(unittest.TestCase):
         self.assertFalse((self.root / 'evidence' / 'verification.json').exists())
 
     def test_verification_evidence_write_failure_blocks(self):
-        import synodx.paths as paths_module
-        from synodx.sample import initialize, handlers
-        from synodx.runner import Runner
-        from synodx.store import Store
+        import synodx.runtime.paths as paths_module
+        from synodx.interfaces.governance.sample import initialize, handlers
+        from synodx.orchestration.pipeline.runner import Runner
+        from synodx.storage.store.store import Store
         initialize(self.root, self.profiles)
         original = paths_module.write_json
 
@@ -137,8 +137,8 @@ class FlowTests(unittest.TestCase):
                 raise OSError('disk full')
             return original(path, value)
 
-        with patch('synodx.runtime.invoke', side_effect=self.fixture_invoke), \
-                patch('synodx.paths.write_json', side_effect=flaky_write):
+        with patch('synodx.runtime.execution.runtime.invoke', side_effect=self.fixture_invoke), \
+                patch('synodx.runtime.paths.write_json', side_effect=flaky_write):
             Runner(self.root, handlers(self.root)).run()
         state = Store(self.root).read()
         self.assertEqual(state['phase'], 'blocked')
@@ -148,14 +148,14 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(state['calls_used'], 1)
 
     def test_review_wrong_verdict_saves_receipt_and_keeps_budget(self):
-        from synodx.sample import initialize, handlers
-        from synodx.runner import Runner
-        from synodx.store import Store
+        from synodx.interfaces.governance.sample import initialize, handlers
+        from synodx.orchestration.pipeline.runner import Runner
+        from synodx.storage.store.store import Store
         initialize(self.root, self.profiles)
 
         def bad_review(profile, prompt, cwd, log_dir, session_id):
-            from synodx.gates import subject
-            from synodx.store import Store
+            from synodx.interfaces.governance.gates import subject
+            from synodx.storage.store.store import Store
             if '-implement-' in session_id:
                 source = Path(cwd) / 'workspace' / 'feature.py'
                 source.write_text(VALID_FEATURE, encoding='utf-8')
@@ -167,7 +167,7 @@ class FlowTests(unittest.TestCase):
                     'session_id': session_id, 'exit_code': 0, 'result': result,
                     'raw_text': json.dumps(result), 'test_fixture': True}
 
-        with patch('synodx.runtime.invoke', side_effect=bad_review):
+        with patch('synodx.runtime.execution.runtime.invoke', side_effect=bad_review):
             Runner(self.root, handlers(self.root)).run()
         state = Store(self.root).read()
         self.assertEqual(state['phase'], 'blocked')

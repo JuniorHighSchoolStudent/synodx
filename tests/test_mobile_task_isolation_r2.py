@@ -6,9 +6,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from synodx import mobile_task_turn_isolation as iso
-from synodx.mobile_task_turn_store import resolve_turn_store_dir
-from synodx.unified_scheduler_hub import UnifiedSchedulerHub
+from synodx.orchestration.mobile import mobile_task_turn_isolation as iso
+from synodx.orchestration.mobile.mobile_task_turn_store import resolve_turn_store_dir
+from synodx.orchestration.scheduler.unified_scheduler_hub import UnifiedSchedulerHub
 
 
 def _project(base: Path, name: str) -> dict:

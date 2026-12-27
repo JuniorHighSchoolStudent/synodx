@@ -14,47 +14,25 @@ from unittest import mock
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from synodx import session_rotation_coordinator as rotation
-from synodx.cross_session_messenger import (
-    CrossSessionError,
-    link_sessions,
-    register_session_thread,
-    send_session_message,
-    submit_start_session_intent,
-)
-from synodx.dashboard_server import make_dashboard_server
-from synodx.mobile_task_bridge import MobileTaskBridge
-from synodx.mobile_task_bridge_attempts import finish_turn_attempt
-from synodx.mobile_task_executor_process import register_attempt_launch
-from synodx.mobile_task_turn_store import (
-    create_task_turn,
-    get_task_turn,
-    list_task_turns,
-)
-from synodx.onboarded_project_registry import register_onboarded_project
-from synodx.paths import resolve_project_runtime_dir
-from synodx.process_tree_stop_proof import issue_bound_stop_proof
-from synodx.semantic_checkpoint_policy import (
-    evaluate_convergence,
-    normalize_execution_anchor,
-)
-from synodx.semantic_checkpoint_producer import maybe_record_turn_checkpoint
-from synodx.session_rotation_coordinator import (
-    plan_and_commit_proactive_rotation,
-    reconcile_pending_rotations,
-)
-from synodx.session_rotation_policy import evaluate_rotation_trigger
-from synodx.store import resolve_project_store
-from synodx.store_locked_json import canonical_digest
-from synodx.store_semantic_checkpoints import (
-    freeze_execution_anchor,
-    list_semantic_checkpoints,
-    read_execution_anchor,
-    read_rotation_intent,
-    record_semantic_checkpoint,
-)
-from synodx.store_session_thread_ledger import load_session_ledger
-from synodx.unified_scheduler_hub import UnifiedSchedulerHub
+from synodx.orchestration.sessions import session_rotation_coordinator as rotation
+from synodx.orchestration.sessions.cross_session_messenger import CrossSessionError, link_sessions, register_session_thread, send_session_message, submit_start_session_intent
+from synodx.interfaces.dashboard.dashboard_server import make_dashboard_server
+from synodx.orchestration.mobile.mobile_task_bridge import MobileTaskBridge
+from synodx.orchestration.mobile.mobile_task_bridge_attempts import finish_turn_attempt
+from synodx.telemetry.watchdog.mobile_task_executor_process import register_attempt_launch
+from synodx.orchestration.mobile.mobile_task_turn_store import create_task_turn, get_task_turn, list_task_turns
+from synodx.orchestration.projects.onboarded_project_registry import register_onboarded_project
+from synodx.runtime.paths import resolve_project_runtime_dir
+from synodx.telemetry.watchdog.process_tree_stop_proof import issue_bound_stop_proof
+from synodx.policy.lifecycle.semantic_checkpoint_policy import evaluate_convergence, normalize_execution_anchor
+from synodx.orchestration.sessions.semantic_checkpoint_producer import maybe_record_turn_checkpoint
+from synodx.orchestration.sessions.session_rotation_coordinator import plan_and_commit_proactive_rotation, reconcile_pending_rotations
+from synodx.policy.lifecycle.session_rotation_policy import evaluate_rotation_trigger
+from synodx.storage.store.store import resolve_project_store
+from synodx.storage.ledgers.store_locked_json import canonical_digest
+from synodx.storage.ledgers.store_semantic_checkpoints import freeze_execution_anchor, list_semantic_checkpoints, read_execution_anchor, read_rotation_intent, record_semantic_checkpoint
+from synodx.storage.ledgers.store_session_thread_ledger import load_session_ledger
+from synodx.orchestration.scheduler.unified_scheduler_hub import UnifiedSchedulerHub
 
 PLAN_SHA = "a" * 64
 BASE_COMMIT = "b" * 40

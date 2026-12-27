@@ -8,9 +8,9 @@ import tempfile
 import threading
 import unittest
 
-import synodx.audit_quorum_replacer as replacer
-import synodx.fenced_workspace_commit as fencing
-from synodx.fenced_workspace_commit import FencedEpochCoordinator, FencingError
+import synodx.policy.quorum.audit_quorum_replacer as replacer
+import synodx.storage.fencing.fenced_workspace_commit as fencing
+from synodx.storage.fencing.fenced_workspace_commit import FencedEpochCoordinator, FencingError
 
 _PKG_TESTS = pathlib.Path(__file__).resolve().parent
 _PKG_COMP = _PKG_TESTS.parent / 'component'
@@ -64,7 +64,7 @@ def _child_provisioned_migration(orig_s, wrong_s, jdir_s, secret):
     assert [a['action'] for a in actions] == ['rolled_back_unconfirmed']
 
 CHILD_CODE = """import sys
-from synodx.fenced_workspace_commit import FencedEpochCoordinator
+from synodx.storage.fencing.fenced_workspace_commit import FencedEpochCoordinator
 c = FencedEpochCoordinator()
 c.set_initial_token(sys.argv[4], sys.argv[4], 1)
 c.write_file(sys.argv[1], sys.argv[2], intent_id=None, work_ref=sys.argv[4],
@@ -73,7 +73,7 @@ c.write_file(sys.argv[1], sys.argv[2], intent_id=None, work_ref=sys.argv[4],
 """
 
 TAKEOVER_CHILD_CODE = """import sys
-from synodx.fenced_workspace_commit import FencedEpochCoordinator
+from synodx.storage.fencing.fenced_workspace_commit import FencedEpochCoordinator
 c = FencedEpochCoordinator(journal_dir=sys.argv[2])
 c.advance_epoch(sys.argv[3], "c3", qualified_stop_proven=True)
 c.write_file(sys.argv[1], sys.argv[2], intent_id=None, work_ref=sys.argv[3],

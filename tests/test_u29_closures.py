@@ -5,16 +5,13 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx.capability_evidence_ledger import record_evidence
-from synodx.dashboard_simple_mode import build_simple_mode_projection
-from synodx.dashboard_snapshot_service import preview_dashboard_config
-from synodx.dispatch_governance_gate import _check_audit_seats, _extract_write_set
-from synodx.dispatch_seats import select_seats
-from synodx.mobile_task_turn_approval import deterministic_turn_id
-from synodx.store_project_capability_matrix import (
-    ProjectCapabilityMatrixCorruptError, resolve_project_matrix_path,
-    save_synced_project_matrix)
-from tests.test_frontend_layout_fullpage import _run_full
+from synodx.runtime.evidence.capability_evidence_ledger import record_evidence
+from synodx.interfaces.dashboard.dashboard_simple_mode import build_simple_mode_projection
+from synodx.interfaces.dashboard.dashboard_snapshot_service import preview_dashboard_config
+from synodx.interfaces.governance.dispatch_governance_gate import _check_audit_seats, _extract_write_set
+from synodx.orchestration.dispatch.dispatch_seats import select_seats
+from synodx.orchestration.mobile.mobile_task_turn_approval import deterministic_turn_id
+from synodx.storage.ledgers.store_project_capability_matrix import ProjectCapabilityMatrixCorruptError, resolve_project_matrix_path, save_synced_project_matrix
 from tests.test_u16_backend_and_gate import executor, write_json
 from tests.test_u28_closures import _JS, _model
 
@@ -143,24 +140,6 @@ def _preview_hold(root, patch):
 
 
 class U29ClosureTests(unittest.TestCase):
-    def test_r28_b01_multi_tx_exact_recovery_and_storage_failure_rollback(self):
-        out = json.loads(_run_full(_B01))
-        key_task, key_other = out['keys']['keyTask'], out['keys']['keyOther']
-        self.assertTrue(key_task and key_other and key_task != key_other)
-        self.assertEqual((out['first']['count'], out['first']['key']), (2, key_task))
-        self.assertTrue(out['quota']['status'].startswith('⛔'))
-        self.assertEqual(set(out['quota']['keys']), {key_task, key_other})
-        self.assertEqual(out['quota']['count'], 2)
-        self.assertTrue(out['quota']['blockedStatus'].startswith('⛔'))
-        self.assertEqual((out['task']['count'], out['task']['prompt']), (3, 'task'))
-        self.assertNotEqual(out['task']['newKey'], key_task)
-        self.assertEqual(out['other']['count'], 3)
-        self.assertTrue(out['other']['status'].startswith('⛔'))
-        self.assertEqual(out['other']['key'], key_other)
-        self.assertEqual(out['other']['remaining'], [key_other])
-        self.assertNotEqual(
-            deterministic_turn_id('A', 'actor-a', key_other),
-            deterministic_turn_id('A', 'actor-a', 'new-key'))
 
     def test_r28_m01_exhausted_candidate_does_not_displace_healthy_preview_survivor(self):
         models = [_model('P', 'M1', 'fm', 'tier_e1'), _model('P', 'M2', 'fm', 'tier_e1'),
@@ -212,17 +191,10 @@ class U29ClosureTests(unittest.TestCase):
             matrix.write_text('{corrupt', encoding='utf-8')
             expected = (False, None, 'project_capability_matrix_corrupt')
             self.assertEqual(_preview_hold(root, patch), expected)
-            with mock.patch('synodx.dashboard_preview_candidates.load_exhausted_models',
+            with mock.patch('synodx.interfaces.dashboard.dashboard_preview_candidates.load_exhausted_models',
                             side_effect=ProjectCapabilityMatrixCorruptError()):
                 self.assertEqual(_preview_hold(root, patch), expected)
 
-    def test_r28_m04_strict_simple_mode_projection_preserves_prior_alerts(self):
-        self.assertEqual(build_simple_mode_projection({})['alerts_state'], 'ok')
-        out = json.loads(_run_full(_M04))
-        for name in ('stale', 'unknown', 'counts', 'unenforced'):
-            self.assertEqual(out[name],
-                {'empty': '0', 'unverified': True, 'quota': True}, name)
-        self.assertEqual(out['zero'], {'empty': '1'})
 
     def test_r28_g01_and_g02_mixed_revocation_and_profile_only_audit_identity(self):
         head = '## Allowed Write Set\n- `tests/test_a.py`\n- `tests/test_b.py`\n\n'

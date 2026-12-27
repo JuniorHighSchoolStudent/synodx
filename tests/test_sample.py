@@ -12,12 +12,12 @@ from pathlib import Path
 
 class SampleGateTests(unittest.TestCase):
     def setUp(self):
-        from synodx import sample
-        from synodx.gates import implementation_digest, subject
-        from synodx.paths import create_root
-        from synodx.paths import digest
-        from synodx.checks import verifier_digest
-        from synodx.store import Store
+        from synodx.interfaces.governance import sample
+        from synodx.interfaces.governance.gates import implementation_digest, subject
+        from synodx.runtime.paths import create_root
+        from synodx.runtime.paths import digest
+        from synodx.interfaces.governance.checks import verifier_digest
+        from synodx.storage.store.store import Store
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         self.root = create_root(Path(self.directory.name) / 'sample')
@@ -42,7 +42,7 @@ class SampleGateTests(unittest.TestCase):
         self.store.update(data=sample.accept(self.root, self.store.read()))
 
     def _mutate_evidence(self, name, mutate):
-        from synodx.paths import digest, write_json
+        from synodx.runtime.paths import digest, write_json
         path = self.root / 'evidence' / f'{name}.json'
         value = json.loads(path.read_text(encoding='utf-8'))
         mutate(value)
@@ -52,53 +52,53 @@ class SampleGateTests(unittest.TestCase):
         return state
 
     def test_missing_receipt_adapter_is_traceable(self):
-        from synodx.gates import verify_gate
+        from synodx.interfaces.governance.gates import verify_gate
         state = self._mutate_evidence('implement', lambda v: v.pop('adapter', None))
         with self.assertRaisesRegex(ValueError, 'adapter mismatch for implement'):
             verify_gate(self.root, state)
 
     def test_review_receipt_without_result_is_traceable(self):
-        from synodx.gates import verify_gate
+        from synodx.interfaces.governance.gates import verify_gate
         state = self._mutate_evidence('review_a', lambda v: v.pop('result', None))
         with self.assertRaisesRegex(ValueError, 'missing result object'):
             verify_gate(self.root, state)
 
     def test_wrong_digest_in_review_result_blocks(self):
-        from synodx.gates import verify_gate
+        from synodx.interfaces.governance.gates import verify_gate
         state = self._mutate_evidence(
             'review_b', lambda v: v['result'].update(subject_digest='0' * 64))
         with self.assertRaisesRegex(ValueError, 'exact subject PASS'):
             verify_gate(self.root, state)
 
     def test_missing_session_identity_is_traceable(self):
-        from synodx.gates import verify_gate
+        from synodx.interfaces.governance.gates import verify_gate
         state = self._mutate_evidence('supervise', lambda v: v.update(session_id='unknown'))
         with self.assertRaisesRegex(ValueError, 'missing runtime session identity'):
             verify_gate(self.root, state)
 
     def test_frozen_config_tamper_is_traceable(self):
-        from synodx.gates import verify_gate
+        from synodx.interfaces.governance.gates import verify_gate
         state = self.store.read()
         state['config']['model_call_limit'] = 5
         with self.assertRaisesRegex(ValueError, 'config digest changed'):
             verify_gate(self.root, state)
 
     def test_source_change_invalidates_existing_acceptance(self):
-        from synodx.gates import verify_gate
+        from synodx.interfaces.governance.gates import verify_gate
         verify_gate(self.root, self.store.read())
         (self.root / 'workspace' / 'feature.py').write_text('# changed\n', encoding='utf-8')
         with self.assertRaisesRegex(ValueError, 'candidate changed'):
             verify_gate(self.root, self.store.read())
 
     def test_changed_review_original_invalidates_acceptance(self):
-        from synodx.gates import verify_gate
+        from synodx.interfaces.governance.gates import verify_gate
         (self.root / 'evidence' / 'review_a.json').write_text('{}', encoding='utf-8')
         with self.assertRaisesRegex(ValueError, 'evidence changed'):
             verify_gate(self.root, self.store.read())
 
     def test_same_actual_session_cannot_count_as_two_reviewers(self):
-        from synodx.gates import evidence, verify_gate
-        from synodx.paths import digest, write_json
+        from synodx.interfaces.governance.gates import evidence, verify_gate
+        from synodx.runtime.paths import digest, write_json
         state = self.store.read()
         value = evidence(self.root, state, 'review_b')
         value['session_id'] = 'review_a'
@@ -110,14 +110,14 @@ class SampleGateTests(unittest.TestCase):
             verify_gate(self.root, modified)
 
     def test_authority_rereads_hold_and_does_not_use_stale_snapshot(self):
-        from synodx.gates import cleanup_authority
+        from synodx.interfaces.governance.gates import cleanup_authority
         self.assertFalse(cleanup_authority(self.root)['hold'])
         self.store.update(data={'hold': True})
         self.assertTrue(cleanup_authority(self.root)['hold'])
 
     def test_version_change_prevents_further_acceptance(self):
-        from synodx.gates import verify_gate
-        from synodx.store import canonical_digest
+        from synodx.interfaces.governance.gates import verify_gate
+        from synodx.storage.store.store import canonical_digest
         state = self.store.read()
         state['config']['implementation_digest'] = 'outdated'
         state['config_digest'] = canonical_digest(state['config'])
@@ -125,7 +125,7 @@ class SampleGateTests(unittest.TestCase):
             verify_gate(self.root, state)
 
     def test_old_validator_result_cannot_bind_to_new_subject(self):
-        from synodx.gates import evidence, verified_subject
+        from synodx.interfaces.governance.gates import evidence, verified_subject
         state = self.store.read()
         report = evidence(self.root, state, 'verification')
         report['source_digest'] = 'old source'
@@ -135,7 +135,7 @@ class SampleGateTests(unittest.TestCase):
 
 def _build_profiles(directory):
     """构造四角色合法 profile（executable/entry 为真实占位文件）。"""
-    from synodx import sample
+    from synodx.interfaces.governance import sample
     entry = Path(directory) / 'unused.js'
     entry.write_text('// never executed', encoding='utf-8')
     hashed = hashlib.sha256(entry.read_bytes()).hexdigest()
@@ -164,8 +164,8 @@ CODEBUDDY_SET = {'CODEBUDDY_DISABLE_AUTO_MEMORY': '1',
 
 class SamplePermissionTests(unittest.TestCase):
     def setUp(self):
-        from synodx import sample
-        from synodx.store import Store
+        from synodx.interfaces.governance import sample
+        from synodx.storage.store.store import Store
         self.sample = sample
         self.Store = Store
         self.directory = tempfile.TemporaryDirectory()
@@ -178,7 +178,7 @@ class SamplePermissionTests(unittest.TestCase):
         return self.sample.initialize(self.root, self.profiles)
 
     def _tampered_state(self, mutate):
-        from synodx.store import canonical_digest
+        from synodx.storage.store.store import canonical_digest
         state = self.Store(self.root).read()
         mutate(state['config'])
         state['config_digest'] = canonical_digest(state['config'])
@@ -224,7 +224,7 @@ class SamplePermissionTests(unittest.TestCase):
         from unittest.mock import patch
         self._initialize()
         state = self._tampered_state(lambda config: config.update(schema=1))
-        with patch('synodx.runtime.invoke') as invoke:
+        with patch('synodx.runtime.execution.runtime.invoke') as invoke:
             with self.assertRaisesRegex(ValueError, 'schema 2 required'):
                 self.sample.dispatch(self.root, state, 'implement', 'prompt')
             invoke.assert_not_called()
@@ -235,7 +235,7 @@ class SamplePermissionTests(unittest.TestCase):
         self._initialize()
         state = self._tampered_state(
             lambda config: config['profiles']['implement']['permissions'].update(schema=2))
-        with patch('synodx.runtime.invoke') as invoke:
+        with patch('synodx.runtime.execution.runtime.invoke') as invoke:
             with self.assertRaisesRegex(ValueError, 'permissions schema must be 1'):
                 self.sample.dispatch(self.root, state, 'implement', 'prompt')
             invoke.assert_not_called()
@@ -249,7 +249,7 @@ class SamplePermissionTests(unittest.TestCase):
                 state = self._tampered_state(
                     lambda config, v=bad:
                     config['profiles']['implement']['permissions'].update(schema=v))
-                with patch('synodx.runtime.invoke') as invoke:
+                with patch('synodx.runtime.execution.runtime.invoke') as invoke:
                     with self.assertRaisesRegex(ValueError, 'permissions schema must be 1'):
                         self.sample.dispatch(self.root, state, 'implement', 'prompt')
                     invoke.assert_not_called()
@@ -262,7 +262,7 @@ class SamplePermissionTests(unittest.TestCase):
             with self.subTest(schema=bad):
                 state = self._tampered_state(
                     lambda config, v=bad: config.update(schema=v))
-                with patch('synodx.runtime.invoke') as invoke:
+                with patch('synodx.runtime.execution.runtime.invoke') as invoke:
                     with self.assertRaisesRegex(ValueError, 'schema 2 required'):
                         self.sample.dispatch(self.root, state, 'implement', 'prompt')
                     invoke.assert_not_called()
@@ -276,7 +276,7 @@ class SamplePermissionTests(unittest.TestCase):
                 state = self._tampered_state(
                     lambda config, e=extra:
                     config['profiles']['review_a']['tools'].append(e))
-                with patch('synodx.runtime.invoke') as invoke:
+                with patch('synodx.runtime.execution.runtime.invoke') as invoke:
                     with self.assertRaisesRegex(ValueError, 'profile tools differ from role policy'):
                         self.sample.dispatch(self.root, state, 'review_a', 'prompt')
                     invoke.assert_not_called()
@@ -287,7 +287,7 @@ class SamplePermissionTests(unittest.TestCase):
         self._initialize()
         state = self._tampered_state(
             lambda config: config['profiles']['implement']['tools'].remove('Read'))
-        with patch('synodx.runtime.invoke') as invoke:
+        with patch('synodx.runtime.execution.runtime.invoke') as invoke:
             with self.assertRaisesRegex(ValueError, 'profile tools differ from role policy'):
                 self.sample.dispatch(self.root, state, 'implement', 'prompt')
             invoke.assert_not_called()
@@ -299,7 +299,7 @@ class SamplePermissionTests(unittest.TestCase):
         state = self._tampered_state(
             lambda config: config['profiles'].update(
                 review_a=copy.deepcopy(config['profiles']['supervise'])))
-        with patch('synodx.runtime.invoke') as invoke:
+        with patch('synodx.runtime.execution.runtime.invoke') as invoke:
             with self.assertRaisesRegex(ValueError, 'fixed pilot role requires codebuddy'):
                 self.sample.dispatch(self.root, state, 'review_a', 'prompt')
             invoke.assert_not_called()
@@ -315,7 +315,7 @@ class SamplePermissionTests(unittest.TestCase):
             profile['permissions']['environment']['set'] = dict(CODEBUDDY_SET)
 
         state = self._tampered_state(tamper)
-        with patch('synodx.runtime.invoke') as invoke:
+        with patch('synodx.runtime.execution.runtime.invoke') as invoke:
             with self.assertRaisesRegex(ValueError, 'fixed pilot role requires kimi'):
                 self.sample.dispatch(self.root, state, 'supervise', 'prompt')
             invoke.assert_not_called()
@@ -331,7 +331,7 @@ class SamplePermissionTests(unittest.TestCase):
             profile['permissions']['environment']['set'] = {}
 
         state = self._tampered_state(tamper)
-        with patch('synodx.runtime.invoke') as invoke:
+        with patch('synodx.runtime.execution.runtime.invoke') as invoke:
             with self.assertRaisesRegex(ValueError, 'fixed pilot role requires codebuddy'):
                 self.sample.dispatch(self.root, state, 'review_a', 'prompt')
             invoke.assert_not_called()
@@ -342,7 +342,7 @@ class SamplePermissionTests(unittest.TestCase):
         self._initialize()
         state = self._tampered_state(
             lambda config: config['profiles']['supervise'].update(model='fixture'))
-        with patch('synodx.runtime.invoke') as invoke:
+        with patch('synodx.runtime.execution.runtime.invoke') as invoke:
             with self.assertRaisesRegex(ValueError, 'model null'):
                 self.sample.dispatch(self.root, state, 'supervise', 'prompt')
             invoke.assert_not_called()
@@ -355,7 +355,7 @@ class SamplePermissionTests(unittest.TestCase):
             with self.subTest(model=bad):
                 state = self._tampered_state(
                     lambda config, v=bad: config['profiles']['implement'].update(model=v))
-                with patch('synodx.runtime.invoke') as invoke:
+                with patch('synodx.runtime.execution.runtime.invoke') as invoke:
                     with self.assertRaisesRegex(ValueError, 'explicit model required'):
                         self.sample.dispatch(self.root, state, 'implement', 'prompt')
                     invoke.assert_not_called()
@@ -366,7 +366,7 @@ class SamplePermissionTests(unittest.TestCase):
         self._initialize()
         state = self._tampered_state(
             lambda config: config['profiles']['implement'].pop('permissions'))
-        with patch('synodx.runtime.invoke') as invoke:
+        with patch('synodx.runtime.execution.runtime.invoke') as invoke:
             with self.assertRaisesRegex(ValueError, 'missing permissions'):
                 self.sample.dispatch(self.root, state, 'implement', 'prompt')
             invoke.assert_not_called()
@@ -377,7 +377,7 @@ class SamplePermissionTests(unittest.TestCase):
         self._initialize()
         state = self._tampered_state(
             lambda config: config['profiles']['implement']['permissions'].update(extra='x'))
-        with patch('synodx.runtime.invoke') as invoke:
+        with patch('synodx.runtime.execution.runtime.invoke') as invoke:
             with self.assertRaisesRegex(ValueError, 'unexpected permissions fields'):
                 self.sample.dispatch(self.root, state, 'implement', 'prompt')
             invoke.assert_not_called()
@@ -393,7 +393,7 @@ class SamplePermissionTests(unittest.TestCase):
                 state = self._tampered_state(
                     lambda config, v=variant:
                     config['profiles']['review_a']['permissions'].update(root=v))
-                with patch('synodx.runtime.invoke') as invoke:
+                with patch('synodx.runtime.execution.runtime.invoke') as invoke:
                     with self.assertRaisesRegex(ValueError, 'permissions root moved'):
                         self.sample.dispatch(self.root, state, 'review_a', 'prompt')
                     invoke.assert_not_called()
@@ -406,7 +406,7 @@ class SamplePermissionTests(unittest.TestCase):
         state = self._tampered_state(
             lambda config: config['profiles']['implement']['permissions']
             ['write_files'].append(extra))
-        with patch('synodx.runtime.invoke') as invoke:
+        with patch('synodx.runtime.execution.runtime.invoke') as invoke:
             with self.assertRaisesRegex(ValueError, 'write_files differ'):
                 self.sample.dispatch(self.root, state, 'implement', 'prompt')
             invoke.assert_not_called()
@@ -424,7 +424,7 @@ class SamplePermissionTests(unittest.TestCase):
         except OSError as exc:
             self.skipTest(f'hard link unavailable: {exc}')
         self.addCleanup(os.unlink, linked)
-        with patch('synodx.runtime.invoke') as invoke:
+        with patch('synodx.runtime.execution.runtime.invoke') as invoke:
             with self.assertRaisesRegex(ValueError, 'hard links'):
                 self.sample.dispatch(self.root, state, 'implement', 'prompt')
             invoke.assert_not_called()
@@ -445,7 +445,7 @@ class SamplePermissionTests(unittest.TestCase):
         if proc.returncode != 0:
             self.skipTest(f'mklink /J 不可用: {proc.stderr.strip()}')
         self.addCleanup(os.rmdir, workspace)
-        with patch('synodx.runtime.invoke') as invoke:
+        with patch('synodx.runtime.execution.runtime.invoke') as invoke:
             with self.assertRaisesRegex(ValueError, 'symlink or junction'):
                 self.sample.dispatch(self.root, state, 'implement', 'prompt')
             invoke.assert_not_called()

@@ -11,19 +11,19 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx import capability_discovery_allocator as cda
-from synodx import cli
-from synodx import cli_commands
-from synodx import dispatch_audit_wave as daw
-from synodx import dispatch_command as dc
-from synodx import dispatch_governance_gate as gate
-from synodx import dispatch_prompt as dp
-from synodx import dispatch_seats as ds
-from synodx import layered_config_manager as lcm
-from synodx import user_selection_policy as usp
-from synodx.capability_evidence_ledger import record_evidence
-from synodx import dispatch_executor_profile as dep
-from synodx.dispatch_executor_profile import compute_executor_fingerprint
+from synodx.policy.allocator import capability_discovery_allocator as cda
+from synodx.interfaces.cli import cli
+from synodx.interfaces.cli import cli_commands
+from synodx.interfaces.cli import dispatch_audit_wave as daw
+from synodx.interfaces.cli import dispatch_command as dc
+from synodx.interfaces.governance import dispatch_governance_gate as gate
+from synodx.orchestration.dispatch import dispatch_prompt as dp
+from synodx.orchestration.dispatch import dispatch_seats as ds
+from synodx.policy.config import layered_config_manager as lcm
+from synodx.policy.routing import user_selection_policy as usp
+from synodx.runtime.evidence.capability_evidence_ledger import record_evidence
+from synodx.orchestration.dispatch import dispatch_executor_profile as dep
+from synodx.orchestration.dispatch.dispatch_executor_profile import compute_executor_fingerprint
 
 
 _BASE_POLICY_DIGEST = (
@@ -1634,7 +1634,7 @@ class Wp2R1RegressionTests(unittest.TestCase):
 
 class Wp3R1RegressionTests(unittest.TestCase):
     def test_b01_build_audit_wave_orchestrator_returns_real_orchestrator(self):
-        from synodx.business_dag_orchestrator import BusinessDagOrchestrator
+        from synodx.orchestration.dispatch.business_dag_orchestrator import BusinessDagOrchestrator
         orch = cli_commands._build_audit_wave_orchestrator(Path.cwd())
         self.assertIsInstance(orch, BusinessDagOrchestrator)
 

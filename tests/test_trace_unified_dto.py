@@ -7,26 +7,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from synodx import trace_lane_registry as trace_registry
-from synodx.paths import resolve_project_runtime_dir
-from synodx.trace_timeline_contract import (
-    TRACE_SOURCE_KINDS,
-    TRACE_TASK_TIMELINE_SCHEMA,
-    TRACE_TIMELINE_SCHEMA,
-)
-from synodx.trace_unified_dto import (
-    _CANONICAL_STAGE_IDS,
-    SCHEDULING_EVIDENCE_MAX_BYTES,
-    SCHEDULING_EVIDENCE_SCHEMA,
-    TRACE_TASKS_UNIFIED_SCHEMA,
-    TRACE_UNIFIED_SCHEMA,
-    _clean_semantic_text,
-    _opaque_id,
-    project_scheduling_evidence,
-    project_unified_trace_tasks,
-    project_unified_trace_timeline,
-    resolve_semantic_title,
-)
+from synodx.telemetry.trace import trace_lane_registry as trace_registry
+from synodx.runtime.paths import resolve_project_runtime_dir
+from synodx.policy.trace.trace_timeline_contract import TRACE_SOURCE_KINDS, TRACE_TASK_TIMELINE_SCHEMA, TRACE_TIMELINE_SCHEMA
+from synodx.policy.trace.trace_unified_dto import _CANONICAL_STAGE_IDS, SCHEDULING_EVIDENCE_MAX_BYTES, SCHEDULING_EVIDENCE_SCHEMA, TRACE_TASKS_UNIFIED_SCHEMA, TRACE_UNIFIED_SCHEMA, _clean_semantic_text, _opaque_id, project_scheduling_evidence, project_unified_trace_tasks, project_unified_trace_timeline, resolve_semantic_title
 
 
 def _iter_strings(obj: object) -> list[str]:

@@ -3,15 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from synodx.project_fanout_coordinator import (
-    ASSISTANT_ROLE_SCHEMA,
-    FANOUT_PROPOSAL_SCHEMA,
-    FANOUT_SUMMARY_SCHEMA,
-    FanoutCoordinatorError,
-    build_fanout_proposal,
-    summarize_fanout_status,
-    validate_assistant_role,
-)
+from synodx.orchestration.scheduler.project_fanout_coordinator import ASSISTANT_ROLE_SCHEMA, FANOUT_PROPOSAL_SCHEMA, FANOUT_SUMMARY_SCHEMA, FanoutCoordinatorError, build_fanout_proposal, summarize_fanout_status, validate_assistant_role
 
 
 def _role(**overrides):

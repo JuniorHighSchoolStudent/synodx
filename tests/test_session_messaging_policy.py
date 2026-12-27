@@ -5,11 +5,7 @@ import time
 import unittest
 from unittest import mock
 
-from synodx.cross_session_messenger import (
-    configure_session_policy,
-    read_session_messages,
-    submit_start_session_intent,
-)
+from synodx.orchestration.sessions.cross_session_messenger import configure_session_policy, read_session_messages, submit_start_session_intent
 from tests.test_cross_session_messenger import MessengerBase
 
 

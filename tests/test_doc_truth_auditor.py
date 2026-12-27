@@ -7,20 +7,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx.collaboration_doc_governance import DocGovernanceError
-from synodx.doc_truth_auditor import (
-    _prompt_bytes_match_receipt,
-    audit_cli_doc_coverage,
-    audit_code_doc_bindings,
-    audit_links_anchors_and_assets,
-    audit_repository_roadmap_items,
-    compute_code_binding_digest,
-    extract_markdown_headings,
-    extract_roadmap_items_from_markdown,
-    has_repository_roadmap_files,
-    load_repository_roadmap_items,
-    slugify_gfm_heading,
-)
+from synodx.interfaces.governance.collaboration_doc_governance import DocGovernanceError
+from synodx.interfaces.governance.doc_truth_auditor import _prompt_bytes_match_receipt, audit_cli_doc_coverage, audit_code_doc_bindings, audit_links_anchors_and_assets, audit_repository_roadmap_items, compute_code_binding_digest, extract_markdown_headings, extract_roadmap_items_from_markdown, has_repository_roadmap_files, load_repository_roadmap_items, slugify_gfm_heading
 
 HEADER = '| roadmap_item_id | work_ref | coverage | depends_on | requirement |\n'
 SEPARATOR = '| --- | --- | --- | --- | --- |\n'
@@ -420,7 +408,7 @@ class LinkAuditTests(_TempRoot):
 
 class MarkdownCodeStripTests(_TempRoot):
     def test_inline_code_regex_and_link_examples_ignored(self):
-        from synodx.verification import documentation
+        from synodx.interfaces.governance.verification import documentation
         self.write(
             'index.md',
             '# Index\n'
@@ -452,7 +440,7 @@ class MarkdownCodeStripTests(_TempRoot):
         self.assertEqual(report['markdown_links_checked'], 0)
 
     def test_inline_code_link_label_still_flagged(self):
-        from synodx.verification import documentation
+        from synodx.interfaces.governance.verification import documentation
         self.write('index.md', '# Index\n[`code`](missing-target.md)\n')
         report = audit_links_anchors_and_assets(self.root)
         self.assertFalse(report['ok'])

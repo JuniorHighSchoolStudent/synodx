@@ -16,18 +16,17 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx import dispatch_command as dc
-from synodx import dispatch_probe
-from synodx import dispatch_wave as dw
-from synodx.capability_evidence_ledger import (
-    mark_stale, plan_retests, read_valid_evidence, record_evidence)
-from synodx.capability_evidence_store import load_evidence_records
-from synodx.dispatch_executor_profile import compute_executor_fingerprint
-from synodx.dispatch_probe import _readonly_reply_valid, probe_items, probe_one
-from synodx.dispatch_seats import select_seats
-from synodx.mobile_task_executor_render import validate_executor_env
-from synodx.process_env_policy import fold_env_key, validate_blocked_env_keys
-from synodx.user_selection_policy import validate_selection_policy
+from synodx.interfaces.cli import dispatch_command as dc
+from synodx.orchestration.dispatch import dispatch_probe
+from synodx.interfaces.cli import dispatch_wave as dw
+from synodx.runtime.evidence.capability_evidence_ledger import mark_stale, plan_retests, read_valid_evidence, record_evidence
+from synodx.runtime.evidence.capability_evidence_store import load_evidence_records
+from synodx.orchestration.dispatch.dispatch_executor_profile import compute_executor_fingerprint
+from synodx.orchestration.dispatch.dispatch_probe import _readonly_reply_valid, probe_items, probe_one
+from synodx.orchestration.dispatch.dispatch_seats import select_seats
+from synodx.orchestration.mobile.mobile_task_executor_render import validate_executor_env
+from synodx.runtime.execution.process_env_policy import fold_env_key, validate_blocked_env_keys
+from synodx.policy.routing.user_selection_policy import validate_selection_policy
 from tests.test_dispatch_command import make_project, seed_evidence, write_quota_evidence
 from tests.test_dispatch_wave import _receipt, _wave_case
 
@@ -295,7 +294,7 @@ class PrepareDispatchWaveTests(unittest.TestCase):
         digest.start()
         self.addCleanup(digest.stop)
         gate = mock.patch(
-            'synodx.plan_cross_review_engine.check_plan_approval_gate',
+            'synodx.orchestration.plan_review.plan_cross_review_engine.check_plan_approval_gate',
             return_value={'ok': True})
         gate.start()
         self.addCleanup(gate.stop)
@@ -406,15 +405,14 @@ class PrepareDispatchWaveTests(unittest.TestCase):
     def test_cold_cache_prepare_real_probe_count_bounded_and_unique(self):
         # 冷缓存走完整 prepare 路径：真实 select_seats + 真实 probe_one/子进程，
         # 以实际探测计数核对 <=4 且同一身份/证据层不重复。
-        from synodx.layered_config_manager import (
-            compute_effective_governance_policy_digest as real_digest)
+        from synodx.policy.config.layered_config_manager import compute_effective_governance_policy_digest as real_digest
         executors = self._project(seed=False)
         self.assertGreater(len(executors), _BUDGET, '须构造超过预算的待探身份')
         with mock.patch.object(dc, 'compute_effective_governance_policy_digest',
                                side_effect=real_digest), \
-             mock.patch('synodx.dispatch_seats.select_seats',
+             mock.patch('synodx.orchestration.dispatch.dispatch_seats.select_seats',
                         wraps=select_seats) as seats_spy, \
-             mock.patch('synodx.dispatch_probe.probe_one',
+             mock.patch('synodx.orchestration.dispatch.dispatch_probe.probe_one',
                         wraps=probe_one) as probe_spy:
             candidates, policy = _prepare_fn()(self._args())
         self.assertGreaterEqual(seats_spy.call_count, 1,
@@ -440,8 +438,7 @@ class PrepareDispatchWaveTests(unittest.TestCase):
 
     def test_config_digest_drift_during_seat_selection_rejects_wave(self):
         # 选席过程中有效治理配置漂移：prepare 必须在给出候选前拒绝，零派发。
-        from synodx.layered_config_manager import (
-            compute_effective_governance_policy_digest as real_digest)
+        from synodx.policy.config.layered_config_manager import compute_effective_governance_policy_digest as real_digest
         self._project()
         config_path = self.root / 'coordination' / 'project-config.json'
 
@@ -455,7 +452,7 @@ class PrepareDispatchWaveTests(unittest.TestCase):
 
         with mock.patch.object(dc, 'compute_effective_governance_policy_digest',
                                side_effect=real_digest), \
-             mock.patch('synodx.dispatch_seats.select_seats',
+             mock.patch('synodx.orchestration.dispatch.dispatch_seats.select_seats',
                         side_effect=drifting_select), \
              mock.patch.object(dc, '_dispatch',
                                side_effect=AssertionError('漂移不得派发')) as dispatch:
@@ -475,7 +472,7 @@ class PrepareDispatchWaveTests(unittest.TestCase):
             executors_path.write_text(json.dumps(data), encoding='utf-8')
             return result
 
-        with mock.patch('synodx.dispatch_seats.select_seats',
+        with mock.patch('synodx.orchestration.dispatch.dispatch_seats.select_seats',
                         side_effect=drifting_select), \
              mock.patch.object(dc, '_dispatch',
                                side_effect=AssertionError('漂移不得派发')) as dispatch:
@@ -680,7 +677,7 @@ class DispatchProbeWp1RegressionTests(unittest.TestCase):
         argv = (
             [sys.executable, '-m', 'synodx', 'acp-exec'],
             ['python', '-B', '-X', 'utf8', '-m', 'synodx'],
-            ['python3.12', '-W', 'ignore', '-m', 'synodx.cli'],
+            ['python3.12', '-W', 'ignore', '-m', 'synodx.interfaces.cli.cli'],
             ['py', '-3.12', '-msynodx'],
             ['python', '-m', 'synodx', '--help'],
         )
@@ -708,7 +705,8 @@ class DispatchProbeWp1RegressionTests(unittest.TestCase):
                     dispatch_probe._is_synodx_module_argv(case))
 
     def test_with_probe_pythonpath_injects_and_deduplicates(self):
-        pkg_root = str(Path(dispatch_probe.__file__).resolve().parent.parent)
+        from synodx import REPO_ROOT
+        pkg_root = str(REPO_ROOT)
         pp_key = 'PythonPath' if os.name == 'nt' else 'PYTHONPATH'
         raw_env = {
             pp_key: f'{os.pathsep}{pkg_root}{os.pathsep}/tmp/other{os.pathsep}/tmp/other',
@@ -765,11 +763,11 @@ class DispatchProbeWp1RegressionTests(unittest.TestCase):
             k.casefold()
             if (True if case_insensitive is None else bool(case_insensitive))
             else k)
-        with mock.patch('synodx.process_env_policy._folds_keys',
+        with mock.patch('synodx.runtime.execution.process_env_policy._folds_keys',
                         return_value=True), \
-             mock.patch('synodx.process_env_policy.fold_env_key',
+             mock.patch('synodx.runtime.execution.process_env_policy.fold_env_key',
                         side_effect=fold_case), \
-             mock.patch('synodx.dispatch_probe.fold_env_key',
+             mock.patch('synodx.orchestration.dispatch.dispatch_probe.fold_env_key',
                         side_effect=fold_case), \
              mock.patch.dict(os.environ, {}, clear=True):
             dup_result = dispatch_probe._with_probe_pythonpath(dup_entry)
@@ -868,8 +866,8 @@ class DispatchProbeWp1RegressionTests(unittest.TestCase):
     def test_mode_overrides_ask_and_work_end_to_end_preservation(self):
         # REV2-WP1-02：_run 的 mode_overrides 合并值须穿透到最终 executor，
         # 且不得残留 mode_overrides 在运行时二次覆盖注入的 env。
-        from synodx import mobile_task_executor
-        from synodx.dispatch_executor_profile import resolve_entry_for_mode
+        from synodx.orchestration.mobile import mobile_task_executor
+        from synodx.orchestration.dispatch.dispatch_executor_profile import resolve_entry_for_mode
 
         entry = self._entry(
             argv=[sys.executable, '-m', 'synodx', 'acp-exec'],
@@ -881,7 +879,8 @@ class DispatchProbeWp1RegressionTests(unittest.TestCase):
         original = copy.deepcopy(entry)
         fp_ask = compute_executor_fingerprint(entry, mode='ask')
         fp_work = compute_executor_fingerprint(entry, mode='work')
-        pkg_root = str(Path(dispatch_probe.__file__).resolve().parent.parent)
+        from synodx import REPO_ROOT
+        pkg_root = str(REPO_ROOT)
         captured = []
 
         def fake_run(runnable, *_args, **_kwargs):
@@ -928,7 +927,8 @@ class DispatchProbeWp1RegressionTests(unittest.TestCase):
 
     def test_with_probe_pythonpath_prepends_pkg_root_from_end_and_inherited(self):
         # ADVISORY-WP2-02：pkg_root 在末尾须前移到首位；缺失 env 时取 os.environ 并前置。
-        pkg_root = str(Path(dispatch_probe.__file__).resolve().parent.parent)
+        from synodx import REPO_ROOT
+        pkg_root = str(REPO_ROOT)
         entry = self._entry(env={'PYTHONPATH': f'/tmp/first{os.pathsep}{pkg_root}'})
         with mock.patch.dict(os.environ, {}, clear=True):
             result = dispatch_probe._with_probe_pythonpath(entry)

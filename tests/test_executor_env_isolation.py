@@ -9,18 +9,15 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest import mock
 
-from synodx import mobile_task_executor, mobile_task_executor_process, runtime_model_probe
-from synodx.mobile_task_executor import _uses_model_slot, run_declarative_executor
-from synodx.mobile_task_executor_process import _spawn
-from synodx.mobile_task_executor_render import (
-    _SLOTS, _expand_argv, expand_executor_env, merge_process_env,
-    validate_env_mapping, validate_executor_env)
-from synodx.dispatch_executor_profile import DispatchProfileError
-from synodx.project_capability_matrix import (
-    _executor_map, _row_command_ready, _valid_executor_spec, executor_command_ready,
-    sync_project_capability_matrix,
-)
-from synodx.runtime_model_probe import _run_argv, probe_pool
+from synodx.orchestration.mobile import mobile_task_executor
+from synodx.telemetry.watchdog import mobile_task_executor_process
+from synodx.runtime.discovery import runtime_model_probe
+from synodx.orchestration.mobile.mobile_task_executor import _uses_model_slot, run_declarative_executor
+from synodx.telemetry.watchdog.mobile_task_executor_process import _spawn
+from synodx.orchestration.mobile.mobile_task_executor_render import _SLOTS, _expand_argv, expand_executor_env, merge_process_env, validate_env_mapping, validate_executor_env
+from synodx.orchestration.dispatch.dispatch_executor_profile import DispatchProfileError
+from synodx.orchestration.projects.project_capability_matrix import _executor_map, _row_command_ready, _valid_executor_spec, executor_command_ready, sync_project_capability_matrix
+from synodx.runtime.discovery.runtime_model_probe import _run_argv, probe_pool
 
 _ECHO_SCRIPT = (
     "import json, os, time\n"

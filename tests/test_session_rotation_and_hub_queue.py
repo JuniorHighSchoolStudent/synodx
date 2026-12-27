@@ -15,45 +15,30 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx import cli_session_commands as session_cli
-from synodx import mobile_task_bridge, mobile_task_executor, mobile_task_executor_render as render
-from synodx import mobile_task_turn_approval as approval
-from synodx import scheduler_instance_lease as lease
-from synodx import session_intent_consumer as intent_consumer
-from synodx import session_rotation_coordinator as rotation
-from synodx import unified_scheduler_hub
-from synodx.cross_session_messenger import register_session_thread
-from synodx.epoch_authority_registry import shared_advance_epoch
-from synodx.mobile_task_bridge import MobileTaskBridge
-from synodx.mobile_task_executor import run_declarative_executor
-from synodx.mobile_task_turn_approval import ApprovalError, transition_approval_turn
-from synodx.mobile_task_turn_approval_session import (
-    expire_stale_approvals, transition_approval_with_session_grant)
-from synodx.mobile_task_turn_store import (
-    cancel_task_turn, create_task_turn, get_task_turn, list_task_turns,
-    resolve_turn_store_dir, update_task_turn,
-)
-from synodx.paths import resolve_project_runtime_dir
-from synodx.semantic_checkpoint_policy import (
-    build_checkpoint_handoff_envelope, normalize_semantic_checkpoint)
-from synodx.session_intent_consumer import consume_pending_session_intents, enqueue_rotation_turn
-from synodx.session_lifecycle_projector import list_project_sessions
-from synodx.session_rotation_coordinator import (
-    SessionRotationError, plan_and_commit_session_rotation, reconcile_pending_rotations,
-    reconcile_rotation_intent, recover_aborted_rotation,
-)
-from synodx.session_thread_handoff import SessionHandoffError, validate_serialized_handoff_bytes
-from synodx.store import resolve_project_store
-from synodx.store_semantic_checkpoints import (
-    ProjectSemanticStoreError, advance_rotation_intent_stage, commit_rotation_intent,
-    freeze_execution_anchor, list_pending_rotation_intents, read_execution_anchor,
-    read_rotation_intent,
-)
-from synodx.store_session_thread_ledger import (
-    SessionThreadLedgerLockError, empty_session_ledger, load_session_ledger,
-    save_session_ledger,
-)
-from synodx.unified_scheduler_hub import UnifiedSchedulerHub
+from synodx.interfaces.cli import cli_session_commands as session_cli
+from synodx.orchestration.mobile import mobile_task_bridge, mobile_task_executor, mobile_task_executor_render as render
+from synodx.orchestration.mobile import mobile_task_turn_approval as approval
+from synodx.storage.fencing import scheduler_instance_lease as lease
+from synodx.orchestration.sessions import session_intent_consumer as intent_consumer
+from synodx.orchestration.sessions import session_rotation_coordinator as rotation
+from synodx.orchestration.scheduler import unified_scheduler_hub
+from synodx.orchestration.sessions.cross_session_messenger import register_session_thread
+from synodx.storage.fencing.epoch_authority_registry import shared_advance_epoch
+from synodx.orchestration.mobile.mobile_task_bridge import MobileTaskBridge
+from synodx.orchestration.mobile.mobile_task_executor import run_declarative_executor
+from synodx.orchestration.mobile.mobile_task_turn_approval import ApprovalError, transition_approval_turn
+from synodx.orchestration.mobile.mobile_task_turn_approval_session import expire_stale_approvals, transition_approval_with_session_grant
+from synodx.orchestration.mobile.mobile_task_turn_store import cancel_task_turn, create_task_turn, get_task_turn, list_task_turns, resolve_turn_store_dir, update_task_turn
+from synodx.runtime.paths import resolve_project_runtime_dir
+from synodx.policy.lifecycle.semantic_checkpoint_policy import build_checkpoint_handoff_envelope, normalize_semantic_checkpoint
+from synodx.orchestration.sessions.session_intent_consumer import consume_pending_session_intents, enqueue_rotation_turn
+from synodx.telemetry.trace.session_lifecycle_projector import list_project_sessions
+from synodx.orchestration.sessions.session_rotation_coordinator import SessionRotationError, plan_and_commit_session_rotation, reconcile_pending_rotations, reconcile_rotation_intent, recover_aborted_rotation
+from synodx.orchestration.sessions.session_thread_handoff import SessionHandoffError, validate_serialized_handoff_bytes
+from synodx.storage.store.store import resolve_project_store
+from synodx.storage.ledgers.store_semantic_checkpoints import ProjectSemanticStoreError, advance_rotation_intent_stage, commit_rotation_intent, freeze_execution_anchor, list_pending_rotation_intents, read_execution_anchor, read_rotation_intent
+from synodx.storage.ledgers.store_session_thread_ledger import SessionThreadLedgerLockError, empty_session_ledger, load_session_ledger, save_session_ledger
+from synodx.orchestration.scheduler.unified_scheduler_hub import UnifiedSchedulerHub
 
 PLAN_SHA = "a" * 64
 BASE_COMMIT = "b" * 40
@@ -1086,7 +1071,7 @@ class SessionRotationCoordinatorTests(unittest.TestCase):
                         (cancelled["action"], cancelled["reason"]),
                         ("rejected", "rotation_turn_already_cancelled"))
                     with mock.patch(
-                            "synodx.session_intent_consumer.get_task_turn",
+                            "synodx.orchestration.sessions.session_intent_consumer.get_task_turn",
                             side_effect=OSError("unreadable")):
                         unreadable = enqueue_rotation_turn(env.root, intent)
                     self.assertEqual(

@@ -12,14 +12,15 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from synodx import dashboard_server, dispatch_command, mobile_task_executor
-from synodx import watchdog_runtime_telemetry
-from synodx.event_stream_cursor import EventCursorBuffer
-from synodx.mobile_task_executor import run_declarative_executor
-from synodx.runtime import run_bounded
-from synodx.watchdog_runtime_telemetry import (
-    is_pid_alive, reap_stale_active_processes)
-from synodx.dashboard_server import _auto_gc_cycle
+from synodx.interfaces.dashboard import dashboard_server
+from synodx.interfaces.cli import dispatch_command
+from synodx.orchestration.mobile import mobile_task_executor
+from synodx.telemetry.watchdog import watchdog_runtime_telemetry
+from synodx.storage.ledgers.event_stream_cursor import EventCursorBuffer
+from synodx.orchestration.mobile.mobile_task_executor import run_declarative_executor
+from synodx.runtime.execution.runtime import run_bounded
+from synodx.telemetry.watchdog.watchdog_runtime_telemetry import is_pid_alive, reap_stale_active_processes
+from synodx.interfaces.dashboard.dashboard_server import _auto_gc_cycle
 
 TELEMETRY_ENV = "SYNODX_WATCHDOG_TELEMETRY_PATH"
 SCHEMA = "watchdog-runtime-telemetry/1"

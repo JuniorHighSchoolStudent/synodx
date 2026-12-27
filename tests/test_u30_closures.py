@@ -4,10 +4,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from synodx.dashboard_snapshot_service import build_dashboard_snapshot, preview_dashboard_config
-from synodx.dispatch_governance_gate import _check_audit_seats, _extract_write_set
-from synodx.store_project_capability_matrix import resolve_project_matrix_path
-from tests.test_frontend_layout_fullpage import _run_full
+from synodx.interfaces.dashboard.dashboard_snapshot_service import build_dashboard_snapshot, preview_dashboard_config
+from synodx.interfaces.governance.dispatch_governance_gate import _check_audit_seats, _extract_write_set
+from synodx.storage.ledgers.store_project_capability_matrix import resolve_project_matrix_path
 from tests.test_s6_dispatch_gate_and_carry import _baseline, _seat_audit, _verify
 from tests.test_u16_backend_and_gate import write_json
 from tests.test_u28_closures import _JS, _model
@@ -103,24 +102,6 @@ def _explicit_candidates(root):
 
 
 class U30ClosureTests(unittest.TestCase):
-    def test_r29_b01_v2_write_succeeds_then_readback_fails_rolls_back_and_blocks_reload(self):
-        out = json.loads(_run_full(_B01))
-        key_task, key_other = out['keys']['keyTask'], out['keys']['keyOther']
-        self.assertTrue(key_task and key_other and key_task != key_other)
-        single = out['single']
-        self.assertTrue(single['status'].startswith('⛔'))
-        self.assertFalse(single['keyReset'])
-        self.assertEqual(single['keys'], sorted([key_task, key_other]))
-        self.assertEqual(single['rebootCount'], 2)
-        self.assertTrue(single['rebootStatus'].startswith('⛔'))
-        double = out['double']
-        self.assertIn('回滚无法确认', double['status'])
-        self.assertEqual(double['errFlag'], '1')
-        self.assertEqual(double['keys'], [key_other])
-        self.assertEqual(double['sessionCount'], 2)
-        self.assertTrue(double['sessionStatus'].startswith('⛔'))
-        self.assertEqual(double['reloadCount'], 2)
-        self.assertTrue(double['reloadStatus'].startswith('⛔'))
 
     def test_r29_m01_policy_excluded_and_source_filtered_candidates_do_not_starve_preview(self):
         base = [_model('P', 'M1', 'fP', 'tier_e1'), _model('P', 'M2', 'fP', 'tier_e1'),
@@ -145,14 +126,6 @@ class U30ClosureTests(unittest.TestCase):
                 self.assertEqual(preview_exec, {('P', 'M2'), ('B', 'E2')})
                 self.assertEqual(selected_exec, {('P', 'M2'), ('B', 'E2')})
 
-    def test_r29_m02_and_m03_malformed_alert_objects_and_cross_project_alert_latch(self):
-        out = json.loads(_run_full(_M02))
-        self.assertEqual(len(out['bad']), 3)
-        for row in out['bad']:
-            self.assertEqual(row, {'empty': '0', 'unverified': True, 'quota': True})
-        self.assertEqual(out['b'], {'empty': '0', 'unverified': True, 'quota': False})
-        self.assertEqual(out['a503'], {'empty': '0', 'unverified': True, 'quota': True})
-        self.assertEqual(out['cleared'], {'empty': '1', 'unverified': False, 'quota': False})
 
     def test_r29_m04_directory_at_matrix_path_unifies_snapshot_and_explicit_candidates_preview(self):
         with tempfile.TemporaryDirectory() as tmp:

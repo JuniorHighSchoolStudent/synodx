@@ -12,7 +12,7 @@ import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-import synodx.notification_dedup_router as router
+import synodx.telemetry.watchdog.notification_dedup_router as router
 
 _LEAK_KEYS = ('diff', 'patch', 'prompt', 'code', 'token', 'secret', 'stdout', 'stderr', 'api_key')
 _PUSH_AUDIENCE = 'https://push.example.test'

@@ -1,6 +1,5 @@
-import { AlertTriangle, ArrowUpRight, Download, Loader2, RefreshCw } from 'lucide-react';
+import { AlertTriangle, Download, Loader2, RefreshCw } from 'lucide-react';
 import type { TraceTimelineResponse } from '../lib/traceApi';
-import { buildLegacyUrl } from '../lib/routes';
 import { UNKNOWN } from '../lib/utils';
 import { Button } from '../components/ui/button';
 
@@ -24,7 +23,7 @@ export interface FlowToolbarProps {
 }
 
 export function FlowToolbar({
-  activeTab, onTabChange, activeProjectId, timeline, timelineLoading,
+  activeTab, onTabChange, timeline, timelineLoading,
   driftNotice, exporting, exportStatus, onRefresh, onLoadMore, onExport,
 }: FlowToolbarProps) {
   const pagination = timeline?.pagination;
@@ -72,12 +71,6 @@ export function FlowToolbar({
           <Button variant="default" size="sm" data-testid="f1-export-json" disabled={exporting} onClick={onExport}>
             <Download className="h-3.5 w-3.5" />导出 Chrome Trace JSON
           </Button>
-          <a
-            href={buildLegacyUrl(activeProjectId, 'view-swimlane')}
-            className="inline-flex h-7 items-center gap-1 whitespace-nowrap px-1 text-[11px] font-medium underline-offset-4 hover:underline"
-          >
-            /legacy <ArrowUpRight className="h-3 w-3" />
-          </a>
         </div>
       </div>
       {(driftNotice || exportStatus) && (

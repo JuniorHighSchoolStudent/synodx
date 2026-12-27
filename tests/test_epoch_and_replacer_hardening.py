@@ -9,10 +9,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import synodx.audit_quorum_replacer as replacer
-import synodx.epoch_authority_registry as epoch_reg
-import synodx.fenced_workspace_commit as fencing
-from synodx.fenced_workspace_commit import FencedEpochCoordinator
+import synodx.policy.quorum.audit_quorum_replacer as replacer
+import synodx.storage.fencing.epoch_authority_registry as epoch_reg
+import synodx.storage.fencing.fenced_workspace_commit as fencing
+from synodx.storage.fencing.fenced_workspace_commit import FencedEpochCoordinator
 
 
 def _boom(*_args):

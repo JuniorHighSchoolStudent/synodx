@@ -10,41 +10,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from synodx import cli
-from synodx.plan_cross_review_engine import (
-    PlanCrossReviewEngineError,
-    check_plan_approval_gate,
-    finalize_plan_review,
-    freeze_plan_candidate,
-    get_visible_plan_review,
-    seal_r1_and_start_r2,
-    start_blind_round1,
-    submit_advisory_review,
-    submit_r1_review,
-    submit_r2_cross_review,
-    supersede_plan_review,
-)
-from synodx.plan_cross_review_policy import (
-    PlanCrossReviewPolicyError,
-    evaluate_plan_convergence,
-    is_r1_actually_sealed,
-    normalize_advisory_submission,
-    normalize_r1_submission,
-    normalize_r2_submission,
-    round_visibility,
-    select_cross_review_seats,
-    should_trigger_r2,
-)
-from synodx.store_locked_json import canonical_digest
-from synodx.store_plan_cross_review import (
-    PLAN_LEDGER_SCHEMA,
-    PlanCrossReviewCorruptError,
-    load_plan_approval_receipt,
-    load_plan_review_ledger,
-    save_plan_review_ledger,
-    validate_plan_review_ledger,
-    write_plan_approval_receipt,
-)
+from synodx.interfaces.cli import cli
+from synodx.orchestration.plan_review.plan_cross_review_engine import PlanCrossReviewEngineError, check_plan_approval_gate, finalize_plan_review, freeze_plan_candidate, get_visible_plan_review, seal_r1_and_start_r2, start_blind_round1, submit_advisory_review, submit_r1_review, submit_r2_cross_review, supersede_plan_review
+from synodx.policy.plan_review.plan_cross_review_policy import PlanCrossReviewPolicyError, evaluate_plan_convergence, is_r1_actually_sealed, normalize_advisory_submission, normalize_r1_submission, normalize_r2_submission, round_visibility, select_cross_review_seats, should_trigger_r2
+from synodx.storage.ledgers.store_locked_json import canonical_digest
+from synodx.storage.ledgers.store_plan_cross_review import PLAN_LEDGER_SCHEMA, PlanCrossReviewCorruptError, load_plan_approval_receipt, load_plan_review_ledger, save_plan_review_ledger, validate_plan_review_ledger, write_plan_approval_receipt
 
 PLAN_SHA = "a" * 64
 BASE_COMMIT = "b" * 40

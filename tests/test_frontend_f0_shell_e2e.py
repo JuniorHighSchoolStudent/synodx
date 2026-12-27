@@ -17,13 +17,9 @@ from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlsplit
 from urllib.request import ProxyHandler, Request, build_opener
 
-from synodx.dashboard_server import make_dashboard_server
-from synodx.dashboard_ui_assets import (
-    dashboard_static_dir,
-    read_dashboard_static_asset,
-    render_next_dashboard_html,
-)
-from synodx.onboarded_project_registry import register_onboarded_project
+from synodx.interfaces.dashboard.dashboard_server import make_dashboard_server
+from synodx.interfaces.dashboard.dashboard_ui_assets import dashboard_static_dir, read_dashboard_static_asset, render_next_dashboard_html
+from synodx.orchestration.projects.onboarded_project_registry import register_onboarded_project
 
 _REQUIRE_PLAYWRIGHT = os.environ.get("COOP_REQUIRE_PLAYWRIGHT") == "1"
 _PLAYWRIGHT_IMPORT_ERROR: Exception | None = None
@@ -163,7 +159,7 @@ class FrontendF0HttpAndPackagingTests(unittest.TestCase, _SandboxServerMixin):
     def tearDown(self) -> None:
         self._cleanup_sandbox()
 
-    def test_root_serves_new_spa_and_legacy_routes(self) -> None:
+    def test_root_serves_new_spa_and_rejects_legacy_routes(self) -> None:
         self._start_server()
         port = self.server.server_port
         status, _hdrs, raw = _http_get_raw(port, "/")
@@ -173,20 +169,13 @@ class FrontendF0HttpAndPackagingTests(unittest.TestCase, _SandboxServerMixin):
         self.assertIn('<meta name="coop-project-name"', html)
         self.assertIn("window.__SYNODX_BASE_PATH__", html)
         self.assertIn("./assets/", html)
-        for legacy_path in ("/legacy", "/?ui=legacy"):
-            l_status, _lh, l_raw = _http_get_raw(port, legacy_path)
-            l_html = l_raw.decode("utf-8")
-            self.assertEqual(l_status, 200)
-            self.assertIn('id="view-swimlane"', l_html)
-            self.assertIn('id="project-switcher"', l_html)
-        self._start_server(ui_mode="legacy")
-        m_status, _mh, m_raw = _http_get_raw(self.server.server_port, "/")
-        self.assertEqual(m_status, 200)
-        self.assertIn('id="view-swimlane"', m_raw.decode("utf-8"))
-        with self.assertRaises(ValueError) as ctx:
-            make_dashboard_server(self.root_a, port=0, global_config_path=self.global_path,
-                                  project_config_path=self.cfg_a, ui_mode="bogus")
-        self.assertEqual(str(ctx.exception), "invalid_ui_mode")
+        l_status, _lh, _l_raw = _http_get_raw(port, "/legacy")
+        self.assertEqual(l_status, 404)
+        for bad_mode in ("legacy", "bogus"):
+            with self.assertRaises(ValueError) as ctx:
+                make_dashboard_server(self.root_a, port=0, global_config_path=self.global_path,
+                                      project_config_path=self.cfg_a, ui_mode=bad_mode)
+            self.assertEqual(str(ctx.exception), "invalid_ui_mode")
 
     def test_static_assets_mime_and_immutable_cache_only(self) -> None:
         self._start_server()
@@ -239,13 +228,12 @@ class FrontendF0HttpAndPackagingTests(unittest.TestCase, _SandboxServerMixin):
         self._start_server()
         port = self.server.server_port
         remote = {"X-Forwarded-For": "203.0.113.10", "Host": "remote.example.com"}
-        for path in ("/", "/legacy"):
-            status, hdrs, raw = _http_get_raw(port, path, headers=remote)
-            html = raw.decode("utf-8")
-            self.assertEqual(status, 200, path)
-            self.assertIn('<meta name="coop-session-token" content="">', html)
-            self.assertNotIn(self.token, html)
-            self.assertNotIn("synodx_loopback_session", _header(hdrs, "Set-Cookie"))
+        status, hdrs, raw = _http_get_raw(port, "/", headers=remote)
+        html = raw.decode("utf-8")
+        self.assertEqual(status, 200)
+        self.assertIn('<meta name="coop-session-token" content="">', html)
+        self.assertNotIn(self.token, html)
+        self.assertNotIn("synodx_loopback_session", _header(hdrs, "Set-Cookie"))
         self.server.coop_state["tunnel_spawner"] = lambda _provider, _argv, _port: (
             _FakeTunnelProcess([]), "https://coop.example.com/coop"
         )
@@ -265,19 +253,18 @@ class FrontendF0HttpAndPackagingTests(unittest.TestCase, _SandboxServerMixin):
         )
         with _opener().open(start_req, timeout=5) as resp:
             self.assertEqual(resp.status, 200)
-        for path in ("/", "/legacy"):
-            status, hdrs, raw = _http_get_raw(port, path)
-            html = raw.decode("utf-8")
-            self.assertEqual(status, 200, path)
-            self.assertIn('<meta name="coop-session-token" content="">', html)
-            self.assertNotIn(self.token, html)
-            self.assertNotIn("synodx_loopback_session", _header(hdrs, "Set-Cookie"))
+        status, hdrs, raw = _http_get_raw(port, "/")
+        html = raw.decode("utf-8")
+        self.assertEqual(status, 200)
+        self.assertIn('<meta name="coop-session-token" content="">', html)
+        self.assertNotIn(self.token, html)
+        self.assertNotIn("synodx_loopback_session", _header(hdrs, "Set-Cookie"))
 
-    def test_missing_static_dir_falls_back_to_legacy(self) -> None:
+    def test_missing_static_dir_returns_503(self) -> None:
         self._start_server(static_dir=self.sandbox / "does-not-exist")
         status, _hdrs, raw = _http_get_raw(self.server.server_port, "/")
-        self.assertEqual(status, 200)
-        self.assertIn('id="view-swimlane"', raw.decode("utf-8"))
+        self.assertEqual(status, 503)
+        self.assertEqual(json.loads(raw.decode("utf-8")).get("error"), "dashboard_static_missing")
 
     def test_packaging_and_offline_asset_completeness(self) -> None:
         static_dir = dashboard_static_dir()
@@ -594,11 +581,7 @@ class FrontendF0PlaywrightE2ETests(unittest.TestCase, _SandboxServerMixin):
         palette.locator("input").fill("工作台")
         palette.locator("input").press("Enter")
         self.assertEqual(page.get_attribute('[data-testid="f0-nav-workbench"]', "aria-current"), "page")
-        legacy_href = page.get_attribute('[data-testid="f0-legacy-link"]', "href")
-        self.assertIn(f"?project={_PROJECT_B}", legacy_href)
-        page.click('[data-testid="f0-legacy-link"]')
-        page.wait_for_selector("#view-swimlane")
-        self.assertIn("/legacy", page.url)
+        self.assertEqual(page.locator('[data-testid="f0-legacy-link"]').count(), 0)
 
     def test_mobile_drawer_390x844(self) -> None:
         _ctx, page = self._new_page(390, 844)
@@ -737,35 +720,29 @@ class FrontendF0PlaywrightE2ETests(unittest.TestCase, _SandboxServerMixin):
             page.wait_for_function("typeof window.__SYNODX_BASE_PATH__ === 'string'", timeout=5000)
             actual = page.evaluate("window.__SYNODX_BASE_PATH__")
             self.assertEqual(actual, expect_base, f"url={url_path}")
-            if not is_legacy:
-                page.wait_for_selector('[data-testid="f0-legacy-link"]', timeout=5000)
-                if expect_base:
-                    self.assertTrue(any(p.startswith(expect_base + "/assets/") for p in seen_paths),
-                                    f"assets missing prefix {expect_base}: {seen_paths}")
-                    self.assertTrue(any(p.startswith(expect_base + "/api/") for p in seen_paths),
-                                    f"api missing prefix {expect_base}: {seen_paths}")
-                sse_path = (expect_base or "") + "/api/v1/events"
-                deadline = time.monotonic() + 1.0
-                while time.monotonic() < deadline and not any(
-                    p.startswith(sse_path) for p in seen_paths
-                ):
-                    page.wait_for_timeout(50)
-                self.assertTrue(any(p.startswith(sse_path) for p in seen_paths),
-                                f"SSE missing prefix {expect_base}: {seen_paths}")
-                page.select_option("#f0-project-switcher", _PROJECT_A)
-                href = page.get_attribute('[data-testid="f0-legacy-link"]', "href")
-                self.assertEqual(href, f"{expect_base}/legacy?project={_PROJECT_A}")
+            page.wait_for_selector('#f0-project-switcher', timeout=5000)
+            if expect_base:
+                self.assertTrue(any(p.startswith(expect_base + "/assets/") for p in seen_paths),
+                                f"assets missing prefix {expect_base}: {seen_paths}")
+                self.assertTrue(any(p.startswith(expect_base + "/api/") for p in seen_paths),
+                                f"api missing prefix {expect_base}: {seen_paths}")
+            sse_path = (expect_base or "") + "/api/v1/events"
+            deadline = time.monotonic() + 1.0
+            while time.monotonic() < deadline and not any(
+                p.startswith(sse_path) for p in seen_paths
+            ):
+                page.wait_for_timeout(50)
+            self.assertTrue(any(p.startswith(sse_path) for p in seen_paths),
+                            f"SSE missing prefix {expect_base}: {seen_paths}")
+            page.select_option("#f0-project-switcher", _PROJECT_A)
         finally:
             page.unroute(f"{proxy_origin}/**")
 
-    def test_proxy_subpath_and_legacy_matrix(self) -> None:
+    def test_proxy_subpath_matrix(self) -> None:
         cases = [
-            ("/legacy", "", "", True),
-            (f"/legacy?project={_PROJECT_A}", "", "", True),
             ("/coop/", "/coop", "/coop", False),
-            ("/coop/legacy", "/coop", "/coop", True),
-            ("/legacy/", "/legacy", "/legacy", False),
-            ("/coop/legacy/", "/coop/legacy", "/coop/legacy", False),
+            ("/subpath/", "/subpath", "/subpath", False),
+            ("/coop/sub/", "/coop/sub", "/coop/sub", False),
         ]
         _ctx, page = self._new_page(1280, 900)
         for url_path, prefix, expect_base, is_legacy in cases:

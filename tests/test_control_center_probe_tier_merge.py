@@ -6,10 +6,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from synodx import dashboard_control_center_routes as routes
-from synodx.capability_evidence_ledger import record_evidence
-from synodx.dispatch_seats import select_seats
-from synodx.user_selection_policy import ALL_TIERS, validate_selection_policy
+from synodx.interfaces.dashboard import dashboard_control_center_routes as routes
+from synodx.runtime.evidence.capability_evidence_ledger import record_evidence
+from synodx.orchestration.dispatch.dispatch_seats import select_seats
+from synodx.policy.routing.user_selection_policy import ALL_TIERS, validate_selection_policy
 
 
 def _catalog_row(**overrides):

@@ -8,22 +8,19 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx import layered_config_manager as manager
-from synodx.arch_layer_catalog import audit_architecture_catalog_and_imports
-from synodx.policy import (
-    config_alignment, config_effective_validator, config_field_primitives,
-    config_governance_digest, config_patch_validators, config_schema_and_merge,
-)
+from synodx.policy.config import layered_config_manager as manager
+from synodx.interfaces.governance.arch_layer_catalog import audit_architecture_catalog_and_imports
+from synodx.policy.config import config_alignment, config_effective_validator, config_field_primitives, config_governance_digest, config_patch_validators, config_schema_and_merge
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 TEST_PATH = Path(__file__).resolve()
 MODULE_PATHS = {
-    "schema": REPO_ROOT / "synodx/policy/config_schema_and_merge.py",
-    "primitives": REPO_ROOT / "synodx/policy/config_field_primitives.py",
-    "effective": REPO_ROOT / "synodx/policy/config_effective_validator.py",
-    "governance": REPO_ROOT / "synodx/policy/config_governance_digest.py",
+    "schema": REPO_ROOT / "synodx/policy/config/config_schema_and_merge.py",
+    "primitives": REPO_ROOT / "synodx/policy/config/config_field_primitives.py",
+    "effective": REPO_ROOT / "synodx/policy/config/config_effective_validator.py",
+    "governance": REPO_ROOT / "synodx/policy/config/config_governance_digest.py",
 }
-MANAGER_PATH = REPO_ROOT / "synodx/layered_config_manager.py"
+MANAGER_PATH = REPO_ROOT / "synodx/policy/config/layered_config_manager.py"
 
 FORBIDDEN_IO_ATTRS = frozenset({
     "resolve", "open", "read_text", "read_bytes", "write_text", "write_bytes", "is_file",
@@ -222,25 +219,25 @@ class PhysicalBudgetAndPurityTests(unittest.TestCase):
 
     def test_bidirectional_fresh_subprocess_imports(self):
         module_names = (
-            "synodx.policy.config_schema_and_merge",
-            "synodx.policy.config_field_primitives",
-            "synodx.policy.config_effective_validator",
-            "synodx.policy.config_governance_digest",
+            "synodx.policy.config.config_schema_and_merge",
+            "synodx.policy.config.config_field_primitives",
+            "synodx.policy.config.config_effective_validator",
+            "synodx.policy.config.config_governance_digest",
         )
         for module_name in module_names:
             for first, second in (
-                (module_name, "synodx.layered_config_manager"),
-                ("synodx.layered_config_manager", module_name),
+                (module_name, "synodx.policy.config.layered_config_manager"),
+                ("synodx.policy.config.layered_config_manager", module_name),
             ):
                 code = (
                     "import importlib; "
                     f"importlib.import_module({first!r}); "
                     f"importlib.import_module({second!r}); "
-                    "m=importlib.import_module('synodx.layered_config_manager'); "
-                    "v=importlib.import_module('synodx.policy.config_patch_validators'); "
-                    "a=importlib.import_module('synodx.policy.config_alignment'); "
-                    "s=importlib.import_module('synodx.policy.config_schema_and_merge'); "
-                    "e=importlib.import_module('synodx.policy.config_effective_validator'); "
+                    "m=importlib.import_module('synodx.policy.config.layered_config_manager'); "
+                    "v=importlib.import_module('synodx.policy.config.config_patch_validators'); "
+                    "a=importlib.import_module('synodx.policy.config.config_alignment'); "
+                    "s=importlib.import_module('synodx.policy.config.config_schema_and_merge'); "
+                    "e=importlib.import_module('synodx.policy.config.config_effective_validator'); "
                     "assert m.LayeredConfigError is v.LayeredConfigError; "
                     "assert m.EFFECTIVE_CONFIG_VIEW_SCHEMA is a.EFFECTIVE_CONFIG_VIEW_SCHEMA; "
                     "assert m._FIELDS is s._FIELDS; "

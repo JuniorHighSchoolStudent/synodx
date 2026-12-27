@@ -4,9 +4,9 @@ from __future__ import annotations
 import json, sys, tempfile, time, unittest
 from pathlib import Path
 
-from synodx.mobile_task_bridge import MobileTaskBridge
-from synodx.mobile_task_executor import run_declarative_executor
-from synodx.mobile_task_turn_store import create_task_turn, get_task_turn
+from synodx.orchestration.mobile.mobile_task_bridge import MobileTaskBridge
+from synodx.orchestration.mobile.mobile_task_executor import run_declarative_executor
+from synodx.orchestration.mobile.mobile_task_turn_store import create_task_turn, get_task_turn
 
 _TICK = (
     "import sys,time\n"

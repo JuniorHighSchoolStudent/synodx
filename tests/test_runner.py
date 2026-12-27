@@ -9,12 +9,12 @@ from pathlib import Path
 
 
 def _make_store(root):
-    from synodx.store import Store
+    from synodx.storage.store.store import Store
     return Store(root)
 
 
 def _make_runner(root, handlers):
-    from synodx.runner import Runner
+    from synodx.orchestration.pipeline.runner import Runner
     return Runner(root, handlers)
 
 
@@ -223,7 +223,7 @@ class RunnerTests(unittest.TestCase):
         self.assertTrue((self.root / 'STATUS').exists())
 
     def test_publish_failure_keeps_done_and_no_redispatch(self):
-        from synodx import store as store_mod
+        from synodx.storage.store import store as store_mod
         store = _make_store(self.root)
         store.initialize({}, ['implement', 'verify'])
         original = store_mod.Store.publish
@@ -278,14 +278,14 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(store.read()['phase'], 'complete')
 
     def test_cross_process_runner_mutex(self):
-        from synodx.store import file_lock
+        from synodx.storage.store.store import file_lock
         store = _make_store(self.root)
         store.initialize({}, ['implement', 'verify'])
         project_root = Path(__file__).resolve().parent.parent
         lock_path = self.root / '.runtime' / 'run.lock'
         code = (
             'import sys\n'
-            'from synodx.runner import Runner\n'
+            'from synodx.orchestration.pipeline.runner import Runner\n'
             'Runner(sys.argv[1], {"implement": lambda s: {}, '
             '"verify": lambda s: {}}).run()\n'
             'print("RAN")\n'

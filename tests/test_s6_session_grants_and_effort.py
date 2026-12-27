@@ -5,13 +5,12 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from synodx import mobile_task_executor_render as render
-from synodx import mobile_task_turn_approval as ap
-from synodx import mobile_task_turn_approval_session as aps
-from synodx.mobile_task_bridge import MobileTaskBridge
-from synodx.mobile_task_turn_store import (
-    create_task_turn, get_task_turn, iter_active_turns, resolve_turn_store_dir, update_task_turn)
-from synodx.store_session_grants import grants_state_path, issue_session_grant, revoke_session_grant
+from synodx.orchestration.mobile import mobile_task_executor_render as render
+from synodx.orchestration.mobile import mobile_task_turn_approval as ap
+from synodx.orchestration.mobile import mobile_task_turn_approval_session as aps
+from synodx.orchestration.mobile.mobile_task_bridge import MobileTaskBridge
+from synodx.orchestration.mobile.mobile_task_turn_store import create_task_turn, get_task_turn, iter_active_turns, resolve_turn_store_dir, update_task_turn
+from synodx.storage.ledgers.store_session_grants import grants_state_path, issue_session_grant, revoke_session_grant
 
 _OK = {"ok": True, "cancelled": False, "reply_text": "done", "exit_code": 0, "error_code": None,
        "stderr_excerpt": "", "duration_ms": 1, "process_spawned": True, "qualified_stop_proven": True}

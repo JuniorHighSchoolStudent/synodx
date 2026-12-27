@@ -8,17 +8,10 @@ import time
 import unittest
 from unittest import mock
 
-from synodx.business_dag_orchestrator import (
-    BusinessDagOrchestrator,
-    OrchestrationError,
-    validate_business_dag,
-)
-from synodx.disjoint_writeset_claims import (
-    ClaimConflictError,
-    DisjointWriteSetClaimManager,
-)
-from synodx.fenced_workspace_commit import FencingError
-from synodx.live_capability_scanner import AdaptivePoolConcurrencyTracker
+from synodx.orchestration.dispatch.business_dag_orchestrator import BusinessDagOrchestrator, OrchestrationError, validate_business_dag
+from synodx.storage.fencing.disjoint_writeset_claims import ClaimConflictError, DisjointWriteSetClaimManager
+from synodx.storage.fencing.fenced_workspace_commit import FencingError
+from synodx.runtime.discovery.live_capability_scanner import AdaptivePoolConcurrencyTracker
 SEATS = ("REVIEW-SPEC", "REVIEW-QUALITY", "SUP")
 _STAGE_SEEDS = (("stage_core", "core_architecture", "src/core.py"), ("stage_util", "domain_module", "src/util.py"),
                 ("stage_app", "adapter_integration", "src/app.py"))
@@ -460,9 +453,7 @@ class BusinessDagDynamicRoleTest(unittest.TestCase):
                          {"stage_only": "execution_pool_starved_or_quorum_conflict"})
 
     def test_package_routing_matches_direct_z1_selection(self):
-        from synodx.capability_discovery_allocator import (
-            ROLE_RANK, allocate_package_topology,
-        )
+        from synodx.policy.allocator.capability_discovery_allocator import ROLE_RANK, allocate_package_topology
         audits = _dyn_audits()
         rows = audits + [
             _dyn_work("free_e3", "fam_free", "tier_e3", "pool_free", 0.0),

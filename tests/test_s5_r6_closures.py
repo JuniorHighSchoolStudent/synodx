@@ -11,11 +11,9 @@ from types import SimpleNamespace
 from unittest import mock
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
-from synodx import dashboard_server
-from synodx.dashboard_mobile_pwa import get_mobile_pwa_client_js
-from synodx.dashboard_mobile_routing_ui import get_mobile_routing_client_js
-from synodx.dashboard_server import make_dashboard_server
-from synodx.onboarded_project_registry import register_onboarded_project
+from synodx.interfaces.dashboard import dashboard_server
+from synodx.interfaces.dashboard.dashboard_server import make_dashboard_server
+from synodx.orchestration.projects.onboarded_project_registry import register_onboarded_project
 _HARNESS_JS = r"""
 const fs = require("fs"), pwaJs = fs.readFileSync(process.argv[2], "utf8"), routingJs = fs.readFileSync(process.argv[3], "utf8"), wait = () => new Promise((resolve) => setTimeout(resolve, 0)), settle = async () => { for (let i = 0; i < 6; i += 1) await wait(); };
 if (typeof globalThis.navigator === "undefined") { globalThis.navigator = {}; } if (typeof globalThis.CustomEvent === "undefined") { globalThis.CustomEvent = class { constructor(type, init) { this.type = type; this.detail = init && init.detail; } }; }
@@ -87,20 +85,6 @@ function setup(initial, server) {
   out.m09 = { disabledDuring: disabledDuring, submitReturned: submitReturned, postsWhileLoading: postsWhileLoading, routeAfterBeta: routeAfterBeta, routeAfterStale: routeAfterStale, submitted: submitted, dispatchBody: dispatchCall && dispatchCall.body };
   console.log(JSON.stringify(out)); })().catch((error) => { console.error(error); process.exit(1); });
 """
-def _run_node_harness():
-    node = shutil.which("node")
-    if not node:
-        return None
-    with tempfile.TemporaryDirectory() as tmp:
-        base = Path(tmp)
-        (base / "pwa.js").write_text(get_mobile_pwa_client_js(), encoding="utf-8")
-        (base / "routing.js").write_text(get_mobile_routing_client_js(), encoding="utf-8")
-        (base / "harness.js").write_text(_HARNESS_JS, encoding="utf-8")
-        done = subprocess.run([node, str(base / "harness.js"), str(base / "pwa.js"), str(base / "routing.js")],
-                              capture_output=True, text=True, encoding="utf-8")
-    if done.returncode:
-        raise AssertionError(done.stderr or done.stdout)
-    return json.loads(done.stdout)
 class _FakeDashboardServer:
     def __init__(self, port):
         self.server_port = port
@@ -156,9 +140,6 @@ def _post_json(base_url, path, body, token):
     except HTTPError as error:
         return error.code, error.read().decode("utf-8")
 class ClosureRegressionTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.node = _run_node_harness()
     def test_m01_serve_dashboard_preserves_registered_custom_config_path(self):
         for reused in (False, True):
             store, calls, binding = _run_serve_case(reused)
@@ -196,37 +177,5 @@ class ClosureRegressionTests(unittest.TestCase):
                 server.shutdown()
                 server.server_close()
                 thread.join(timeout=5)
-    def _node_result(self):
-        if self.node is None:
-            self.skipTest("node runtime unavailable")
-        return self.node
-    def test_m04_concurrent_pending_turns_keep_earlier_turn_recovery_in_dom(self):
-        m04 = self._node_result()["m04"]
-        self.assertTrue(m04["syncResult"], m04)
-        self.assertTrue(m04["shown"], m04)
-        self.assertEqual(m04["restored"], {"mode": "work", "pool": "auto", "route": "approval_gated",
-                                           "prompt": "first task", "project": "alpha", "hidden": True})
-        self.assertGreaterEqual(m04["dispatchCount"], 3)
-        self.assertNotEqual(m04["secondKey"], m04["firstKey"])
-    def test_m08_project_switch_clears_stale_cards_and_binds_cancel_to_card_project(self):
-        result = self._node_result()
-        first, second = result["m08a"], result["m08b"]
-        self.assertTrue(first["htmlHasProject"], first)
-        self.assertTrue(first["cleared"], first)
-        self.assertEqual((first["selected"], first["cancelBody"]),
-                         ("beta", {"turn_id": "trn-a", "project_id": "alpha"}))
-        self.assertTrue(second["clearedStale"], second)
-        self.assertTrue(second["betaShown"], second)
-        self.assertTrue(second["stillBeta"], second)
-    def test_m09_project_switch_disables_submit_during_inflight_routing_even_same_head(self):
-        m09 = self._node_result()["m09"]
-        self.assertTrue(m09["disabledDuring"], m09)
-        self.assertIs(m09["submitReturned"], False)
-        self.assertEqual(m09["postsWhileLoading"], 0)
-        self.assertEqual((m09["routeAfterBeta"], m09["routeAfterStale"]), ("approval_gated", "approval_gated"))
-        self.assertIs(m09["submitted"], True)
-        body = m09["dispatchBody"]
-        self.assertEqual((body["project_id"], body["route"], body["expected_revision"]),
-                         ("beta", "approval_gated", "a" * 40))
 if __name__ == "__main__":
     unittest.main()

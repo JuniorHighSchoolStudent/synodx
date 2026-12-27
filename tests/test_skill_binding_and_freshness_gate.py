@@ -9,21 +9,14 @@ from itertools import product
 from pathlib import Path
 from unittest import mock
 
-from synodx import session_rotation_coordinator as rotation
-from synodx import skill_binding_policy as policy
-from synodx.cross_session_messenger import CrossSessionError, register_session_thread
-from synodx.session_context_snapshot import (
-    SessionContextSnapshotError, build_session_context_snapshot,
-)
-from synodx.session_thread_handoff import SessionHandoffError, plan_session_continuation
-from synodx.store_locked_json import canonical_digest
-from synodx.store_semantic_checkpoints import (
-    ProjectSemanticStoreError, commit_rotation_intent, read_rotation_intent,
-)
-from synodx.store_session_thread_ledger import (
-    SessionThreadLedgerCorruptError, empty_session_ledger, load_session_ledger,
-    save_session_ledger, validate_session_ledger,
-)
+from synodx.orchestration.sessions import session_rotation_coordinator as rotation
+from synodx.policy.config import skill_binding_policy as policy
+from synodx.orchestration.sessions.cross_session_messenger import CrossSessionError, register_session_thread
+from synodx.orchestration.sessions.session_context_snapshot import SessionContextSnapshotError, build_session_context_snapshot
+from synodx.orchestration.sessions.session_thread_handoff import SessionHandoffError, plan_session_continuation
+from synodx.storage.ledgers.store_locked_json import canonical_digest
+from synodx.storage.ledgers.store_semantic_checkpoints import ProjectSemanticStoreError, commit_rotation_intent, read_rotation_intent
+from synodx.storage.ledgers.store_session_thread_ledger import SessionThreadLedgerCorruptError, empty_session_ledger, load_session_ledger, save_session_ledger, validate_session_ledger
 from tests.test_session_rotation_and_hub_queue import ROTATION_ID, _RotationEnv, _write_work_executor
 
 DIGEST = "a" * 64

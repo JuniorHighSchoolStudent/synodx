@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx import paths
+from synodx.runtime import paths
 
 
 def make_link(link_path, target_path):

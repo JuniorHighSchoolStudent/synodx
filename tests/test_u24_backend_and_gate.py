@@ -2,15 +2,17 @@
 import hashlib, json, tempfile, unittest
 from pathlib import Path
 from unittest import mock
-from synodx import dispatch_command, dispatch_seats, runtime_model_probe
-from synodx.capability_discovery_allocator import AllocationHoldError, allocate_diverse_topology
-from synodx.capability_evidence_ledger import record_evidence
-from synodx.dashboard_control_center_routes import _sync_scan_matrix, run_control_center_scan
-from synodx.dispatch_governance_gate import verify_dispatch_governance
-from synodx.layered_config_manager import load_effective_config
-from synodx.project_capability_matrix import load_model_metadata_index
-from synodx.store_project_capability_matrix import load_project_capability_matrix, mark_project_model_quota
-from synodx.user_selection_policy import apply_user_selection_policy
+from synodx.interfaces.cli import dispatch_command
+from synodx.orchestration.dispatch import dispatch_seats
+from synodx.runtime.discovery import runtime_model_probe
+from synodx.policy.allocator.capability_discovery_allocator import AllocationHoldError, allocate_diverse_topology
+from synodx.runtime.evidence.capability_evidence_ledger import record_evidence
+from synodx.interfaces.dashboard.dashboard_control_center_routes import _sync_scan_matrix, run_control_center_scan
+from synodx.interfaces.governance.dispatch_governance_gate import verify_dispatch_governance
+from synodx.policy.config.layered_config_manager import load_effective_config
+from synodx.orchestration.projects.project_capability_matrix import load_model_metadata_index
+from synodx.storage.ledgers.store_project_capability_matrix import load_project_capability_matrix, mark_project_model_quota
+from synodx.policy.routing.user_selection_policy import apply_user_selection_policy
 from tests.test_s6_dispatch_gate_and_carry import _seat_audit
 from tests.test_u16_backend_and_gate import executor, write_json
 from tests.test_u17_backend_and_gate import add_commit, check_manifest, codes, make_receipt
@@ -93,13 +95,13 @@ class U24BackendAndGateTests(unittest.TestCase):
         cfg = {"global_config_path": root / "absent-global.json"}
         view = load_effective_config(root, **cfg)
         setup_probe_project(root, {**PROBE_SPEC, "family_rules": [{"prefix": "M", "family": "old"}]})
-        with mock.patch("synodx.runtime_model_probe._run_argv", return_value=PROBE_OUTPUT):
+        with mock.patch("synodx.runtime.discovery.runtime_model_probe._run_argv", return_value=PROBE_OUTPUT):
             first = run_control_center_scan(root, effective_config=view["effective"], force_probe=True)
             _sync_scan_matrix(root, {"root": root}, cfg, view, first)
             self.assertEqual(load_project_capability_matrix(root)["models"]["P:M1"]["origin_family"], "old")
             setup_probe_project(root, {**PROBE_SPEC, "family_rules": [{"prefix": "M", "family": "new"}]})
             runtime_model_probe._CACHE.clear()
-            with mock.patch("synodx.runtime_model_probe.save_catalog_cache", return_value=False):
+            with mock.patch("synodx.runtime.discovery.runtime_model_probe.save_catalog_cache", return_value=False):
                 second = run_control_center_scan(root, effective_config=view["effective"], force_probe=True)
             _sync_scan_matrix(root, {"root": root}, cfg, view, second)
         row = load_project_capability_matrix(root)["models"]["P:M1"]
@@ -144,7 +146,7 @@ class U24BackendAndGateTests(unittest.TestCase):
                 exercise(Path(tmp))
     def setup_recovered_quota(self, root):
         setup_probe_project(root)
-        with mock.patch("synodx.runtime_model_probe._run_argv", return_value=PROBE_OUTPUT):
+        with mock.patch("synodx.runtime.discovery.runtime_model_probe._run_argv", return_value=PROBE_OUTPUT):
             sync(root, {}, live=True, force=True, now_ts=100)
             mark_project_model_quota(root, "P", "M1", quota_exhausted=True, now_ts=400)
             recovered = sync(root, {}, live=True, force=True, now_ts=500)

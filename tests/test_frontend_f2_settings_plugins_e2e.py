@@ -15,9 +15,9 @@ from urllib.error import HTTPError
 from urllib.parse import parse_qs, unquote, urlsplit
 from urllib.request import ProxyHandler, Request, build_opener
 
-from synodx.dashboard_server import make_dashboard_server
-from synodx.onboarded_project_registry import register_onboarded_project
-from synodx.paths import resolve_project_runtime_dir
+from synodx.interfaces.dashboard.dashboard_server import make_dashboard_server
+from synodx.orchestration.projects.onboarded_project_registry import register_onboarded_project
+from synodx.runtime.paths import resolve_project_runtime_dir
 
 _REQUIRE_PLAYWRIGHT = os.environ.get("COOP_REQUIRE_PLAYWRIGHT") == "1"
 _PLAYWRIGHT_IMPORT_ERROR: Exception | None = None
@@ -397,13 +397,8 @@ class FrontendF2SettingsPluginsE2ETests(unittest.TestCase, _SandboxServerMixin):
             self.assertTrue(any(
                 rec["path"].endswith("/api/v1/control-center/summary")
                 for rec in mon["requests"]))
-        legacy_href = page.get_attribute('[data-testid="f0-legacy-link"]', "href")
-        self.assertIn("/legacy", legacy_href)
+        self.assertEqual(page.locator('[data-testid="f0-legacy-link"]').count(), 0)
         self._assert_clean(mon)
-        page.get_by_role("button", name=re.compile("旧版详情")).click()
-        page.wait_for_function(
-            "() => location.pathname.endsWith('/legacy') && location.hash === '#view-config'")
-        page.wait_for_selector("#view-config", state="attached")
 
     def _assert_floor_tier_options(self, page) -> None:
         for role in ("REVIEW", "SUP"):

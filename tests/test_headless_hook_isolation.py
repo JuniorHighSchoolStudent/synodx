@@ -10,23 +10,16 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx.acp_exec_bridge import run_acp_model_probe, run_acp_turn
-from synodx.acp_stdio_client import AcpStdioClient, AcpTransportError, _merge_env
-from synodx.cli_commands import _execute_acp_exec, _register_acp_exec
-from synodx.dispatch_executor_profile import (
-    DispatchProfileError, _expand_policy_text, compute_executor_fingerprint,
-    validate_host_hook_isolation,
-)
-from synodx.mobile_task_turn_approval import (
-    FINGERPRINT_KEYS, compute_executor_fingerprint as approval_fingerprint,
-)
-from synodx import process_env_policy as pep
-from synodx.mobile_task_executor_render import (
-    merge_process_env, validate_blocked_env_keys, validate_env_mapping,
-)
-from synodx import mobile_task_executor_process
-from synodx.mobile_task_executor import run_declarative_executor
-from synodx.runtime_model_probe import _run_argv, probe_pool
+from synodx.orchestration.dispatch.acp_exec_bridge import run_acp_model_probe, run_acp_turn
+from synodx.runtime.acp.acp_stdio_client import AcpStdioClient, AcpTransportError, _merge_env
+from synodx.interfaces.cli.cli_commands import _execute_acp_exec, _register_acp_exec
+from synodx.orchestration.dispatch.dispatch_executor_profile import DispatchProfileError, _expand_policy_text, compute_executor_fingerprint, validate_host_hook_isolation
+from synodx.orchestration.mobile.mobile_task_turn_approval import FINGERPRINT_KEYS, compute_executor_fingerprint as approval_fingerprint
+from synodx.runtime.execution import process_env_policy as pep
+from synodx.orchestration.mobile.mobile_task_executor_render import merge_process_env, validate_blocked_env_keys, validate_env_mapping
+from synodx.telemetry.watchdog import mobile_task_executor_process
+from synodx.orchestration.mobile.mobile_task_executor import run_declarative_executor
+from synodx.runtime.discovery.runtime_model_probe import _run_argv, probe_pool
 
 
 def _base_profile(**extra):
@@ -79,7 +72,7 @@ class ProcessEnvPolicyTests(unittest.TestCase):
         self.assertEqual(untouched, {"A": "1"})
 
     def test_resolve_command_never_falls_back_to_host_path(self):
-        with mock.patch("synodx.process_env_policy.shutil.which",
+        with mock.patch("synodx.runtime.execution.process_env_policy.shutil.which",
                         return_value=r"C:\host\python.exe") as which:
             self.assertIsNone(pep.resolve_command_executable(
                 "python", {"PATH": ""}, blocked_env_keys=()))
@@ -111,7 +104,7 @@ class ProcessEnvPolicyTests(unittest.TestCase):
         self.assertEqual(
             pep.resolve_command_executable(sys.executable, blocked_env_keys=["PATH"]),
             sys.executable)
-        with mock.patch("synodx.runtime_model_probe.subprocess.run") as run:
+        with mock.patch("synodx.runtime.discovery.runtime_model_probe.subprocess.run") as run:
             text, problem = _run_argv([bare], 5, blocked_env_keys=["PATH"])
         run.assert_not_called()
         self.assertIsNone(text)
@@ -207,14 +200,14 @@ class AcpEnvPolicyTests(unittest.TestCase):
         self.assertEqual(self._run([
             "acp-exec", "--unset-env", "rust_log", "--permission-log-filter", "debug", "--", "tool",
         ]), 2)
-        with mock.patch("synodx.cli_commands.run_acp_model_probe",
+        with mock.patch("synodx.interfaces.cli.cli_commands.run_acp_model_probe",
                         return_value={"ok": False, "error_code": "unsupported_env_policy"}) as probe:
             code = self._run(["acp-exec", "--probe-models", "--unset-env", "PATH", "--", "tool"])
         self.assertEqual(code, 2)
         self.assertEqual(probe.call_args.kwargs["blocked_env_keys"], ("PATH",))
-        with mock.patch("synodx.cli_commands.run_acp_turn",
+        with mock.patch("synodx.interfaces.cli.cli_commands.run_acp_turn",
                         return_value={"ok": True}) as turn, \
-                mock.patch("synodx.cli_commands.load_prompt_text", return_value="hi"):
+                mock.patch("synodx.interfaces.cli.cli_commands.load_prompt_text", return_value="hi"):
             code = self._run([
                 "acp-exec", "--env", "KEY=A=B", "--env", "EMPTY=",
                 "--permission-log-filter", "   ", "--prompt-file", "p.txt", "--", "tool",
@@ -229,7 +222,7 @@ class AcpEnvPolicyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "conflicting_env_policy"):
             _merge_env(None, "debug", blocked_env_keys=["rust_log"])
         client = AcpStdioClient(["missing-acp-tool"], blocked_env_keys=["PATH"])
-        with mock.patch("synodx.acp_stdio_client.subprocess.Popen") as popen:
+        with mock.patch("synodx.runtime.acp.acp_stdio_client.subprocess.Popen") as popen:
             with self.assertRaises(AcpTransportError) as caught:
                 client.start()
         popen.assert_not_called()
@@ -354,7 +347,7 @@ class ProbeBlockedEnvTests(unittest.TestCase):
         })
         self.assertEqual(conflict["status"], "failed")
         self.assertIn("conflicting_env_policy", conflict["error"])
-        with mock.patch("synodx.runtime_model_probe.subprocess.run") as run:
+        with mock.patch("synodx.runtime.discovery.runtime_model_probe.subprocess.run") as run:
             text, problem = _run_argv(["python"], 5, blocked_env_keys=["PATH"])
         run.assert_not_called()
         self.assertIsNone(text)

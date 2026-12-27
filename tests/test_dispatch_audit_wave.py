@@ -1,4 +1,4 @@
-"""Contract tests for ``synodx.dispatch_audit_wave.run_audit_wave`` (WP-B).
+"""Contract tests for ``synodx.interfaces.cli.dispatch_audit_wave.run_audit_wave`` (WP-B).
 
 The tests exercise the frozen ``v1.1`` interface against the REAL seat
 allocator (``dispatch_seats.select_seats``) and isolate the only external side
@@ -15,6 +15,7 @@ import ast
 import contextlib
 import hashlib
 import importlib
+import inspect
 import io
 import importlib.util
 import json
@@ -26,15 +27,15 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-import synodx.dispatch_command as dc
-import synodx.dispatch_seats as ds
-from synodx.capability_evidence_ledger import record_evidence
-from synodx.dispatch_seats import select_seats as _real_select_seats
-from synodx.user_selection_policy import validate_selection_policy
+import synodx.interfaces.cli.dispatch_command as dc
+import synodx.orchestration.dispatch.dispatch_seats as ds
+from synodx.runtime.evidence.capability_evidence_ledger import record_evidence
+from synodx.orchestration.dispatch.dispatch_seats import select_seats as _real_select_seats
+from synodx.policy.routing.user_selection_policy import validate_selection_policy
 
 _NOW = 12345
 _ROLES = ("REVIEW-1", "REVIEW-2", "SUP-1")
-_SEATS_MODULE = "synodx.dispatch_audit_wave"
+_SEATS_MODULE = "synodx.interfaces.cli.dispatch_audit_wave"
 
 
 # ---------------------------------------------------------------------------
@@ -398,7 +399,7 @@ def _resolved_roles(orch, view, explicit_roles=None):
 
 def _run_wave(orchestrator, packages):
     """Load the product lazily and wire its fixture seams to the real allocator."""
-    from synodx.dispatch_audit_wave import run_audit_wave
+    from synodx.interfaces.cli.dispatch_audit_wave import run_audit_wave
     module = importlib.import_module(_SEATS_MODULE)
     selector = _selector_for(orchestrator)
 
@@ -419,7 +420,7 @@ def _run_with_allocator_spy(testcase, orch, packages):
     """Run the wave while the allocator call is observed through the real API."""
     module = importlib.import_module(_SEATS_MODULE)
     with mock.patch(
-            "synodx.dispatch_seats.select_seats", wraps=_real_select_seats) as ds_spy, \
+            "synodx.orchestration.dispatch.dispatch_seats.select_seats", wraps=_real_select_seats) as ds_spy, \
          mock.patch.object(
              module, "select_seats", wraps=_real_select_seats, create=True) as mod_spy:
         result = _run_wave(orch, packages)
@@ -435,7 +436,7 @@ class DispatchAuditWaveTests(unittest.TestCase):
                               return_value="d" * 64)
         d.start()
         self.addCleanup(d.stop)
-        g = mock.patch("synodx.plan_cross_review_engine.check_plan_approval_gate",
+        g = mock.patch("synodx.orchestration.plan_review.plan_cross_review_engine.check_plan_approval_gate",
                        return_value={"ok": True})
         g.start()
         self.addCleanup(g.stop)
@@ -701,7 +702,9 @@ class DispatchAuditWaveTests(unittest.TestCase):
         module = importlib.import_module(_SEATS_MODULE)
         self.assertTrue(hasattr(module, "run_audit_wave"))
         self.assertTrue(hasattr(dc, "_dispatch_audit"), "native entry must remain available")
-        tree = ast.parse(Path(dc.__file__).read_text(encoding="utf-8"))
+        self.assertTrue(callable(dc._dispatch_audit))
+        impl_path = Path(inspect.getsourcefile(dc._dispatch_audit))
+        tree = ast.parse(impl_path.read_text(encoding="utf-8"))
         names = {n.name for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
         self.assertIn("_dispatch_audit", names)
 
@@ -938,7 +941,7 @@ class DispatchAuditWaveTests(unittest.TestCase):
 
     def test_wave_lock_shared_nonblocking_and_releases(self):
         """wave_lock is instance-scoped, non-blocking, and finally-releasing."""
-        from synodx.dispatch_wave import wave_lock
+        from synodx.interfaces.cli.dispatch_wave import wave_lock
         orch = self._orch(audit_roles=("REVIEW-1",))
         with wave_lock(orch):
             with self.assertRaises(ValueError) as first:
@@ -950,7 +953,7 @@ class DispatchAuditWaveTests(unittest.TestCase):
 
     def test_wave_lock_bidirectional_with_audit_wave(self):
         """AW lock blocks AA wave and an in-flight AA wave blocks AW lock."""
-        from synodx.dispatch_wave import wave_lock
+        from synodx.interfaces.cli.dispatch_wave import wave_lock
         models = _wide_models()
         orch = self._orch(models, audit_roles=("REVIEW-1",))
         pkg = _package(self.root, "wp-MX", authors=[

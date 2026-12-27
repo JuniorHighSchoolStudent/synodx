@@ -9,12 +9,8 @@ import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
-from synodx.arch_layer_catalog import audit_architecture_catalog_and_imports
-from synodx.cli_commands import (
-    PRODUCT_COMMANDS,
-    execute_product_subcommand,
-    register_product_subcommands,
-)
+from synodx.interfaces.governance.arch_layer_catalog import audit_architecture_catalog_and_imports
+from synodx.interfaces.cli.cli_commands import PRODUCT_COMMANDS, execute_product_subcommand, register_product_subcommands
 
 CLAUDE_SESSION = "claude-session-001"
 CODEX_SESSION = "codex-session-001"

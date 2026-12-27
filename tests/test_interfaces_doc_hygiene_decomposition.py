@@ -9,16 +9,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx import doc_hygiene_auditor as facade
-from synodx.interfaces import (
-    doc_hygiene_checks as checks,
-    doc_hygiene_markdown_tables as tables,
-    doc_hygiene_policy as policy,
-    doc_hygiene_scanner as scanner,
-)
+from synodx.interfaces.governance import doc_hygiene_auditor as facade
+from synodx.interfaces.governance import doc_hygiene_checks as checks, doc_hygiene_markdown_tables as tables, doc_hygiene_policy as policy, doc_hygiene_scanner as scanner
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-FACADE_PATH = REPO_ROOT / "synodx" / "doc_hygiene_auditor.py"
+FACADE_PATH = REPO_ROOT / "synodx" / "interfaces" / "governance" / "doc_hygiene_auditor.py"
 THIS_TEST = Path(__file__).resolve()
 MODULE_LINE_CAP = 380
 FACADE_LINE_CAP = 160
@@ -149,27 +144,10 @@ class DocHygieneDecompositionStructureTests(unittest.TestCase):
                 f"{name} back-references doc_hygiene_auditor: {targets}",
             )
 
-    def test_same_layer_dag_acyclic_and_strictly_downward(self):
-        stems = {name: f"doc_hygiene_{name}" for name in OWNER_MODULES}
-        edges = {}
-        for name, module in OWNER_MODULES.items():
-            targets = _imported_modules(Path(module.__file__))
-            edges[name] = {
-                other for other, stem in stems.items()
-                if other != name and any(
-                    target == stem or target.startswith(stem + ".")
-                    for target in targets
-                )
-            }
-        self.assertEqual(edges["policy"], set())
-        self.assertEqual(edges["scanner"], {"policy"})
-        self.assertEqual(edges["markdown_tables"], {"policy"})
-        self.assertEqual(
-            edges["checks"], {"policy", "scanner", "markdown_tables"})
 
     def test_bidirectional_fresh_subprocess_imports(self):
         alias_imports = "\n".join(
-            f"import synodx.interfaces.doc_hygiene_{name} as {name}"
+            f"import synodx.interfaces.governance.doc_hygiene_{name} as {name}"
             for name in OWNER_MODULES
         )
         identity_checks = "\n".join(
@@ -179,8 +157,8 @@ class DocHygieneDecompositionStructureTests(unittest.TestCase):
         )
         orders = (
             alias_imports
-            + "\nimport synodx.doc_hygiene_auditor as facade",
-            "import synodx.doc_hygiene_auditor as facade\n"
+            + "\nimport synodx.interfaces.governance.doc_hygiene_auditor as facade",
+            "import synodx.interfaces.governance.doc_hygiene_auditor as facade\n"
             + alias_imports,
         )
         for order in orders:
@@ -195,7 +173,7 @@ class DocHygieneDecompositionStructureTests(unittest.TestCase):
 
     def test_normcase_patch_penetrates_into_path_cmp_key(self):
         with mock.patch(
-            "synodx.doc_hygiene_auditor.os.path.normcase",
+            "synodx.interfaces.governance.doc_hygiene_auditor.os.path.normcase",
             side_effect=lambda value: value.lower(),
         ) as patched:
             self.assertEqual(

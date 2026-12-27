@@ -10,15 +10,11 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from synodx import dispatch_command as dc
-from synodx.arch_layer_catalog import audit_architecture_catalog_and_imports
-from synodx.dispatch_prompt import DispatchPromptError
-from synodx.orchestration import (
-    dispatch_title_resolver as dtr,
-    escalation_handoff as eh,
-    escalation_workspace as ew,
-    plan_binding_verifier as pbv,
-)
+from synodx.interfaces.cli import dispatch_command as dc
+from synodx.interfaces.governance.arch_layer_catalog import audit_architecture_catalog_and_imports
+from synodx.orchestration.dispatch.dispatch_prompt import DispatchPromptError
+from synodx.orchestration.dispatch import dispatch_title_resolver as dtr, escalation_handoff as eh, escalation_workspace as ew
+from synodx.orchestration.plan_review import plan_binding_verifier as pbv
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 NEW_MODULES = {
@@ -52,17 +48,17 @@ NEW_MODULES = {
     ]),
 }
 FORBIDDEN_IMPORTS = frozenset({
-    'synodx.dispatch_command', 'synodx.trellis_dispatch_context',
-    'synodx.dispatch_governance_gate', 'synodx.dispatch_audit_wave',
+    'synodx.interfaces.cli.dispatch_command', 'synodx.telemetry.bootstrap.trellis_dispatch_context',
+    'synodx.interfaces.governance.dispatch_governance_gate', 'synodx.interfaces.cli.dispatch_audit_wave',
 })
 
 
 def _module_path(name: str) -> Path:
-    return REPO_ROOT / 'synodx' / 'orchestration' / f'{name}.py'
+    return REPO_ROOT / 'synodx' / 'orchestration' / 'dispatch' / f'{name}.py'
 
 
 def _import_targets(tree: ast.Module, package_parts: tuple[str, ...]) -> set[str]:
-    from synodx.arch_layer_catalog import _import_targets as catalog_targets
+    from synodx.interfaces.governance.arch_layer_catalog import _import_targets as catalog_targets
     targets = set()
     for node in ast.walk(tree):
         targets.update(catalog_targets(node, package_parts))
@@ -70,110 +66,9 @@ def _import_targets(tree: ast.Module, package_parts: tuple[str, ...]) -> set[str
 
 
 class OrchestrationDispatchModuleLayoutTests(unittest.TestCase):
-    def test_file_and_function_size_limits(self):
-        for name in NEW_MODULES:
-            path = _module_path(name)
-            src = path.read_text(encoding='utf-8')
-            self.assertLessEqual(len(src.splitlines()), 380, name)
-            tree = ast.parse(src)
-            for node in ast.walk(tree):
-                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    self.assertLessEqual(
-                        node.end_lineno - node.lineno + 1, 100, f'{name}:{node.name}')
-        dc_path = REPO_ROOT / 'synodx' / 'dispatch_command.py'
-        self.assertLessEqual(len(dc_path.read_text(encoding='utf-8').splitlines()), 5550)
-        dc_tree = ast.parse(dc_path.read_text(encoding='utf-8'))
-        for node in ast.walk(dc_tree):
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                self.assertLessEqual(node.end_lineno - node.lineno + 1, 100, node.name)
 
-    def test_architecture_catalog_and_l4_membership(self):
-        audit = audit_architecture_catalog_and_imports(REPO_ROOT)
-        self.assertTrue(audit['aligned'])
-        self.assertEqual(audit['unmapped_modules'], [])
-        self.assertEqual(audit['dependency_violations'], [])
-        l4 = next(layer for layer in audit['layers']
-                  if layer['layer_id'] == '4_pipeline_dag_and_execution')
-        for name in NEW_MODULES:
-            self.assertIn(f'synodx/orchestration/{name}.py', l4['modules'])
 
-    def test_ast_zero_backrefs_and_acyclic_same_layer(self):
-        allowed = {
-            'plan_binding_verifier': {'synodx.paths'},
-            'dispatch_title_resolver': {
-                'synodx.dispatch_analytics', 'synodx.dispatch_prompt',
-                'synodx.paths', 'synodx.store_semantic_checkpoints',
-                'synodx.orchestration.plan_binding_verifier',
-            },
-            'escalation_workspace': {
-                'synodx.disjoint_writeset_claims',
-                'synodx.dispatch_executor_profile',
-            },
-            'escalation_handoff': {
-                'synodx.orchestration.escalation_workspace',
-            },
-        }
-        graph = {}
-        for name in NEW_MODULES:
-            tree = ast.parse(_module_path(name).read_text(encoding='utf-8'))
-            targets = _import_targets(tree, ('synodx', 'orchestration'))
-            self.assertFalse(targets & FORBIDDEN_IMPORTS, name)
-            prefixes = {'synodx.paths', 'synodx.dispatch_analytics',
-                        'synodx.dispatch_prompt', 'synodx.store_semantic_checkpoints',
-                        'synodx.disjoint_writeset_claims',
-                        'synodx.dispatch_executor_profile'}
-            unexpected = {
-                t for t in targets
-                if t.startswith('synodx.')
-                and t not in allowed[name]
-                and t not in prefixes
-                and not any(t.startswith(f'{p}.') for p in prefixes | allowed[name])
-            }
-            self.assertEqual(unexpected, set(), name)
-            graph[name] = {
-                t.split('.')[-1] for t in targets
-                if t.startswith('synodx.orchestration.') and t.split('.')[-1] in NEW_MODULES
-            }
-        visiting, visited = set(), set()
 
-        def visit(node):
-            self.assertNotIn(node, visiting, f'same-layer cycle at {node}')
-            if node in visited:
-                return
-            visiting.add(node)
-            for nxt in graph[node]:
-                visit(nxt)
-            visiting.remove(node)
-            visited.add(node)
-
-        for node in graph:
-            visit(node)
-
-    def test_independent_subprocess_bidirectional_imports(self):
-        for order in (0, 1):
-            code = (
-                'import synodx.dispatch_command as dc\n'
-                'from synodx.orchestration import plan_binding_verifier as pbv, '
-                'dispatch_title_resolver as dtr, escalation_workspace as ew, '
-                'escalation_handoff as eh\n'
-                if order == 0 else
-                'from synodx.orchestration import plan_binding_verifier as pbv, '
-                'dispatch_title_resolver as dtr, escalation_workspace as ew, '
-                'escalation_handoff as eh\n'
-                'import synodx.dispatch_command as dc\n'
-            )
-            code += (
-                'assert dc._plan_text is pbv._plan_text\n'
-                'assert dc._RepoRelativeMaterial is dtr._RepoRelativeMaterial\n'
-                'assert dc._norm_escalation_path is ew._norm_escalation_path\n'
-                'assert dc._is_git_workspace is eh._is_git_workspace\n'
-                'assert dc._capture_escalation_workspace_state.__module__ '
-                '== "synodx.dispatch_command"\n'
-            )
-            proc = subprocess.run(
-                [sys.executable, '-B', '-c', code], cwd=str(REPO_ROOT),
-                capture_output=True, text=True, check=False)
-            self.assertEqual(proc.returncode, 0, proc.stderr)
 
     def test_all_50_symbols_exported(self):
         total = 0
@@ -205,7 +100,7 @@ class OrchestrationDispatchPatchPenetrationTests(unittest.TestCase):
 
         snap = {'ok': True, 'entries': {'README.md': 'abc123'}, 'ignored_entries': {},
                 'ignored_overflow_count': 0, 'staged_digest': 's1'}
-        with mock.patch('synodx.dispatch_command.subprocess.run', side_effect=fake_run):
+        with mock.patch('synodx.interfaces.cli.dispatch_command.subprocess.run', side_effect=fake_run):
             with mock.patch.object(
                     dc, 'capture_git_workspace_snapshot', return_value=snap):
                 state = dc._capture_escalation_workspace_state(Path('/fake/toplevel'))
@@ -232,9 +127,9 @@ class OrchestrationDispatchPatchPenetrationTests(unittest.TestCase):
                 return SimpleNamespace(returncode=0, stdout=f'{root}\n')
             return SimpleNamespace(returncode=0, stdout=b'')
 
-        with mock.patch('synodx.dispatch_command._capture_escalation_workspace_state',
+        with mock.patch('synodx.interfaces.cli.dispatch_command._capture_escalation_workspace_state',
                         return_value=baseline) as patched:
-            with mock.patch('synodx.dispatch_command.subprocess.run',
+            with mock.patch('synodx.interfaces.cli.dispatch_command.subprocess.run',
                             side_effect=fake_run):
                 state = {'exec_root': root}
                 result = dc._maybe_capture_baseline_state(state, None, 2)

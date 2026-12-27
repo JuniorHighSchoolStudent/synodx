@@ -10,10 +10,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx import capability_discovery_allocator as cda
-from synodx import dispatch_command, dispatch_governance_gate as gate
-from synodx import layered_config_manager as lcm
-from synodx.capability_evidence_ledger import record_evidence
+from synodx.policy.allocator import capability_discovery_allocator as cda
+from synodx.interfaces.cli import dispatch_command
+from synodx.interfaces.governance import dispatch_governance_gate as gate
+from synodx.policy.config import layered_config_manager as lcm
+from synodx.runtime.evidence.capability_evidence_ledger import record_evidence
 from tests.test_work_package_governance_gate import _WpSlice
 
 

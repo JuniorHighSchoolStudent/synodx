@@ -14,8 +14,8 @@ previous 全结构先于摘要、三处 stale fixture 合法化、blockers null 
 import copy
 import unittest
 
-from synodx.monitor import evaluate_flow
-from synodx.store import canonical_digest
+from synodx.telemetry.watchdog.monitor import evaluate_flow
+from synodx.storage.store.store import canonical_digest
 
 WORK = 'work-1'
 ATTEMPT = 'attempt-1'
@@ -179,7 +179,7 @@ class MonitorTests(unittest.TestCase):
     def test_previous_full_validation_precedes_any_digest(self):
         # M-REPAIR-VALIDATE：首元素合法而后续元素非法，或任何非摘要跨字段
         # 约束失败时，不得发生一次摘要调用。
-        import synodx.monitor as monitor_mod
+        import synodx.telemetry.watchdog.monitor as monitor_mod
         calls = []
         original = monitor_mod.canonical_digest
 

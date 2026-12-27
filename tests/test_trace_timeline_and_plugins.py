@@ -9,35 +9,14 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx import trace_lane_registry as trace_registry
-from synodx import dispatch_command
-from synodx import trellis_spec_plugin
-from synodx.mobile_task_turn_store import resolve_turn_store_dir
-from synodx.paths import resolve_project_runtime_dir
-from synodx.trace_lane_registry import (
-    BUILTIN_TRACE_PLUGINS,
-    TraceLaneRegistry,
-    build_trace_timeline,
-    default_trace_lane_registry,
-    load_merged_plan_review_ledger,
-)
-from synodx.trace_timeline_contract import (
-    CHROME_TRACE_FORMAT,
-    TRACE_TIMELINE_SCHEMA,
-    TraceTimelineError,
-    decode_trace_cursor,
-    encode_trace_cursor,
-    export_chrome_trace_json,
-    normalize_trace_flow,
-    normalize_trace_span,
-    redact_trace_timeline_for_viewer,
-    span_sort_key,
-)
-from synodx.trellis_spec_plugin import (
-    TRELLIS_PLUGIN_ID,
-    index_trellis_workspace,
-    resolve_trellis_plugin_state,
-)
+from synodx.telemetry.trace import trace_lane_registry as trace_registry
+from synodx.interfaces.cli import dispatch_command
+from synodx.telemetry.bootstrap import trellis_spec_plugin
+from synodx.orchestration.mobile.mobile_task_turn_store import resolve_turn_store_dir
+from synodx.runtime.paths import resolve_project_runtime_dir
+from synodx.telemetry.trace.trace_lane_registry import BUILTIN_TRACE_PLUGINS, TraceLaneRegistry, build_trace_timeline, default_trace_lane_registry, load_merged_plan_review_ledger
+from synodx.policy.trace.trace_timeline_contract import CHROME_TRACE_FORMAT, TRACE_TIMELINE_SCHEMA, TraceTimelineError, decode_trace_cursor, encode_trace_cursor, export_chrome_trace_json, normalize_trace_flow, normalize_trace_span, redact_trace_timeline_for_viewer, span_sort_key
+from synodx.telemetry.bootstrap.trellis_spec_plugin import TRELLIS_PLUGIN_ID, index_trellis_workspace, resolve_trellis_plugin_state
 
 
 def _span(**overrides):
@@ -281,8 +260,8 @@ def _sentinel_payload() -> dict:
 class TestTraceTaskQuery(unittest.TestCase):
     def test_task_query_cursor_offset_validation_and_bounds(self):
         import base64
-        from synodx.trace_lane_registry import query_trace_tasks
-        from synodx.trace_timeline_contract import TraceTaskError
+        from synodx.telemetry.trace.trace_lane_registry import query_trace_tasks
+        from synodx.policy.trace.trace_timeline_contract import TraceTaskError
 
         def _mutate_cursor(token: str, mutate) -> str:
             padded = token + "=" * (-len(token) % 4)
@@ -334,8 +313,8 @@ class TestTraceTaskQuery(unittest.TestCase):
                 self.assertEqual(ctx.exception.code, "invalid_trace_cursor")
 
     def test_task_query_turn_store_pagination_redaction_and_modes(self):
-        from synodx.trace_lane_registry import query_trace_tasks
-        from synodx.trace_timeline_contract import TraceTaskError
+        from synodx.telemetry.trace.trace_lane_registry import query_trace_tasks
+        from synodx.policy.trace.trace_timeline_contract import TraceTaskError
 
         with tempfile.TemporaryDirectory() as directory:
             root = _prepare_project_root(Path(directory))
@@ -418,7 +397,7 @@ class TestTraceTaskQuery(unittest.TestCase):
                 )
 
     def test_task_query_dispatch_chain_202_attempts_and_result_completion(self):
-        from synodx.trace_lane_registry import query_trace_tasks
+        from synodx.telemetry.trace.trace_lane_registry import query_trace_tasks
 
         with tempfile.TemporaryDirectory() as directory:
             root = _prepare_project_root(Path(directory))
@@ -528,7 +507,7 @@ class TestTraceRuntimeStatusAndAcyclicEdges(unittest.TestCase):
     def test_manifest_result_status_and_lease_validity(self):
         import time
 
-        from synodx.trace_lane_registry import query_trace_tasks
+        from synodx.telemetry.trace.trace_lane_registry import query_trace_tasks
 
         with tempfile.TemporaryDirectory() as directory:
             root = _prepare_project_root(Path(directory))
@@ -1771,7 +1750,7 @@ class TraceAnalyticsClosureTests(unittest.TestCase):
                     plan_anchor_digest=sha),
             ])
             with mock.patch(
-                "synodx.trace_lane_registry."
+                "synodx.telemetry.trace.trace_lane_registry."
                 "load_merged_plan_review_ledger",
                 return_value=truncated,
             ):
@@ -2054,9 +2033,7 @@ class TestTraceTaskGraph(unittest.TestCase):
         return detail
 
     def test_paginate_task_graph_pages_and_flows(self):
-        from synodx.trace_timeline_contract import (
-            paginate_trace_task_graph,
-        )
+        from synodx.policy.trace.trace_timeline_contract import paginate_trace_task_graph
 
         detail = self._merged_completed_detail()
         page1 = paginate_trace_task_graph(
@@ -2096,10 +2073,7 @@ class TestTraceTaskGraph(unittest.TestCase):
         self.assertEqual(cross_page_flows, [])
 
     def test_export_chrome_trace_from_task_graph_uses_dag_edges(self):
-        from synodx.trace_timeline_contract import (
-            export_chrome_trace_from_task_graph,
-            paginate_trace_task_graph,
-        )
+        from synodx.policy.trace.trace_timeline_contract import export_chrome_trace_from_task_graph, paginate_trace_task_graph
 
         detail = self._merged_completed_detail()
         trace = export_chrome_trace_from_task_graph(
@@ -2135,11 +2109,7 @@ class TestTraceTaskGraph(unittest.TestCase):
             self.assertEqual(phases, {"s", "f"})
 
     def test_viewer_allowlist_source_filter_and_task_errors(self):
-        from synodx.trace_timeline_contract import (
-            TraceTaskError,
-            export_chrome_trace_from_task_graph,
-            paginate_trace_task_graph,
-        )
+        from synodx.policy.trace.trace_timeline_contract import TraceTaskError, export_chrome_trace_from_task_graph, paginate_trace_task_graph
 
         viewer_detail = json.loads(
             json.dumps(self.cases["viewer_completed"])
@@ -3986,7 +3956,7 @@ class TestTraceD1ThirdRoundRegressions(unittest.TestCase):
         return budget
 
     def test_explicit_run_manifest_requires_exact_project(self):
-        from synodx.trace_lane_registry import query_trace_tasks
+        from synodx.telemetry.trace.trace_lane_registry import query_trace_tasks
 
         with tempfile.TemporaryDirectory() as directory:
             root = _prepare_project_root(Path(directory))
@@ -4016,7 +3986,7 @@ class TestTraceD1ThirdRoundRegressions(unittest.TestCase):
                 {item["task_key"] for item in items}, {"req-ok:slice-c"})
 
     def test_history_run_manifest_without_project_still_allowed(self):
-        from synodx.trace_lane_registry import query_trace_tasks
+        from synodx.telemetry.trace.trace_lane_registry import query_trace_tasks
 
         with tempfile.TemporaryDirectory() as directory:
             root = _prepare_project_root(Path(directory))
@@ -4117,7 +4087,7 @@ class TestTraceD1ThirdRoundRegressions(unittest.TestCase):
         self.assertNotEqual(rev_a, rev_c)
 
     def test_timeline_response_keeps_full_by_source_counts(self):
-        from synodx.trace_lane_registry import query_trace_tasks
+        from synodx.telemetry.trace.trace_lane_registry import query_trace_tasks
 
         with tempfile.TemporaryDirectory() as directory:
             root = _prepare_project_root(Path(directory))
@@ -4145,8 +4115,8 @@ class TestTraceD1ThirdRoundRegressions(unittest.TestCase):
             self.assertEqual(by_source["unreadable"], 0)
 
     def test_turn_store_read_or_traversal_error_rejects_with_503(self):
-        from synodx.trace_lane_registry import query_trace_tasks
-        from synodx.trace_timeline_contract import TraceTaskError
+        from synodx.telemetry.trace.trace_lane_registry import query_trace_tasks
+        from synodx.policy.trace.trace_timeline_contract import TraceTaskError
 
         with tempfile.TemporaryDirectory() as directory:
             root = _prepare_project_root(Path(directory))
@@ -4217,8 +4187,8 @@ class TestTraceMobileLease(unittest.TestCase):
     @contextlib.contextmanager
     def _native_journal(self):
         """让 Windows 专属 fencing 原语在任意平台以无副作用上下文运行。"""
-        from synodx import epoch_authority_registry as epochs
-        from synodx import scheduler_instance_lease as leases
+        from synodx.storage.fencing import epoch_authority_registry as epochs
+        from synodx.storage.fencing import scheduler_instance_lease as leases
 
         @contextlib.contextmanager
         def make_dirs(worktree_root, rel_parts=(), **kwargs):
@@ -4245,13 +4215,9 @@ class TestTraceMobileLease(unittest.TestCase):
 
     def _active_turn(self, root, *, launch_session="s-live", lease_now=None,
                      release=False, terminate=False):
-        from synodx.mobile_task_executor_process import (
-            mark_attempt_launch_terminated, register_attempt_launch,
-        )
-        from synodx.scheduler_instance_lease import (
-            acquire_or_renew_lease, release_lease,
-        )
-        from synodx.watchdog_runtime_telemetry import _pid_create_time_ns
+        from synodx.telemetry.watchdog.mobile_task_executor_process import mark_attempt_launch_terminated, register_attempt_launch
+        from synodx.storage.fencing.scheduler_instance_lease import acquire_or_renew_lease, release_lease
+        from synodx.telemetry.watchdog.watchdog_runtime_telemetry import _pid_create_time_ns
 
         pid = os.getpid()
         stamp = _pid_create_time_ns(pid) or 1
@@ -4287,7 +4253,7 @@ class TestTraceMobileLease(unittest.TestCase):
             mark_attempt_launch_terminated(root, "att-live")
 
     def _root_status(self, root):
-        from synodx.trace_lane_registry import query_trace_tasks
+        from synodx.telemetry.trace.trace_lane_registry import query_trace_tasks
 
         items = query_trace_tasks(
             root, project_id="proj-a",
@@ -4298,7 +4264,7 @@ class TestTraceMobileLease(unittest.TestCase):
         return matches[0]["status"], matches[0].get("terminal_source")
 
     def test_live_lease_and_launch_report_running(self):
-        from synodx.scheduler_instance_lease import peek_lease_state
+        from synodx.storage.fencing.scheduler_instance_lease import peek_lease_state
 
         root = self._fresh_project()
         self._active_turn(root)
@@ -4310,8 +4276,8 @@ class TestTraceMobileLease(unittest.TestCase):
         self.assertIsNone(terminal)
 
     def test_distinct_active_worker_and_scheduler(self):
-        from synodx.mobile_task_executor_process import register_attempt_launch
-        from synodx.scheduler_instance_lease import peek_lease_state
+        from synodx.telemetry.watchdog.mobile_task_executor_process import register_attempt_launch
+        from synodx.storage.fencing.scheduler_instance_lease import peek_lease_state
 
         root = self._fresh_project()
         self._active_turn(root)
@@ -4341,10 +4307,10 @@ class TestTraceMobileLease(unittest.TestCase):
             return ct_map.get(pid)
 
         with mock.patch(
-            "synodx.watchdog_runtime_telemetry.is_pid_alive",
+            "synodx.telemetry.watchdog.watchdog_runtime_telemetry.is_pid_alive",
             side_effect=fake_alive,
         ), mock.patch(
-            "synodx.watchdog_runtime_telemetry._pid_create_time_ns",
+            "synodx.telemetry.watchdog.watchdog_runtime_telemetry._pid_create_time_ns",
             side_effect=fake_ct,
         ):
             self.assertEqual(self._root_status(root), ("running", None))
@@ -4352,7 +4318,7 @@ class TestTraceMobileLease(unittest.TestCase):
             self.assertEqual(self._root_status(root), ("unknown", None))
 
     def test_turn_seconds_and_milliseconds(self):
-        from synodx.trace_lane_registry import query_trace_tasks
+        from synodx.telemetry.trace.trace_lane_registry import query_trace_tasks
 
         for scale in (1, 1000):
             with tempfile.TemporaryDirectory() as directory:
@@ -4453,7 +4419,7 @@ class TestTraceD1JointReworkRegressions(unittest.TestCase):
         return sha
 
     def test_undispatched_dependent_wp_keeps_depends_on_edge(self):
-        from synodx.trace_lane_registry import query_trace_tasks
+        from synodx.telemetry.trace.trace_lane_registry import query_trace_tasks
 
         with tempfile.TemporaryDirectory() as directory:
             root = _prepare_project_root(Path(directory))
@@ -4507,7 +4473,7 @@ class TestTraceD1JointReworkRegressions(unittest.TestCase):
             self.assertEqual(v_dep[0]["evidence_version"], "[redacted]")
 
     def test_invalid_material_digest_does_not_create_dependency(self):
-        from synodx.trace_lane_registry import query_trace_tasks
+        from synodx.telemetry.trace.trace_lane_registry import query_trace_tasks
 
         with tempfile.TemporaryDirectory() as directory:
             root = _prepare_project_root(Path(directory))
@@ -4522,7 +4488,7 @@ class TestTraceD1JointReworkRegressions(unittest.TestCase):
             self.assertEqual(dep_edges, [])
 
     def test_conflicting_digest_must_not_reenter(self):
-        from synodx.trace_lane_registry import query_trace_tasks
+        from synodx.telemetry.trace.trace_lane_registry import query_trace_tasks
 
         with tempfile.TemporaryDirectory() as directory:
             root = _prepare_project_root(Path(directory))
@@ -5580,9 +5546,7 @@ class TraceFoundationPhaseOneTests(unittest.TestCase):
         _write_dispatch_telemetry(self.root, records)
 
     def test_unmatched_and_multi_matched_audit_spans_have_ts_none(self):
-        from synodx.trace_timeline_contract import (
-            export_chrome_trace_from_task_graph,
-        )
+        from synodx.policy.trace.trace_timeline_contract import export_chrome_trace_from_task_graph
 
         self._write_missing_audit_telemetry_fixture()
         owner = {"role": "owner", "actor_id": "o"}
@@ -5652,7 +5616,7 @@ class TraceFoundationPhaseOneTests(unittest.TestCase):
                 self.assertNotIn(forbidden, dumped)
 
     def test_redact_token_usage_never_leaks_total_tokens(self):
-        from synodx.trace_timeline_contract import _redact_token_usage
+        from synodx.policy.trace.trace_timeline_contract import _redact_token_usage
 
         redacted = _redact_token_usage({
             "usage_source": "runtime_reported",
@@ -5863,7 +5827,7 @@ class TracePhase2PerfAndConsistencyTests(unittest.TestCase):
         sha = "a" * 40
         cache = {"parents_map": {sha: []}, "parents_ok": True,
                  "parents_truncated": False}
-        with mock.patch("synodx.runtime_lifecycle_scanner._git") as git_fn:
+        with mock.patch("synodx.telemetry.gc.runtime_lifecycle_scanner._git") as git_fn:
             result = trace_registry._trace_git_parents(
                 self.root, [sha], trace_registry._HEX40_RE, git_cache=cache)
         self.assertIsNone(result)
@@ -5879,7 +5843,7 @@ class TracePhase2PerfAndConsistencyTests(unittest.TestCase):
         ):
             with self.subTest(cache=cache):
                 with mock.patch(
-                    "synodx.runtime_lifecycle_scanner._git",
+                    "synodx.telemetry.gc.runtime_lifecycle_scanner._git",
                     return_value=raw_log,
                 ) as git_fn:
                     result = trace_registry._trace_git_parents(

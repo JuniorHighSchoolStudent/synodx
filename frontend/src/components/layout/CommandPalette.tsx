@@ -1,7 +1,6 @@
 import * as React from 'react';
-import { ArrowRight, ExternalLink, FolderKanban, Moon, RefreshCw, Search, Sun } from 'lucide-react';
+import { ArrowRight, FolderKanban, Moon, RefreshCw, Search, Sun } from 'lucide-react';
 import type { RegisteredProject } from '../../lib/api';
-import { buildLegacyUrl } from '../../lib/routes';
 import type { Theme } from '../../lib/theme';
 import { cn } from '../../lib/utils';
 import { NAV_ITEMS, type ViewId } from '../../lib/views';
@@ -40,7 +39,6 @@ interface BuildCommandItemsArgs {
 
 function buildCommandItems({
   projects,
-  activeProjectId,
   theme,
   onOpenChange,
   onSelectView,
@@ -79,13 +77,6 @@ function buildCommandItems({
       group: '操作',
       icon: <RefreshCw className="h-4 w-4" />,
       run: () => { onRefreshSnapshot(); close(); },
-    },
-    {
-      id: 'open-legacy',
-      label: '打开旧版界面（保留当前项目）',
-      group: '操作',
-      icon: <ExternalLink className="h-4 w-4" />,
-      run: () => { window.location.assign(buildLegacyUrl(activeProjectId)); close(); },
     },
   );
   return items;

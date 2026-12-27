@@ -8,36 +8,15 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from synodx.capability_evidence_ledger import record_evidence
-from synodx.capability_evidence_tiers import derive_tier
-from synodx.dispatch_seats import select_seats
-from synodx.cost_quota_policy import (
-    COST_QUOTA_POLICY_SCHEMA, DEFAULT_COST_BALANCE_MODE, PRICING_CATALOG_SCHEMA,
-    PUBLIC_PRIOR_SCHEMA, VALID_COST_BALANCE_MODES, CostQuotaPolicyError,
-    estimate_usage_cost, free_first_cost_bucket, load_pricing_catalog,
-    load_public_prior, merge_pricing_tables, normalize_pricing_catalog,
-    normalize_public_prior, resolve_effective_record_cost, resolve_model_pricing,
-    resolve_public_prior_entry, summarize_cost_breakdown,
-)
-from synodx.runtime_usage_extractor import unknown_usage
-from synodx.cost_routing_policy import (
-    COST_SOURCE_MODEL, COST_SOURCE_POOL_DEFAULT, COST_SOURCE_POOL_MODEL,
-    COST_SOURCE_PUBLIC_PRIOR, COST_SOURCE_TIER, order_models_by_credit,
-    resolve_config_credit,
-)
-from synodx.layered_config_manager import (
-    GLOBAL_USER_CONFIG_SCHEMA, PROJECT_COOP_CONFIG_SCHEMA, _GOVERNANCE_DIGEST_KEYS,
-    _PRUNE_DELTA_DICT_FIELDS, LayeredConfigError, apply_config_patch,
-    attach_preview_allocation, build_config_alignment_preview, load_effective_config,
-    load_public_prior_for_config, preview_config_patch,
-)
-from synodx.model_selection_config_helper import (
-    MODEL_DICT_FIELDS, MODEL_LIST_FIELDS, build_selection_policy_from_effective_config,
-)
-from synodx.user_selection_policy import (
-    SelectionPolicyError, apply_user_selection_policy, evaluate_pool_role_allowed,
-    normalize_cost_balance_mode, normalize_pool_allowed_roles, validate_selection_policy,
-)
+from synodx.runtime.evidence.capability_evidence_ledger import record_evidence
+from synodx.runtime.evidence.capability_evidence_tiers import derive_tier
+from synodx.orchestration.dispatch.dispatch_seats import select_seats
+from synodx.policy.routing.cost_quota_policy import COST_QUOTA_POLICY_SCHEMA, DEFAULT_COST_BALANCE_MODE, PRICING_CATALOG_SCHEMA, PUBLIC_PRIOR_SCHEMA, VALID_COST_BALANCE_MODES, CostQuotaPolicyError, estimate_usage_cost, free_first_cost_bucket, load_pricing_catalog, load_public_prior, merge_pricing_tables, normalize_pricing_catalog, normalize_public_prior, resolve_effective_record_cost, resolve_model_pricing, resolve_public_prior_entry, summarize_cost_breakdown
+from synodx.runtime.discovery.runtime_usage_extractor import unknown_usage
+from synodx.policy.routing.cost_routing_policy import COST_SOURCE_MODEL, COST_SOURCE_POOL_DEFAULT, COST_SOURCE_POOL_MODEL, COST_SOURCE_PUBLIC_PRIOR, COST_SOURCE_TIER, order_models_by_credit, resolve_config_credit
+from synodx.policy.config.layered_config_manager import GLOBAL_USER_CONFIG_SCHEMA, PROJECT_COOP_CONFIG_SCHEMA, _GOVERNANCE_DIGEST_KEYS, _PRUNE_DELTA_DICT_FIELDS, LayeredConfigError, apply_config_patch, attach_preview_allocation, build_config_alignment_preview, load_effective_config, load_public_prior_for_config, preview_config_patch
+from synodx.policy.config.model_selection_config_helper import MODEL_DICT_FIELDS, MODEL_LIST_FIELDS, build_selection_policy_from_effective_config
+from synodx.policy.routing.user_selection_policy import SelectionPolicyError, apply_user_selection_policy, evaluate_pool_role_allowed, normalize_cost_balance_mode, normalize_pool_allowed_roles, validate_selection_policy
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -420,7 +399,7 @@ class CostPrecedenceTests(unittest.TestCase):
         self.assertEqual(free_first_cost_bucket(1.5), 1)
         for bad in (None, -1, float("nan"), float("inf"), True, "0", []):
             self.assertEqual(free_first_cost_bucket(bad), 2)
-        from synodx import cost_routing_policy
+        from synodx.policy.routing import cost_routing_policy
         for name in ("VALID_COST_BALANCE_MODES", "DEFAULT_COST_BALANCE_MODE",
                      "free_first_cost_bucket"):
             self.assertTrue(hasattr(cost_routing_policy, name))
@@ -1182,10 +1161,10 @@ class CompatibilityAndGuardrailTests(unittest.TestCase):
 
     def test_kernel_module_imports_and_function_sizes(self):
         kernel_files = [
-            "synodx/cost_quota_policy.py", "synodx/cost_routing_policy.py",
-            "synodx/capability_evidence_tiers.py", "synodx/user_selection_policy.py",
-            "synodx/model_selection_config_helper.py",
-            "synodx/layered_config_manager.py",
+            "synodx/policy/routing/cost_quota_policy.py", "synodx/policy/routing/cost_routing_policy.py",
+            "synodx/runtime/evidence/capability_evidence_tiers.py", "synodx/policy/routing/user_selection_policy.py",
+            "synodx/policy/config/model_selection_config_helper.py",
+            "synodx/policy/config/layered_config_manager.py",
             "tests/test_cost_prior_and_policy_foundation.py",
         ]
         brand_terms = ("codex", "claude", "gemini", "qwen", "minimax", "deepseek",
@@ -1217,7 +1196,7 @@ class CompatibilityAndGuardrailTests(unittest.TestCase):
                 "VALID_COST_BALANCE_MODES", "DEFAULT_COST_BALANCE_MODE",
                 "free_first_cost_bucket", "PUBLIC_PRIOR_SCHEMA", "normalize_public_prior",
                 "load_public_prior", "resolve_public_prior_entry", "resolve_model_pricing"):
-            module = __import__("synodx.cost_quota_policy", fromlist=[name])
+            module = __import__("synodx.policy.routing.cost_quota_policy", fromlist=[name])
             self.assertTrue(hasattr(module, name))
 
 

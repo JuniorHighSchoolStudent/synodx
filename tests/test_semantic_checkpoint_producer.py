@@ -10,25 +10,16 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx.arch_layer_catalog import audit_architecture_catalog_and_imports
-from synodx.mobile_task_bridge_attempts import finish_turn_attempt
-from synodx.mobile_task_turn_store import (
-    create_task_turn, get_task_turn, update_task_turn,
-)
-from synodx.paths import resolve_project_runtime_dir
-from synodx.semantic_checkpoint_policy import normalize_semantic_checkpoint
-from synodx.semantic_checkpoint_producer import maybe_record_turn_checkpoint
-from synodx.store import resolve_project_store
-from synodx.store_locked_json import canonical_digest
-from synodx.store_semantic_checkpoints import (
-    freeze_execution_anchor,
-    list_semantic_checkpoints,
-    read_execution_anchor,
-    record_semantic_checkpoint,
-)
-from synodx.store_session_thread_ledger import (
-    empty_session_ledger, load_session_ledger, save_session_ledger,
-)
+from synodx.interfaces.governance.arch_layer_catalog import audit_architecture_catalog_and_imports
+from synodx.orchestration.mobile.mobile_task_bridge_attempts import finish_turn_attempt
+from synodx.orchestration.mobile.mobile_task_turn_store import create_task_turn, get_task_turn, update_task_turn
+from synodx.runtime.paths import resolve_project_runtime_dir
+from synodx.policy.lifecycle.semantic_checkpoint_policy import normalize_semantic_checkpoint
+from synodx.orchestration.sessions.semantic_checkpoint_producer import maybe_record_turn_checkpoint
+from synodx.storage.store.store import resolve_project_store
+from synodx.storage.ledgers.store_locked_json import canonical_digest
+from synodx.storage.ledgers.store_semantic_checkpoints import freeze_execution_anchor, list_semantic_checkpoints, read_execution_anchor, record_semantic_checkpoint
+from synodx.storage.ledgers.store_session_thread_ledger import empty_session_ledger, load_session_ledger, save_session_ledger
 
 PLAN_SHA = "a" * 64
 BASE_COMMIT = "b" * 40
@@ -307,7 +298,7 @@ class SemanticCheckpointProducerTests(unittest.TestCase):
     def test_write_failure_emits_diagnostic_event(self):
         repo, bridge = _setup(self.base, plan_criteria=["c1"])
         with mock.patch(
-                "synodx.semantic_checkpoint_producer."
+                "synodx.orchestration.sessions.semantic_checkpoint_producer."
                 "record_semantic_checkpoint",
                 side_effect=RuntimeError("boom")):
             result = maybe_record_turn_checkpoint(bridge, _turn())
@@ -346,9 +337,9 @@ class SemanticCheckpointProducerTests(unittest.TestCase):
         self.assertTrue(result["aligned"], result)
         layers = {layer["layer_id"]: layer for layer in result["layers"]}
         layer = layers["4_pipeline_dag_and_execution"]
-        self.assertIn("synodx/semantic_checkpoint_producer.py",
+        self.assertIn("synodx/orchestration/sessions/semantic_checkpoint_producer.py",
                       layer["modules"])
-        source = (root / "synodx" / "semantic_checkpoint_producer.py"
+        source = (root / "synodx" / "orchestration" / "sessions" / "semantic_checkpoint_producer.py"
                   ).read_text(encoding="utf-8")
         for forbidden in ("process_tree_stop_proof", "trace_lane_registry",
                           "unified_scheduler_hub", "dashboard_server"):

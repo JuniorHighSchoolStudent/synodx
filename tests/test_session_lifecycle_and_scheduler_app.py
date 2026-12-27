@@ -7,26 +7,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from synodx.dispatch_analytics import (
-    read_dispatch_telemetry_records,
-    record_dispatch_telemetry,
-)
-from synodx.mobile_task_turn_store import create_task_turn
-from synodx.scheduler_executor_inspector import (
-    LEASE_STATES,
-    SCHEDULER_APP_SCHEMA,
-    build_scheduler_app_status,
-)
-from synodx.session_lifecycle_projector import (
-    SESSION_LIFECYCLE_BUCKETS,
-    SESSION_PROJECTION_SCHEMA,
-    get_project_session_detail,
-    list_project_sessions,
-)
-from synodx.store_session_thread_ledger import (
-    SESSION_LEDGER_SCHEMA,
-    save_session_ledger,
-)
+from synodx.storage.analytics.dispatch_analytics import read_dispatch_telemetry_records, record_dispatch_telemetry
+from synodx.orchestration.mobile.mobile_task_turn_store import create_task_turn
+from synodx.telemetry.watchdog.scheduler_executor_inspector import LEASE_STATES, SCHEDULER_APP_SCHEMA, build_scheduler_app_status
+from synodx.telemetry.trace.session_lifecycle_projector import SESSION_LIFECYCLE_BUCKETS, SESSION_PROJECTION_SCHEMA, get_project_session_detail, list_project_sessions
+from synodx.storage.ledgers.store_session_thread_ledger import SESSION_LEDGER_SCHEMA, save_session_ledger
 
 
 def _session(session_id: str, project_id: str, **extra) -> dict:

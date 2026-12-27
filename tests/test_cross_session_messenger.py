@@ -7,18 +7,8 @@ import time
 import unittest
 from pathlib import Path
 
-from synodx.cross_session_messenger import (
-    CrossSessionError,
-    configure_session_policy,
-    link_sessions,
-    list_visible_sessions,
-    normalize_messaging_policy,
-    read_session_messages,
-    register_session_thread,
-    send_session_message,
-    submit_start_session_intent,
-)
-from synodx.store_session_thread_ledger import SessionThreadLedgerCorruptError
+from synodx.orchestration.sessions.cross_session_messenger import CrossSessionError, configure_session_policy, link_sessions, list_visible_sessions, normalize_messaging_policy, read_session_messages, register_session_thread, send_session_message, submit_start_session_intent
+from synodx.storage.ledgers.store_session_thread_ledger import SessionThreadLedgerCorruptError
 
 
 class MessengerBase(unittest.TestCase):

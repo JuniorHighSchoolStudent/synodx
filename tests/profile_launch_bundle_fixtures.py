@@ -5,7 +5,7 @@
 """
 import copy
 
-from synodx.store import canonical_digest as store_canonical_digest
+from synodx.storage.store.store import canonical_digest as store_canonical_digest
 
 from tests.global_config_contract_fixtures import (
     assignment,

@@ -6,14 +6,12 @@ import time
 import unittest
 from pathlib import Path
 
-from synodx import (
-    acp_exec_bridge as bridge,
-    acp_stdio_client as client_mod,
-    project_capability_matrix as capability_matrix,
-    runtime_usage_extractor as usage_ext,
-    store_project_capability_matrix as matrix_store,
-)
-from synodx.policy.cost_usage_estimator import derive_usage_total_tokens
+from synodx.orchestration.dispatch import acp_exec_bridge as bridge
+from synodx.runtime.acp import acp_stdio_client as client_mod
+from synodx.orchestration.projects import project_capability_matrix as capability_matrix
+from synodx.runtime.discovery import runtime_usage_extractor as usage_ext
+from synodx.storage.ledgers import store_project_capability_matrix as matrix_store
+from synodx.policy.routing.cost_usage_estimator import derive_usage_total_tokens
 
 _NOW = 1000
 _TTL = 900

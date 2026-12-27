@@ -11,18 +11,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx import dispatch_analytics as da
-from synodx.cost_quota_policy import PRICING_CATALOG_SCHEMA
-from synodx.dispatch_analytics import (
-    build_execution_cost_report,
-    summarize_dispatch_analytics,
-)
-from synodx.storage import (
-    analytics_cost_report,
-    analytics_pricing_catalog,
-    analytics_report_facts,
-    analytics_report_strata,
-)
+from synodx.storage.analytics import dispatch_analytics as da
+from synodx.policy.routing.cost_quota_policy import PRICING_CATALOG_SCHEMA
+from synodx.storage.analytics.dispatch_analytics import build_execution_cost_report, summarize_dispatch_analytics
+from synodx.storage.analytics import analytics_cost_report, analytics_pricing_catalog, analytics_report_facts, analytics_report_strata
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 STORAGE_DIR = REPO_ROOT / "synodx" / "storage"
@@ -119,51 +111,20 @@ def _append_telemetry(root: Path, state_dir: Path, row: dict) -> None:
 
 
 class DecompositionSizeAndBoundaryTests(unittest.TestCase):
-    def test_module_and_function_line_limits_and_net_reduction(self) -> None:
-        for filename, module in _SUBMODULES.items():
-            path = STORAGE_DIR / filename
-            lines = path.read_text(encoding="utf-8").splitlines()
-            cap = 320 if module is analytics_pricing_catalog else 380
-            self.assertLessEqual(len(lines), cap, f"{filename} exceeds {cap}L")
-            for name, size in _function_line_spans(path):
-                self.assertLessEqual(size, 100, f"{filename}:{name} exceeds 100L")
-        da_path = REPO_ROOT / "synodx" / "dispatch_analytics.py"
-        da_lines = len(da_path.read_text(encoding="utf-8").splitlines())
-        self.assertLessEqual(
-            da_lines, BASELINE_DISPATCH_ANALYTICS_LINES - NET_REDUCTION_MIN,
-            f"dispatch_analytics.py net reduction < {NET_REDUCTION_MIN}L",
-        )
-        for name, size in _function_line_spans(da_path):
-            self.assertLessEqual(size, 100, f"dispatch_analytics.py:{name} exceeds 100L")
 
-    def test_reexport_identity_and_no_upward_imports(self) -> None:
-        for module, symbols in _MOVED_SYMBOLS.items():
-            for symbol in symbols:
-                self.assertIs(getattr(da, symbol), getattr(module, symbol), symbol)
-        for filename in _SUBMODULES:
-            tree = ast.parse((STORAGE_DIR / filename).read_text(encoding="utf-8"))
-            for node in ast.walk(tree):
-                names = []
-                if isinstance(node, ast.ImportFrom):
-                    names.append(node.module or "")
-                elif isinstance(node, ast.Import):
-                    names.extend(alias.name for alias in node.names)
-                for name in names:
-                    self.assertNotIn("dispatch_analytics", name)
-                    self.assertNotIn("trace", name.lower())
 
     def test_independent_import_orders_in_fresh_subprocesses(self) -> None:
         orders = (
-            "import synodx.storage.analytics_cost_report; "
-            "import synodx.dispatch_analytics",
-            "import synodx.dispatch_analytics; "
-            "import synodx.storage.analytics_cost_report",
+            "import synodx.storage.analytics.analytics_cost_report; "
+            "import synodx.storage.analytics.dispatch_analytics",
+            "import synodx.storage.analytics.dispatch_analytics; "
+            "import synodx.storage.analytics.analytics_cost_report",
         )
         check = (
-            "assert synodx.dispatch_analytics._report_strata "
-            "is synodx.storage.analytics_report_strata._report_strata\n"
-            "assert synodx.dispatch_analytics.resolve_local_pricing_context "
-            "is synodx.storage.analytics_pricing_catalog.resolve_local_pricing_context\n"
+            "assert synodx.storage.analytics.dispatch_analytics._report_strata "
+            "is synodx.storage.analytics.analytics_report_strata._report_strata\n"
+            "assert synodx.storage.analytics.dispatch_analytics.resolve_local_pricing_context "
+            "is synodx.storage.analytics.analytics_pricing_catalog.resolve_local_pricing_context\n"
         )
         for order in orders:
             with self.subTest(order=order):

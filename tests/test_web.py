@@ -10,9 +10,9 @@ from pathlib import Path
 
 class WebTests(unittest.TestCase):
     def test_status_tracks_pause_and_rejects_write(self):
-        from synodx.paths import create_root
-        from synodx.store import Store
-        from synodx.web import make_server
+        from synodx.runtime.paths import create_root
+        from synodx.storage.store.store import Store
+        from synodx.interfaces.dashboard.web import make_server
         with tempfile.TemporaryDirectory() as directory:
             root = create_root(Path(directory) / 'sample')
             store = Store(root)
@@ -40,9 +40,9 @@ class WebTests(unittest.TestCase):
                 worker.join(timeout=3)
 
     def test_status_exposes_config_mode(self):
-        from synodx.paths import create_root
-        from synodx.store import Store
-        from synodx.web import make_server
+        from synodx.runtime.paths import create_root
+        from synodx.storage.store.store import Store
+        from synodx.interfaces.dashboard.web import make_server
         with tempfile.TemporaryDirectory() as directory:
             root = create_root(Path(directory) / 'sample')
             Store(root).initialize({'mode': 'test'}, ['one'])
@@ -60,9 +60,9 @@ class WebTests(unittest.TestCase):
                 worker.join(timeout=3)
 
     def test_status_tracks_revision_across_updates(self):
-        from synodx.paths import create_root
-        from synodx.store import Store
-        from synodx.web import make_server
+        from synodx.runtime.paths import create_root
+        from synodx.storage.store.store import Store
+        from synodx.interfaces.dashboard.web import make_server
         with tempfile.TemporaryDirectory() as directory:
             root = create_root(Path(directory) / 'sample')
             Store(root).initialize({'mode': 'test'}, ['one'])
@@ -86,9 +86,9 @@ class WebTests(unittest.TestCase):
                 worker.join(timeout=3)
 
     def test_read_failure_returns_error_and_no_cache(self):
-        from synodx.paths import create_root
-        from synodx.store import Store
-        from synodx.web import make_server
+        from synodx.runtime.paths import create_root
+        from synodx.storage.store.store import Store
+        from synodx.interfaces.dashboard.web import make_server
         with tempfile.TemporaryDirectory() as directory:
             root = create_root(Path(directory) / 'sample')
             store = Store(root)
@@ -110,9 +110,9 @@ class WebTests(unittest.TestCase):
                 worker.join(timeout=3)
 
     def test_page_marks_mode_local_only_and_unavailable(self):
-        from synodx.paths import create_root
-        from synodx.store import Store
-        from synodx.web import make_server
+        from synodx.runtime.paths import create_root
+        from synodx.storage.store.store import Store
+        from synodx.interfaces.dashboard.web import make_server
         with tempfile.TemporaryDirectory() as directory:
             root = create_root(Path(directory) / 'sample')
             Store(root).initialize({'mode': 'test'}, ['one'])

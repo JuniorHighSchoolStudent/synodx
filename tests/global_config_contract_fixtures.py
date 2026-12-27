@@ -1,8 +1,8 @@
 """全局配置合同测试的 fixture 与最小工厂。"""
 import hashlib
 
-from synodx import global_config
-from synodx.store import canonical_digest
+from synodx.policy.config import global_config
+from synodx.storage.store.store import canonical_digest
 
 ANACONDA_EXECUTABLE = "C:/Users/dev/miniconda3/python.exe"
 ANACONDA_VERSION = "3.12.3 | packaged by Anaconda"

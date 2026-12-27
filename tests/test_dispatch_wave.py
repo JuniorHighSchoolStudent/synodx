@@ -1,6 +1,6 @@
 """Shared ``dispatch_wave`` API contract tests (SUP1-1 / SUP1-2).
 
-These tests exercise the integrated ``synodx.dispatch_wave`` entry point.
+These tests exercise the integrated ``synodx.interfaces.cli.dispatch_wave`` entry point.
 They reuse the native DAG claim / fencing / pool machinery (same helpers as the
 business-DAG tests) and mock only the sanctioned single-package entry point plus
 the two permitted gate helpers.  No sleep is used for synchronisation: barriers
@@ -19,12 +19,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import synodx.dispatch_command as dc
-import synodx.dispatch_wave as dw
+import synodx.interfaces.cli.dispatch_command as dc
+import synodx.interfaces.cli.dispatch_wave as dw
 from tests.test_dispatch_command import (
     make_project, seed_evidence, write_quota_evidence)
-from synodx.business_dag_orchestrator import BusinessDagOrchestrator
-from synodx.dispatch_wave import apply_occupancy, run_dispatch_wave
+from synodx.orchestration.dispatch.business_dag_orchestrator import BusinessDagOrchestrator
+from synodx.interfaces.cli.dispatch_wave import apply_occupancy, run_dispatch_wave
 from tests.test_business_dag_and_parallel_claims import (
     _StubPoolTracker,
     _candidates,
@@ -230,7 +230,7 @@ def _setUp_wave_env(test):
     digest.start()
     test.addCleanup(digest.stop)
     gate = mock.patch(
-        "synodx.plan_cross_review_engine.check_plan_approval_gate",
+        "synodx.orchestration.plan_review.plan_cross_review_engine.check_plan_approval_gate",
         return_value={"ok": True})
     gate.start()
     test.addCleanup(gate.stop)
@@ -246,7 +246,7 @@ class DispatchWaveTests(unittest.TestCase):
         digest.start()
         self.addCleanup(digest.stop)
         gate = mock.patch(
-            "synodx.plan_cross_review_engine.check_plan_approval_gate",
+            "synodx.orchestration.plan_review.plan_cross_review_engine.check_plan_approval_gate",
             return_value={"ok": True})
         gate.start()
         self.addCleanup(gate.stop)

@@ -10,9 +10,9 @@ import unittest
 from pathlib import Path
 from urllib.request import urlopen
 
-from synodx import cli
-from synodx.arch_layer_catalog import audit_architecture_catalog_and_imports
-from synodx.dashboard_server import make_dashboard_server, probe_coop_dashboard_api
+from synodx.interfaces.cli import cli
+from synodx.interfaces.governance.arch_layer_catalog import audit_architecture_catalog_and_imports
+from synodx.interfaces.dashboard.dashboard_server import make_dashboard_server, probe_coop_dashboard_api
 
 
 class ProductExtensionCliTests(unittest.TestCase):
@@ -258,7 +258,7 @@ class ProductExtensionCliTests(unittest.TestCase):
         self.assertFalse(probe_coop_dashboard_api(int(payload['port'])))
 
     def test_decoupled_dashboard_service_lifecycle(self):
-        from synodx.dashboard_service_manager import stop_dashboard_service
+        from synodx.interfaces.dashboard.dashboard_service_manager import stop_dashboard_service
         import socket
         probe = socket.socket()
         probe.bind(('127.0.0.1', 0))
@@ -282,7 +282,7 @@ class ProductExtensionCliTests(unittest.TestCase):
         self.assertIs(stopped['online'], False)
 
     def test_dashboard_once_remote_binds_all_interfaces(self):
-        import synodx.cli_product_extensions as ext
+        import synodx.interfaces.cli.cli_product_extensions as ext
         seen, original = {}, ext.make_dashboard_server
         def capture(root, port, **kwargs):
             server, token = original(root, port, **kwargs)

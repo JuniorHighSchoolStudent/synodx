@@ -16,11 +16,11 @@ from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlsplit
 from urllib.request import ProxyHandler, Request, build_opener
 
-from synodx.dashboard_server import make_dashboard_server
-from synodx.mobile_task_turn_store import create_task_turn
-from synodx.onboarded_project_registry import register_onboarded_project
-from synodx.owner_intent_gateway import resolve_mobile_sync_dir
-from synodx.paths import resolve_project_runtime_dir
+from synodx.interfaces.dashboard.dashboard_server import make_dashboard_server
+from synodx.orchestration.mobile.mobile_task_turn_store import create_task_turn
+from synodx.orchestration.projects.onboarded_project_registry import register_onboarded_project
+from synodx.orchestration.scheduler.owner_intent_gateway import resolve_mobile_sync_dir
+from synodx.runtime.paths import resolve_project_runtime_dir
 
 _REQUIRE_PLAYWRIGHT = os.environ.get("COOP_REQUIRE_PLAYWRIGHT") == "1"
 _PLAYWRIGHT_IMPORT_ERROR: Exception | None = None
@@ -532,8 +532,7 @@ class FrontendF3WorkbenchTasksE2ETests(
             self.assertIn(expected, value, f"{testid}: {value}")
         main_text = page.locator("main").inner_text()
         self.assertNotIn("已配对设备", main_text)
-        legacy_href = page.get_attribute('[data-testid="f0-legacy-link"]', "href") or ""
-        self.assertIn("/legacy", legacy_href)
+        self.assertEqual(page.locator('[data-testid="f0-legacy-link"]').count(), 0)
         self._assert_clean(mon)
 
     def test_workbench_active_tasks_click_navigates_to_flow_and_selects_exact_task_run(self) -> None:

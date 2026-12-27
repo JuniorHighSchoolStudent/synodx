@@ -10,10 +10,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx import arch_layer_catalog, cli
-from synodx.dispatch_analytics import resolve_dispatch_telemetry_path
-from synodx.policy import pareto_harness_tax as pht
-from synodx.verification import KNOWN_CLI_SUBCOMMANDS
+from synodx.interfaces.governance import arch_layer_catalog
+from synodx.interfaces.cli import cli
+from synodx.storage.analytics.dispatch_analytics import resolve_dispatch_telemetry_path
+from synodx.policy.routing import pareto_harness_tax as pht
+from synodx.interfaces.governance.verification import KNOWN_CLI_SUBCOMMANDS
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -470,8 +471,8 @@ class CliAndArchitectureTests(unittest.TestCase):
         self.assertEqual(audit['dependency_violations'], [])
         layer2 = next(layer for layer in audit['layers']
                       if layer['layer_id'] == '2_scheduler_quorum_and_config')
-        self.assertIn('synodx/policy/pareto_harness_tax.py', layer2['modules'])
-        source = (ROOT / 'synodx/policy/pareto_harness_tax.py').read_text(
+        self.assertIn('synodx/policy/routing/pareto_harness_tax.py', layer2['modules'])
+        source = (ROOT / 'synodx/policy/routing/pareto_harness_tax.py').read_text(
             encoding='utf-8')
         tree = ast.parse(source)
         imports = [node for node in ast.walk(tree)
@@ -488,7 +489,7 @@ class CliAndArchitectureTests(unittest.TestCase):
                 self.assertLessEqual(node.end_lineno - node.lineno + 1, 100,
                                      node.name)
         for cli_file in ('cli_analytics_report.py', 'cli_json_and_parsers.py'):
-            text = (ROOT / 'synodx/interfaces' / cli_file).read_text(
+            text = (ROOT / 'synodx/interfaces/cli' / cli_file).read_text(
                 encoding='utf-8')
             self.assertNotIn('pareto_harness_tax', text)
 

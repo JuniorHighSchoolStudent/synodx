@@ -12,38 +12,13 @@ from unittest import mock
 import urllib.error
 import urllib.request
 
-from synodx.arch_layer_catalog import audit_architecture_catalog_and_imports
-import synodx.dashboard_preset_routes as preset_routes
-from synodx.dashboard_preset_ui import get_preset_ui_client_js
-from synodx.dashboard_server import make_dashboard_server
-from synodx.dashboard_simple_mode import HIDDEN_GOVERNANCE_PANELS
-from synodx.dashboard_ui_assets import render_dashboard_html
-from synodx.device_pairing_policy import (
-    complete_device_pairing,
-    create_pairing_challenge,
-)
-from synodx.layered_config_manager import (
-    GLOBAL_ONLY_CONFIG_FIELDS,
-    PROJECT_COOP_CONFIG_SCHEMA,
-    PROJECT_ONLY_CONFIG_FIELDS,
-    GLOBAL_USER_CONFIG_SCHEMA,
-    LayeredConfigError,
-    _GOVERNANCE_DIGEST_KEYS,
-    apply_config_patch,
-    load_effective_config,
-    preview_config_patch,
-)
-from synodx.squad_preset_policy import (
-    ALLOWED_FEASIBILITY_REASONS,
-    TIER_RANK,
-    SquadPresetPolicyError,
-    analyze_preset_governance_impact,
-    compute_preset_field_diffs,
-    detect_active_preset,
-    list_squad_presets,
-    resolve_preset_patch,
-    sanitize_feasibility_reason,
-)
+from synodx.interfaces.governance.arch_layer_catalog import audit_architecture_catalog_and_imports
+import synodx.interfaces.dashboard.dashboard_preset_routes as preset_routes
+from synodx.interfaces.dashboard.dashboard_server import make_dashboard_server
+from synodx.interfaces.dashboard.dashboard_simple_mode import HIDDEN_GOVERNANCE_PANELS
+from synodx.policy.lifecycle.device_pairing_policy import complete_device_pairing, create_pairing_challenge
+from synodx.policy.config.layered_config_manager import GLOBAL_ONLY_CONFIG_FIELDS, PROJECT_COOP_CONFIG_SCHEMA, PROJECT_ONLY_CONFIG_FIELDS, GLOBAL_USER_CONFIG_SCHEMA, LayeredConfigError, _GOVERNANCE_DIGEST_KEYS, apply_config_patch, load_effective_config, preview_config_patch
+from synodx.policy.config.squad_preset_policy import ALLOWED_FEASIBILITY_REASONS, TIER_RANK, SquadPresetPolicyError, analyze_preset_governance_impact, compute_preset_field_diffs, detect_active_preset, list_squad_presets, resolve_preset_patch, sanitize_feasibility_reason
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _FORBIDDEN_BRAND_TOKENS = (
@@ -124,7 +99,7 @@ class TestSquadPresetPolicyAndDualCAS(unittest.TestCase):
     """Unit tests for Layer 2 pure preset policy and dual-CAS locking."""
 
     def test_ast_purity_zero_brand_and_catalog_aligned(self) -> None:
-        policy_path = _REPO_ROOT / "synodx" / "squad_preset_policy.py"
+        policy_path = _REPO_ROOT / "synodx" / "policy" / "config" / "squad_preset_policy.py"
         source = policy_path.read_text(encoding="utf-8")
         tree = ast.parse(source, filename=str(policy_path))
         stdlib = getattr(sys, "stdlib_module_names", frozenset())
@@ -589,26 +564,6 @@ class TestSquadPresetRoutesAndUI(unittest.TestCase):
             finally:
                 server.shutdown()
                 server.server_close()
-        html = render_dashboard_html("tok-1", "demo-proj")
-        for panel_id in HIDDEN_GOVERNANCE_PANELS:
-            self.assertIn(f'data-panel-id="{panel_id}"', html)
-        self.assertIn('id="simple-safety-alerts"', html)
-        self.assertIn('id="workbench-decision-bar"', html)
-        self.assertIn('id="preset-drawer-trigger"', html)
-        self.assertIn('id="preset-drawer-dialog"', html)
-        self.assertIn('"/api/v1/presets"', html)
-
-    def test_m1_ui_preview_sequence_and_project_race_guards(self) -> None:
-        js = get_preset_ui_client_js()
-        self.assertIn("var previewSeq = 0;", js)
-        self.assertIn("var seq = ++previewSeq;", js)
-        self.assertIn("var reqProject = currentProjectId();", js)
-        self.assertIn(
-            "seq !== previewSeq || state.selectedPreset !== presetId || currentProjectId() !== reqProject",
-            js,
-        )
-        self.assertIn("state.preview && state.preview.preset_id === state.selectedPreset", js)
-        self.assertGreaterEqual(js.count("++previewSeq;"), 4)
 
     def test_m2_preview_split_read_drift_returns_409_and_retries_cleanly(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -674,7 +629,7 @@ class TestSquadPresetRoutesAndUI(unittest.TestCase):
                     root, global_config_path=g_path, project_config_path=p_path,
                 )
                 with mock.patch(
-                    "synodx.dashboard_preset_routes.resolve_preset_patch",
+                    "synodx.interfaces.dashboard.dashboard_preset_routes.resolve_preset_patch",
                     return_value={
                         "mode": "active",
                         "audit_role_min_tiers": {"REVIEW": "tier_s"},

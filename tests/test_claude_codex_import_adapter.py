@@ -8,12 +8,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
-from synodx.claude_codex_import_adapter import (
-    ClaudeCodeImportAdapter,
-    CodexImportAdapter,
-    is_sensitive_relative_path,
-    register_builtin_import_adapters,
-)
+from synodx.runtime.adapters.claude_codex_import_adapter import ClaudeCodeImportAdapter, CodexImportAdapter, is_sensitive_relative_path, register_builtin_import_adapters
 
 SECRET_BODY = 'TOP-SECRET-CONVERSATION-BODY'
 

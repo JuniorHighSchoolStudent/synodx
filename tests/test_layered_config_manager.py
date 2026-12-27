@@ -8,14 +8,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from synodx.layered_config_manager import (
-    EFFECTIVE_CONFIG_VIEW_SCHEMA, GLOBAL_USER_CONFIG_SCHEMA, PROJECT_COOP_CONFIG_SCHEMA,
-    LayeredConfigError, _PRUNE_DELTA_DICT_FIELDS, _prune_project_redundant_overrides,
-    _subvalue_matches_global, apply_config_patch,
-    compute_effective_governance_policy_digest, default_global_config_path,
-    default_project_config_path, load_effective_config, preview_config_patch,
-)
-from synodx.pool_gate_policy import evaluate_pool_gate
+from synodx.policy.config.layered_config_manager import EFFECTIVE_CONFIG_VIEW_SCHEMA, GLOBAL_USER_CONFIG_SCHEMA, PROJECT_COOP_CONFIG_SCHEMA, LayeredConfigError, _PRUNE_DELTA_DICT_FIELDS, _prune_project_redundant_overrides, _subvalue_matches_global, apply_config_patch, compute_effective_governance_policy_digest, default_global_config_path, default_project_config_path, load_effective_config, preview_config_patch
+from synodx.policy.routing.pool_gate_policy import evaluate_pool_gate
 
 
 def _write(path: Path, payload: dict) -> None:
@@ -759,10 +753,7 @@ class LayeredConfigManagerTests(unittest.TestCase):
         self.assertEqual(self.project_path.read_bytes(), before)
 
     def test_bidirectional_scoping_and_host_only_tighten(self):
-        from synodx.layered_config_manager import (
-            GLOBAL_ONLY_CONFIG_FIELDS,
-            PROJECT_ONLY_CONFIG_FIELDS,
-        )
+        from synodx.policy.config.layered_config_manager import GLOBAL_ONLY_CONFIG_FIELDS, PROJECT_ONLY_CONFIG_FIELDS
         self.assertIn("ranking_preference", PROJECT_ONLY_CONFIG_FIELDS)
         self.assertIn("advisory_seats_enabled", PROJECT_ONLY_CONFIG_FIELDS)
         self.assertIn("dashboard_port", GLOBAL_ONLY_CONFIG_FIELDS)
@@ -828,7 +819,7 @@ class LayeredConfigManagerTests(unittest.TestCase):
         self.assertFalse(evaluate_pool_gate("testpool", eff)["allowed"])
 
     def test_advisory_and_shortage_fields_validation_and_digest_compat(self):
-        from synodx.layered_config_manager import resolve_advisory_and_shortage_policy
+        from synodx.policy.config.layered_config_manager import resolve_advisory_and_shortage_policy
         base_eff = self._load()["effective"]
         legacy_dict = {
             k: v for k, v in base_eff.items()

@@ -12,15 +12,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx.arch_layer_catalog import audit_architecture_catalog_and_imports
-from synodx.cli_commands import execute_product_subcommand, register_product_subcommands
-from synodx.dashboard_snapshot_service import build_dashboard_snapshot
-from synodx.runtime_gc_admission import create_verified_runtime_archive
-from synodx.runtime_gc_executor import (
-    RuntimeGcExecutionError, apply_runtime_gc, compute_plan_digest,
-    maybe_auto_gc_on_terminal, plan_runtime_gc,
-)
-from synodx.runtime_lifecycle_scanner import scan_runtime_lifecycle, summarize_runtime_lifecycle
+from synodx.interfaces.governance.arch_layer_catalog import audit_architecture_catalog_and_imports
+from synodx.interfaces.cli.cli_commands import execute_product_subcommand, register_product_subcommands
+from synodx.interfaces.dashboard.dashboard_snapshot_service import build_dashboard_snapshot
+from synodx.telemetry.gc.runtime_gc_admission import create_verified_runtime_archive
+from synodx.telemetry.gc.runtime_gc_executor import RuntimeGcExecutionError, apply_runtime_gc, compute_plan_digest, maybe_auto_gc_on_terminal, plan_runtime_gc
+from synodx.telemetry.gc.runtime_lifecycle_scanner import scan_runtime_lifecycle, summarize_runtime_lifecycle
 
 FUTURE = time.time() + 3600
 ENABLED = {"enabled": True, "require_archive_verification": False,
@@ -281,7 +278,7 @@ class RuntimeGcExecutorTests(unittest.TestCase):
             "entry_id": spec["entry_id"], "target_fingerprint": spec["target_fingerprint"],
             "status": "deleted", "reason": "deleted", "freed_bytes": 32}) + "\n",
             encoding="utf-8")
-        with mock.patch("synodx.runtime_gc_admission.probe_pid_liveness",
+        with mock.patch("synodx.telemetry.gc.runtime_gc_admission.probe_pid_liveness",
                         return_value="dead"):
             receipt = apply_runtime_gc(self.root, plan, authorization=AUTH, now_ts=FUTURE)
         recovered = {item["entry_id"]: item for item in receipt["results"]}[spec["entry_id"]]
@@ -459,7 +456,7 @@ class RuntimeGcIntegrationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "coordination" / ".runtime").mkdir(parents=True)
-            target = "synodx.runtime_lifecycle_scanner.os.scandir"
+            target = "synodx.telemetry.gc.runtime_lifecycle_scanner.os.scandir"
             with mock.patch(target, side_effect=fake_scandir):
                 streamed = summarize_runtime_lifecycle(root, fast_file_budget=1)["runtime_health"]
             with mock.patch(target, side_effect=PermissionError("denied")):
@@ -489,11 +486,11 @@ class RuntimeGcIntegrationTests(unittest.TestCase):
         self.assertEqual(result["unmapped_modules"], [])
         self.assertEqual(result["dependency_violations"], [])
         modules = {layer["layer_id"]: layer["modules"] for layer in result["layers"]}
-        self.assertIn("synodx/runtime_gc_policy.py",
+        self.assertIn("synodx/policy/lifecycle/runtime_gc_policy.py",
                       modules["2_scheduler_quorum_and_config"])
-        self.assertIn("synodx/runtime_lifecycle_scanner.py",
+        self.assertIn("synodx/telemetry/gc/runtime_lifecycle_scanner.py",
                       modules["5_watchdog_monitor_and_resources"])
-        self.assertIn("synodx/runtime_gc_executor.py",
+        self.assertIn("synodx/telemetry/gc/runtime_gc_executor.py",
                       modules["5_watchdog_monitor_and_resources"])
-        self.assertIn("synodx/cli_gc_commands.py",
+        self.assertIn("synodx/interfaces/cli/cli_gc_commands.py",
                       modules["6_doc_governance_and_interfaces"])

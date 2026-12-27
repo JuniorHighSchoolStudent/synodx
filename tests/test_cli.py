@@ -34,7 +34,7 @@ class CliTests(unittest.TestCase):
             self.assertIn('profiles', result.stderr)
 
     def test_init_rejects_supplied_permissions_before_root_creation(self):
-        from synodx.sample import ROLES
+        from synodx.interfaces.governance.sample import ROLES
         with tempfile.TemporaryDirectory() as directory:
             profiles = Path(directory) / 'profiles.json'
             injected = {role: {'permissions': {'schema': 1}} for role in ROLES}
@@ -50,7 +50,7 @@ class CliTests(unittest.TestCase):
             self.assertIn('permissions', result.stderr)
 
     def test_self_reported_readonly_profile_cannot_load_shell_agent(self):
-        from synodx.sample import ROLES, validate_profiles
+        from synodx.interfaces.governance.sample import ROLES, validate_profiles
         with tempfile.TemporaryDirectory() as directory:
             runtime = Path(directory) / 'runtime.js'
             runtime.write_text('// unused offline fixture', encoding='utf-8')
@@ -77,8 +77,8 @@ class CliTests(unittest.TestCase):
         )
 
     def test_status_pause_resume_persist_same_store(self):
-        from synodx.paths import create_root
-        from synodx.store import Store
+        from synodx.runtime.paths import create_root
+        from synodx.storage.store.store import Store
         with tempfile.TemporaryDirectory() as directory:
             root = create_root(Path(directory) / 'sample')
             Store(root).initialize({'mode': 'test'}, ['one'])
@@ -107,8 +107,8 @@ class CliTests(unittest.TestCase):
                 self.assertIn('successor_prompt', payload)
 
     def test_blocked_and_reconciliation_are_nonzero_and_not_cleared(self):
-        from synodx.paths import create_root
-        from synodx.store import Store
+        from synodx.runtime.paths import create_root
+        from synodx.storage.store.store import Store
         with tempfile.TemporaryDirectory() as directory:
             root = create_root(Path(directory) / 'sample')
             store = Store(root)
@@ -141,8 +141,8 @@ class CliTests(unittest.TestCase):
             self.assertEqual(Store(root).read()['phase'], 'reconciliation_required')
 
     def test_run_rejects_negative_max_steps_without_side_effects(self):
-        from synodx.paths import create_root
-        from synodx.store import Store
+        from synodx.runtime.paths import create_root
+        from synodx.storage.store.store import Store
         with tempfile.TemporaryDirectory() as directory:
             root = create_root(Path(directory) / 'sample')
             store = Store(root)
@@ -155,8 +155,8 @@ class CliTests(unittest.TestCase):
             self.assertFalse((root / '.runtime' / 'run.lock').exists())
 
     def test_run_accepts_zero_max_steps(self):
-        from synodx.paths import create_root
-        from synodx.store import Store
+        from synodx.runtime.paths import create_root
+        from synodx.storage.store.store import Store
         with tempfile.TemporaryDirectory() as directory:
             root = create_root(Path(directory) / 'sample')
             Store(root).initialize({'mode': 'test'}, ['one'])
@@ -167,8 +167,8 @@ class CliTests(unittest.TestCase):
             self.assertIn('successor_prompt', body)
 
     def test_serve_rejects_out_of_range_port(self):
-        from synodx.paths import create_root
-        from synodx.store import Store
+        from synodx.runtime.paths import create_root
+        from synodx.storage.store.store import Store
         with tempfile.TemporaryDirectory() as directory:
             root = create_root(Path(directory) / 'sample')
             Store(root).initialize({'mode': 'test'}, ['one'])
@@ -177,8 +177,8 @@ class CliTests(unittest.TestCase):
             self.assertIn('port', result.stderr)
 
     def test_corrupt_store_yields_clean_nonzero_result(self):
-        from synodx.paths import create_root
-        from synodx.store import Store
+        from synodx.runtime.paths import create_root
+        from synodx.storage.store.store import Store
         with tempfile.TemporaryDirectory() as directory:
             root = create_root(Path(directory) / 'sample')
             store = Store(root)
@@ -192,9 +192,9 @@ class CliTests(unittest.TestCase):
     def test_roadmap_and_resources_on_initialized_store(self):
         import contextlib
         import io
-        from synodx import cli
-        from synodx.paths import create_root
-        from synodx.store import Store
+        from synodx.interfaces.cli import cli
+        from synodx.runtime.paths import create_root
+        from synodx.storage.store.store import Store
         with tempfile.TemporaryDirectory() as directory:
             root = create_root(Path(directory) / 'sample')
             Store(root).initialize({'mode': 'test'}, ['one'])
@@ -211,15 +211,15 @@ class CliTests(unittest.TestCase):
 class UnifiedProductCliTests(unittest.TestCase):
     def test_discover_delegates_and_reports_hold(self):
         from unittest.mock import patch
-        from synodx import cli
-        with patch('synodx.cli_commands._discover', return_value=0):
+        from synodx.interfaces.cli import cli
+        with patch('synodx.interfaces.cli.cli_commands._discover', return_value=0):
             self.assertEqual(cli.main(['discover', '--spec', 'spec.json']), 0)
-        with patch('synodx.cli_commands._discover', return_value=1):
+        with patch('synodx.interfaces.cli.cli_commands._discover', return_value=1):
             self.assertEqual(cli.main(['discover', '--spec', 'spec.json']), 1)
 
     def test_allocate_success_and_hold(self):
         from unittest import mock
-        from synodx import cli
+        from synodx.interfaces.cli import cli
         from tests import test_cli_commands
         fixture = test_cli_commands.ProductCommandTests()
         candidates = [fixture.candidate(0)] + [fixture.candidate(i, True) for i in range(1, 6)]
@@ -249,24 +249,24 @@ class UnifiedProductCliTests(unittest.TestCase):
 
     def test_project_status_and_invalid_input(self):
         from unittest.mock import patch
-        from synodx import cli
+        from synodx.interfaces.cli import cli
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'input.json'
             path.write_text(json.dumps({'project_id': 'sample'}), encoding='utf-8')
-            with patch('synodx.cli_commands.project_collaboration_and_roadmap_status',
+            with patch('synodx.interfaces.cli.cli_commands.project_collaboration_and_roadmap_status',
                        return_value={'project_id': 'sample'}):
-                with patch('synodx.cli_commands.render_markdown_status_projection',
+                with patch('synodx.interfaces.cli.cli_commands.render_markdown_status_projection',
                            return_value='# sample\n'):
                     self.assertEqual(cli.main(['project-status', '--input', str(path)]), 0)
             self.assertEqual(cli.main(['project-status', '--input', str(path / 'missing')]), 2)
 
     def test_watched_exec_success_and_missing_command(self):
-        from synodx import cli
+        from synodx.interfaces.cli import cli
         self.assertEqual(cli.main(['watched-exec', '--', sys.executable, '-c', 'print(42)']), 0)
         self.assertEqual(cli.main(['watched-exec', '--']), 2)
 
     def test_product_parser_rejects_missing_required_argument(self):
-        from synodx import cli
+        from synodx.interfaces.cli import cli
         for command in ('discover', 'allocate', 'project-status'):
             with self.subTest(command=command), self.assertRaises(SystemExit) as raised:
                 cli.main([command])

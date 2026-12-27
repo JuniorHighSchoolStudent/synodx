@@ -9,32 +9,13 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx import runtime_model_probe
-from synodx.capability_evidence_catalog_cache import (
-    catalog_cache_path, load_catalog_cache, save_catalog_cache, specs_digest,
-)
-from synodx.capability_evidence_ledger import (
-    RETEST_REASONS, evidence_fingerprint_changed, invalidate_from_outcome,
-    is_hard_global_fault_reason, launch_failure_outcome, mark_stale,
-    plan_retests, read_merged_evidence_rows, read_valid_evidence,
-    record_evidence, renew_evidence_on_invocation,
-)
-from synodx.capability_evidence_policy import (
-    CapabilityEvidencePolicyError, DEFAULT_DISPATCH_EVIDENCE_TTL_SECONDS,
-    DEFAULT_DISPATCH_FAILURE_INVALIDATION, DEFAULT_STALE_HALF_OPEN_COOLDOWN_SEC,
-    change_driven_reprobe_enabled, passive_renewal_enabled,
-    resolve_effective_dispatch_ttl, resolve_effective_failure_invalidation,
-    resolve_evidence_policy, stale_half_open_cooldown_sec, ttl_for_tier,
-    with_dispatch_evidence_defaults,
-)
-from synodx.capability_evidence_store import (
-    CapabilityEvidenceStoreError, _LockFile, evidence_store_path,
-    global_evidence_store_path, load_evidence_records,
-    load_global_evidence_records, update_evidence_records,
-    update_global_evidence_records,
-)
-from synodx.mobile_task_executor import run_declarative_executor
-from synodx.runtime_model_probe import probe_all_pools
+from synodx.runtime.discovery import runtime_model_probe
+from synodx.runtime.evidence.capability_evidence_catalog_cache import catalog_cache_path, load_catalog_cache, save_catalog_cache, specs_digest
+from synodx.runtime.evidence.capability_evidence_ledger import RETEST_REASONS, evidence_fingerprint_changed, invalidate_from_outcome, is_hard_global_fault_reason, launch_failure_outcome, mark_stale, plan_retests, read_merged_evidence_rows, read_valid_evidence, record_evidence, renew_evidence_on_invocation
+from synodx.runtime.evidence.capability_evidence_policy import CapabilityEvidencePolicyError, DEFAULT_DISPATCH_EVIDENCE_TTL_SECONDS, DEFAULT_DISPATCH_FAILURE_INVALIDATION, DEFAULT_STALE_HALF_OPEN_COOLDOWN_SEC, change_driven_reprobe_enabled, passive_renewal_enabled, resolve_effective_dispatch_ttl, resolve_effective_failure_invalidation, resolve_evidence_policy, stale_half_open_cooldown_sec, ttl_for_tier, with_dispatch_evidence_defaults
+from synodx.runtime.evidence.capability_evidence_store import CapabilityEvidenceStoreError, _LockFile, evidence_store_path, global_evidence_store_path, load_evidence_records, load_global_evidence_records, update_evidence_records, update_global_evidence_records
+from synodx.orchestration.mobile.mobile_task_executor import run_declarative_executor
+from synodx.runtime.discovery.runtime_model_probe import probe_all_pools
 
 _PY = sys.executable
 _KEY = ('pool-a', 'model-x', 'verified_isolated_write')
@@ -176,7 +157,7 @@ class EvidenceLedgerTests(unittest.TestCase):
             path.write_text('new-owner-token', encoding='utf-8')
             return 'new-owner-token'
 
-        with mock.patch('synodx.capability_evidence_store._read_lock_token',
+        with mock.patch('synodx.runtime.evidence.capability_evidence_store._read_lock_token',
                         side_effect=replacing_read):
             self.assertFalse(_LockFile(lock_path)._takeover_if_stale())
         self.assertEqual(lock_path.read_text(encoding='utf-8'), 'new-owner-token')
@@ -196,7 +177,7 @@ class EvidenceLedgerTests(unittest.TestCase):
             path.unlink()
             return None
 
-        with mock.patch('synodx.capability_evidence_store._read_lock_token',
+        with mock.patch('synodx.runtime.evidence.capability_evidence_store._read_lock_token',
                         side_effect=vanishing_read):
             self.assertFalse(_LockFile(lock_path)._takeover_if_stale())
         self.assertFalse(lock_path.exists())
@@ -968,7 +949,7 @@ class GlobalRenewalBarrierTests(unittest.TestCase):
         global_path = global_evidence_store_path(self.home)
         before = global_path.read_bytes()
         with mock.patch(
-                'synodx.capability_evidence_ledger.update_evidence_records',
+                'synodx.runtime.evidence.capability_evidence_ledger.update_evidence_records',
                 side_effect=OSError('disk full')) as patched:
             with self.assertRaises(OSError) as caught:
                 renew_evidence_on_invocation(
@@ -1018,7 +999,7 @@ class GlobalRenewalBarrierTests(unittest.TestCase):
         key = ('pool-a', 'model-x', tier)
         record_evidence(self.repo_a, pool='pool-a', model='model-x',
                         evidence_tier=tier, now_ts=100, ttl_seconds=600)
-        from synodx import capability_evidence_ledger as ledger
+        from synodx.runtime.evidence import capability_evidence_ledger as ledger
         real_renew_store = ledger._renew_store
         calls = []
 
@@ -1323,7 +1304,7 @@ class ExtendedInvalidationTests(unittest.TestCase):
     def test_invalidate_reports_attempted_failed_stale_write(self):
         policy = _failure_policy(codes=['exit_2'])
         hit = {'ok': False, 'error_code': 'exit_2', 'stderr': 'x'}
-        with mock.patch('synodx.capability_evidence_ledger.mark_stale',
+        with mock.patch('synodx.runtime.evidence.capability_evidence_ledger.mark_stale',
                         side_effect=OSError('disk full')) as patched:
             result = invalidate_from_outcome(
                 self.root, pool='pool-a', model='model-x', outcome=hit,
@@ -1338,7 +1319,7 @@ class ExtendedInvalidationTests(unittest.TestCase):
         self.assertIn('disk full', result['error'])
         self.assertIn('OSError', result['error'])
         miss = {'ok': False, 'error_code': 'exit_3', 'stderr': 'other'}
-        with mock.patch('synodx.capability_evidence_ledger.mark_stale',
+        with mock.patch('synodx.runtime.evidence.capability_evidence_ledger.mark_stale',
                         side_effect=OSError('disk full')) as patched:
             self.assertIsNone(invalidate_from_outcome(
                 self.root, pool='pool-a', model='model-x', outcome=miss,
@@ -1352,7 +1333,7 @@ class ExtendedInvalidationTests(unittest.TestCase):
         policy = _policy(failure_invalidation={
             'error_codes': [], 'stderr_patterns': [],
             'invalidate_on_semantic_error': True})
-        with mock.patch('synodx.capability_evidence_ledger.mark_stale',
+        with mock.patch('synodx.runtime.evidence.capability_evidence_ledger.mark_stale',
                         wraps=mark_stale) as marked:
             invalidation = invalidate_from_outcome(
                 self.root, pool='pool-a', model='model-x',
@@ -1393,7 +1374,7 @@ class ExplicitSemanticPolicyLedgerTests(unittest.TestCase):
         self.assertTrue(read_valid_evidence(self.root, now_ts=1001))
         outcome = {'ok': False, 'cancelled': False, 'exit_code': 0,
                    'error_code': 'empty_reply', 'stderr': ''}
-        with mock.patch('synodx.capability_evidence_ledger.mark_stale',
+        with mock.patch('synodx.runtime.evidence.capability_evidence_ledger.mark_stale',
                         wraps=mark_stale) as marked:
             invalidation = invalidate_from_outcome(
                 self.root, pool='pool-a', model='model-a', outcome=outcome,

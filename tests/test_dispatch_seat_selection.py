@@ -11,13 +11,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from synodx.capability_evidence_ledger import (
-    mark_stale, read_valid_evidence, record_evidence,
-)
-from synodx.dispatch_executor_profile import match_executor_profile
-from synodx.dispatch_seats import select_seats
-from synodx.dispatch_prompt import reply_record, write_reply
-from synodx.user_selection_policy import validate_selection_policy
+from synodx.runtime.evidence.capability_evidence_ledger import mark_stale, read_valid_evidence, record_evidence
+from synodx.orchestration.dispatch.dispatch_executor_profile import match_executor_profile
+from synodx.orchestration.dispatch.dispatch_seats import select_seats
+from synodx.orchestration.dispatch.dispatch_prompt import reply_record, write_reply
+from synodx.policy.routing.user_selection_policy import validate_selection_policy
 
 _WRITE_PROBE = (
     'import re, sys\n'

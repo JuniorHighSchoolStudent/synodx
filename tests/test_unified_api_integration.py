@@ -15,12 +15,9 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from synodx.dashboard_server import make_dashboard_server
-from synodx.dispatch_analytics import (
-    record_dispatch_telemetry,
-    resolve_dispatch_telemetry_path,
-)
-from synodx.verification import run_repository_doc_audit
+from synodx.interfaces.dashboard.dashboard_server import make_dashboard_server
+from synodx.storage.analytics.dispatch_analytics import record_dispatch_telemetry, resolve_dispatch_telemetry_path
+from synodx.interfaces.governance.verification import run_repository_doc_audit
 
 ROOT = Path(__file__).resolve().parents[1]
 _ENV_KEYS = (
@@ -585,7 +582,7 @@ class AuditR1FixRegressionE2ETests(_LoopbackE2E):
 
     def _write_turn_task(self, turn_id: str, finished_at: int, *, title: str | None = None,
                          project_id: str = 'proj-a'):
-        from synodx.mobile_task_turn_store import resolve_turn_store_dir
+        from synodx.orchestration.mobile.mobile_task_turn_store import resolve_turn_store_dir
 
         store_dir = resolve_turn_store_dir(self.proj_a)
         store_dir.mkdir(parents=True, exist_ok=True)

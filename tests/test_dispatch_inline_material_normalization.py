@@ -9,9 +9,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from synodx import dispatch_command as dc
-from synodx import dispatch_governance_gate as gate
-from synodx.dispatch_prompt import DispatchPromptError, compose_prompt, prompt_record
+from synodx.interfaces.cli import dispatch_command as dc
+from synodx.interfaces.governance import dispatch_governance_gate as gate
+from synodx.orchestration.dispatch.dispatch_prompt import DispatchPromptError, compose_prompt, prompt_record
 
 
 def _sha(data: bytes) -> str:

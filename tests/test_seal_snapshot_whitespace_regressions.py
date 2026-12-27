@@ -10,15 +10,10 @@ import threading
 import unittest
 from unittest import mock
 
-from synodx import preflight_probe_builder
-from synodx.audit_quorum_replacer import select_audit_quorum
-from synodx.family_quorum_policy import QuorumStateController
-from synodx.fenced_workspace_commit import (
-    FencedEpochCoordinator,
-    FencingError,
-    fenced_write_file,
-    reconcile_write_intents,
-)
+from synodx.runtime.discovery import preflight_probe_builder
+from synodx.policy.quorum.audit_quorum_replacer import select_audit_quorum
+from synodx.policy.quorum.family_quorum_policy import QuorumStateController
+from synodx.storage.fencing.fenced_workspace_commit import FencedEpochCoordinator, FencingError, fenced_write_file, reconcile_write_intents
 
 SCOPE = "readonly_zero_shell_zero_write"
 SEATS = ("REVIEW-SPEC", "REVIEW-QUALITY", "SUP")

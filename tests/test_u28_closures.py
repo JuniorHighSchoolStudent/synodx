@@ -5,20 +5,18 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx.capability_discovery_allocator import allocate_diverse_topology
-from synodx.capability_evidence_ledger import record_evidence
-from synodx.dashboard_preview_candidates import build_preview_candidates
-from synodx.dashboard_snapshot_service import build_dashboard_snapshot
-from synodx.dashboard_turn_routes import _lookup_one_key
-from synodx.dispatch_governance_gate import _check_audit_seats, _extract_write_set
-from synodx.dispatch_seats import select_seats
-from synodx.layered_config_manager import GLOBAL_ONLY_CONFIG_FIELDS, preview_config_patch
-from synodx.mobile_task_turn_approval import (compute_request_payload_digest,
-    create_idempotent_turn, deterministic_session_id, deterministic_turn_id)
-from synodx.runtime_model_probe import load_probe_specs
-from synodx.store_project_capability_matrix import save_synced_project_matrix
+from synodx.policy.allocator.capability_discovery_allocator import allocate_diverse_topology
+from synodx.runtime.evidence.capability_evidence_ledger import record_evidence
+from synodx.interfaces.dashboard.dashboard_preview_candidates import build_preview_candidates
+from synodx.interfaces.dashboard.dashboard_snapshot_service import build_dashboard_snapshot
+from synodx.interfaces.dashboard.dashboard_turn_routes import _lookup_one_key
+from synodx.interfaces.governance.dispatch_governance_gate import _check_audit_seats, _extract_write_set
+from synodx.orchestration.dispatch.dispatch_seats import select_seats
+from synodx.policy.config.layered_config_manager import GLOBAL_ONLY_CONFIG_FIELDS, preview_config_patch
+from synodx.orchestration.mobile.mobile_task_turn_approval import compute_request_payload_digest, create_idempotent_turn, deterministic_session_id, deterministic_turn_id
+from synodx.runtime.discovery.runtime_model_probe import load_probe_specs
+from synodx.storage.ledgers.store_project_capability_matrix import save_synced_project_matrix
 from tests.test_allocator_tier_and_pruning import audit, entry
-from tests.test_frontend_layout_fullpage import _run_full
 from tests.test_u16_backend_and_gate import executor, write_json
 
 _JS = r"""
@@ -163,23 +161,7 @@ def _quota_matrix(root, pool='P', model='M1'):
 
 
 class U28ClosureTests(unittest.TestCase):
-    def test_r27_b01_unattributed_tx_blocks_cross_actor_reuse_until_manual_recovery(self):
-        out = json.loads(_run_full(_B01))
-        self.assertEqual([row['count'] for row in out['blocked']], [1, 1])
-        self.assertTrue(all(row['status'].startswith('⛔') and row['button'] for row in out['blocked']))
-        self.assertEqual(len(_ledger([(out['posts'][0], out['actors'][0])])), 1)
-        self.assertEqual(len(_ledger(list(zip(out['posts'], out['actors'])))), 2)
-        self.assertNotEqual(out['posts'][1]['idempotency_key'], out['origKey'])
 
-    def test_r27_m01_missing_actor_or_unverifiable_lookup_keeps_pending_and_draft(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            turn = {'turn_id': 't', 'project_id': 'A', 'idempotency_key': 'origKey', 'status': 'completed'}
-            self.assertEqual(_lookup_one_key(Path(tmp), [turn], 'A', 'actor-a', 'origKey', 0), 'unverifiable')
-        out = json.loads(_run_full(_M01))
-        self.assertEqual((out['kept'], out['draft'], out['confirmed'], out['pwaRejected']), (True, 'task', False, True))
-        stale = json.loads(_run_full(_MINOR3))
-        self.assertEqual((stale['count'], stale['status']), (3, stale['newer']))
-        self.assertNotIn('actor_conflict', stale['status'])
 
     def test_r27_m02_wave_pressure_projection_and_empty_prior_audit_preservation(self):
         rows = [entry('codebuddy:M0', 'f0', pool='codebuddy-pool', tier='tier_e1'),
@@ -188,7 +170,7 @@ class U28ClosureTests(unittest.TestCase):
             prior_pool_usage={'codebuddy-pool': 10}, prior_audit_usage={'doubao-pool': 9}, wave_scoped_concurrency=True)
         self.assertEqual(out['cumulative_backend_pool_usage'], {'codebuddy-pool': 11})
         self.assertEqual(out['cumulative_audit_pool_usage'], {'codebuddy-pool': 1, 'doubao-pool': 10})
-        with tempfile.TemporaryDirectory() as tmp, mock.patch('synodx.dispatch_seats.allocate_diverse_topology', wraps=allocate_diverse_topology) as alloc:
+        with tempfile.TemporaryDirectory() as tmp, mock.patch('synodx.orchestration.dispatch.dispatch_seats.allocate_diverse_topology', wraps=allocate_diverse_topology) as alloc:
             root = Path(tmp)
             exec_model = [_model('codebuddy-pool', 'M0', 'f0', 'tier_e1')]
             _seed(root, exec_model)
@@ -218,24 +200,6 @@ class U28ClosureTests(unittest.TestCase):
                 ('EXEC-E1', 'EXEC-E2'), ('R1', 'R2', 'S1', 'S2'), limits={'doubao-pool': 3})
             self.assertTrue(preview['ok'] and selected['ok'])
 
-    def test_r27_m05_abnormal_simple_projection_and_retired_model_quota_isolation(self):
-        self.assertEqual(json.loads(_run_full(_BANNER)), {'ok': True})
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            _quota_matrix(root)
-            config = root / 'project.json'
-            write_json(config, {'schema': 'project-coop-config/1', 'enforce_pool_gates': True, 'pool_gates': {'P': False}})
-            snap = build_dashboard_snapshot(root, global_config_path=root / 'global.json', project_config_path=config)
-            pool = next(row for row in snap['pools'] if row['backend_pool_id'] == 'P')
-            alert = next(row for row in snap['simple_mode_view']['safety_alerts'] if row['alert_type'] == 'pool_blocked')
-            self.assertTrue(pool['quota_exhausted'] and not alert['hideable'])
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            write_json(root / '.synodx' / 'model-probes.json', {'schema': 'model-probes/1', 'probes': [{'pool': 'p1', 'source': None, 'parse': {}}]})
-            fallback = root / 'fallback.json'
-            spec = {'source': {'kind': 'command'}, 'parse': {'kind': 'lines_regex'}}
-            write_json(fallback, {'schema': 'model-probes/1', 'probes': [{'pool': pool, **spec} for pool in ('p1', 'p2')]})
-            self.assertEqual([row['pool'] for row in load_probe_specs(root, fallback_paths=(fallback,))], ['p2'])
 
     def test_r27_g01_and_g02_paragraph_revocation_and_duplicate_audit_profile(self):
         head = '## Allowed Write Set\n- `tests/test_a.py`\n\n'

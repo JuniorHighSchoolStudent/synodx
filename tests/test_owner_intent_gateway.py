@@ -8,11 +8,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from synodx.owner_intent_gateway import (
-    COMM_RECORD_SCHEMA, DRAFT_LESSON_SCHEMA, OWNER_INBOX_SCHEMA, OwnerIntentError,
-    apply_owner_intent, collect_controlled_git_diff, get_action_inbox,
-    get_mobile_sync_summary, resolve_mobile_sync_dir, submit_owner_help_request,
-)
+from synodx.orchestration.scheduler.owner_intent_gateway import COMM_RECORD_SCHEMA, DRAFT_LESSON_SCHEMA, OWNER_INBOX_SCHEMA, OwnerIntentError, apply_owner_intent, collect_controlled_git_diff, get_action_inbox, get_mobile_sync_summary, resolve_mobile_sync_dir, submit_owner_help_request
 
 def _run_git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
     env = os.environ.copy()

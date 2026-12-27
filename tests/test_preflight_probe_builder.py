@@ -2,14 +2,8 @@
 
 import unittest
 
-from synodx import audit_quorum_replacer
-from synodx.preflight_probe_builder import (
-    ALLOWED_CAPABILITY_TIERS,
-    EVIDENCE_TIERS,
-    PreflightProbeError,
-    build_verified_profile_record,
-    classify_probe_outcome,
-)
+from synodx.policy.quorum import audit_quorum_replacer
+from synodx.runtime.discovery.preflight_probe_builder import ALLOWED_CAPABILITY_TIERS, EVIDENCE_TIERS, PreflightProbeError, build_verified_profile_record, classify_probe_outcome
 
 READONLY_SET = "readonly_zero_shell_zero_write"
 WRITE_SET = "verified_isolated_worktree_write"

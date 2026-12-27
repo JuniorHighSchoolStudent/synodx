@@ -6,17 +6,13 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx import runtime_model_probe
-from synodx.dispatch_governance_gate import verify_dispatch_governance
-from synodx.mobile_task_executor import select_turn_executor
-from synodx.mobile_task_turn_store import TaskTurnError
-from synodx.project_capability_matrix import sync_project_capability_matrix
-from synodx.scheduler_executor_inspector import inspect_project_executors
-from synodx.store_project_capability_matrix import (
-    ProjectCapabilityMatrixCorruptError, load_project_capability_matrix,
-    load_project_known_quota, mark_project_model_quota,
-    resolve_project_matrix_path,
-)
+from synodx.runtime.discovery import runtime_model_probe
+from synodx.interfaces.governance.dispatch_governance_gate import verify_dispatch_governance
+from synodx.orchestration.mobile.mobile_task_executor import select_turn_executor
+from synodx.orchestration.mobile.mobile_task_turn_store import TaskTurnError
+from synodx.orchestration.projects.project_capability_matrix import sync_project_capability_matrix
+from synodx.telemetry.watchdog.scheduler_executor_inspector import inspect_project_executors
+from synodx.storage.ledgers.store_project_capability_matrix import ProjectCapabilityMatrixCorruptError, load_project_capability_matrix, load_project_known_quota, mark_project_model_quota, resolve_project_matrix_path
 from tests.test_s6_dispatch_gate_and_carry import _seat_audit
 from tests.test_u16_backend_and_gate import executor, write_json
 from tests.test_u17_backend_and_gate import add_commit, codes, make_receipt
@@ -109,9 +105,9 @@ class U21BackendAndGateTests(unittest.TestCase):
             spec.pop("resolved_model")
             spec.update(argv_template=[*EXEC_ARGV, "{model}"], modes=["ask", "work"])
             write_json(root / ".synodx" / "turn-executors.json", [spec])
-            with mock.patch("synodx.runtime_model_probe._run_argv",
+            with mock.patch("synodx.runtime.discovery.runtime_model_probe._run_argv",
                             return_value=PROBE_OUTPUT), mock.patch(
-                    "synodx.runtime_model_probe.save_catalog_cache",
+                    "synodx.runtime.discovery.runtime_model_probe.save_catalog_cache",
                     return_value=False):
                 matrix = sync(root, {}, live=True, force=True, now_ts=100)
                 row = matrix["models"]["P:M1"]
@@ -147,7 +143,7 @@ class U21BackendAndGateTests(unittest.TestCase):
 
     def exercise_r21_m04_late_probe_and_exhaustion_watermark(self, root):
         setup_probe_project(root)
-        with mock.patch("synodx.runtime_model_probe._run_argv", return_value=PROBE_OUTPUT):
+        with mock.patch("synodx.runtime.discovery.runtime_model_probe._run_argv", return_value=PROBE_OUTPUT):
             sync(root, {}, live=True, force=True, now_ts=100)
             mark_project_model_quota(root, "P", "M1", quota_exhausted=True, now_ts=400)
             recovered = sync(root, {}, live=True, force=True, now_ts=500)
@@ -164,7 +160,7 @@ class U21BackendAndGateTests(unittest.TestCase):
         setup_probe_project(root)
         disabled = {"enforce_pool_gates": True, "pool_gates": {"P": False}}
         enabled = {"enforce_pool_gates": True, "pool_gates": {"P": True}}
-        with mock.patch("synodx.runtime_model_probe._run_argv", return_value=PROBE_OUTPUT):
+        with mock.patch("synodx.runtime.discovery.runtime_model_probe._run_argv", return_value=PROBE_OUTPUT):
             sync(root, {}, live=True, force=True, now_ts=100)
             mark_project_model_quota(root, "P", "M1", quota_exhausted=True, now_ts=400)
             recovered = sync(root, {}, live=True, force=True, now_ts=450)

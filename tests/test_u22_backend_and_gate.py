@@ -5,17 +5,15 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
-from synodx import dashboard_scheduler_routes, runtime_model_probe
-from synodx.dispatch_governance_gate import verify_dispatch_governance
-from synodx.mobile_task_executor import select_turn_executor
-from synodx.mobile_task_turn_store import TaskTurnError
-from synodx.project_capability_matrix import sync_project_capability_matrix
-from synodx.scheduler_executor_inspector import inspect_project_executors
-from synodx.store_project_capability_matrix import (
-    ProjectCapabilityMatrixCorruptError, encode_model_key, load_project_capability_matrix,
-    load_project_known_quota, mark_project_model_quota,
-    record_project_pool_dispatch, resolve_project_matrix_path)
-from synodx.user_selection_policy import apply_user_selection_policy
+from synodx.interfaces.dashboard import dashboard_scheduler_routes
+from synodx.runtime.discovery import runtime_model_probe
+from synodx.interfaces.governance.dispatch_governance_gate import verify_dispatch_governance
+from synodx.orchestration.mobile.mobile_task_executor import select_turn_executor
+from synodx.orchestration.mobile.mobile_task_turn_store import TaskTurnError
+from synodx.orchestration.projects.project_capability_matrix import sync_project_capability_matrix
+from synodx.telemetry.watchdog.scheduler_executor_inspector import inspect_project_executors
+from synodx.storage.ledgers.store_project_capability_matrix import ProjectCapabilityMatrixCorruptError, encode_model_key, load_project_capability_matrix, load_project_known_quota, mark_project_model_quota, record_project_pool_dispatch, resolve_project_matrix_path
+from synodx.policy.routing.user_selection_policy import apply_user_selection_policy
 from tests.test_s6_dispatch_gate_and_carry import _seat_audit
 from tests.test_u16_backend_and_gate import executor, write_json
 from tests.test_u17_backend_and_gate import add_commit, codes, make_receipt
@@ -55,14 +53,14 @@ class U22BackendAndGateTests(unittest.TestCase):
         old = {**PROBE_SPEC, "family_rules": [{"prefix": "M", "family": "old"}]}
         new = {**PROBE_SPEC, "family_rules": [{"prefix": "M", "family": "new"}]}
         setup_probe_project(root, old)
-        with mock.patch("synodx.runtime_model_probe._run_argv", return_value=PROBE_OUTPUT):
+        with mock.patch("synodx.runtime.discovery.runtime_model_probe._run_argv", return_value=PROBE_OUTPUT):
             first = sync(root, {}, live=True, force=True, now_ts=100)
         self.assertIs(first["models"]["P:M1"]["dispatchable"], True)
         setup_probe_project(root, new)
         cfg = {"exclude_families": ["new"]}
         runtime_model_probe._CACHE.clear()
-        with mock.patch("synodx.runtime_model_probe._run_argv", return_value=PROBE_OUTPUT):
-            with mock.patch("synodx.runtime_model_probe.save_catalog_cache", return_value=False):
+        with mock.patch("synodx.runtime.discovery.runtime_model_probe._run_argv", return_value=PROBE_OUTPUT):
+            with mock.patch("synodx.runtime.discovery.runtime_model_probe.save_catalog_cache", return_value=False):
                 matrix = sync(root, cfg, live=True, force=True, now_ts=200)
         self.assertEqual(matrix["models"]["P:M1"]["block_reason"], "excluded_by_family_filter")
         self.assertEqual(inspect_project_executors(root, cfg)["available_pools"], [])
@@ -101,7 +99,7 @@ class U22BackendAndGateTests(unittest.TestCase):
             sync(root, {})
             path = resolve_project_matrix_path(root)
             template = json.loads(path.read_text(encoding="utf-8"))
-            with mock.patch("synodx.runtime_model_probe._run_argv", return_value=PROBE_OUTPUT):
+            with mock.patch("synodx.runtime.discovery.runtime_model_probe._run_argv", return_value=PROBE_OUTPUT):
                 for section, row in variants:
                     with self.subTest(section=section, row=row):
                         document = json.loads(json.dumps(template))
@@ -134,7 +132,7 @@ class U22BackendAndGateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             setup_probe_project(root)
-            with mock.patch("synodx.runtime_model_probe._run_argv", return_value=PROBE_OUTPUT):
+            with mock.patch("synodx.runtime.discovery.runtime_model_probe._run_argv", return_value=PROBE_OUTPUT):
                 sync(root, {}, live=True, force=True, now_ts=100)
                 mark_project_model_quota(root, "P", "M1", quota_exhausted=True, now_ts=400)
                 blocked = sync(root, {}, live=True, force=True, now_ts=350)
@@ -177,7 +175,7 @@ class U22BackendAndGateTests(unittest.TestCase):
         slotted = {"pool": "P", "modes": ["ask", "work"], "argv_template": [*EXEC_ARGV, "{model}"],
                    "skip_which_check": True}
         write_json(root / ".synodx" / "turn-executors.json", [slotted])
-        with mock.patch("synodx.runtime_model_probe._run_argv", return_value=PROBE_OUTPUT):
+        with mock.patch("synodx.runtime.discovery.runtime_model_probe._run_argv", return_value=PROBE_OUTPUT):
             sync(root, {}, live=True, force=True, now_ts=100)
         runtime_model_probe._CACHE.clear()
         matrix = sync(root, {})

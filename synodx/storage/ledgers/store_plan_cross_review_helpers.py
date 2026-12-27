@@ -1,0 +1,263 @@
+"""Extracted submodule ``store_plan_cross_review_helpers`` from ``store_plan_cross_review.py``."""
+
+from __future__ import annotations
+
+import copy
+from synodx.runtime.evidence.capability_evidence_tiers import (
+    CURRENT_TIER_TAXONOMY_VERSION,
+    normalize_capability_tier,
+    resolve_item_taxonomy_version,
+)
+from synodx.policy.plan_review.plan_cross_review_policy import (
+    PlanCrossReviewPolicyError,
+    normalize_advisory_submission,
+    normalize_owner_resolution,
+    normalize_r1_submission,
+    normalize_r2_submission,
+    normalize_semantic_anchor,
+)
+
+
+PLAN_LEDGER_SCHEMA = "plan-cross-review-ledger/1"
+
+
+class PlanCrossReviewCorruptError(ValueError):
+    """Ledger or receipt is unreadable, corrupt or violates the immutable contract."""
+
+    code = "plan_review_ledger_corrupt"
+
+    def __init__(self, message: str = "plan_review_ledger_corrupt") -> None:
+        super().__init__(message)
+
+
+class PlanCrossReviewLockError(OSError):
+    """Lock acquisition failed; fail-closed without writing."""
+
+    code = "plan_review_ledger_lock_failed"
+
+    def __init__(self, message: str = "plan_review_ledger_lock_failed") -> None:
+        super().__init__(message)
+
+
+def _corrupt(code: str) -> PlanCrossReviewCorruptError:
+    return PlanCrossReviewCorruptError(code)
+
+
+def _require_text(value: object, code: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise _corrupt(code)
+    return value
+
+
+def _require_text_list(value: object, code: str) -> list[str]:
+    if not isinstance(value, list):
+        raise _corrupt(code)
+    out = []
+    for item in value:
+        if not isinstance(item, str) or not item.strip():
+            raise _corrupt(code)
+        out.append(item)
+    return out
+
+
+def empty_plan_review_ledger() -> dict:
+    """Return an empty ledger skeleton."""
+    return {"schema": PLAN_LEDGER_SCHEMA, "plans": {}, "receipts": {}}
+
+
+def _validate_plan_anchor(value: object, plan_id: str) -> dict:
+    try:
+        anchor = normalize_semantic_anchor(value)
+    except PlanCrossReviewPolicyError as error:
+        raise _corrupt("plan_ledger_invalid_anchor") from error
+    if anchor["plan_id"] != plan_id:
+        raise _corrupt("plan_ledger_anchor_plan_id_mismatch")
+    return anchor
+
+
+def _advisory_reserved_finding_ids(plan: dict) -> set[str]:
+    ids = set()
+    raw = plan.get("advisory_submissions")
+    if not isinstance(raw, list):
+        return ids
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        for finding in item.get("findings") or ():
+            if isinstance(finding, dict):
+                fid = finding.get("finding_id")
+                if isinstance(fid, str):
+                    ids.add(fid)
+    return ids
+
+
+def _validate_plan_submissions(plan: dict, anchor: dict, tainted: list[str],
+                               required: list[str], r1_bundle: object):
+    r1_raw = plan.get("r1_submissions")
+    r2_raw = plan.get("r2_submissions")
+    if not isinstance(r1_raw, list) or not isinstance(r2_raw, list):
+        raise _corrupt("plan_ledger_invalid_submissions")
+    reserved = _advisory_reserved_finding_ids(plan)
+    r1_normalized = []
+    try:
+        for item in r1_raw:
+            r1_normalized.append(normalize_r1_submission(
+                item,
+                expected_plan_sha256=anchor["plan_sha256"],
+                tainted_families=set(tainted),
+                existing_submissions=r1_normalized,
+                required_seats=required,
+                reserved_finding_ids=reserved,
+                stamp_version=False,
+            ))
+    except PlanCrossReviewPolicyError as error:
+        code = ("advisory_seat_forbidden_in_formal_quorum"
+                if error.code == "advisory_seat_forbidden_in_formal_quorum"
+                else "plan_ledger_invalid_r1_submission")
+        raise _corrupt(code) from error
+    r2_normalized = []
+    if r2_raw:
+        if not isinstance(r1_bundle, str) or not r1_bundle.strip():
+            raise _corrupt("plan_ledger_missing_r1_bundle_digest")
+        known_ids = set()
+        for submission in r1_normalized:
+            for finding in submission.get("findings") or []:
+                known_ids.add(finding["finding_id"])
+        seat_families = {
+            submission["seat"]: submission["origin_family"]
+            for submission in r1_normalized
+        }
+        try:
+            for item in r2_raw:
+                r2_normalized.append(normalize_r2_submission(
+                    item,
+                    expected_plan_sha256=anchor["plan_sha256"],
+                    expected_r1_bundle_sha256=r1_bundle,
+                    known_finding_ids=known_ids,
+                    r1_seat_owners=seat_families,
+                    tainted_families=set(tainted),
+                    existing_r2=r2_normalized,
+                    allowed_seats=required,
+                    reserved_finding_ids=reserved,
+                    stamp_version=False,
+                ))
+        except PlanCrossReviewPolicyError as error:
+            code = ("advisory_seat_forbidden_in_formal_quorum"
+                    if error.code == "advisory_seat_forbidden_in_formal_quorum"
+                    else "plan_ledger_invalid_r2_submission")
+            raise _corrupt(code) from error
+    return r1_normalized, r2_normalized
+
+
+def _formal_finding_ids(r1_normalized: list[dict],
+                        r2_normalized: list[dict]) -> set[str]:
+    ids = set()
+    for submission in r1_normalized:
+        for finding in submission.get("findings") or []:
+            if isinstance(finding, dict) and isinstance(finding.get("finding_id"), str):
+                ids.add(finding["finding_id"])
+    for submission in r2_normalized:
+        for key in ("new_findings", "findings"):
+            for finding in submission.get(key) or []:
+                if (isinstance(finding, dict)
+                        and isinstance(finding.get("finding_id"), str)):
+                    ids.add(finding["finding_id"])
+    return ids
+
+
+def _validate_plan_advisory_submissions(plan: dict, anchor: dict,
+                                        required: list[str], r1: list[dict],
+                                        r2: list[dict]):
+    if "advisory_submissions" not in plan:
+        return None
+    raw = plan.get("advisory_submissions")
+    if not isinstance(raw, list):
+        raise _corrupt("plan_ledger_invalid_advisory_submissions")
+    formal_ids = _formal_finding_ids(r1, r2)
+    normalized = []
+    try:
+        for item in raw:
+            normalized.append(normalize_advisory_submission(
+                item,
+                expected_plan_sha256=anchor["plan_sha256"],
+                existing_advisory_submissions=normalized,
+                existing_formal_finding_ids=formal_ids,
+                allowed_formal_seats=required,
+            ))
+    except PlanCrossReviewPolicyError as error:
+        raise _corrupt("plan_ledger_invalid_advisory_submission") from error
+    return normalized
+
+
+def _optional_link(plan: dict, field: str):
+    if field not in plan:
+        return None
+    value = plan.get(field)
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.strip():
+        raise _corrupt(f"plan_ledger_invalid_{field}")
+    return value
+
+
+def _validate_owner_resolutions(value: dict) -> list[dict]:
+    raw = value.get("owner_resolutions")
+    if not isinstance(raw, list):
+        raise _corrupt("plan_ledger_invalid_owner_resolutions")
+    normalized = []
+    try:
+        for item in raw:
+            normalized.append(normalize_owner_resolution(item))
+    except PlanCrossReviewPolicyError as error:
+        raise _corrupt("plan_ledger_invalid_owner_resolutions") from error
+    return normalized
+
+
+def _validate_roster_entry(key: object, raw: object) -> dict:
+    code = "plan_ledger_invalid_r2_seat_roster"
+    if not isinstance(key, str) or not key.strip() or not isinstance(raw, dict):
+        raise _corrupt(code)
+    if raw.get("seat") != key:
+        raise _corrupt(code)
+    family = raw.get("origin_family")
+    if not isinstance(family, str) or not family.strip() or family.strip() == "unknown":
+        raise _corrupt(code)
+    tier = raw.get("capability_tier")
+    try:
+        version = resolve_item_taxonomy_version(raw, default=1)
+        normalized = normalize_capability_tier(tier, taxonomy_version=version)
+    except ValueError as error:
+        raise _corrupt("tier_taxonomy_version_invalid") from error
+    if normalized not in ("tier_s1", "tier_s2"):
+        raise _corrupt(code)
+    replacement = raw.get("replacement")
+    if not isinstance(replacement, bool):
+        raise _corrupt(code)
+    entry = copy.deepcopy(raw)
+    entry.update({
+        "seat": key,
+        "origin_family": family.strip(),
+        "capability_tier": normalized,
+        "tier_taxonomy_version": CURRENT_TIER_TAXONOMY_VERSION,
+        "replacement": replacement,
+    })
+    return entry
+
+
+def _validate_r2_seat_roster(value: dict, state: str,
+                             required: list[str]) -> dict | None:
+    if "r2_seat_roster" not in value:
+        return None
+    raw = value.get("r2_seat_roster")
+    if raw is None:
+        if state == "r2_cross":
+            raise _corrupt("plan_ledger_missing_r2_seat_roster")
+        return None
+    if not isinstance(raw, dict) or set(raw) != set(required):
+        raise _corrupt("plan_ledger_invalid_r2_seat_roster")
+    roster = {key: _validate_roster_entry(key, entry)
+              for key, entry in raw.items()}
+    families = [entry["origin_family"] for entry in roster.values()]
+    if len(set(families)) != len(families):
+        raise _corrupt("plan_ledger_duplicate_roster_family")
+    return roster

@@ -10,11 +10,11 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from synodx import dashboard_scheduler_routes
-from synodx.mobile_task_bridge import MobileTaskBridge
-from synodx.mobile_task_executor import load_turn_executors
-from synodx.mobile_task_turn_store import TaskTurnError, create_task_turn, get_task_turn
-from synodx.unified_scheduler_hub import UnifiedSchedulerHub
+from synodx.interfaces.dashboard import dashboard_scheduler_routes
+from synodx.orchestration.mobile.mobile_task_bridge import MobileTaskBridge
+from synodx.orchestration.mobile.mobile_task_executor import load_turn_executors
+from synodx.orchestration.mobile.mobile_task_turn_store import TaskTurnError, create_task_turn, get_task_turn
+from synodx.orchestration.scheduler.unified_scheduler_hub import UnifiedSchedulerHub
 
 
 def _outcome(**fields) -> dict:

@@ -8,18 +8,15 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
-from synodx import dispatch_command
-from synodx.capability_evidence_ledger import record_evidence
-from synodx.cli_commands import execute_product_subcommand, register_product_subcommands
-from synodx.dispatch_seats import select_seats
-from synodx.mobile_task_bridge import MobileTaskBridge
-from synodx.mobile_task_turn_store import create_task_turn
-from synodx.project_capability_matrix import sync_project_capability_matrix
-from synodx.store_project_capability_matrix import (
-    ProjectCapabilityMatrixCorruptError, load_project_capability_matrix,
-    load_project_audit_reservations, load_project_pool_usage,
-    record_project_pool_dispatch, resolve_project_matrix_path)
-from synodx.user_selection_policy import validate_selection_policy
+from synodx.interfaces.cli import dispatch_command
+from synodx.runtime.evidence.capability_evidence_ledger import record_evidence
+from synodx.interfaces.cli.cli_commands import execute_product_subcommand, register_product_subcommands
+from synodx.orchestration.dispatch.dispatch_seats import select_seats
+from synodx.orchestration.mobile.mobile_task_bridge import MobileTaskBridge
+from synodx.orchestration.mobile.mobile_task_turn_store import create_task_turn
+from synodx.orchestration.projects.project_capability_matrix import sync_project_capability_matrix
+from synodx.storage.ledgers.store_project_capability_matrix import ProjectCapabilityMatrixCorruptError, load_project_capability_matrix, load_project_audit_reservations, load_project_pool_usage, record_project_pool_dispatch, resolve_project_matrix_path
+from synodx.policy.routing.user_selection_policy import validate_selection_policy
 
 _NOW, _EVIDENCE_NOW, _EVIDENCE_TTL = 12345, 10000, 10000
 _OUTCOME = {'ok': True, 'exit_code': 0, 'error_code': None, 'duration_ms': 1,
@@ -27,7 +24,7 @@ _OUTCOME = {'ok': True, 'exit_code': 0, 'error_code': None, 'duration_ms': 1,
 _POOLS = (('codebuddy-pool', 'code-model', 'codebuddy', 'fam-code'),
           ('doubao-pool', 'doubao-model', 'doubao', 'fam-doubao'),
           ('kimi-code-pool', 'kimi-model', 'kimi-code', 'fam-kimi'))
-_GLOBAL_PATCH = mock.patch('synodx.layered_config_manager.default_global_config_path',
+_GLOBAL_PATCH = mock.patch('synodx.policy.config.layered_config_manager.default_global_config_path',
                            lambda home_dir=None: Path(tempfile.gettempdir()) / 'missing-global-config.json')
 def setUpModule():
     _GLOBAL_PATCH.start()
@@ -148,7 +145,7 @@ class DispatchCliMatrixTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        patcher = mock.patch('synodx.capability_evidence_store.global_evidence_store_path',
+        patcher = mock.patch('synodx.runtime.evidence.capability_evidence_store.global_evidence_store_path',
                              return_value=self.root / 'global-evidence' / 'evidence.json')
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -207,7 +204,7 @@ class DispatchCliMatrixTests(unittest.TestCase):
             'schema': 'user-global-config/1',
             'pool_concurrency_limits': {'codebuddy-pool': 4, 'doubao-pool': 3, 'codex-chatgpt-pool': 4},
         }), encoding='utf-8')
-        patcher = mock.patch('synodx.layered_config_manager.default_global_config_path',
+        patcher = mock.patch('synodx.policy.config.layered_config_manager.default_global_config_path',
                              lambda home_dir=None, path=global_cfg: path)
         patcher.start()
         self.addCleanup(patcher.stop)

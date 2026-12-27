@@ -7,16 +7,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx.capability_evidence_catalog_cache import catalog_cache_path
-from synodx.capability_evidence_store import evidence_store_path
-from synodx.dashboard_control_center_routes import run_control_center_scan
-from synodx.project_capability_matrix import (
-    _runtime_base, fallback_runtime_paths, sync_project_capability_matrix)
-from synodx.store_project_capability_matrix import (
-    PROJECT_CAPABILITY_MATRIX_SCHEMA, ProjectCapabilityMatrixCorruptError,
-    ProjectCapabilityMatrixError, load_project_capability_matrix,
-    load_project_known_quota, load_project_pool_usage, mark_project_model_quota,
-    record_project_pool_dispatch, resolve_project_matrix_path, save_synced_project_matrix)
+from synodx.runtime.evidence.capability_evidence_catalog_cache import catalog_cache_path
+from synodx.runtime.evidence.capability_evidence_store import evidence_store_path
+from synodx.interfaces.dashboard.dashboard_control_center_routes import run_control_center_scan
+from synodx.orchestration.projects.project_capability_matrix import _runtime_base, fallback_runtime_paths, sync_project_capability_matrix
+from synodx.storage.ledgers.store_project_capability_matrix import PROJECT_CAPABILITY_MATRIX_SCHEMA, ProjectCapabilityMatrixCorruptError, ProjectCapabilityMatrixError, load_project_capability_matrix, load_project_known_quota, load_project_pool_usage, mark_project_model_quota, record_project_pool_dispatch, resolve_project_matrix_path, save_synced_project_matrix
 
 _NOW = 1000
 
@@ -201,7 +196,7 @@ class StoreMatrixTests(unittest.TestCase):
             _write_json(runtime_dir / "turn-executors.json", {"executors": [
                 _executor("pool-exec", "exec-model-1")]})
             cfg = {"project_id": "scan-proj"}
-            with mock.patch("synodx.dashboard_control_center_routes.probe_all_pools",
+            with mock.patch("synodx.interfaces.dashboard.dashboard_control_center_routes.probe_all_pools",
                             return_value={}):
                 main_scan = run_control_center_scan(main_repo, effective_config=cfg)
                 wt_scan = run_control_center_scan(wt, effective_config=cfg)

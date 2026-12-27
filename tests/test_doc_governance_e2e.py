@@ -11,26 +11,17 @@ import unittest
 from pathlib import Path
 
 try:
-    from synodx.arch_layer_catalog import (
-        all_architecture_design_refs, audit_architecture_catalog_and_imports,
-        classify_module_name,
-    )
-    from synodx.collaboration_doc_governance import DocGovernanceError
-    from synodx.doc_truth_auditor import (
-        audit_code_doc_bindings, compute_code_binding_digest,
-    )
+    from synodx.interfaces.governance.arch_layer_catalog import all_architecture_design_refs, audit_architecture_catalog_and_imports, classify_module_name
+    from synodx.interfaces.governance.collaboration_doc_governance import DocGovernanceError
+    from synodx.interfaces.governance.doc_truth_auditor import audit_code_doc_bindings, compute_code_binding_digest
     CORE_ERROR = None
 except Exception as exc:
     CORE_ERROR = exc
 
 try:
-    from synodx.fenced_workspace_commit import FencedEpochCoordinator
-    from synodx.governed_doc_lifecycle import (
-        apply_doc_amendment, propose_doc_amendment,
-    )
-    from synodx.layered_config_manager import (
-        PROJECT_COOP_CONFIG_SCHEMA, _canonical_digest, load_effective_config,
-    )
+    from synodx.storage.fencing.fenced_workspace_commit import FencedEpochCoordinator
+    from synodx.interfaces.governance.governed_doc_lifecycle import apply_doc_amendment, propose_doc_amendment
+    from synodx.policy.config.layered_config_manager import PROJECT_COOP_CONFIG_SCHEMA, _canonical_digest, load_effective_config
     WAL_ERROR = None
 except Exception as exc:
     WAL_ERROR = exc
@@ -55,7 +46,8 @@ class DocGovernanceE2ETest(unittest.TestCase):
         self.journal = self.base / 'journal'
         self.journal.mkdir()
         self.doc = self.root / 'docs' / 'design.md'
-        self.code = self.root / 'synodx' / 'runtime.py'
+        self.code = self.root / 'synodx' / 'runtime' / 'execution' / 'runtime.py'
+        self.code.parent.mkdir(parents=True, exist_ok=True)
         self.doc.write_bytes(DOC_V1.encode('utf-8'))
         self.code.write_bytes(RUNTIME_V1.encode('utf-8'))
 
@@ -71,9 +63,9 @@ class DocGovernanceE2ETest(unittest.TestCase):
             'owner_role': 'doc-owner',
             'doc_sha256': doc_sha or self._sha(self.doc),
             'required_headings': ['## Overview', '## API'],
-            'bound_code_paths': ['synodx/runtime.py'],
+            'bound_code_paths': ['synodx/runtime/execution/runtime.py'],
             'bound_code_digest': compute_code_binding_digest(
-                self.root, ['synodx/runtime.py']),
+                self.root, ['synodx/runtime/execution/runtime.py']),
         }]}
 
     def _pin(self):
@@ -87,7 +79,7 @@ class DocGovernanceE2ETest(unittest.TestCase):
             owner_role='doc-owner', author_family='family-a',
             rationale='tighten the overview section',
             section_heading='## Overview', section_replacement=replacement,
-            bound_code_paths=['synodx/runtime.py'],
+            bound_code_paths=['synodx/runtime/execution/runtime.py'],
             required_headings=['## Overview', '## API'],
             active_pins=active_pins)
 

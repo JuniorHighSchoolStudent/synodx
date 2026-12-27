@@ -6,7 +6,7 @@ import subprocess
 import sys
 import unittest
 
-from synodx.stage_contracts import validate_stage_contracts
+from synodx.orchestration.pipeline.stage_contracts import validate_stage_contracts
 
 SHA = 'a' * 64
 
@@ -338,7 +338,7 @@ class PurityTests(unittest.TestCase):
         self.assertEqual(roles, roles_snapshot)
 
     def test_no_filesystem_or_process_imports(self):
-        import synodx.stage_contracts as module
+        import synodx.orchestration.pipeline.stage_contracts as module
         for name in ('os', 'sys', 'io', 'pathlib', 'subprocess', 'json',
                      'tempfile', 'shutil'):
             self.assertNotIn(name, vars(module))
@@ -347,7 +347,7 @@ class PurityTests(unittest.TestCase):
 class CrossSeedDeterminismTests(unittest.TestCase):
     _SCRIPT = (
         "import json, sys\n"
-        "from synodx.stage_contracts import validate_stage_contracts\n"
+        "from synodx.orchestration.pipeline.stage_contracts import validate_stage_contracts\n"
         "workflow, roles = json.loads(sys.stdin.read())\n"
         "print(json.dumps(validate_stage_contracts(workflow, roles), "
         "sort_keys=True))\n"

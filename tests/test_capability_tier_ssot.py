@@ -17,36 +17,28 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from synodx import capability_evidence_catalog_cache as cache
-from synodx import cli
-from synodx import cli_commands
-from synodx import dashboard_control_center_routes as routes
-from synodx import dispatch_audit_wave as daw
-from synodx import dispatch_command as dc
-from synodx import dispatch_governance_gate as gate
-from synodx import dispatch_seats as ds
-from synodx import layered_config_manager as lcm
-from synodx import mcp_stdio_server
-from synodx import plan_cross_review_engine as pcre
-from synodx import project_capability_matrix as pcm
-from synodx import runtime_model_probe as rmp
-from synodx.capability_evidence_ledger import record_evidence
-from synodx.capability_evidence_tiers import (
-    AUDIT_RANK, CURRENT_TIER_TAXONOMY_VERSION, EXEC_RANK, ALL_TIERS,
-    derive_tier, normalize_capability_tier, parse_tier_taxonomy_version,
-    resolve_item_taxonomy_version,
-)
-from synodx.cost_quota_policy import (
-    normalize_public_prior, resolve_public_prior_entry,
-)
-from synodx.cost_routing_policy import normalize_model_credit_multipliers
-from synodx.dispatch_executor_profile import compute_executor_fingerprint
-from synodx.dispatch_seats import build_selection_catalog, select_seats
-from synodx.pool_gate_policy import evaluate_pool_gate
-from synodx.store_project_capability_matrix import (
-    encode_model_key, resolve_project_matrix_path,
-)
-from synodx.user_selection_policy import validate_selection_policy
+from synodx.runtime.evidence import capability_evidence_catalog_cache as cache
+from synodx.interfaces.cli import cli
+from synodx.interfaces.cli import cli_commands
+from synodx.interfaces.dashboard import dashboard_control_center_routes as routes
+from synodx.interfaces.cli import dispatch_audit_wave as daw
+from synodx.interfaces.cli import dispatch_command as dc
+from synodx.interfaces.governance import dispatch_governance_gate as gate
+from synodx.orchestration.dispatch import dispatch_seats as ds
+from synodx.policy.config import layered_config_manager as lcm
+from synodx.interfaces.remote import mcp_stdio_server
+from synodx.orchestration.plan_review import plan_cross_review_engine as pcre
+from synodx.orchestration.projects import project_capability_matrix as pcm
+from synodx.runtime.discovery import runtime_model_probe as rmp
+from synodx.runtime.evidence.capability_evidence_ledger import record_evidence
+from synodx.runtime.evidence.capability_evidence_tiers import AUDIT_RANK, CURRENT_TIER_TAXONOMY_VERSION, EXEC_RANK, ALL_TIERS, derive_tier, normalize_capability_tier, parse_tier_taxonomy_version, resolve_item_taxonomy_version
+from synodx.policy.routing.cost_quota_policy import normalize_public_prior, resolve_public_prior_entry
+from synodx.policy.routing.cost_routing_policy import normalize_model_credit_multipliers
+from synodx.orchestration.dispatch.dispatch_executor_profile import compute_executor_fingerprint
+from synodx.orchestration.dispatch.dispatch_seats import build_selection_catalog, select_seats
+from synodx.policy.routing.pool_gate_policy import evaluate_pool_gate
+from synodx.storage.ledgers.store_project_capability_matrix import encode_model_key, resolve_project_matrix_path
+from synodx.policy.routing.user_selection_policy import validate_selection_policy
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 _DEFAULT_GOVERNANCE_DIGEST = (
@@ -146,9 +138,9 @@ class Layer1ImportIsolationTests(unittest.TestCase):
     def test_subprocess_prior_lookup_precedence_without_layer2_imports(self):
         code = (
             "import json, sys\n"
-            "from synodx.capability_evidence_tiers import derive_tier\n"
-            "forbidden = ('synodx.user_selection_policy', "
-            "'synodx.cost_quota_policy')\n"
+            "from synodx.runtime.evidence.capability_evidence_tiers import derive_tier\n"
+            "forbidden = ('synodx.policy.routing.user_selection_policy', "
+            "'synodx.policy.routing.cost_quota_policy')\n"
             "assert not [m for m in forbidden if m in sys.modules]\n"
             "prior = {\n"
             "  'schema': 'public-benchmark-pricing-prior/1',\n"

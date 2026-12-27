@@ -5,8 +5,8 @@ import threading
 import time
 import unittest
 from pathlib import Path
-from synodx.business_dag_orchestrator import BusinessDagOrchestrator
-from synodx.fenced_workspace_commit import FencedEpochCoordinator, FencingError, fenced_write_file
+from synodx.orchestration.dispatch.business_dag_orchestrator import BusinessDagOrchestrator
+from synodx.storage.fencing.fenced_workspace_commit import FencedEpochCoordinator, FencingError, fenced_write_file
 def _single_stage_wf(stage_id: str) -> tuple[dict, dict]:
     wf = {
         "schema": "stage-contracts/1", "workflow_id": f"wf-{stage_id}", "revision": 1,

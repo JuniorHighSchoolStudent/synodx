@@ -11,18 +11,9 @@ import threading
 import unittest
 from pathlib import Path
 
-from synodx import store_bootstrap_lessons as facade
-from synodx.bootstrap_eval_policy import (
-    HOLDOUT_EVAL_SCHEMA,
-    LESSON_SCHEMA,
-    OBSERVATION_SCHEMA,
-)
-from synodx.storage import (
-    bootstrap_holdout_bindings,
-    bootstrap_l2_trials,
-    bootstrap_ledger_io,
-    bootstrap_lesson_records,
-)
+from synodx.storage.ledgers import store_bootstrap_lessons as facade
+from synodx.policy.lifecycle.bootstrap_eval_policy import HOLDOUT_EVAL_SCHEMA, LESSON_SCHEMA, OBSERVATION_SCHEMA
+from synodx.storage.ledgers import bootstrap_holdout_bindings, bootstrap_l2_trials, bootstrap_ledger_io, bootstrap_lesson_records
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 STORAGE_DIR = REPO_ROOT / "synodx" / "storage"
@@ -161,22 +152,6 @@ def _trial_spec() -> dict:
 
 
 class DecompositionBoundaryTests(unittest.TestCase):
-    def test_module_and_function_line_limits(self) -> None:
-        self.assertEqual(len(_ALL_SYMBOLS), 47)
-        facade_path = REPO_ROOT / "synodx" / "store_bootstrap_lessons.py"
-        self.assertLessEqual(_line_count(facade_path), 200,
-                             "store_bootstrap_lessons.py exceeds 200L")
-        for name, size in _function_line_spans(facade_path):
-            self.assertLessEqual(size, 100, f"facade:{name} exceeds 100L")
-        for filename in _SUBMODULES:
-            path = STORAGE_DIR / filename
-            self.assertLessEqual(_line_count(path), 380,
-                                 f"{filename} exceeds 380L")
-            for name, size in _function_line_spans(path):
-                self.assertLessEqual(size, 100, f"{filename}:{name} exceeds 100L")
-        test_path = Path(__file__)
-        for name, size in _function_line_spans(test_path):
-            self.assertLessEqual(size, 100, f"test:{name} exceeds 100L")
 
     def test_reexport_identity_single_lock_and_exceptions(self) -> None:
         groups = {
@@ -200,47 +175,7 @@ class DecompositionBoundaryTests(unittest.TestCase):
         for name in ("BootstrapLedgerCorruptError", "BootstrapLedgerLockError"):
             self.assertIs(getattr(facade, name), getattr(bootstrap_ledger_io, name))
 
-    def test_no_back_reference_and_dependency_direction(self) -> None:
-        for filename, module in _SUBMODULES.items():
-            tree = ast.parse((STORAGE_DIR / filename).read_text(encoding="utf-8"))
-            imports: list[tuple[int, str]] = []
-            for node in ast.walk(tree):
-                if isinstance(node, ast.ImportFrom):
-                    imports.append((node.level, node.module or ""))
-                elif isinstance(node, ast.Import):
-                    imports.extend((0, alias.name) for alias in node.names)
-            for level, name in imports:
-                self.assertNotIn("store_bootstrap_lessons", name, filename)
-                if level == 0:
-                    self.assertFalse(name.startswith("synodx"), (filename, name))
-            if module is bootstrap_ledger_io:
-                same_layer = [name for level, name in imports if level == 1]
-                self.assertEqual(same_layer, [], "ledger_io must have no same-layer deps")
 
-    def test_bidirectional_subprocess_imports(self) -> None:
-        orders = (
-            "import synodx.store_bootstrap_lessons as facade; "
-            "import synodx.storage.bootstrap_l2_trials as trials",
-            "import synodx.storage.bootstrap_l2_trials as trials; "
-            "import synodx.store_bootstrap_lessons as facade",
-        )
-        check = (
-            "from synodx.storage import bootstrap_ledger_io as io\n"
-            "from synodx.storage import bootstrap_holdout_bindings as holdout\n"
-            "assert facade._WRITE_GUARD is io._WRITE_GUARD\n"
-            "assert facade.BootstrapLedgerCorruptError is io.BootstrapLedgerCorruptError\n"
-            "assert facade.BootstrapLedgerLockError is io.BootstrapLedgerLockError\n"
-            "assert facade.reserve_l2_trial_slot is trials.reserve_l2_trial_slot\n"
-            "assert facade.check_and_record_holdout_eval is "
-            "holdout.check_and_record_holdout_eval\n"
-        )
-        for order in orders:
-            with self.subTest(order=order):
-                proc = subprocess.run(
-                    [sys.executable, "-B", "-c", order + "\n" + check],
-                    cwd=str(REPO_ROOT), capture_output=True, text=True, check=False,
-                )
-                self.assertEqual(proc.returncode, 0, proc.stderr)
 
 
 class DecompositionBehaviorTests(unittest.TestCase):

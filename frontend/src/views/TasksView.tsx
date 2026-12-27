@@ -539,7 +539,6 @@ export function TasksView({
     <ViewShell
       title="任务与会话"
       description="待办审批收件箱、快速需求录入与会话回合管理"
-      legacyHash="view-mobile"
       activeProjectId={activeProjectId}
       snapshot={snapshotForProject}
       isLoading={isLoading}

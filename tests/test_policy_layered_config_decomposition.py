@@ -9,14 +9,14 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx import layered_config_manager as manager
-from synodx.arch_layer_catalog import audit_architecture_catalog_and_imports
-from synodx.policy import config_alignment, config_patch_validators as validators
+from synodx.policy.config import layered_config_manager as manager
+from synodx.interfaces.governance.arch_layer_catalog import audit_architecture_catalog_and_imports
+from synodx.policy.config import config_alignment, config_patch_validators as validators
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-VALIDATOR_PATH = REPO_ROOT / "synodx/policy/config_patch_validators.py"
-ALIGNMENT_PATH = REPO_ROOT / "synodx/policy/config_alignment.py"
-MANAGER_PATH = REPO_ROOT / "synodx/layered_config_manager.py"
+VALIDATOR_PATH = REPO_ROOT / "synodx/policy/config/config_patch_validators.py"
+ALIGNMENT_PATH = REPO_ROOT / "synodx/policy/config/config_alignment.py"
+MANAGER_PATH = REPO_ROOT / "synodx/policy/config/layered_config_manager.py"
 
 VALIDATOR_FUNCS = (
     "_finite", "_degraded_fallback_tiers", "_merge_trait_min_ranks",
@@ -37,12 +37,12 @@ ALIGNMENT_FUNCS = (
     "build_config_alignment_preview_from_inputs",
 )
 ALLOWED_L2_IMPORTS = frozenset({
-    "synodx.capability_evidence_tiers",
-    "synodx.cost_routing_policy",
-    "synodx.model_selection_config_helper",
-    "synodx.user_selection_policy",
-    "synodx.pool_gate_policy",
-    "synodx.policy.config_patch_validators",
+    "synodx.runtime.evidence.capability_evidence_tiers",
+    "synodx.policy.routing.cost_routing_policy",
+    "synodx.policy.config.model_selection_config_helper",
+    "synodx.policy.routing.user_selection_policy",
+    "synodx.policy.routing.pool_gate_policy",
+    "synodx.policy.config.config_patch_validators",
 })
 FORBIDDEN_IO_ATTRS = frozenset({
     "resolve", "open", "read_text", "read_bytes", "write_text", "write_bytes", "is_file",
@@ -100,8 +100,8 @@ class PhysicalBudgetAndArchitectureTests(unittest.TestCase):
         self.assertEqual(report["dependency_violations"], [])
         layer = next(item for item in report["layers"]
                      if item["layer_id"] == "2_scheduler_quorum_and_config")
-        self.assertIn("synodx/policy/config_patch_validators.py", layer["modules"])
-        self.assertIn("synodx/policy/config_alignment.py", layer["modules"])
+        self.assertIn("synodx/policy/config/config_patch_validators.py", layer["modules"])
+        self.assertIn("synodx/policy/config/config_alignment.py", layer["modules"])
 
     def test_l2_ast_purity_and_complete_closure(self):
         for path, expected in ((VALIDATOR_PATH, VALIDATOR_FUNCS),
@@ -132,17 +132,17 @@ class PhysicalBudgetAndArchitectureTests(unittest.TestCase):
 
     def test_bidirectional_independent_subprocess_imports(self):
         for first, second in (
-            ("synodx.policy.config_patch_validators", "synodx.layered_config_manager"),
-            ("synodx.policy.config_alignment", "synodx.layered_config_manager"),
-            ("synodx.layered_config_manager", "synodx.policy.config_alignment"),
+            ("synodx.policy.config.config_patch_validators", "synodx.policy.config.layered_config_manager"),
+            ("synodx.policy.config.config_alignment", "synodx.policy.config.layered_config_manager"),
+            ("synodx.policy.config.layered_config_manager", "synodx.policy.config.config_alignment"),
         ):
             code = (
                 "import importlib; "
                 f"importlib.import_module({first!r}); "
                 f"importlib.import_module({second!r}); "
-                "m=importlib.import_module('synodx.layered_config_manager'); "
-                "v=importlib.import_module('synodx.policy.config_patch_validators'); "
-                "a=importlib.import_module('synodx.policy.config_alignment'); "
+                "m=importlib.import_module('synodx.policy.config.layered_config_manager'); "
+                "v=importlib.import_module('synodx.policy.config.config_patch_validators'); "
+                "a=importlib.import_module('synodx.policy.config.config_alignment'); "
                 "assert m.LayeredConfigError is v.LayeredConfigError; "
                 "assert m.EFFECTIVE_CONFIG_VIEW_SCHEMA is a.EFFECTIVE_CONFIG_VIEW_SCHEMA"
             )

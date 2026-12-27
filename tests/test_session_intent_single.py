@@ -6,10 +6,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from synodx import mobile_task_turn_store as turns, session_intent_consumer as consumer
-from synodx.mobile_task_bridge import MobileTaskBridge
-from synodx.scheduler_hub_capacity import has_runnable_rows
-from synodx.store_session_thread_ledger import empty_session_ledger, load_session_ledger, save_session_ledger
+from synodx.orchestration.mobile import mobile_task_turn_store as turns
+from synodx.orchestration.sessions import session_intent_consumer as consumer
+from synodx.orchestration.mobile.mobile_task_bridge import MobileTaskBridge
+from synodx.orchestration.scheduler.scheduler_hub_capacity import has_runnable_rows
+from synodx.storage.ledgers.store_session_thread_ledger import empty_session_ledger, load_session_ledger, save_session_ledger
 
 
 class Hub:
@@ -299,7 +300,7 @@ class SingleIntentTests(unittest.TestCase):
             self.assertEqual(len(staged), 1)
             self.assertEqual((staged[0]["paused_deferred"], staged[0]["pause_reason"]),
                              (True, "intent_pending_commit"))
-            with mock.patch("synodx.mobile_task_bridge.get_mobile_sync_summary",
+            with mock.patch("synodx.orchestration.mobile.mobile_task_bridge.get_mobile_sync_summary",
                             return_value={"dispatch_state": "running"}):
                 self.assertIsNone(bridge._next_turn())
             self.assertEqual(self.hub.wakes, [])
