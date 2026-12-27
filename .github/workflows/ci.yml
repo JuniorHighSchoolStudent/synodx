@@ -2,7 +2,7 @@ name: SynodX CI
 
 on:
   push:
-    branches: ["**"]
+    branches: [main]
   pull_request:
     types: [opened, synchronize, reopened, labeled]
   schedule:
