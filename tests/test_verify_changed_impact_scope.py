@@ -264,6 +264,8 @@ class CliVerifyChangedEndToEndTests(unittest.TestCase):
             self._create_sample_repo(root, passing=True)
             (root / 'docs').mkdir()
             (root / 'docs' / 'guide.md').write_text('# Guide\n', encoding='utf-8')
+            (root / '.github' / 'workflows').mkdir(parents=True)
+            (root / '.github' / 'workflows' / 'ci.yml').write_text('name: ci\n', encoding='utf-8')
             buf = io.StringIO()
             with redirect_stdout(buf):
                 passed, info = run_changed_verification(root, include_changed=True)

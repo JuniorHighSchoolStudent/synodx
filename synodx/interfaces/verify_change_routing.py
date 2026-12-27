@@ -31,7 +31,10 @@ FRONTEND_CONTRACT_TESTS = (
 
 
 def _norm_path(raw: str) -> str:
-    return raw.strip().replace("\\", "/").lstrip("./")
+    text = raw.strip().replace("\\", "/")
+    while text.startswith("./"):
+        text = text[2:]
+    return text
 
 
 def is_docs_or_meta_path(rel_path: str) -> bool:

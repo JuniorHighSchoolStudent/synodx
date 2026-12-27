@@ -19,7 +19,7 @@
         "synodx/doc_truth_auditor.py",
         "synodx/verification.py"
       ],
-      "bound_code_digest": "06571c34964118e4a15baaf82f836a30bc428cff211aefc749258fa686023ec8"
+      "bound_code_digest": "cfe94c7e94fc87634f8299911006b9bd21bcfab107c0d0b178a714e26c44574b"
     },
     {
       "doc_slot": "readme_navigation",
@@ -180,7 +180,7 @@
         "synodx/doc_hygiene_auditor.py",
         "synodx/verification.py"
       ],
-      "bound_code_digest": "d0e3696aff0645fd9b82d4fdafa684d3efdbffd7c26d48cd0c6b9bda627f3505"
+      "bound_code_digest": "d9a83fd8667b099c3810f80339c4692c3af8036c544cec46f4f09e23dd1be85c"
     },
     {
       "doc_slot": "roadmap_archive",
@@ -377,7 +377,7 @@
         "synodx/code_size_and_bloat_gate.py",
         "synodx/verification.py"
       ],
-      "bound_code_digest": "b902ea1da7fe6461f7f68ec8c64ac4ad6aaa3a192e70c66e9ef267b55a04302c"
+      "bound_code_digest": "44011b25bd1fa1380e82acc07b1bab1fa0bc54cf582ff72947a7b4d03b13d137"
     },
     {
       "doc_slot": "design_console_index",
@@ -466,7 +466,7 @@
         "synodx/verification.py",
         "synodx/interfaces/verify_change_routing.py"
       ],
-      "bound_code_digest": "8b3e84afe1161edb0f7f5dbbe9b2e93e1ac60c5add34c7c37cd83d0291c13f65"
+      "bound_code_digest": "574a4302d00824a098868eb4fad1f61b4255b88aca39a4463a8e688caef77f6b"
     }
   ]
 }

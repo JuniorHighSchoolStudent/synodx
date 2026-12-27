@@ -311,7 +311,10 @@ CORE_GATE_FILES = frozenset({
 
 
 def _normalize_rel_path(raw: str) -> str:
-    return raw.strip().replace('\\', '/').lstrip('./')
+    text = raw.strip().replace('\\', '/')
+    while text.startswith('./'):
+        text = text[2:]
+    return text
 
 
 def _run_git_lines(root: Path, args: Sequence[str]) -> tuple[list[str], str | None]:
