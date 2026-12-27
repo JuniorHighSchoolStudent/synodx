@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# Local fast incremental gate for SynodX.
+# Local fast incremental gate for SynodX (L0).
 # Enable once per clone via: git config core.hooksPath .githooks
 set -eu
 
@@ -8,5 +8,12 @@ if ! command -v "$PYTHON_BIN" >/dev/null 2>&1; then
   PYTHON_BIN="python3"
 fi
 
-echo "[synodx pre-commit] Running incremental verification (verify --changed)..."
+if git diff --cached --name-only | grep -q '^frontend/'; then
+  if [ -d "frontend/node_modules" ] && command -v npm >/dev/null 2>&1; then
+    echo "[synodx pre-commit] Staged frontend/ changes detected; running npm run typecheck..."
+    npm --prefix frontend run typecheck
+  fi
+fi
+
+echo "[synodx pre-commit] Running domain-aware incremental verification (verify --changed)..."
 "$PYTHON_BIN" -B -m synodx verify --changed

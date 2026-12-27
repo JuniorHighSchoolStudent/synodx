@@ -372,6 +372,16 @@
       "md-server",
       "md_server_network",
       "easy-md"
+    ],
+    "docs/design/governance/testing-and-ci.md": [
+      "agent_coop",
+      "agent-coop",
+      "AGENT_COOP_",
+      "X-Coop-",
+      ".agent-coop",
+      "md-server",
+      "md_server_network",
+      "easy-md"
     ]
   },
   "stale_phrases_by_path": {
@@ -479,6 +489,10 @@
       "scoped_pilot_see_roadmap"
     ],
     "docs/design/plugins-and-knowledge.md": [
+      "未完成任何运行时验收",
+      "scoped_pilot_see_roadmap"
+    ],
+    "docs/design/governance/testing-and-ci.md": [
       "未完成任何运行时验收",
       "scoped_pilot_see_roadmap"
     ]

@@ -62,7 +62,7 @@
 |---|---|
 | 了解产品总纲、六层边界与模块子合同 | [产品设计总纲](docs/design.md)（含 [§5.3 六层模块边界](docs/design.md#53-内核架构六层模块边界) 与 [§7.6.1 关键文档生命周期](docs/design.md#761-关键受治文档全生命周期管理合同)） |
 | 查看当前进度、活跃切片矩阵与历史交付 | [实施路线](docs/roadmap.md) · [变更日志](CHANGELOG.md) · [历史切片归档](docs/roadmap-archive.md) |
-| 按工程规则参与开发、评审或文档演进 | [AGENTS.md](AGENTS.md)（[文档组织规范](AGENTS.md#文档组织)） · [CLAUDE.md](CLAUDE.md) |
+| 按工程规则参与开发、增量测试与 CI 回归 | [AGENTS.md](AGENTS.md)（[文档组织规范](AGENTS.md#文档组织)） · [增量测试与提交 CI 规范](docs/design/governance/testing-and-ci.md) · [CLAUDE.md](CLAUDE.md) |
 | 核对运行时适配器、模型探测与配置草案 | [运行时接入约定](docs/runtime-adapters.md) · [拟议配置草案](examples/executor-profile.proposed.yaml) · [隔离样例操作](docs/isolated-pilot.md) |
 | 通过架构图辅助理解核心流程（图 1–6） | [图表索引](docs/diagrams/index.html)（[图 1：总体架构](docs/diagrams/index.html#d1) · [图 6：多源编排与受治文档](docs/diagrams/index.html#d6)） |
 | 溯源调研来源 | [调研导入记录](docs/research/design-import.json) |

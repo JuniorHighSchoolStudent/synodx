@@ -258,6 +258,35 @@ class CliVerifyChangedEndToEndTests(unittest.TestCase):
             self.assertFalse(impact['fallback_full'])
             self.assertEqual(impact['test_modules'], ['tests.test_facade'])
 
+    def test_docs_only_and_frontend_only_fast_lanes_skip_full_fallback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._create_sample_repo(root, passing=True)
+            (root / 'docs').mkdir()
+            (root / 'docs' / 'guide.md').write_text('# Guide\n', encoding='utf-8')
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                passed, info = run_changed_verification(root, include_changed=True)
+            self.assertTrue(passed)
+            self.assertEqual(info['mode'], 'docs_only')
+            self.assertIn('VERIFY_MODE=docs_only', buf.getvalue())
+
+            (root / 'frontend' / 'src').mkdir(parents=True)
+            (root / 'frontend' / 'src' / 'App.tsx').write_text('export const x = 1;\n', encoding='utf-8')
+            (root / 'tests' / 'test_dashboard_shell_and_bubble.py').write_text(
+                'import unittest\nclass ShellOk(unittest.TestCase):\n'
+                '    def test_ok(self): self.assertTrue(True)\n',
+                encoding='utf-8',
+            )
+            _git(root, 'add', 'tests/test_dashboard_shell_and_bubble.py')
+            _git(root, 'commit', '-m', 'add shell contract test')
+            buf2 = io.StringIO()
+            with redirect_stdout(buf2):
+                passed2, info2 = run_changed_verification(root, include_changed=True)
+            self.assertTrue(passed2)
+            self.assertEqual(info2['mode'], 'frontend_incremental')
+            self.assertEqual(info2['test_modules'], ['tests.test_dashboard_shell_and_bubble'])
+
 
 if __name__ == '__main__':
     unittest.main()

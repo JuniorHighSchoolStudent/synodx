@@ -301,6 +301,7 @@ def verify(root: Path | None = None):
 
 CORE_GATE_FILES = frozenset({
     'synodx/verification.py',
+    'synodx/interfaces/verify_change_routing.py',
     'synodx/cli.py',
     'synodx/arch_layer_catalog.py',
     'synodx/__init__.py',
@@ -526,6 +527,29 @@ def _delegate_full_fallback(root: Path, reason: str, impact: dict | None = None)
     return (False, {'mode': 'full_fallback', 'reason': reason, 'impact': impact})
 
 
+def _finalize_gate_only_verification(
+    root: Path, *, mode: str, changed_files: Sequence[str],
+) -> tuple[bool, dict]:
+    failures = _source_limits_for_files(root, changed_files)
+    failures.extend(doc_governance_checks(root))
+    diff = subprocess.run(
+        ['git', 'diff', '--check'], cwd=root, capture_output=True, text=True, env=dict(os.environ),
+    )
+    if diff.returncode:
+        failures.append(diff.stdout + diff.stderr)
+    for message in failures:
+        print(f'FAIL: {message}')
+    print(f'VERIFY_MODE={mode}')
+    print('IMPACTED_TEST_COUNT=0')
+    print(f'CODE_ANCHOR_COMMIT={_git_head_commit(root)}')
+    return not failures, {
+        'mode': mode,
+        'test_modules': [],
+        'changed_files': list(changed_files),
+        'failures': failures,
+    }
+
+
 def run_changed_verification(
     root: Path,
     *,
@@ -533,25 +557,44 @@ def run_changed_verification(
     explicit_modules: Sequence[str] | None = None,
     include_changed: bool | None = None,
 ) -> tuple[bool, dict]:
+    from .interfaces.verify_change_routing import classify_changed_domains
+
     root = Path(root)
     if include_changed is None:
         include_changed = (explicit_modules is None or base_ref is not None)
     explicit_list = [m.strip() for m in (explicit_modules or ()) if m and m.strip()]
     changed_files: list[str] = []
     impact: dict = {'changed_files': [], 'impacted_modules': [], 'test_modules': [], 'fallback_full': False, 'reason': None}
+    extra_domain_tests: list[str] = []
+    mode_label = 'changed'
     if include_changed:
         changed_files, git_err = discover_changed_files(root, base_ref=base_ref)
         if git_err is not None:
             return _delegate_full_fallback(root, git_err)
-        impact = resolve_impacted_test_modules(root, changed_files)
-        reason = impact.get('reason')
-        if reason == 'ast_parse_error':
-            return _delegate_full_fallback(root, reason, impact)
-        if impact['fallback_full'] and not (
-            explicit_list and reason in ('core_gate_changed', 'no_mapped_tests')
-        ):
-            return _delegate_full_fallback(root, reason, impact)
-    test_modules = list(dict.fromkeys([*impact['test_modules'], *explicit_list]))
+        routing = classify_changed_domains(root, changed_files, core_gate_files=CORE_GATE_FILES)
+        domain = routing['domain']
+        extra_domain_tests = list(routing['frontend_tests'])
+        if domain in ('no_changes', 'docs_only') and not explicit_list:
+            return _finalize_gate_only_verification(root, mode=domain, changed_files=changed_files)
+        if domain == 'frontend_only':
+            if extra_domain_tests or explicit_list:
+                mode_label = 'frontend_incremental'
+            else:
+                return _finalize_gate_only_verification(root, mode='frontend_gate_only', changed_files=changed_files)
+        elif domain == 'core_gate':
+            if not explicit_list:
+                return _delegate_full_fallback(root, 'core_gate_changed')
+        elif domain in ('python', 'unknown'):
+            ast_inputs = routing['python_files'] + routing['unknown_files']
+            impact = resolve_impacted_test_modules(root, ast_inputs)
+            reason = impact.get('reason')
+            if reason == 'ast_parse_error':
+                return _delegate_full_fallback(root, reason, impact)
+            if impact['fallback_full'] and not (
+                explicit_list and reason in ('core_gate_changed', 'no_mapped_tests')
+            ):
+                return _delegate_full_fallback(root, reason, impact)
+    test_modules = list(dict.fromkeys([*impact['test_modules'], *extra_domain_tests, *explicit_list]))
     if not test_modules:
         return _delegate_full_fallback(root, 'no_mapped_tests', impact)
     tests_ok = _run_unittest_modules(root, test_modules)
@@ -564,12 +607,12 @@ def run_changed_verification(
         failures.append(diff.stdout + diff.stderr)
     for message in failures:
         print(f'FAIL: {message}')
-    print('VERIFY_MODE=changed')
+    print(f'VERIFY_MODE={mode_label}')
     print(f'IMPACTED_TEST_COUNT={len(test_modules)}')
     print(f'CODE_ANCHOR_COMMIT={_git_head_commit(root)}')
     passed = tests_ok and not failures
     return passed, {
-        'mode': 'changed',
+        'mode': mode_label,
         'test_modules': test_modules,
         'changed_files': changed_files,
         'failures': failures,

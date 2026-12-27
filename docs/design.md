@@ -13,12 +13,12 @@ owner: synodx-maintainers
 SynodX 是面向实际项目的轻量多 Agent 协作工具：以**薄确定性内核（Scheduler + Monitor + Store）+ 三类可插拔适配器（RuntimeAdapter / ProjectAdapter / GateAdapter）**承接多源异族协作、受治文档生命周期与经验闭环。当前代码树涵盖六层 **363** 个 `synodx/*.py` 模块与 **31** 个统一 CLI 子命令。
 
 - **全局红线**：① 单一写入者（仅 coordinator 发布工具状态，模型只提提案或受派工作）；② 零品牌硬编码（执行、评审、监督与 0 权重顾问按客观能力快照、源池门禁与异族约束动态选路）；③ 诚实能力与成本（未知标 `unknown`、缺能力 fail-closed、禁止静默换模型或放宽权限）；④ 通用运行状态与业务领域完成严格分离；⑤ 历史冻结原件不可变，有效未闭合阻断与 `hold` 项永不因超时或清理消失。
-- **子合同全量路由（20 份受管子合同，唯一正文权威）**：
+- **子合同全量路由（21 份受管子合同，唯一正文权威）**：
   - **配置、统计与扩展**：[分层配置与源池策略](design/configuration.md) · [派发统计、四态成本与 Tracing](design/analytics-and-trace.md) · [插件边界与知识闭环](design/plugins-and-knowledge.md)
   - **调度与恢复核心**：[调度器总纲与资源预算](design/scheduler/index.md) · [租约围栏与恢复](design/scheduler/lease-and-recovery.md) · [波次 DAG 与写集](design/scheduler/wave-dag-and-trellis.md) · [多项目调度枢纽](design/scheduler/multi-project-hub.md)
   - **调度选路、探测与审监**：[选路与成本均衡](design/scheduler/selection-and-cost.md) · [探测生命周期](design/scheduler/probe-lifecycle.md) · [级联免费优先](design/scheduler/cascade-free-first-routing.md) · [审监能力路由与波次](design/scheduler/audit-capability-routing.md)
   - **协作与评审域**：[角色分离与法定人数](design/collaboration/index.md) · [工作流与方案交叉评审](design/collaboration/workflow-and-plan-review.md) · [握手、会话续接与轮换](design/collaboration/sessions-and-handoff.md)
-  - **治理与状态退出域**：[受治文档与演进治理](design/governance/index.md) · [交流归档与四层自动退出](design/governance/evidence-and-archive.md) · [长程“回头看”完整度治理（draft）](design/governance/long-horizon-lookback.md)
+  - **治理与状态退出域**：[受治文档与演进治理](design/governance/index.md) · [增量测试与提交 CI 回归](design/governance/testing-and-ci.md) · [交流归档与四层自动退出](design/governance/evidence-and-archive.md) · [长程“回头看”完整度治理（draft）](design/governance/long-horizon-lookback.md)
   - **控制台与互联域**：[控制台入口与前后端一致](design/console/index.md) · [状态监控、简单模式与脱敏](design/console/state-and-safety.md) · [扫码配对、语音与盲中继](design/console/remote-access.md)
 
 ## 4. 用户操作与核心模型

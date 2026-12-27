@@ -4,7 +4,7 @@
 
 ## 当前交付
 
-- **当前主线基线（`v0.1.0` 公开发布基线）**：代码树涵盖六层 **363** 个 `synodx/*.py` 模块（含子包共 **519** 个受管模块，`38/87/61/145/61/127`）与 **31** 个统一 CLI 子命令。完整公开变更由 [CHANGELOG.md](../CHANGELOG.md) 维护，派生实时状态由 `python -m synodx docs hook run / sync-status` 投影至 `.git/synodx/derived-status/`。
+- **当前主线基线（`v0.1.0` 公开发布基线）**：代码树涵盖六层 **363** 个 `synodx/*.py` 模块（含子包共 **520** 个受管模块，`38/87/61/145/61/128`）与 **31** 个统一 CLI 子命令。完整公开变更由 [CHANGELOG.md](../CHANGELOG.md) 维护，派生实时状态由 `python -m synodx docs hook run / sync-status` 投影至 `.git/synodx/derived-status/`。
 - **近期主线交付**：
   - **Remote Control Protocol v1 最小增量与提交 CI 回归体系**：补齐 `GET /api/v1/mobile/feed`（`synodx-mobile-feed/1`）、`EventCursorBuffer` 四类关键事件白名单脱敏 `notify_summary`、`public_tunnel_manager` 私有 Tailnet HTTPS 通道 `tailscale_serve`，并升级六层子包递归增量测试与 `.github/workflows/ci.yml` 分层提交回归。
   - **调度探测生命周期加固与 HarnessTax / Pareto Phase 1**：统一硬故障与每源隔离前置门禁、`stop_refusal` 免标 `stale`、跨进程单飞半开恢复、Layer 2 Pareto/HarnessTax/影子回放与 `analytics` CLI、默认关闭常规 `ADVISORY-1` 扇出及只读清晰度诊断。
