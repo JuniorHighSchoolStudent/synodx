@@ -251,6 +251,8 @@ class WebPushCryptoTests(unittest.TestCase):
 
     def test_rfc8291_decrypts_with_subscriber_key(self):
         router._FORCE_DISABLE_CRYPTO = False
+        if not router.has_webpush_crypto():
+            self.skipTest("optional [mobile-crypto] dependency 'cryptography' not installed")
         self.assertTrue(router.has_webpush_crypto())
         ua_private = _generate_p256()
         ua_public = _public_uncompressed(ua_private)
@@ -268,6 +270,8 @@ class WebPushCryptoTests(unittest.TestCase):
 
     def test_vapid_es256_jwt_verifies(self):
         router._FORCE_DISABLE_CRYPTO = False
+        if not router.has_webpush_crypto():
+            self.skipTest("optional [mobile-crypto] dependency 'cryptography' not installed")
         private = _generate_p256()
         issued = 1700000000
         ticket = router.build_vapid_jwt(

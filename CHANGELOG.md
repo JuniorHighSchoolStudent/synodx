@@ -6,7 +6,7 @@
 
 ### Added
 
-- 建立本地增量测试与分层提交 CI 回归体系：升级 `synodx/verification.py` 递归覆盖 `synodx/**/*.py` 六层子包相对导入依赖图，新增可启用 `.githooks/pre-commit` 与 `.githooks/pre-push`，并以 `.github/workflows/ci.yml` 落地 PR/分支增量验证、前端构建同步、wheel/sdist 洁净度审计与 `main` 全量跨平台回归。
+- 建立本地增量测试与分层提交 CI 回归体系：升级 `synodx/verification.py` 与新增 `synodx/interfaces/verify_change_routing.py` 实现递归六层子包 AST 影响域与变更域快车道（`docs_only` / `frontend_incremental` / `changed` / `full_fallback`），沉淀受治规范合同 `docs/design/governance/testing-and-ci.md`，新增可启用 `.githooks/pre-commit` 与 `.githooks/pre-push`，并以 `.github/workflows/ci.yml`（Actions v7）落地 PR/分支增量验证、前端构建同步、wheel/sdist 洁净度审计、`playwright-e2e` 与 `main` 全量跨平台回归。
 - 补齐面向 `synodx-remote` 的 Remote Control Protocol v1 三项最小增量：`GET /api/v1/mobile/feed`（`synodx-mobile-feed/1`，复用 `authorize_read`、`allowed_project_ids` 与 `viewer` 白名单脱敏）、`EventCursorBuffer` 四类关键事件白名单脱敏 `notify_summary`，以及 `public_tunnel_manager` 私有 Tailnet HTTPS 通道 `tailscale_serve`。
 
 ## [0.1.0] - 2026-12-27

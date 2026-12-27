@@ -12,14 +12,14 @@
         "代码与函数规模",
         "质量门禁"
       ],
-      "doc_sha256": "c2e6d306f13bc48cc7738894096083a36340cfb2cf63c3c7087200a5e07036e0",
+      "doc_sha256": "04892003b6987e5f76b98d1a1e837b7564c5fc853dd5c1cf5d564997df3721d4",
       "bound_code_paths": [
         "synodx/arch_layer_catalog.py",
         "synodx/doc_hygiene_auditor.py",
         "synodx/doc_truth_auditor.py",
         "synodx/verification.py"
       ],
-      "bound_code_digest": "18a78fcf838891362fb32190b83142707d7c3ee3aedb6a6710cf6e24a7ff6e1d"
+      "bound_code_digest": "eaeea945ccb6df9fa448790b5d1e58df8d75a22c069829ab4a6f336524eb3ada"
     },
     {
       "doc_slot": "readme_navigation",
@@ -31,12 +31,12 @@
         "统一 CLI 命令速览",
         "工程规范与按任务导航"
       ],
-      "doc_sha256": "855f896c157e6b66e4822045cd18dae26014b9365818057c7973f48d8815ae61",
+      "doc_sha256": "e3d7fb896ffaea0983b9f03397e26b8bb110e9a9accf63f80b2c6f6e80b40544",
       "bound_code_paths": [
         "synodx/cli.py",
         "synodx/cli_commands.py"
       ],
-      "bound_code_digest": "08772fedee94d48016a4c16743dc04af7fe948b4b0f2421e5c72116c0754930b"
+      "bound_code_digest": "460dd68c387b98cf35b36b2235b955900853df4cf0b6f42b4b8c643f3af5e07c"
     },
     {
       "doc_slot": "design_contract",
@@ -52,7 +52,7 @@
         "7.6.1 关键受治文档全生命周期管理合同",
         "13. 研究来源与当前交付边界"
       ],
-      "doc_sha256": "3969f1bc936671d03febdb4408dd9ed6859e584a86f54ccf8b2bed9af87275c1",
+      "doc_sha256": "6ed40934bb927f94b94e65c5898e6af5a4775e0aa4ffcfd05a9281da2ea620b1",
       "bound_code_paths": [
         "synodx/arch_layer_catalog.py"
       ],
@@ -69,7 +69,7 @@
         "受管产品切片矩阵",
         "历史交付入口"
       ],
-      "doc_sha256": "46a7d80f8377b3a59f2253220c083fdbb4b81b9905b974490bb162d7134581d8",
+      "doc_sha256": "418103b8a53af598524083663ce14f056c001389fa3a8f66dbafc63f9c2da9d7",
       "bound_code_paths": [
         "synodx/collaboration_status_projector.py",
         "synodx/doc_truth_auditor.py"
@@ -166,7 +166,7 @@
         "synodx/cli.py",
         "synodx/mcp_stdio_server.py"
       ],
-      "bound_code_digest": "2d86a095a778385d286c30f4ab9c1e01ed2feba5fe0bfc32ec358869529fc87e"
+      "bound_code_digest": "d59165f328267d100dc08e24ceafd0762a91d0779ba66d09bfc72645b5942710"
     },
     {
       "doc_slot": "changelog",
@@ -175,12 +175,12 @@
       "required_headings": [
         "Unreleased"
       ],
-      "doc_sha256": "c85d2a94610ed43b9cfeafa7a449216d952ea3281b7e60873ae7d816e3c4f454",
+      "doc_sha256": "9d4b32ea0fb26b568839aaa1cc6d8c802c8ea6532e3fed9a17f786089c46ac87",
       "bound_code_paths": [
         "synodx/doc_hygiene_auditor.py",
         "synodx/verification.py"
       ],
-      "bound_code_digest": "3c93b85426eb9523a46c38a27bddd91268f256b18d43374ffe4428cf3bfa7ee9"
+      "bound_code_digest": "72b42bbc74506bc376a3e346bdc718a5eafc3fb70133f38a71e91f09def68b0a"
     },
     {
       "doc_slot": "roadmap_archive",
@@ -377,7 +377,7 @@
         "synodx/code_size_and_bloat_gate.py",
         "synodx/verification.py"
       ],
-      "bound_code_digest": "e00a4801644a54b15971aad99c551dfe5f9206d3ea95482135dae1017924ccbf"
+      "bound_code_digest": "0f93b0de0cc53b7b443311090363e01e01eafbb93e1d50c6f60139023b7ad5e1"
     },
     {
       "doc_slot": "design_console_index",
@@ -451,6 +451,22 @@
         "synodx/project_external_onboarder.py"
       ],
       "bound_code_digest": "d28276efb98854cd9269c92cf1f5ea789a14245c703f1469332c00e9b2e4cedb"
+    },
+    {
+      "doc_slot": "governance_testing_and_ci",
+      "path": "docs/design/governance/testing-and-ci.md",
+      "owner_role": "ci_governance_owner",
+      "required_headings": [
+        "1. 四级验证分层矩阵",
+        "2. 变更域路由与 Fail-Closed 铁律",
+        "3. 分支治理、钩子启用与 Playwright 边界"
+      ],
+      "doc_sha256": "44285a7bd21e1fecca5da035b579d01c6161115daef1b186209feb2787077a9e",
+      "bound_code_paths": [
+        "synodx/verification.py",
+        "synodx/interfaces/verify_change_routing.py"
+      ],
+      "bound_code_digest": "e52797fd5f597c7073116706fc2a756ccffeaa2d5ae067555c507b5e98269027"
     }
   ]
 }

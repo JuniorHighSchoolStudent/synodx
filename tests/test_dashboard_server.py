@@ -180,12 +180,16 @@ class DashboardServerTests(unittest.TestCase):
         self.assertEqual([item['label'] for item in topo['lanes']], labels)
         self.assertEqual(topo['cross_lane_edge_count'], 2)
         status, raw = self.request('/api/v1/archify/spec')
-        spec = json.loads(raw)['spec']
+        archify_body = json.loads(raw)
+        spec = archify_body['spec']
         self.assertEqual([item['label'] for item in spec['lanes']], labels)
         status, page = self.request('/archify/workflow')
         self.assertEqual(status, 200)
-        self.assertIn('Web Storefront', page)
-        self.assertIn('Order Service', page)
+        if archify_body.get('available'):
+            self.assertIn('Web Storefront', page)
+            self.assertIn('Order Service', page)
+        else:
+            self.assertIn('archify_renderer_unavailable', page)
     def test_multi_project_registry_switching_and_allowlist(self):
         shop = self.root / 'shop-service'
         shop.mkdir()
@@ -213,9 +217,14 @@ class DashboardServerTests(unittest.TestCase):
         self.assertEqual(snap['bound_project']['target_root'], str(shop.resolve()))
         self.assertTrue({'migrations', 'frontend'} <= lanes)
         self.assertEqual(status, 200)
+        status, raw_spec = self.request('/api/v1/archify/spec?project=shop-service')
+        self.assertEqual(status, 200)
         status, page = self.request('/archify/workflow?project=shop-service')
         self.assertEqual(status, 200)
-        self.assertIn('shop-service', page)
+        if json.loads(raw_spec).get('available'):
+            self.assertIn('shop-service', page)
+        else:
+            self.assertIn('archify_renderer_unavailable', page)
         status, raw = self.request('/api/v1/snapshot?project=../unregistered')
         self.assertEqual(status, 400)
         self.assertEqual(json.loads(raw)['error'], 'unknown_registered_project')

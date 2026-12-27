@@ -74,8 +74,10 @@
 
 ## 质量门禁
 
-- **增量验证与本地钩子**：日常开发与提交前运行 `python -m synodx verify --changed`（基于递归 AST 依赖图仅执行受影响测试、函数规模、六层架构、`docs audit` 与 `git diff --check`，核心门禁变动时 fail-closed 自动回退全量）。可通过 `git config core.hooksPath .githooks` 一键启用预置 `pre-commit` / `pre-push` 钩子。
-- **全量验证与 CI 回归**：合入 `main` 与发版前须通过 `python -m synodx verify --full`（本地与 `.github/workflows/ci.yml` 共用单一验证入口），并同步验证前端构建同步与 `python -m build` 打包洁净度。
+完整四级验证分层（L0 提交 → L1 PR 增量 → L2 主线全量与 Playwright E2E → L3 发版 E2EE 联调）、变更域路由与分支保护细则以 [增量测试与提交 CI 回归合同](docs/design/governance/testing-and-ci.md) 为唯一权威：
+
+- **增量验证与本地钩子**：日常开发与提交前运行 `python -m synodx verify --changed`（按变更域分流纯文档秒级门禁、前端契约测试或六层子包递归 AST 影响域单测，核心门禁/未知文件变动时 fail-closed 自动回退全量）。可通过 `git config core.hooksPath .githooks` 一键启用预置 `pre-commit` / `pre-push` 钩子。
+- **全量验证与 CI 回归**：合入 `main` 与发版前须通过 `python -m synodx verify --full`（本地与 `.github/workflows/ci.yml` 共用单一验证入口），并同步验证前端构建同步、Playwright E2E 与 `python -m build` 打包洁净度。
 - **按 Feature 语义收口**：每一切片明确验收边界；仅真实用户/生产路径可触发的功能失效、数据损坏、权限越界或治理门禁违规判为 `Blocker`，超出范围的重构与极端理论反例具名留作后续迭代。
 - **验证真实性**：验证命令与 CI 定义不等于运行通过；所有验收结论必须绑定实际执行结果及覆盖范围。
 

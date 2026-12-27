@@ -128,7 +128,18 @@ def execute(args):
     return _execute_store(args, _open_store(args))
 
 
+def _ensure_utf8_stdio() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, 'reconfigure', None)
+        if callable(reconfigure):
+            try:
+                reconfigure(encoding='utf-8', errors='replace')
+            except (OSError, ValueError):
+                pass
+
+
 def main(argv=None):
+    _ensure_utf8_stdio()
     args = parser().parse_args(argv)
     try:
         result = execute(args)
