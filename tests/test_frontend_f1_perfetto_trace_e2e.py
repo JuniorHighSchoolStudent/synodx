@@ -557,6 +557,18 @@ class FrontendF1PerfettoTraceE2ETests(unittest.TestCase, _SandboxServerMixin):
             try:
                 chunks.append(item["response"].text())
             except Exception as exc:  # pragma: no cover - diagnostic only
+                if item["response"].request.failure is not None:
+                    continue
+                if (
+                    "No data found for resource with given identifier" in str(exc)
+                    and any(
+                        other is not item
+                        and other["path"] == item["path"]
+                        and other["status"] == 200
+                        for other in mon["responses"]
+                    )
+                ):
+                    continue
                 chunks.append(f"__UNREADABLE__:{type(exc).__name__}:{exc}")
         return "\n".join(chunks)
 
