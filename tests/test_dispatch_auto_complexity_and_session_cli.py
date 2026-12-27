@@ -103,6 +103,10 @@ def _write_json(path, payload):
 
 
 def _dead_pid():
+    from synodx.watchdog_runtime_telemetry import is_pid_alive
+    for candidate in range(999_999_996, 999_999_000, -4):
+        if not is_pid_alive(candidate):
+            return candidate
     proc = subprocess.Popen([sys.executable, '-c', 'pass'])
     proc.wait(timeout=30)
     return proc.pid

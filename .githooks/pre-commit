@@ -3,6 +3,10 @@
 # Enable once per clone via: git config core.hooksPath .githooks
 set -eu
 
+# Clear Git hook-injected repo env vars so temp-repo unit tests (git init / git worktree)
+# do not accidentally target the parent repository's .git index.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR GIT_PREFIX
+
 PYTHON_BIN="${SYNODX_PYTHON:-python}"
 if ! command -v "$PYTHON_BIN" >/dev/null 2>&1; then
   PYTHON_BIN="python3"
