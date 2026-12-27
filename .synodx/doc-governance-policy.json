@@ -1,0 +1,614 @@
+{
+  "schema": "doc-governance-policy/1",
+  "bindings_path": ".synodx/doc-code-bindings.json",
+  "package_dir": "synodx",
+  "forbidden_terms_by_path": {
+    "AGENTS.md": [
+      "agent_coop",
+      "agent-coop",
+      "AGENT_COOP_",
+      "X-Coop-",
+      ".agent-coop",
+      "md-server",
+      "md_server_network",
+      "easy-md"
+    ],
+    "CLAUDE.md": [
+      "agent_coop",
+      "agent-coop",
+      "AGENT_COOP_",
+      "X-Coop-",
+      ".agent-coop",
+      "md-server",
+      "md_server_network",
+      "easy-md"
+    ],
+    "README.md": [
+      "agent_coop",
+      "agent-coop",
+      "AGENT_COOP_",
+      "X-Coop-",
+      ".agent-coop",
+      "md-server",
+      "md_server_network",
+      "easy-md"
+    ],
+    "docs/design.md": [
+      "agent_coop",
+      "agent-coop",
+      "AGENT_COOP_",
+      "X-Coop-",
+      ".agent-coop",
+      "md-server",
+      "md_server_network",
+      "easy-md"
+    ],
+    "docs/roadmap.md": [
+      "agent_coop",
+      "agent-coop",
+      "AGENT_COOP_",
+      "X-Coop-",
+      ".agent-coop",
+      "md-server",
+      "md_server_network",
+      "easy-md"
+    ],
+    "docs/runtime-adapters.md": [
+      "agent_coop",
+      "agent-coop",
+      "AGENT_COOP_",
+      "X-Coop-",
+      ".agent-coop",
+      "md-server",
+      "md_server_network",
+      "easy-md"
+    ],
+    "examples/executor-profile.proposed.yaml": [
+      "agent_coop",
+      "agent-coop",
+      "AGENT_COOP_",
+      "X-Coop-",
+      ".agent-coop",
+      "md-server",
+      "md_server_network",
+      "easy-md"
+    ],
+    "docs/diagrams/index.html": [
+      "agent_coop",
+      "agent-coop",
+      "AGENT_COOP_",
+      "X-Coop-",
+      ".agent-coop",
+      "md-server",
+      "md_server_network",
+      "easy-md"
+    ],
+    "docs/diagrams/01-architecture-overview.svg": [
+      "agent_coop",
+      "agent-coop",
+      "AGENT_COOP_",
+      "X-Coop-",
+      ".agent-coop",
+      "md-server",
+      "md_server_network",
+      "easy-md"
+    ],
+    "docs/diagrams/02-design-principles.svg": [
+      "agent_coop",
+      "agent-coop",
+      "AGENT_COOP_",
+      "X-Coop-",
+      ".agent-coop",
+      "md-server",
+      "md_server_network",
+      "easy-md"
+    ],
+    "docs/diagrams/03-request-to-dispatch.svg": [
+      "agent_coop",
+      "agent-coop",
+      "AGENT_COOP_",
+      "X-Coop-",
+      ".agent-coop",
+      "md-server",
+      "md_server_network",
+      "easy-md"
+    ],
+    "docs/diagrams/04-execution-and-handshake.svg": [
+      "agent_coop",
+      "agent-coop",
+      "AGENT_COOP_",
+      "X-Coop-",
+      ".agent-coop",
+      "md-server",
+      "md_server_network",
+      "easy-md"
+    ],
+    "docs/diagrams/05-knowledge-loop.svg": [
+      "agent_coop",
+      "agent-coop",
+      "AGENT_COOP_",
+      "X-Coop-",
+      ".agent-coop",
+      "md-server",
+      "md_server_network",
+      "easy-md"
+    ],
+    "docs/diagrams/06-multi-agent-dag-and-watchdog.svg": [
+      "agent_coop",
+      "agent-coop",
+      "AGENT_COOP_",
+      "X-Coop-",
+      ".agent-coop",
+      "md-server",
+      "md_server_network",
+      "easy-md"
+    ],
+    "pyproject.toml": [
+      "agent_coop",
+      "agent-coop",
+      "AGENT_COOP_",
+      "X-Coop-",
+      ".agent-coop",
+      "md-server",
+      "md_server_network",
+      "easy-md"
+    ],
+    "CHANGELOG.md": [
+      "agent_coop",
+      "agent-coop",
+      "AGENT_COOP_",
+      "X-Coop-",
+      ".agent-coop",
+      "md-server",
+      "md_server_network",
+      "easy-md"
+    ],
+    "docs/roadmap-archive.md": [
+      "agent_coop",
+      "agent-coop",
+      "AGENT_COOP_",
+      "X-Coop-",
+      ".agent-coop",
+      "md-server",
+      "md_server_network",
+      "easy-md"
+    ],
+    "docs/design/configuration.md": [
+      "agent_coop",
+      "agent-coop",
+      "AGENT_COOP_",
+      "X-Coop-",
+      ".agent-coop",
+      "md-server",
+      "md_server_network",
+      "easy-md"
+    ],
+    "docs/design/scheduler/index.md": [
+      "agent_coop",
+      "agent-coop",
+      "AGENT_COOP_",
+      "X-Coop-",
+      ".agent-coop",
+      "md-server",
+      "md_server_network",
+      "easy-md"
+    ],
+    "docs/design/scheduler/lease-and-recovery.md": [
+      "agent_coop",
+      "agent-coop",
+      "AGENT_COOP_",
+      "X-Coop-",
+      ".agent-coop",
+      "md-server",
+      "md_server_network",
+      "easy-md"
+    ],
+    "docs/design/scheduler/wave-dag-and-trellis.md": [
+      "agent_coop",
+      "agent-coop",
+      "AGENT_COOP_",
+      "X-Coop-",
+      ".agent-coop",
+      "md-server",
+      "md_server_network",
+      "easy-md"
+    ],
+    "docs/design/scheduler/selection-and-cost.md": [
+      "agent_coop",
+      "agent-coop",
+      "AGENT_COOP_",
+      "X-Coop-",
+      ".agent-coop",
+      "md-server",
+      "md_server_network",
+      "easy-md"
+    ],
+    "docs/design/scheduler/probe-lifecycle.md": [
+      "agent_coop",
+      "agent-coop",
+      "AGENT_COOP_",
+      "X-Coop-",
+      ".agent-coop",
+      "md-server",
+      "md_server_network",
+      "easy-md"
+    ],
+    "docs/design/scheduler/cascade-free-first-routing.md": [
+      "agent_coop",
+      "agent-coop",
+      "AGENT_COOP_",
+      "X-Coop-",
+      ".agent-coop",
+      "md-server",
+      "md_server_network",
+      "easy-md"
+    ],
+    "docs/design/scheduler/audit-capability-routing.md": [
+      "agent_coop",
+      "agent-coop",
+      "AGENT_COOP_",
+      "X-Coop-",
+      ".agent-coop",
+      "md-server",
+      "md_server_network",
+      "easy-md"
+    ],
+    "docs/design/scheduler/multi-project-hub.md": [
+      "agent_coop",
+      "agent-coop",
+      "AGENT_COOP_",
+      "X-Coop-",
+      ".agent-coop",
+      "md-server",
+      "md_server_network",
+      "easy-md"
+    ],
+    "docs/design/governance/long-horizon-lookback.md": [
+      "agent_coop",
+      "agent-coop",
+      "AGENT_COOP_",
+      "X-Coop-",
+      ".agent-coop",
+      "md-server",
+      "md_server_network",
+      "easy-md"
+    ],
+    "docs/design/collaboration/index.md": [
+      "agent_coop",
+      "agent-coop",
+      "AGENT_COOP_",
+      "X-Coop-",
+      ".agent-coop",
+      "md-server",
+      "md_server_network",
+      "easy-md"
+    ],
+    "docs/design/collaboration/workflow-and-plan-review.md": [
+      "agent_coop",
+      "agent-coop",
+      "AGENT_COOP_",
+      "X-Coop-",
+      ".agent-coop",
+      "md-server",
+      "md_server_network",
+      "easy-md"
+    ],
+    "docs/design/collaboration/sessions-and-handoff.md": [
+      "agent_coop",
+      "agent-coop",
+      "AGENT_COOP_",
+      "X-Coop-",
+      ".agent-coop",
+      "md-server",
+      "md_server_network",
+      "easy-md"
+    ],
+    "docs/design/governance/index.md": [
+      "agent_coop",
+      "agent-coop",
+      "AGENT_COOP_",
+      "X-Coop-",
+      ".agent-coop",
+      "md-server",
+      "md_server_network",
+      "easy-md"
+    ],
+    "docs/design/governance/evidence-and-archive.md": [
+      "agent_coop",
+      "agent-coop",
+      "AGENT_COOP_",
+      "X-Coop-",
+      ".agent-coop",
+      "md-server",
+      "md_server_network",
+      "easy-md"
+    ],
+    "docs/design/console/index.md": [
+      "agent_coop",
+      "agent-coop",
+      "AGENT_COOP_",
+      "X-Coop-",
+      ".agent-coop",
+      "md-server",
+      "md_server_network",
+      "easy-md"
+    ],
+    "docs/design/console/state-and-safety.md": [
+      "agent_coop",
+      "agent-coop",
+      "AGENT_COOP_",
+      "X-Coop-",
+      ".agent-coop",
+      "md-server",
+      "md_server_network",
+      "easy-md"
+    ],
+    "docs/design/console/remote-access.md": [
+      "agent_coop",
+      "agent-coop",
+      "AGENT_COOP_",
+      "X-Coop-",
+      ".agent-coop",
+      "md-server",
+      "md_server_network",
+      "easy-md"
+    ],
+    "docs/design/analytics-and-trace.md": [
+      "agent_coop",
+      "agent-coop",
+      "AGENT_COOP_",
+      "X-Coop-",
+      ".agent-coop",
+      "md-server",
+      "md_server_network",
+      "easy-md"
+    ],
+    "docs/design/plugins-and-knowledge.md": [
+      "agent_coop",
+      "agent-coop",
+      "AGENT_COOP_",
+      "X-Coop-",
+      ".agent-coop",
+      "md-server",
+      "md_server_network",
+      "easy-md"
+    ]
+  },
+  "stale_phrases_by_path": {
+    "docs/design.md": [
+      "未完成任何运行时验收",
+      "scoped_pilot_see_roadmap"
+    ],
+    "docs/diagrams/06-multi-agent-dag-and-watchdog.svg": [
+      "42 文件",
+      "152 单测",
+      "merged_to_main: false",
+      "component_accepted"
+    ],
+    "docs/diagrams/index.html": [
+      "23 模块内聚拆分 / 冷恢复单次校验复用有界组件已合入本地"
+    ],
+    "README.md": [
+      "候选待合入",
+      "merged_to_main: false"
+    ],
+    "docs/roadmap.md": [
+      "candidate_verified_awaiting",
+      "merged_to_main: false",
+      "待旗舰审监通过后快进合入"
+    ],
+    "docs/runtime-adapters.md": [
+      "候选待合入",
+      "merged_to_main: false",
+      "位于当前 Round-5 候选"
+    ],
+    "docs/design/configuration.md": [
+      "未完成任何运行时验收",
+      "scoped_pilot_see_roadmap"
+    ],
+    "docs/design/scheduler/index.md": [
+      "未完成任何运行时验收",
+      "scoped_pilot_see_roadmap"
+    ],
+    "docs/design/scheduler/lease-and-recovery.md": [
+      "未完成任何运行时验收",
+      "scoped_pilot_see_roadmap"
+    ],
+    "docs/design/scheduler/wave-dag-and-trellis.md": [
+      "未完成任何运行时验收",
+      "scoped_pilot_see_roadmap"
+    ],
+    "docs/design/scheduler/selection-and-cost.md": [
+      "未完成任何运行时验收",
+      "scoped_pilot_see_roadmap"
+    ],
+    "docs/design/scheduler/probe-lifecycle.md": [
+      "未完成任何运行时验收",
+      "scoped_pilot_see_roadmap"
+    ],
+    "docs/design/scheduler/cascade-free-first-routing.md": [
+      "未完成任何运行时验收",
+      "scoped_pilot_see_roadmap"
+    ],
+    "docs/design/scheduler/audit-capability-routing.md": [
+      "未完成任何运行时验收",
+      "scoped_pilot_see_roadmap"
+    ],
+    "docs/design/scheduler/multi-project-hub.md": [
+      "未完成任何运行时验收",
+      "scoped_pilot_see_roadmap"
+    ],
+    "docs/design/governance/long-horizon-lookback.md": [
+      "未完成任何运行时验收",
+      "scoped_pilot_see_roadmap"
+    ],
+    "docs/design/collaboration/index.md": [
+      "未完成任何运行时验收",
+      "scoped_pilot_see_roadmap"
+    ],
+    "docs/design/collaboration/workflow-and-plan-review.md": [
+      "未完成任何运行时验收",
+      "scoped_pilot_see_roadmap"
+    ],
+    "docs/design/collaboration/sessions-and-handoff.md": [
+      "未完成任何运行时验收",
+      "scoped_pilot_see_roadmap"
+    ],
+    "docs/design/governance/index.md": [
+      "未完成任何运行时验收",
+      "scoped_pilot_see_roadmap"
+    ],
+    "docs/design/governance/evidence-and-archive.md": [
+      "未完成任何运行时验收",
+      "scoped_pilot_see_roadmap"
+    ],
+    "docs/design/console/index.md": [
+      "未完成任何运行时验收",
+      "scoped_pilot_see_roadmap"
+    ],
+    "docs/design/console/state-and-safety.md": [
+      "未完成任何运行时验收",
+      "scoped_pilot_see_roadmap"
+    ],
+    "docs/design/console/remote-access.md": [
+      "未完成任何运行时验收",
+      "scoped_pilot_see_roadmap"
+    ],
+    "docs/design/analytics-and-trace.md": [
+      "未完成任何运行时验收",
+      "scoped_pilot_see_roadmap"
+    ],
+    "docs/design/plugins-and-knowledge.md": [
+      "未完成任何运行时验收",
+      "scoped_pilot_see_roadmap"
+    ]
+  },
+  "required_tokens_by_path": {
+    "docs/diagrams/01-architecture-overview.svg": [
+      "discover",
+      "allocate",
+      "pool-gate",
+      "config",
+      "onboard",
+      "dashboard",
+      "pair",
+      "voice",
+      "relay",
+      "mcp",
+      "docs",
+      "watched-exec",
+      "verify"
+    ],
+    "docs/diagrams/06-multi-agent-dag-and-watchdog.svg": [
+      "pool_gate_policy.py",
+      "governed_doc_lifecycle.py",
+      "doc_truth_auditor.py",
+      "doc_hygiene_auditor.py"
+    ],
+    "docs/diagrams/index.html": [
+      "pool-gate",
+      "docs audit"
+    ]
+  },
+  "frontmatter_requirements": {
+    "docs/design.md": {
+      "status": "active",
+      "owner": "synodx-maintainers"
+    }
+  },
+  "live_metric_assertions": [
+    {
+      "metric": "python_module_count",
+      "paths": [
+        "README.md",
+        "docs/design.md",
+        "docs/roadmap.md",
+        "docs/runtime-adapters.md",
+        "docs/diagrams/index.html"
+      ],
+      "pattern": "六层\\s*\\*{0,2}(\\d+)\\*{0,2}\\s*个?(?:\\s*`synodx/\\*\\.py`)?\\s*模块",
+      "require_match": true
+    },
+    {
+      "metric": "python_module_count",
+      "paths": [
+        "docs/diagrams/06-multi-agent-dag-and-watchdog.svg"
+      ],
+      "pattern": "六层架构\\s*(\\d+)\\s*模块",
+      "require_match": true
+    },
+    {
+      "metric": "cli_subcommand_count",
+      "paths": [
+        "README.md",
+        "docs/design.md",
+        "docs/roadmap.md",
+        "docs/runtime-adapters.md",
+        "docs/diagrams/index.html"
+      ],
+      "pattern": "\\*{0,2}(\\d+)\\*{0,2}\\s*个\\s*(?:统一\\s*)?CLI\\s*子命令",
+      "require_match": true
+    },
+    {
+      "metric": "cli_subcommand_count",
+      "paths": [
+        "docs/diagrams/06-multi-agent-dag-and-watchdog.svg"
+      ],
+      "pattern": "(\\d+)\\s*个统一\\s*CLI\\s*子命令",
+      "require_match": true
+    }
+  ],
+  "doc_size_limits_by_path": {
+    "docs/roadmap.md": {
+      "max_bytes": 16384,
+      "max_line_chars": 420,
+      "max_table_cell_chars": 200
+    },
+    "docs/roadmap-archive.md": {
+      "max_line_chars": 420,
+      "max_table_cell_chars": 200
+    },
+    "docs/design.md": {
+      "max_bytes": 20480,
+      "max_line_chars": 420,
+      "max_table_cell_chars": 200
+    },
+    "README.md": {
+      "max_bytes": 12288,
+      "max_line_chars": 420,
+      "max_table_cell_chars": 200
+    },
+    "docs/runtime-adapters.md": {
+      "max_bytes": 16384,
+      "max_line_chars": 420,
+      "max_table_cell_chars": 200
+    }
+  },
+  "doc_size_limits_by_glob": {
+    "docs/design/**/*.md": {
+      "max_bytes": 16384,
+      "max_line_chars": 420,
+      "max_table_cell_chars": 200
+    }
+  },
+  "design_index_reachability": {
+    "root_index": "docs/design.md",
+    "managed_dir": "docs/design",
+    "max_depth": 2
+  },
+  "changelog_requirements_by_path": {
+    "CHANGELOG.md": {
+      "require_unreleased": true,
+      "require_dated_section": true,
+      "require_reverse_chronological": true,
+      "allowed_change_types": [
+        "Added",
+        "Changed",
+        "Deprecated",
+        "Removed",
+        "Fixed",
+        "Security"
+      ]
+    }
+  }
+}

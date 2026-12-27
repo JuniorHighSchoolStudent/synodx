@@ -1,0 +1,48 @@
+# 角色分离、法定人数与独立审监合同
+
+- **范围**：承接原 `docs/design.md` §4.1（角色完全可配置）、§4.2（可选阶段职责模板）、§7.4（评审和接收）、§7.5（独立监督者）、0 票权顾问席法定边界与 §11 判据 #5、#13、#14、#17、#51。
+- **维护责任 / 权威**：从属 [docs/design.md](../../design.md#41-角色完全可配置) 与 [AGENTS.md](../../../AGENTS.md)，由协作治理层维护者更新。
+- **状态**：有效（核心法定人数、短缺策略、0 票权顾问席默认关闭与短缺双权限、产品默认 `2R+1S` 与付费顾问 20% 成本硬上限均已实现）。
+- **来源**：`synodx/family_quorum_policy.py`、`synodx/audit_quorum_replacer.py`、`synodx/dispatch_quorum.py`、`synodx/layered_config_manager.py`、`synodx/policy/config_schema_and_merge.py`、`synodx/policy/config_governance_digest.py`、`synodx/project_external_onboarder.py`。
+
+## 1. 角色完全可配置与独立性边界
+
+- **用户自定义角色 ID**：角色 ID 不是内核枚举；新增、编辑、启停与归档通过配置完成，不修改调度器代码。角色名不授予权限，角色 prompt 不决定任务是否验收；配置变更仅作用于新 attempt，不改写在途身份。
+- **同源不审与独立身份**：作者不得通过换 role 名或同 session 切换模型自签；每个正式评审席（`REVIEW-*`）与独立监督席（`SUP-*`）须具备独立 `actor/attempt/session` 身份，并与全部作者家族及同轮其他正式审监席保持 `origin_family` 两两互不相交，满足 `audit_role_min_tiers` 能力下限（对称 3+3 体系 `tier_s1 > tier_s2 > tier_s3` 对齐 `tier_e1 > tier_e2 > tier_e3`，`tier_taxonomy_version: 2`）。
+- **代际迁移与零隐式提权**：未声明 `tier_taxonomy_version` 的历史配置、补丁、缓存与回执均按 v1 解释并一次性无损映射（`tier_s -> tier_s2`、`tier_s2 -> tier_s3`），确保旧弱档绝不隐式提权；已冻结历史回执原件不改写，新回执统一写出 `tier_taxonomy_version: 2`。
+- **可选阶段职责模板（借鉴 gstack，不复制 skill）**：产品/范围、工程、体验、实现、代码审查、QA、发布/文档与复盘按任务激活，不为每阶段常驻进程；QA/审查修复使旧票失效；上游信息性设置不得降低本仓独立审核门槛。
+
+## 2. 法定人数、短缺双分支与 0 票权顾问席（`implemented`）
+
+| 维度 | 现行实现基线（`implemented`） |
+|---|---|
+| 常规默认法定人数 | 默认可配法定人数 **`2R+1S`**（`quorum_min_reviewers=2`, `quorum_min_supervisors=1`），`layered_config_manager.py` 与 `project_external_onboarder.py` 同步继承该常量；常规下限 `>= 2R+1S`，不足时 fail-closed 报 `quorum_invalid`。 |
+| 顶级旗舰不足短缺策略 | 默认 `audit_quorum_shortage_strategy = "strict_hold"`（fail-closed）；支持 `advisory_plus_1r1s`（同源旗舰作 0 权重顾问、不降级）或 `advisory_plus_2r1s_degraded`（仅降级 `REVIEW` 可用 `tier_s2`/`tier_e1`、拒绝 `tier_s3`，`SUP` 永不降级）。 |
+| 0 票权同源顾问席 | `DEFAULT_ADVISORY_SEATS_ENABLED = False`、`DEFAULT_ADVISORY_SEAT_COUNT = 1`（默认关闭常规扇出）；严格遵守 `voting_weight: 0`、`advisory_only: true` 与 `pool_allowed_roles` ACL，不替补法定席、不稀释法定人数、不豁免 `strict_hold`。 |
+
+- **双权限合同（`advisory_seats_enabled` vs `shortage_advisory_allowed`）与内部派生标记 `advisory_seats_explicit`**：`DEFAULT_ADVISORY_SEATS_ENABLED = False` 默认关闭常规满编 `ADVISORY-1` 扇出，用户仍可显式配置 `advisory_seats_enabled: true` 开启常规顾问。
+  `advisory_seats_explicit` 严格仅为内部派生标记（不在 `_FIELDS` 中）；任何 raw 全局/项目配置层伪造 `"advisory_seats_explicit"` 均 fail-closed 拒绝并报 `unknown_config_field`。
+  省略 `advisory_seats_enabled` 且 `audit_quorum_shortage_strategy` 为 `advisory_plus_1r1s` 或 `advisory_plus_2r1s_degraded` 时，派生 `advisory_seats_explicit = False` 且 `shortage_advisory_allowed = True`：常规满编运行仍保持 **0 顾问扇出**，仅在真实短缺时激活必要顾问补偿。
+  全局或项目配置显式写入 `advisory_seats_enabled: false` 时 `shortage_advisory_allowed = False`，常规与短缺顾问均被拒绝（fail-closed `HOLD` / gate rejection）；显式 `advisory_seats_enabled: true` 仍可按策略开启常规顾问与短缺补偿。
+- **跨提交摘要解释**：将 `DEFAULT_ADVISORY_SEATS_ENABLED` 从 `True` 切换为 `False` 前后，相同 `effective_policy_digest` 反映的是不同隐式默认语义，必须结合 `base_commit` / revision 解释；本修订内，省略默认的短缺配置（`advisory_seats_explicit: false`）与显式 `advisory_seats_enabled: false` 产生不同的治理摘要（`compute_effective_governance_policy_digest`），不得跨版本混同。
+- **付费 0 票权顾问成本硬上限（`implemented`）**：同源 0 票权付费顾问受 `advisory_paid_cost_cap_ratio`（默认 `0.20`，相对正式执行+正式审监成本）硬上限约束；恰达上限放行，超限优先免费或合规替代，必需顾问无合规替代时显式 `HOLD`（`advisory_paid_cost_cap_exceeded`），不更新任何欠额。选路与欠额语义见 [选路与成本均衡合同](../scheduler/selection-and-cost.md)。
+- **可配置更高法定人数**：产品默认值绝非不可配置硬编码；用户可按需配置 `3R+2S` 等更高法定人数，法定人数与短缺下限均为可配整数（`quorum_min_reviewers >= 2`、`quorum_min_supervisors >= 1`，短缺分支按项目配置人数泛化），缺角色引用、低于下限或类型非法均 fail-closed 拒绝。
+
+## 3. 评审、接收与独立监督者（`supervisor`）
+
+- **交付与增量对账（§7.4）**：交接必含 `WorkRef`、`base_commit`、`task_head`、`receiving_ref`、改动路径、验证回执、未闭合项与恢复点。HEAD 或相关输入变更使旧评审失效；接收前执行增量对账，复用 `GateAdapter` 受支持增量范围；无回复绝不视为同意。
+- **独立监督五项职责（§7.5）**：后台守护进程命名为 `coordinator`，语义监督角色为 `supervisor`。监督核查：① 是否推进既定出口；② 是否越过唯一写入边界；③ 是否漏验/重复计算；④ 是否放宽范围/判据；⑤ 通过与关闭是否有原件与独立资格。
+- **监督只读与意见闭合**：监督会话对源码与业务状态严格只读，仅输出只追加 `SupervisionOpinion`（种类 `advisory/blocking/escalation` 与生命周期 `open/resolved/retracted` 分轴）。实现者与集成者不得代签关闭 `blocking`；须由原审阅者或具名未参与修复的独立替补复核闭合。监督源池不可用时仅阻塞受依赖关键接收，无关工作继续。
+
+## 4. 本域可否决验收判据（原 §11 #5、#13、#14、#17、#51）
+
+- **#5**：CLI `exit 0` 但缺要求产物、假 PASS 文本、review 缺席或 review HEAD 陈旧均不能交付/接收。
+- **#13**：独立监督席发现预置 `blocking` 后受影响接收被阻而无关切片继续；伪造 `resolved`、缺席监督或过期输入意见均不能放行。
+- **#14**：同一监督输入只触发一次有效审查；并行意见追加不覆盖历史；纠错保留原文与反证链；换监督会话不重跑相同验证。
+- **#17**：不改代码可新增自定义角色并绑定模板槽位；改名不改权，循环依赖/缺角色引用/不满足能力或独立性时拒派；停用与改配不篡改在途 attempt。
+- **#51**：接收前从原件/HEAD/未闭合义务对账失败、有有效增量证据却无据全量重验、同一事实引用误计为独立审核票或旧状态退出当前视图却丢未闭合义务承接均不得接收。
+
+## 5. 子域路由
+
+- 工作流推荐与方案交叉评审：[workflow-and-plan-review.md](workflow-and-plan-review.md)
+- 握手、续接、轮换与跨会话消息：[sessions-and-handoff.md](sessions-and-handoff.md)

@@ -1,0 +1,210 @@
+"""`gc` subcommand: lifecycle scan/resume, sealed plan and guarded apply."""
+
+import json
+from pathlib import Path
+
+from .interfaces.cli_coordination_exit import (
+    execute_coordination_exit_subcommand, register_coordination_exit_subcommand,
+)
+from .layered_config_manager import LayeredConfigError, load_effective_config
+from .request_archive_compressor import (
+    RequestArchiveCompressionError, apply_request_archive_compression,
+    plan_request_archive_compression, restore_request_archive, verify_request_archives,
+)
+from .runtime_gc_admission import GcAdmissionError, create_verified_runtime_archive
+from .runtime_gc_executor import (
+    RuntimeGcExecutionError, apply_runtime_gc, plan_runtime_gc,
+)
+from .runtime_gc_policy import RuntimeGcPolicyError, normalize_runtime_gc_policy
+from .runtime_lifecycle_scanner import scan_runtime_lifecycle
+
+
+def _common(command) -> None:
+    command.add_argument("project_root", type=Path)
+    command.add_argument("--base-ref", default="HEAD")
+    command.add_argument("--output", type=Path)
+
+
+def register_gc_subcommand(commands) -> None:
+    parser = commands.add_parser("gc")
+    actions = parser.add_subparsers(dest="gc_action", required=True)
+    for name in ("scan", "resume"):
+        _common(actions.add_parser(name))
+    plan = actions.add_parser("plan")
+    _common(plan)
+    plan.add_argument("--retention-days", type=float)
+    plan.add_argument("--enable", action="store_true")
+    plan.add_argument("--local-only-reason")
+    plan.add_argument("--allow-unlinked", action="store_true")
+    plan.add_argument("--allow-legacy-unlinked-stores", action="store_true")
+    plan.add_argument("--skip-archive-reason")
+    archive = actions.add_parser("archive")
+    _common(archive)
+    archive.add_argument("--entry-id", required=True)
+    archive.add_argument("--backup-dir", type=Path)
+    apply = actions.add_parser("apply")
+    apply.add_argument("project_root", type=Path)
+    apply.add_argument("--plan", type=Path, required=True)
+    apply.add_argument("--expected-digest")
+    apply.add_argument("--confirm", action="store_true",
+                       help="explicitly authorize deletion without a digest binding")
+    apply.add_argument("--receipt", type=Path)
+    _register_compress_requests(actions)
+    register_coordination_exit_subcommand(actions)
+
+
+def _register_compress_requests(actions) -> None:
+    compress = actions.add_parser("compress-requests")
+    sub = compress.add_subparsers(dest="compress_action", required=True)
+    plan = sub.add_parser("plan")
+    plan.add_argument("project_root", type=Path)
+    plan.add_argument("--keep-recent", type=int, default=3)
+    plan.add_argument("--min-bytes", type=int, default=0)
+    plan.add_argument("--request-id", action="append", dest="request_ids")
+    plan.add_argument("--output", type=Path)
+    apply = sub.add_parser("apply")
+    apply.add_argument("project_root", type=Path)
+    apply.add_argument("--plan", type=Path, required=True)
+    apply.add_argument("--expected-digest")
+    apply.add_argument("--output", type=Path)
+    verify = sub.add_parser("verify")
+    verify.add_argument("project_root", type=Path)
+    verify.add_argument("--request-id", action="append", dest="request_ids")
+    verify.add_argument("--output", type=Path)
+    restore = sub.add_parser("restore")
+    restore.add_argument("project_root", type=Path)
+    restore.add_argument("--request-id", required=True)
+    restore.add_argument("--target-dir", type=Path)
+    restore.add_argument("--overwrite", action="store_true")
+    restore.add_argument("--output", type=Path)
+
+
+def _emit(value, output: Path | None) -> None:
+    text = json.dumps(value, ensure_ascii=False, indent=2)
+    if output is not None:
+        Path(output).write_text(text + "\n", encoding="utf-8")
+    else:
+        print(text)
+
+
+def _policy(args):
+    view = load_effective_config(Path(args.project_root))
+    return view["effective"].get("runtime_gc_policy")
+
+
+def _scan(args, policy) -> dict:
+    return scan_runtime_lifecycle(Path(args.project_root), policy=policy,
+                                  base_ref=args.base_ref)
+
+
+def _archive(root: Path, args, policy) -> dict:
+    scan = scan_runtime_lifecycle(root, policy=policy, base_ref=args.base_ref)
+    entry = next((item for item in scan["entries"] if item["entry_id"] == args.entry_id), None)
+    if entry is None or not entry.get("target_fingerprint"):
+        raise RuntimeGcExecutionError("archive_entry_not_found")
+    receipt = create_verified_runtime_archive(
+        root, entry["entry_id"], root / entry["rel_path"], entry["target_fingerprint"],
+        backup_dir=args.backup_dir, policy=scan["policy"])
+    return {"entry_id": entry["entry_id"], "archive_receipt": receipt,
+            "backup_dir": str(args.backup_dir) if args.backup_dir else None}
+
+
+def _plan_policy(args, policy):
+    """Explicit opt-ins compose onto the effective policy; unsafe combinations fail closed."""
+    if args.retention_days is not None:
+        policy = {**(policy or {}), "terminal_retention_days": args.retention_days}
+    if args.enable:
+        policy = {**(policy or {}), "enabled": True}
+    if args.local_only_reason:
+        policy = {**(policy or {}), "backup_mode": "local_only_exception",
+                  "local_only_reason": args.local_only_reason}
+    if args.allow_unlinked:
+        policy = {**(policy or {}), "allow_unlinked_runtime_dirs": True}
+    if args.allow_legacy_unlinked_stores:
+        if not args.allow_unlinked:
+            raise RuntimeGcPolicyError("legacy_unlinked_stores_requires_allow_unlinked")
+        allowed = normalize_runtime_gc_policy(policy)["allowed_evidence_classes"]
+        policy = {**(policy or {}),
+                  "allowed_evidence_classes": [*allowed, "legacy_unlinked_store"]}
+    if args.skip_archive_reason is not None:
+        reason = args.skip_archive_reason.strip()
+        if not reason:
+            raise RuntimeGcPolicyError("skip_archive_reason_required")
+        policy = {**(policy or {}), "require_archive_verification": False,
+                  "backup_mode": "local_only_exception", "local_only_reason": reason}
+    return policy
+
+
+def _execute(args, policy):
+    root = Path(args.project_root)
+    if args.gc_action == "scan":
+        return _scan(args, policy)
+    if args.gc_action == "resume":
+        scan = _scan(args, policy)
+        payload = {"resumable_items": scan["resumable_items"],
+                   "resumable_count": scan["runtime_health"]["resumable_count"],
+                   "runtime_health": scan["runtime_health"]}
+        if "external_worktrees" in scan:
+            external = list(scan.get("external_worktrees") or [])
+            payload.update({
+                "external_worktrees": external,
+                "external_resumable_worktrees": [
+                    item for item in external
+                    if item.get("lifecycle_state") in ("resumable_dirty_or_unmerged",
+                                                       "unknown_protected")],
+                "external_clean_worktrees": [
+                    item for item in external
+                    if item.get("lifecycle_state") in ("reclaimable_clean_worktree",
+                                                       "missing_prunable")]})
+        return payload
+    if args.gc_action == "archive":
+        return _archive(root, args, policy)
+    if args.gc_action == "plan":
+        return plan_runtime_gc(root, policy=_plan_policy(args, policy),
+                               base_ref=args.base_ref)
+    plan = json.loads(Path(args.plan).read_text(encoding="utf-8-sig"))
+    authorization = ({"authorized": True, "actor": "cli_gc_apply"}
+                     if args.expected_digest or args.confirm else None)
+    return apply_runtime_gc(root, plan, expected_plan_digest=args.expected_digest,
+                            authorization=authorization, receipt_path=args.receipt)
+
+
+def _compress_requests(args) -> dict:
+    root = Path(args.project_root)
+    action = args.compress_action
+    if action == "plan":
+        return plan_request_archive_compression(
+            root, keep_recent=args.keep_recent, min_bytes=args.min_bytes,
+            request_ids=args.request_ids)
+    if action == "apply":
+        plan = json.loads(Path(args.plan).read_text(encoding="utf-8-sig"))
+        return apply_request_archive_compression(
+            root, plan, expected_plan_digest=args.expected_digest)
+    if action == "verify":
+        return verify_request_archives(root, request_ids=args.request_ids)
+    return restore_request_archive(
+        root, args.request_id, target_dir=args.target_dir,
+        overwrite=args.overwrite)
+
+
+def execute_gc_subcommand(args) -> int:
+    if getattr(args, "gc_action", None) == "coordination-exit":
+        return execute_coordination_exit_subcommand(args)
+    output = getattr(args, "output", None)
+    is_compress = getattr(args, "gc_action", None) == "compress-requests"
+    try:
+        result = (_compress_requests(args) if is_compress
+                  else _execute(args, _policy(args)))
+        _emit(result, output)
+        if (is_compress and args.compress_action == "verify"
+                and result.get("ok") is False):
+            return 2
+    except RequestArchiveCompressionError as error:
+        _emit({"status": "error", "code": error.code, "message": str(error)}, output)
+        return 2
+    except (RuntimeGcExecutionError, RuntimeGcPolicyError, LayeredConfigError,
+            GcAdmissionError, OSError, ValueError) as error:
+        code = getattr(error, "code", type(error).__name__)
+        _emit({"status": "error", "code": code, "message": str(error)}, output)
+        return 2
+    return 0

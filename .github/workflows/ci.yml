@@ -1,0 +1,127 @@
+name: SynodX CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  schedule:
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: synodx-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  incremental-python:
+    name: Incremental Verify (${{ matrix.os }})
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref != 'refs/heads/main')
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run incremental impacted tests and governance gates
+        shell: bash
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          BASE_REF=""
+          if [ -n "$PR_BASE_SHA" ] && [ "$PR_BASE_SHA" != "0000000000000000000000000000000000000000" ]; then
+            BASE_REF="$PR_BASE_SHA"
+          elif [ -n "$PUSH_BEFORE_SHA" ] && [ "$PUSH_BEFORE_SHA" != "0000000000000000000000000000000000000000" ]; then
+            BASE_REF="$PUSH_BEFORE_SHA"
+          fi
+          if [ -n "$BASE_REF" ] && git cat-file -e "${BASE_REF}^{commit}" 2>/dev/null; then
+            python -B -m synodx verify --changed --base "$BASE_REF"
+          else
+            python -B -m synodx verify --full
+          fi
+
+  frontend-build-and-sync:
+    name: Frontend Build & Asset Sync
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build dashboard SPA
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+      - name: Assert prebuilt static bundle is in sync
+        run: git diff --exit-code -- synodx/dashboard_static
+
+  package-hygiene:
+    name: Build Wheel/Sdist & Hygiene Audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build distributions
+        run: |
+          python -m pip install --upgrade build
+          python -m build
+      - name: Audit wheel and sdist contents
+        run: |
+          python - <<'PY'
+          import pathlib, tarfile, zipfile
+          forbidden = (
+              "coordination/requests", "coordination/.runtime", ".trellis",
+              ".agents", ".claude", ".cursor", "md-server", "easy-md",
+              "agent_coop", "agent-coop",
+          )
+          dist = pathlib.Path("dist")
+          wheels = list(dist.glob("*.whl"))
+          sdists = list(dist.glob("*.tar.gz"))
+          assert len(wheels) == 1 and len(sdists) == 1, (wheels, sdists)
+          with zipfile.ZipFile(wheels[0]) as zf:
+              names = zf.namelist()
+          with tarfile.open(sdists[0], "r:gz") as tf:
+              names += tf.getnames()
+          bad = [n for n in names if any(tok in n for tok in forbidden)]
+          assert not bad, f"Forbidden entries in dist: {bad[:20]}"
+          print(f"Dist hygiene OK: {len(names)} archive entries checked.")
+          PY
+      - name: Clean-venv install smoke test
+        run: |
+          python -m venv /tmp/synodx-smoke
+          /tmp/synodx-smoke/bin/pip install --no-deps dist/*.whl
+          /tmp/synodx-smoke/bin/synodx --help >/dev/null
+          /tmp/synodx-smoke/bin/python -m synodx docs audit
+
+  full-regression:
+    name: Full Regression (${{ matrix.os }})
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event_name == 'schedule' ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      contains(github.event.pull_request.labels.*.name, 'full-ci')
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run full verification suite
+        run: python -B -m synodx verify --full

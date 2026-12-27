@@ -1,0 +1,343 @@
+{
+  "schema": "trace-joint-example/1",
+  "status": "draft",
+  "description": "合成数据。按 name 选取场景，URL 中的游标与版本仅供回放。blocked 和 completed 是同一运行在两个时点的第一页。",
+  "cases": [
+    {
+      "name": "latest_before",
+      "role": "owner",
+      "method": "GET",
+      "url": "/api/v1/trace/tasks?project=demo-a&status=succeeded&limit=1",
+      "status": 200,
+      "body": {
+        "schema": "synodx-trace-tasks/1",
+        "project_id": "demo-a",
+        "projection_revision": "l-1",
+        "items": [
+          {"task_key":"t-1","run_version":"r-1","title":"旧任务","status":"succeeded","started_at_ms":1797790000000,"finished_at_ms":1797790014000,"terminal_source":"task_receipt"}
+        ],
+        "pagination": {"limit":1,"offset":0,"total":1,"next_cursor":null,"has_more":false,"drifted":false,"drift_reason":null}
+      }
+    },
+    {
+      "name": "blocked",
+      "role": "owner",
+      "method": "GET",
+      "url": "/api/v1/trace/timeline?project=demo-a&scope=task&task_key=t-2&run_version=r-1&order=asc&limit=5",
+      "status": 200,
+      "body": {
+        "schema": "synodx-trace-task-timeline/1",
+        "project_id": "demo-a",
+        "task": {"task_key":"t-2","run_version":"r-1","title":"双包并行","status":"blocked","started_at_ms":1797790010000,"finished_at_ms":null,"terminal_source":null},
+        "projection_revision": "d-1",
+        "dag": {
+          "nodes": [
+            {"node_id":"a1","label":"甲 · 尝试 1","group_id":"a","group_kind":"wp","group_label":"WP-A","status":"ok","span_ids":["s1"]},
+            {"node_id":"b1","label":"乙 · 执行","group_id":"b","group_kind":"wp","group_label":"WP-B","status":"ok","span_ids":["s2"]},
+            {"node_id":"a-review","label":"甲 · 评审要求返修","group_id":"a","group_kind":"wp","group_label":"WP-A","status":"failed","span_ids":["s3"]},
+            {"node_id":"a2","label":"甲 · 尝试 2","group_id":"a","group_kind":"wp","group_label":"WP-A","status":"ok","span_ids":["s4"]},
+            {"node_id":"a-pass","label":"甲 · 复审通过","group_id":"a","group_kind":"wp","group_label":"WP-A","status":"ok","span_ids":["s5"]},
+            {"node_id":"b-sup","label":"乙 · 等待监督","group_id":"b","group_kind":"wp","group_label":"WP-B","status":"awaiting_approval","span_ids":[]},
+            {"node_id":"join","label":"集成等待乙","group_id":"int","group_kind":"integration","group_label":"集成","status":"blocked","span_ids":[]}
+          ],
+          "edges": [
+            {"flow_id":"f1","from_endpoint_id":"a1","to_endpoint_id":"a-review","relation_type":"reviews","evidence_version":"demo-v1","state":"satisfied"},
+            {"flow_id":"f2","from_endpoint_id":"a-review","to_endpoint_id":"a2","relation_type":"triggers","evidence_version":"demo-v1","state":"satisfied"},
+            {"flow_id":"f3","from_endpoint_id":"a2","to_endpoint_id":"a-pass","relation_type":"reviews","evidence_version":"demo-v1","state":"satisfied"},
+            {"flow_id":"f4","from_endpoint_id":"b1","to_endpoint_id":"b-sup","relation_type":"reviews","evidence_version":"demo-v1","state":"pending"},
+            {"flow_id":"f5","from_endpoint_id":"a-pass","to_endpoint_id":"join","relation_type":"depends_on","evidence_version":"demo-v1","state":"satisfied"},
+            {"flow_id":"f6","from_endpoint_id":"b-sup","to_endpoint_id":"join","relation_type":"depends_on","evidence_version":"demo-v1","state":"pending"}
+          ],
+          "tentative_links": [{"node_ids":["a2","b1"],"reason":"time_only"}]
+        },
+        "tracks": [
+          {"track_id":"cli_dispatch:exec","label":"开发实现","plugin_id":"builtin.dispatch_telemetry","kind":"cli_dispatch"},
+          {"track_id":"cli_dispatch:review","label":"代码评审","plugin_id":"builtin.dispatch_telemetry","kind":"cli_dispatch"},
+          {"track_id":"cli_dispatch:supervision","label":"独立监督","plugin_id":"builtin.dispatch_telemetry","kind":"cli_dispatch"}
+        ],
+        "spans": [
+          {"span_id":"s1","node_id":"a1","track_id":"cli_dispatch:exec","source_kind":"cli_dispatch","source_record_id":"ev-1","project_id":"demo-a","label":"甲 · 尝试 1","status":"ok","ts_ms":1797790010000,"duration_ms":1000,"unlinked":false},
+          {"span_id":"s2","node_id":"b1","track_id":"cli_dispatch:exec","source_kind":"cli_dispatch","source_record_id":"ev-2","project_id":"demo-a","label":"乙 · 执行","status":"ok","ts_ms":1797790010000,"duration_ms":1800,"unlinked":false},
+          {"span_id":"s3","node_id":"a-review","track_id":"cli_dispatch:review","source_kind":"cli_dispatch","source_record_id":"ev-3","project_id":"demo-a","label":"甲 · 评审要求返修","status":"failed","ts_ms":1797790012000,"duration_ms":1000,"unlinked":false},
+          {"span_id":"s4","node_id":"a2","track_id":"cli_dispatch:exec","source_kind":"cli_dispatch","source_record_id":"ev-4","project_id":"demo-a","label":"甲 · 尝试 2","status":"ok","ts_ms":1797790014000,"duration_ms":1800,"unlinked":false},
+          {"span_id":"s5","node_id":"a-pass","track_id":"cli_dispatch:review","source_kind":"cli_dispatch","source_record_id":"ev-5","project_id":"demo-a","label":"甲 · 复审通过","status":"ok","ts_ms":1797790016500,"duration_ms":1200,"unlinked":false}
+        ],
+        "flows": [
+          {"flow_id":"page-f1","from_endpoint_id":"s1","to_endpoint_id":"s3","relation_type":"reviews","evidence_version":"demo-v1"},
+          {"flow_id":"page-f2","from_endpoint_id":"s3","to_endpoint_id":"s4","relation_type":"triggers","evidence_version":"demo-v1"},
+          {"flow_id":"page-f3","from_endpoint_id":"s4","to_endpoint_id":"s5","relation_type":"reviews","evidence_version":"demo-v1"}
+        ],
+        "markers": [],
+        "pagination": {"limit":5,"offset":0,"total":5,"next_cursor":null,"has_more":false,"drifted":false,"drift_reason":null},
+        "diagnostics": {
+          "by_source": {"dispatch_telemetry":{"corrupt":0,"unreadable":0,"unlinked":3}},
+          "task": {"nodes_total":7,"edges_total":6,"nodes_returned":7,"edges_returned":6,"truncated":false},
+          "page": {"span_count":5,"unlinked":0}
+        }
+      }
+    },
+    {
+      "name": "latest_after",
+      "role": "owner",
+      "method": "GET",
+      "url": "/api/v1/trace/tasks?project=demo-a&status=succeeded&limit=1",
+      "status": 200,
+      "body": {
+        "schema": "synodx-trace-tasks/1",
+        "project_id": "demo-a",
+        "projection_revision": "l-2",
+        "items": [
+          {"task_key":"t-2","run_version":"r-1","title":"双包并行","status":"succeeded","started_at_ms":1797790010000,"finished_at_ms":1797790026000,"terminal_source":"task_receipt"}
+        ],
+        "pagination": {"limit":1,"offset":0,"total":2,"next_cursor":"demo-history-next","has_more":true,"drifted":false,"drift_reason":null}
+      }
+    },
+    {
+      "name": "history_after",
+      "role": "owner",
+      "method": "GET",
+      "url": "/api/v1/trace/tasks?project=demo-a",
+      "status": 200,
+      "body": {
+        "schema": "synodx-trace-tasks/1",
+        "project_id": "demo-a",
+        "projection_revision": "l-3",
+        "items": [
+          {"task_key":"t-2","run_version":"r-1","title":"双包并行","status":"succeeded","started_at_ms":1797790010000,"finished_at_ms":1797790026000,"terminal_source":"task_receipt"},
+          {"task_key":"t-1","run_version":"r-1","title":"旧任务","status":"succeeded","started_at_ms":1797790000000,"finished_at_ms":1797790014000,"terminal_source":"task_receipt"}
+        ],
+        "pagination": {"limit":20,"offset":0,"total":2,"next_cursor":null,"has_more":false,"drifted":false,"drift_reason":null}
+      }
+    },
+    {
+      "name": "completed",
+      "role": "owner",
+      "method": "GET",
+      "url": "/api/v1/trace/timeline?project=demo-a&scope=task&task_key=t-2&run_version=r-1&order=asc&limit=5",
+      "status": 200,
+      "body": {
+        "schema": "synodx-trace-task-timeline/1",
+        "project_id": "demo-a",
+        "task": {"task_key":"t-2","run_version":"r-1","title":"双包并行","status":"succeeded","started_at_ms":1797790010000,"finished_at_ms":1797790026000,"terminal_source":"task_receipt"},
+        "projection_revision": "d-2",
+        "dag": {
+          "nodes": [
+            {"node_id":"a1","label":"甲 · 尝试 1","group_id":"a","group_kind":"wp","group_label":"WP-A","status":"ok","span_ids":["s1"]},
+            {"node_id":"b1","label":"乙 · 执行","group_id":"b","group_kind":"wp","group_label":"WP-B","status":"ok","span_ids":["s2"]},
+            {"node_id":"a-review","label":"甲 · 评审要求返修","group_id":"a","group_kind":"wp","group_label":"WP-A","status":"failed","span_ids":["s3"]},
+            {"node_id":"a2","label":"甲 · 尝试 2","group_id":"a","group_kind":"wp","group_label":"WP-A","status":"ok","span_ids":["s4"]},
+            {"node_id":"a-pass","label":"甲 · 复审通过","group_id":"a","group_kind":"wp","group_label":"WP-A","status":"ok","span_ids":["s5"]},
+            {"node_id":"b-sup","label":"乙 · 监督支持","group_id":"b","group_kind":"wp","group_label":"WP-B","status":"ok","span_ids":["s6"]},
+            {"node_id":"join","label":"集成完成","group_id":"int","group_kind":"integration","group_label":"集成","status":"ok","span_ids":["s7"]}
+          ],
+          "edges": [
+            {"flow_id":"f1","from_endpoint_id":"a1","to_endpoint_id":"a-review","relation_type":"reviews","evidence_version":"demo-v1","state":"satisfied"},
+            {"flow_id":"f2","from_endpoint_id":"a-review","to_endpoint_id":"a2","relation_type":"triggers","evidence_version":"demo-v1","state":"satisfied"},
+            {"flow_id":"f3","from_endpoint_id":"a2","to_endpoint_id":"a-pass","relation_type":"reviews","evidence_version":"demo-v1","state":"satisfied"},
+            {"flow_id":"f4","from_endpoint_id":"b1","to_endpoint_id":"b-sup","relation_type":"reviews","evidence_version":"demo-v1","state":"satisfied"},
+            {"flow_id":"f5","from_endpoint_id":"a-pass","to_endpoint_id":"join","relation_type":"depends_on","evidence_version":"demo-v1","state":"satisfied"},
+            {"flow_id":"f6","from_endpoint_id":"b-sup","to_endpoint_id":"join","relation_type":"depends_on","evidence_version":"demo-v1","state":"satisfied"}
+          ],
+          "tentative_links": [{"node_ids":["a2","b1"],"reason":"time_only"}]
+        },
+        "tracks": [
+          {"track_id":"cli_dispatch:exec","label":"开发实现","plugin_id":"builtin.dispatch_telemetry","kind":"cli_dispatch"},
+          {"track_id":"cli_dispatch:review","label":"代码评审","plugin_id":"builtin.dispatch_telemetry","kind":"cli_dispatch"},
+          {"track_id":"cli_dispatch:supervision","label":"独立监督","plugin_id":"builtin.dispatch_telemetry","kind":"cli_dispatch"}
+        ],
+        "spans": [
+          {"span_id":"s1","node_id":"a1","track_id":"cli_dispatch:exec","source_kind":"cli_dispatch","source_record_id":"ev-1","project_id":"demo-a","label":"甲 · 尝试 1","status":"ok","ts_ms":1797790010000,"duration_ms":1000,"unlinked":false},
+          {"span_id":"s2","node_id":"b1","track_id":"cli_dispatch:exec","source_kind":"cli_dispatch","source_record_id":"ev-2","project_id":"demo-a","label":"乙 · 执行","status":"ok","ts_ms":1797790010000,"duration_ms":1800,"unlinked":false},
+          {"span_id":"s3","node_id":"a-review","track_id":"cli_dispatch:review","source_kind":"cli_dispatch","source_record_id":"ev-3","project_id":"demo-a","label":"甲 · 评审要求返修","status":"failed","ts_ms":1797790012000,"duration_ms":1000,"unlinked":false},
+          {"span_id":"s4","node_id":"a2","track_id":"cli_dispatch:exec","source_kind":"cli_dispatch","source_record_id":"ev-4","project_id":"demo-a","label":"甲 · 尝试 2","status":"ok","ts_ms":1797790014000,"duration_ms":1800,"unlinked":false},
+          {"span_id":"s5","node_id":"a-pass","track_id":"cli_dispatch:review","source_kind":"cli_dispatch","source_record_id":"ev-5","project_id":"demo-a","label":"甲 · 复审通过","status":"ok","ts_ms":1797790016500,"duration_ms":1200,"unlinked":false}
+        ],
+        "flows": [
+          {"flow_id":"page-f1","from_endpoint_id":"s1","to_endpoint_id":"s3","relation_type":"reviews","evidence_version":"demo-v1"},
+          {"flow_id":"page-f2","from_endpoint_id":"s3","to_endpoint_id":"s4","relation_type":"triggers","evidence_version":"demo-v1"},
+          {"flow_id":"page-f3","from_endpoint_id":"s4","to_endpoint_id":"s5","relation_type":"reviews","evidence_version":"demo-v1"}
+        ],
+        "markers": [],
+        "pagination": {"limit":5,"offset":0,"total":7,"next_cursor":"demo-next-2","has_more":true,"drifted":false,"drift_reason":null},
+        "diagnostics": {
+          "by_source": {"dispatch_telemetry":{"corrupt":0,"unreadable":0,"unlinked":3}},
+          "task": {"nodes_total":7,"edges_total":6,"nodes_returned":7,"edges_returned":6,"truncated":false},
+          "page": {"span_count":5,"unlinked":0}
+        }
+      }
+    },
+    {
+      "name": "completed_next",
+      "role": "owner",
+      "method": "GET",
+      "url": "/api/v1/trace/timeline?project=demo-a&scope=task&task_key=t-2&run_version=r-1&order=asc&limit=5&cursor=demo-next-2",
+      "status": 200,
+      "body": {
+        "schema": "synodx-trace-task-timeline/1",
+        "project_id": "demo-a",
+        "task": {"task_key":"t-2","run_version":"r-1","title":"双包并行","status":"succeeded","started_at_ms":1797790010000,"finished_at_ms":1797790026000,"terminal_source":"task_receipt"},
+        "projection_revision": "d-2",
+        "dag": {
+          "nodes": [
+            {"node_id":"a1","label":"甲 · 尝试 1","group_id":"a","group_kind":"wp","group_label":"WP-A","status":"ok","span_ids":["s1"]},
+            {"node_id":"b1","label":"乙 · 执行","group_id":"b","group_kind":"wp","group_label":"WP-B","status":"ok","span_ids":["s2"]},
+            {"node_id":"a-review","label":"甲 · 评审要求返修","group_id":"a","group_kind":"wp","group_label":"WP-A","status":"failed","span_ids":["s3"]},
+            {"node_id":"a2","label":"甲 · 尝试 2","group_id":"a","group_kind":"wp","group_label":"WP-A","status":"ok","span_ids":["s4"]},
+            {"node_id":"a-pass","label":"甲 · 复审通过","group_id":"a","group_kind":"wp","group_label":"WP-A","status":"ok","span_ids":["s5"]},
+            {"node_id":"b-sup","label":"乙 · 监督支持","group_id":"b","group_kind":"wp","group_label":"WP-B","status":"ok","span_ids":["s6"]},
+            {"node_id":"join","label":"集成完成","group_id":"int","group_kind":"integration","group_label":"集成","status":"ok","span_ids":["s7"]}
+          ],
+          "edges": [
+            {"flow_id":"f1","from_endpoint_id":"a1","to_endpoint_id":"a-review","relation_type":"reviews","evidence_version":"demo-v1","state":"satisfied"},
+            {"flow_id":"f2","from_endpoint_id":"a-review","to_endpoint_id":"a2","relation_type":"triggers","evidence_version":"demo-v1","state":"satisfied"},
+            {"flow_id":"f3","from_endpoint_id":"a2","to_endpoint_id":"a-pass","relation_type":"reviews","evidence_version":"demo-v1","state":"satisfied"},
+            {"flow_id":"f4","from_endpoint_id":"b1","to_endpoint_id":"b-sup","relation_type":"reviews","evidence_version":"demo-v1","state":"satisfied"},
+            {"flow_id":"f5","from_endpoint_id":"a-pass","to_endpoint_id":"join","relation_type":"depends_on","evidence_version":"demo-v1","state":"satisfied"},
+            {"flow_id":"f6","from_endpoint_id":"b-sup","to_endpoint_id":"join","relation_type":"depends_on","evidence_version":"demo-v1","state":"satisfied"}
+          ],
+          "tentative_links": [{"node_ids":["a2","b1"],"reason":"time_only"}]
+        },
+        "tracks": [
+          {"track_id":"cli_dispatch:exec","label":"开发实现","plugin_id":"builtin.dispatch_telemetry","kind":"cli_dispatch"},
+          {"track_id":"cli_dispatch:review","label":"代码评审","plugin_id":"builtin.dispatch_telemetry","kind":"cli_dispatch"},
+          {"track_id":"cli_dispatch:supervision","label":"独立监督","plugin_id":"builtin.dispatch_telemetry","kind":"cli_dispatch"}
+        ],
+        "spans": [
+          {"span_id":"s6","node_id":"b-sup","track_id":"cli_dispatch:supervision","source_kind":"cli_dispatch","source_record_id":"ev-6","project_id":"demo-a","label":"乙 · 监督支持","status":"ok","ts_ms":1797790022000,"duration_ms":1400,"unlinked":false},
+          {"span_id":"s7","node_id":"join","track_id":"cli_dispatch:exec","source_kind":"cli_dispatch","source_record_id":"ev-7","project_id":"demo-a","label":"集成完成","status":"ok","ts_ms":1797790024000,"duration_ms":2000,"unlinked":false}
+        ],
+        "flows": [
+          {"flow_id":"page-f6","from_endpoint_id":"s6","to_endpoint_id":"s7","relation_type":"depends_on","evidence_version":"demo-v1"}
+        ],
+        "markers": [],
+        "pagination": {"limit":5,"offset":5,"total":7,"next_cursor":null,"has_more":false,"drifted":false,"drift_reason":null},
+        "diagnostics": {
+          "by_source": {"dispatch_telemetry":{"corrupt":0,"unreadable":0,"unlinked":3}},
+          "task": {"nodes_total":7,"edges_total":6,"nodes_returned":7,"edges_returned":6,"truncated":false},
+          "page": {"span_count":2,"unlinked":0}
+        }
+      }
+    },
+    {
+      "name": "other_project",
+      "role": "owner",
+      "method": "GET",
+      "url": "/api/v1/trace/tasks?project=demo-b",
+      "status": 200,
+      "body": {
+        "schema": "synodx-trace-tasks/1",
+        "project_id": "demo-b",
+        "projection_revision": "l-b",
+        "items": [
+          {"task_key":"t-3","run_version":"r-1","title":"双包并行","status":"succeeded","started_at_ms":1797790010000,"finished_at_ms":1797790028000,"terminal_source":"task_receipt"}
+        ],
+        "pagination": {"limit":20,"offset":0,"total":1,"next_cursor":null,"has_more":false,"drifted":false,"drift_reason":null}
+      }
+    },
+    {
+      "name": "viewer_completed",
+      "role": "viewer",
+      "method": "GET",
+      "url": "/api/v1/trace/timeline?project=demo-a&scope=task&task_key=t-2&run_version=r-1&order=asc&limit=5",
+      "status": 200,
+      "body": {
+        "schema": "synodx-trace-task-timeline/1",
+        "project_id": "demo-a",
+        "task": {"task_key":"t-2","run_version":"r-1","title":"任务","status":"succeeded","started_at_ms":1797790010000,"finished_at_ms":1797790026000,"terminal_source":null},
+        "projection_revision": "v-2",
+        "dag": {
+          "nodes": [
+            {"node_id":"v1","label":"步骤 1","group_id":"g0","group_kind":"restricted","group_label":"受限","status":"ok","span_ids":["vs1"]},
+            {"node_id":"v2","label":"步骤 2","group_id":"g0","group_kind":"restricted","group_label":"受限","status":"ok","span_ids":["vs2"]},
+            {"node_id":"v3","label":"步骤 3","group_id":"g0","group_kind":"restricted","group_label":"受限","status":"failed","span_ids":["vs3"]},
+            {"node_id":"v4","label":"步骤 4","group_id":"g0","group_kind":"restricted","group_label":"受限","status":"ok","span_ids":["vs4"]},
+            {"node_id":"v5","label":"步骤 5","group_id":"g0","group_kind":"restricted","group_label":"受限","status":"ok","span_ids":["vs5"]},
+            {"node_id":"v6","label":"步骤 6","group_id":"g0","group_kind":"restricted","group_label":"受限","status":"ok","span_ids":["vs6"]},
+            {"node_id":"v7","label":"步骤 7","group_id":"g0","group_kind":"restricted","group_label":"受限","status":"ok","span_ids":["vs7"]}
+          ],
+          "edges": [
+            {"flow_id":"vf1","from_endpoint_id":"v1","to_endpoint_id":"v3","relation_type":"reviews","evidence_version":"[redacted]","state":"satisfied"},
+            {"flow_id":"vf2","from_endpoint_id":"v3","to_endpoint_id":"v4","relation_type":"triggers","evidence_version":"[redacted]","state":"satisfied"},
+            {"flow_id":"vf3","from_endpoint_id":"v4","to_endpoint_id":"v5","relation_type":"reviews","evidence_version":"[redacted]","state":"satisfied"},
+            {"flow_id":"vf4","from_endpoint_id":"v2","to_endpoint_id":"v6","relation_type":"reviews","evidence_version":"[redacted]","state":"satisfied"},
+            {"flow_id":"vf5","from_endpoint_id":"v5","to_endpoint_id":"v7","relation_type":"depends_on","evidence_version":"[redacted]","state":"satisfied"},
+            {"flow_id":"vf6","from_endpoint_id":"v6","to_endpoint_id":"v7","relation_type":"depends_on","evidence_version":"[redacted]","state":"satisfied"}
+          ],
+          "tentative_links": []
+        },
+        "tracks": [
+          {"track_id":"cli_dispatch:exec","label":"开发实现","plugin_id":"builtin.dispatch_telemetry","kind":"cli_dispatch"},
+          {"track_id":"cli_dispatch:review","label":"代码评审","plugin_id":"builtin.dispatch_telemetry","kind":"cli_dispatch"},
+          {"track_id":"cli_dispatch:supervision","label":"独立监督","plugin_id":"builtin.dispatch_telemetry","kind":"cli_dispatch"}
+        ],
+        "spans": [
+          {"span_id":"vs1","node_id":"v1","track_id":"cli_dispatch:exec","status":"ok","ts_ms":1797790010000,"duration_ms":1000,"source_kind":"cli_dispatch","source_record_id":"vr1","label":"步骤 1"},
+          {"span_id":"vs2","node_id":"v2","track_id":"cli_dispatch:exec","status":"ok","ts_ms":1797790010000,"duration_ms":1800,"source_kind":"cli_dispatch","source_record_id":"vr2","label":"步骤 2"},
+          {"span_id":"vs3","node_id":"v3","track_id":"cli_dispatch:review","status":"failed","ts_ms":1797790012000,"duration_ms":1000,"source_kind":"cli_dispatch","source_record_id":"vr3","label":"步骤 3"},
+          {"span_id":"vs4","node_id":"v4","track_id":"cli_dispatch:exec","status":"ok","ts_ms":1797790014000,"duration_ms":1800,"source_kind":"cli_dispatch","source_record_id":"vr4","label":"步骤 4"},
+          {"span_id":"vs5","node_id":"v5","track_id":"cli_dispatch:review","status":"ok","ts_ms":1797790016500,"duration_ms":1200,"source_kind":"cli_dispatch","source_record_id":"vr5","label":"步骤 5"}
+        ],
+        "flows": [
+          {"flow_id":"vp1","from_endpoint_id":"vs1","to_endpoint_id":"vs3","relation_type":"reviews","evidence_version":"[redacted]"},
+          {"flow_id":"vp2","from_endpoint_id":"vs3","to_endpoint_id":"vs4","relation_type":"triggers","evidence_version":"[redacted]"},
+          {"flow_id":"vp3","from_endpoint_id":"vs4","to_endpoint_id":"vs5","relation_type":"reviews","evidence_version":"[redacted]"}
+        ],
+        "markers": [],
+        "pagination": {"limit":5,"offset":0,"total":7,"next_cursor":"demo-viewer-next-2","has_more":true,"drifted":false,"drift_reason":null},
+        "diagnostics": {
+          "by_source": {},
+          "task": {"nodes_total":7,"edges_total":6,"nodes_returned":7,"edges_returned":6,"truncated":false},
+          "page": {"span_count":5}
+        }
+      }
+    },
+    {
+      "name": "missing_run",
+      "role": "owner",
+      "method": "GET",
+      "url": "/api/v1/trace/timeline?project=demo-a&scope=task&task_key=t-2",
+      "status": 400,
+      "body": {"error":"invalid_trace_task_selector"}
+    },
+    {
+      "name": "other_project_denied",
+      "role": "owner",
+      "method": "GET",
+      "url": "/api/v1/trace/timeline?project=demo-b&scope=task&task_key=t-2&run_version=r-1&order=asc&limit=5",
+      "status": 404,
+      "body": {"error":"trace_task_not_found"}
+    },
+    {
+      "name": "snapshot_drift",
+      "role": "owner",
+      "method": "GET",
+      "url": "/api/v1/trace/timeline?project=demo-a&scope=task&task_key=t-2&run_version=r-1&order=asc&limit=5&cursor=demo-stale",
+      "status": 409,
+      "body": {"error":"trace_projection_drift"}
+    },
+    {
+      "name": "cursor_wrong_scope",
+      "role": "owner",
+      "method": "GET",
+      "url": "/api/v1/trace/tasks?project=demo-a&cursor=demo-next-2",
+      "status": 400,
+      "body": {"error":"invalid_trace_cursor"}
+    },
+    {
+      "name": "late_review_on_older_task",
+      "role": "owner",
+      "method": "GET",
+      "url": "/api/v1/trace/tasks?project=demo-a&status=succeeded&limit=1",
+      "status": 200,
+      "body": {
+        "schema": "synodx-trace-tasks/1",
+        "project_id": "demo-a",
+        "projection_revision": "l-2b",
+        "items": [
+          {"task_key":"t-2","run_version":"r-1","title":"双包并行","status":"succeeded","started_at_ms":1797790010000,"finished_at_ms":1797790026000,"terminal_source":"task_receipt"}
+        ],
+        "pagination": {"limit":1,"offset":0,"total":2,"next_cursor":"demo-history-next-b","has_more":true,"drifted":false,"drift_reason":null}
+      }
+    }
+  ]
+}

@@ -1,0 +1,63 @@
+# 审监能力路由、同源零票权顾问预检与离线打包上下文合同
+
+- **范围**：定义 Layer 2 `audit_capability_policy` 真实 10 键 Schema、审监执行器 `ask` 能力边界解析、按 `audit_purpose` 的零品牌硬编码选路、离线 Git 确定性打包与溢出升档、v2 短缺快照对称复算、探测预算/7 天 TTL 贯通、同源 0 票权付费顾问成本上限及并发审监波次子命令 `audit-wave`。
+- **维护责任 / 权威**：从属 [docs/design.md](../../design.md#7-调度与恢复合同) 与 [AGENTS.md](../../../AGENTS.md)，由调度器合同维护者更新。
+- **状态**：有效（10 键 Schema 与 `user_selection_policy.py` 当前实现逐键一致；审监默认 `eager_background_probe=False`、7 天默认 TTL、同源 0 票权付费顾问 20% 成本上限与显式 `HOLD` 均已实现）。
+- **来源**：`synodx/user_selection_policy.py`、`synodx/dispatch_executor_profile.py`、`synodx/dispatch_prompt.py`、`synodx/dispatch_audit_wave.py`、`synodx/dispatch_command.py`。
+
+## 1. Layer 2 `audit_capability_policy` 唯一真实 Schema（10 键）
+
+`user_selection_policy.py`（`default_audit_capability_policy()`、`normalize_audit_capability_policy()`、`resolve_audit_capability_requirement()`）定义 `audit_capability_policy` 并在 `layered_config_manager.py` 中注册为 `PROJECT_ONLY` 字典字段，纳入 `effective_policy_digest`：
+
+| 配置键 | 允许类型 / 取值范围 | 默认值 |
+|---|---|---|
+| `default_context_mode` | `"auto"` / `"inline"` / `"packaged_repo"` / `"readonly_repo"` | `"auto"` |
+| `formal_seat_tool_access` | `"any"` / `"readonly_repo"` | `"any"` |
+| `advisory_seat_tool_access` | `"inherit"` / `"any"` / `"readonly_repo"` | `"inherit"` |
+| `packaged_context_max_bytes` | 整数 `4096..10485760` | `65536` |
+| `packaged_context_max_files` | 整数 `1..200` | `20` |
+| `allow_attachment_offload` | 布尔 | `true` |
+| `max_wave_overflow_reroutes` | 整数 `0..16` | `4` |
+| `audit_auto_failover_enabled` | 布尔 | `true` |
+| `audit_max_failover_attempts` | 整数 `0..3` | `1` |
+| `audit_lazy_reprobe_on_config_changed` | 布尔 | `false` |
+
+- **Schema 逐键核对**：上表 10 键的名称、允许类型/取值范围与默认值与 `user_selection_policy.py` 当前实现 100% 一致，无键名或默认值漂移；顶层传入 `None` 时返回默认策略字典；传入非映射、任何上述 10 键之外的未知键（报 `audit_capability_policy_unknown_field`）、子字段显式 `null`、非布尔/越界整数或非法枚举均 fail-closed 拒绝（`audit_capability_policy_invalid`）。
+- **支持审监用途（`VALID_AUDIT_PURPOSES`）**：`general`、`plan_review`、`architecture_review`、`spec_contract_audit`、`diff_review`、`repo_audit`、`cross_family_second_opinion`；其中 `plan_review`、`architecture_review`、`spec_contract_audit`、`cross_family_second_opinion` 属于 `INLINE_FIRST_AUDIT_PURPOSES`。
+- **执行器 `ask` 能力边界诚实解析**：`dispatch_executor_profile.py`（`validate_readonly_tool_access()`、`resolve_sensitive_read_isolation()`、`resolve_executor_execution_style()`）统一合并执行器基线与 `mode_overrides.ask`，精确区分：
+  - `tool_access`（ask 侧）：`"none"` / `"readonly_repo"`（未声明兼容态标 `legacy_unspecified`）；
+  - `execution_style`：`"packaged_context_only"` / `"packaged_context_patch_apply"` / `"interactive_tools"`（未声明标 `"unspecified"`）；
+  - `sensitive_read_isolation`：`"enforced"` / `"unverified_host_user"`（`tool_access == "none"` 时不适用）。
+- **审监波次辅助子包分工**：`synodx/dispatch_audit_wave.py` 将选席、子集规划、执行、预检、短缺重绑/恢复/派发与派发循环辅助函数委托给 `synodx/interfaces/audit_wave_{seat_selection,subset_planning,execution,preflight,shortage_rebind,shortage_recovery,shortage_dispatch,dispatch_loop}.py`。
+
+## 2. 能力路由、同源 0 票权顾问与 v2 短缺快照
+
+| 审监角色 / 场景 | 能力要求与路由规则 | 不变量 |
+|---|---|---|
+| `INLINE_FIRST` 正式席（`plan_review` 等） | 与作者/起草方 `origin_family` 互不相交的独立席位在干净隔离上下文执行；默认 `tool_access >= any`，优先 `inline` 冻结材料 | 严禁品牌硬编码；禁止复用作者对话历史或跨席串扰 |
+| `repo_audit` / `diff_review` 正式席 | 按每个 WP 写集、污染家族与实时可用池动态选席；可按策略与预算在 `packaged_repo` 与 `readonly_repo` 间路由 | 仅 `readonly_repo` 调用触发完整 Git 零篡改门禁 |
+| `ADVISORY-*` 0 票权同源顾问席 | 作者/起草方同源家族自动排除出正式投票席，仅以 `voting_weight: 0`、`advisory_only: true` 参与；受 `advisory_seat_tool_access` 与 `pool_allowed_roles` 约束 | 永不进正式席、不替补法定席、不稀释法定人数、不豁免 `strict_hold` |
+
+- **同源 0 票权付费顾问成本硬上限**：同源顾问与正式拓扑统一评估；付费顾问成本必须满足 `advisory_paid_cost_cap_ratio`（默认 `0.20`）乘以正式执行+正式审监成本 `(c_e + Σ c_r)` 的硬上限，恰达上限放行、免费顾问恒合规；超限优先免费或合规替代，必需顾问无合规替代时显式 `HOLD`（`advisory_paid_cost_cap_exceeded`）且不更新任何欠额。算法口径以 [selection-and-cost.md](selection-and-cost.md) 为 SSOT。
+- **v2 短缺能力快照对称复算**：当审监短缺涉及能力上下文时，短缺快照置 `schema_version: 2`（无能力上下文保持 `schema_version: 1`），显式绑定审监能力需求、`effective_policy_digest` 与精确 `tainted_families`，由 `dispatch_governance_gate.py` 对称复算核验 `effective_quorum`、降级席位与顾问边界。
+- **审监探测预算与默认姿态**：
+  - `_select_audit_seat_auto()` 与 `audit-wave` 均默认 `eager_background_probe=False`，经 `_should_eager_background_probe(args, effective)` 透传，仅显式 `--probe-all-pools`、`--refresh-stale` 或显式正 `--probe-budget` 时 eager；
+  - 两个入口均通过 `with_dispatch_evidence_defaults()` 贯通 7 天默认证据 TTL（禁止 `expires_at=None`）；
+  - P2/P3 探针按当前活跃 `audit_roles`、能力档位、`tool_access` 与 `pool_model_controls` 过滤，避免无关模型或低档模型的同步探针污染（生命周期细则见 [probe-lifecycle.md](probe-lifecycle.md)）。
+
+## 3. 确定性离线打包上下文与三类独立预算
+
+`dispatch_prompt.py` 按 `base_commit..code_anchor_commit`（兼容根提交 `diff-tree --root`）采集确定性 Git 上下文并绑定至 `prompt.sha256` 与 `materials[]`，三类预算严格分立：
+
+1. **打包与内联预算**（`packaged_context_max_bytes`、`packaged_context_max_files`）：在预算内且无禁入二进制时优先内联 `packaged_repo` 上下文。
+2. **执行器附件卸载预算**（`allow_attachment_offload` + 执行器档案 `attachment_delivery.{max_attachment_bytes,max_total_attachment_bytes,max_attachment_count}`）：内联超限时按执行器声明的附件上限确定性卸载，超限 fail-closed 不降级。
+3. **波次溢出升档与故障转移预算**（`max_wave_overflow_reroutes`、`audit_auto_failover_enabled`、`audit_max_failover_attempts`）：打包超限或命中二进制时自动升档需求至 `readonly_repo` 并按波次溢出重选预算重选独立读仓席位；无合格读仓席位返回结构化 Hold 诊断。
+
+## 4. `audit-wave` 并发审监波次与兄弟隔离
+
+- **作者污染溯源（`--author-receipt`）**：单席 `dispatch` 与第 31 个统一 CLI 子命令 `audit-wave` 均支持传入作者派发回执，自动校验 `wp_id`（兼容 `trellis_package.wp_id` 与 `__integration__`）并注入全部 `author_families`；`--author-family` 逗号拼接标记经 `normalize_family_tokens()` 规范化与严格校验。
+- **入口默认、TTL 与选席一致性**：`audit-wave` 组合同样使用 `with_dispatch_evidence_defaults()` 填充 7 天默认证据 TTL、经 `_resolve_probe_budget()` 有界预算（默认 `probe_budget_per_dispatch=4`）与 `_should_eager_background_probe` 默认 `False` 调用 `select_seats()`；波次席位选择复用完整拓扑成本、20% 付费顾问上限与逐席竞争集导出，必需顾问超限时显式 Hold 不静默降级。
+- **仓外暂存与兄弟隔离**：各并发席位输出先落盘至仓外临时目录 `coop-wave-attempt-*`，全部校验通过后原子发布至目标路径，消除并发兄弟输出污染 `audit_workspace_mutated` 只读快照。
+- **有界瞬态故障转移与单席短缺重算**：仅对经 `qualified_stop_proven` 证实停止的瞬态失败在 `audit_max_failover_attempts` 预算内重选，严禁对 `readonly_violation`、`observed_model_mismatch`、`cancelled` 等治理违规静默故障转移；单席失效致异族不足时固定在途/已成功席位执行全量短缺重算并原子写回波次回执。
+- **物理子包分工**：`dispatch_audit_wave.py` 拆出 4 个 L6 `interfaces/audit_wave_{validation,artifacts,advisory_plan,failover}.py`（波次校验、产物发布、顾问计划与瞬态故障转移）；`dispatch_seats.py` 拆出 5 个 L4 `orchestration/seat_{selection_diagnostics,probe_simulation,probe_cooldown,free_first_probe,coverage_probes}.py`（选席诊断、探测模拟、冷却、免费优先与覆盖探针规划），并保留旧签名入口与 `SeatProbeDeps` 显式依赖注入。
+- **L4 执行器档案与移动尝试子包分工**：`dispatch_executor_profile.py` 拆分为 `synodx/orchestration/executor_profile_{primitives,capabilities,env_paths,resolution,boundaries}.py`（原语/能力/环境与路径/解析/边界五个单一职责物理子模块），`mobile_task_bridge_attempts.py` 拆分为 `synodx/orchestration/mobile_attempt_{usage_agg,telemetry,lifecycle}.py`（用量聚合/遥测/生命周期三个单一职责物理子模块），并保留原文件作为薄兼容门面。

@@ -1,0 +1,34 @@
+# 工作流协同设计与编码前置方案交叉评审合同
+
+- **范围**：承接原 `docs/design.md` §8.5（工作流推荐、协同设计与多方评审）、`plan-review` 编码前置跨家族门禁合同与 §11 判据 #31、#32、#33、#34。
+- **维护责任 / 权威**：从属 [docs/design.md](../../design.md#85-工作流推荐协同设计与多方评审) 与 [AGENTS.md](../../../AGENTS.md)，由协作评审层维护者更新。
+- **状态**：有效（`plan-review` 引擎与门禁已实现；通用 `workflow-design` 自动化推荐模板持续演进）。
+- **来源**：`synodx/plan_cross_review_engine.py`、`synodx/plan_cross_review_policy.py`、`synodx/store_plan_cross_review.py`。
+
+## 1. 编码前置方案交叉评审引擎（`plan-review`，`implemented`）
+
+多文件架构改造、协议变更、安全边界或启用 `require_plan_review: true` 的项目在编码派发前须完成冻结方案的跨家族 `tier_s1` 评审：
+
+```text
+freeze (semantic-anchor/1) → start-r1 → Blind R1 (独立盲审) → seal-r1
+  → Cross-Review R2 (交叉质询收敛) → finalize (plan-approval-receipt/1) → check-gate
+```
+
+- **不可变锚点与原件只读**：`freeze` 绑定 `plan_id`、`plan_sha256`、`base_commit`、`write_set`、`tainted_families`、`required_seats` 与 `cross_review_mode`（`always` 防降级）。修订时必须冻结后继版本并声明 `supersedes`，**严禁改写历史冻结计划或回执原件**。
+- **治理策略摘要绑定**：冻结计划正文须以独立元数据行声明纯 64 位 `effective_policy_digest`（匹配 `compute_effective_governance_policy_digest()`），严禁行尾附注导致 `plan_policy_digest_mismatch`。
+- **独立性与防多数覆盖**：`tainted_families`（起草/协调家族）排除出正式席，仅可经 `submit-advisory` 走 0 票权独立通道（`advisory_submissions`）；存在任一未闭合 Blocker/Major 时严禁以多数票覆盖必需席位。
+- **机械门禁校验**：`plan-review check-gate` 与 `dispatch_governance_gate.py` 校验 `plan-approval-receipt/1`、`plan_sha256`、`base_commit` 与策略摘要；缺失报 `blocked_by_plan_review`，策略不可读一律 fail-closed 报 `governance_policy_unverifiable`。
+- **物理子包分工**：`plan_cross_review_engine.py` 拆出 3 个 L4 `orchestration/plan_review_{primitives,roster_and_receipt,gate_checker}.py`，`plan_cross_review_policy.py` 拆出 5 个 L2 `policy/plan_review_{policy_primitives,submissions,r2_submissions,convergence,visibility_and_seats}.py`，源模块保留完整兼容门面与状态机契约。
+
+## 2. 工作流推荐、业务解耦与多方发布条件（§8.5）
+
+- **设计输入快照与业务解耦**：`ProjectAdapter` 生成带 revision/digest 的设计输入快照；缺必要业务事实时阻断依赖发布，不得用社区模板臆造项目事实。通用模板只引用 capability、职责槽位、工件合同与 gate；不同项目复用同一模板时互不继承人员/宿主绑定或审核结论。
+- **覆盖矩阵与状态四分**：评审按「合同条目 → 主审席 → 交叉复核席 → 证据 → 结论」核验；模型自报“已读完”不算证据。明确区分 `review_passed`（评审通过）、`published`（版本可引用）、`active`（可供派发）与 `run_succeeded`（实例成功）；任何候选修改均使旧通过票失效。
+- **策略防自改**：对引导模板或 `ReviewPolicy` 自身的更改必须由当前已授权策略审查，新策略不得批准自身变更；必需作者交付、必需席位与上游准入不因预算耗尽或事后监督追认而免除。
+
+## 3. 本域可否决验收判据（原 §11 #31、#32、#33、#34）
+
+- **#31**：推荐方案引用可核验项目快照、模板与依据；缺必要事实不能生成可发布方案；同一通用模板经两类项目绑定运行且内核不含领域命令或固定宿主角色。
+- **#32**：少于两席独立审核身份、作者自审、同身份重复投票、缺必需席位、存在 `blocking`、票据过期或校验失败均不能发布；结构化入口亦不可跳过门槛。
+- **#33**：候选修改、约束漂移与并发基线冲突不能复用旧票；超时不视为接受；超过两轮仍有未闭合具名问题时继续，无恢复依据不盲重跑，暂停或限额触发时阻断派发。
+- **#34**：引导模板可直接运行不递归设计自身；候选不能修改审查自己的策略；前端分开展示已评审、已发布、已激活与实例实际成功。

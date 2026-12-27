@@ -1,0 +1,355 @@
+"""Probe evidence planning, candidate construction and quota gating."""
+
+import inspect
+from collections.abc import Mapping
+
+from ..capability_discovery_allocator import execution_rank
+from ..capability_evidence_ledger import plan_retests, read_valid_evidence
+from ..capability_evidence_tiers import CURRENT_TIER_TAXONOMY_VERSION
+from ..cost_routing_policy import resolve_config_credit, valid_credit_cost
+from ..store_project_capability_matrix import (
+    ProjectCapabilityMatrixError,
+    encode_model_key,
+    load_project_known_quota,
+    resolve_project_matrix_path,
+)
+from .seat_catalog_and_targets import _extract_fingerprint_str
+from .seat_coverage_probes import _EXEC_ROLE_RANK
+from .seat_selection_diagnostics import (
+    _AUDIT_PERMISSION,
+    _EXEC_PERMISSION,
+    _READONLY,
+    _WRITE,
+)
+
+_DEFAULT_RETEST_REASONS = frozenset({'missing', 'expired', 'stale', 'expiry_unknown',
+                                     'config_changed'})
+_REFRESH_STALE_REASONS = frozenset({'expired', 'stale', 'config_changed'})
+
+
+def _retest_reasons(refresh_stale: bool, *, change_driven: bool = True) -> frozenset:
+    base = _REFRESH_STALE_REASONS if refresh_stale else _DEFAULT_RETEST_REASONS
+    if not change_driven:
+        return base - {'config_changed'}
+    return base
+
+
+def _reason_is_active(key, reason, active, expected_fingerprints,
+                      refresh_stale: bool) -> bool:
+    if reason in active:
+        return True
+    if (reason == 'config_changed' and not refresh_stale
+            and isinstance(expected_fingerprints, Mapping)):
+        spec = expected_fingerprints.get(key)
+        if isinstance(spec, Mapping) and spec.get('boundary_enforced') is True:
+            return True
+    return False
+
+
+def _probe_targets(project_root, wanted, *, now_ts, refresh_stale, exec_roles,
+                   audit_roles, author_families, ondemand_probe,
+                   expected_fingerprints=None, conflict_keys=frozenset(),
+                   advisory_seats_enabled=False) -> list:
+    """Narrow probe targets to roles actually needed and uncovered evidence."""
+    conflicts = set(conflict_keys or ())
+    if not ondemand_probe:
+        return [item for item in wanted
+                if (item['pool'], item['model'], item['evidence_tier']) not in conflicts]
+    exec_roles, audit_roles = tuple(exec_roles or ()), tuple(audit_roles or ())
+    author_families = frozenset(author_families or ())
+    allow_same_origin_audit = (not exec_roles and not audit_roles
+                               and bool(advisory_seats_enabled))
+    min_exec_rank = min((_EXEC_ROLE_RANK.get(role, 1) for role in exec_roles), default=1)
+    candidates = []
+    for item in wanted:
+        if (item['pool'], item['model'], item['evidence_tier']) in conflicts:
+            continue
+        if item['kind'] == 'exec':
+            if not exec_roles or execution_rank(item['tier']) < min_exec_rank:
+                continue
+        elif (item['kind'] == 'audit' and item['family'] in author_families
+              and not allow_same_origin_audit):
+            continue
+        candidates.append(item)
+    if refresh_stale:
+        return candidates
+    existing_valid = read_valid_evidence(
+        project_root, now_ts=now_ts, expected_fingerprints=expected_fingerprints)
+    existing_valid = {key: row for key, row in existing_valid.items()
+                      if key not in conflicts}
+    valid_keys = {(i['pool'], i['model'], i['evidence_tier']) for i in wanted} & existing_valid.keys()
+    exec_count = sum(1 for i in wanted if i['kind'] == 'exec'
+                     and (i['pool'], i['model'], i['evidence_tier']) in valid_keys)
+    audit_families = {i['family'] for i in wanted if i['kind'] == 'audit'
+                      and (i['pool'], i['model'], i['evidence_tier']) in valid_keys
+                      and i['family'] not in author_families}
+    skip_kinds = set()
+    if exec_roles and exec_count >= max(2, len(exec_roles)):
+        skip_kinds.add('exec')
+    if audit_roles and len(audit_families) >= len(audit_roles) + 1:
+        skip_kinds.add('audit')
+    return [item for item in candidates if item['kind'] not in skip_kinds]
+
+
+def _prober_args(prober, base_args, max_workers, pool_concurrency_limits) -> dict:
+    """Forward parallelism options only when the prober accepts them."""
+    args = dict(base_args)
+    try:
+        params = inspect.signature(prober).parameters
+    except (TypeError, ValueError):
+        return args
+    accepts_kwargs = any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
+    if 'max_workers' in params or accepts_kwargs:
+        args['max_workers'] = max_workers
+    if 'pool_concurrency_limits' in params or accepts_kwargs:
+        args['pool_concurrency_limits'] = pool_concurrency_limits
+    return args
+
+
+def _planned_probe_item(item, reason, *, now_ts, explicit_now_ts: bool) -> dict:
+    """Attach the planning clock; only deterministic clocks pin evidence failure time."""
+    planned = {**item, 'reason': reason, 'now_ts': now_ts}
+    if explicit_now_ts:
+        planned['evidence_now_ts'] = now_ts
+    return planned
+
+
+def _wanted_map(wanted) -> dict:
+    return {(item['pool'], item['model'], item['evidence_tier']): item for item in wanted}
+
+
+def _run_probes_impl(project_root, wanted, *, now_ts, refresh_stale, prober_parts,
+                     exec_roles=(), audit_roles=(), author_families=(),
+                     ondemand_probe=True, probe_max_workers=4, pool_concurrency_limits=None,
+                     expected_fingerprints=None, conflict_keys=frozenset(),
+                     change_driven=True, explicit_now_ts=False,
+                     advisory_seats_enabled=False, retest_reasons_fn=None):
+    """Plan retests, run the active ones, load unexpired ledger rows."""
+    reasons_fn = retest_reasons_fn or _retest_reasons
+    probe_wanted = _probe_targets(
+        project_root, wanted, now_ts=now_ts, refresh_stale=refresh_stale,
+        exec_roles=exec_roles, audit_roles=audit_roles,
+        author_families=author_families, ondemand_probe=ondemand_probe,
+        expected_fingerprints=expected_fingerprints, conflict_keys=conflict_keys,
+        advisory_seats_enabled=advisory_seats_enabled)
+    plan = plan_retests(
+        project_root, [(i['pool'], i['model'], i['evidence_tier']) for i in wanted],
+        now_ts=now_ts, policy=prober_parts['policy'],
+        expected_fingerprints=expected_fingerprints)
+    reasons = {(row['pool'], row['model'], row['evidence_tier']): row['reason'] for row in plan}
+    active = reasons_fn(refresh_stale, change_driven=change_driven)
+    wanted_map = _wanted_map(wanted)
+    probe_map = _wanted_map(probe_wanted)
+    planned = [_planned_probe_item(item, reasons[key], now_ts=now_ts,
+                                   explicit_now_ts=explicit_now_ts)
+               for key, item in probe_map.items()
+               if key in reasons and _reason_is_active(
+                   key, reasons[key], active, expected_fingerprints,
+                   refresh_stale)]
+    args = _prober_args(prober_parts['prober'], prober_parts['prober_args'],
+                        probe_max_workers, pool_concurrency_limits)
+    probed = prober_parts['prober'](planned, **args)
+    probes = {(row['pool'], row['model'], row['evidence_tier']): row
+              for row in probed if isinstance(row, Mapping)}
+    return reasons, active, wanted_map, probes
+
+
+def _retest_row(item, reason, probe) -> dict:
+    row = {'pool': item['pool'], 'model': item['model'],
+           'evidence_tier': item['evidence_tier'], 'reason': reason, 'probed': probe is not None}
+    if probe is not None:
+        row['probe'] = {'ok': bool(probe.get('ok')), 'failure_reason': probe.get('failure_reason')}
+    return row
+
+
+def _usable_evidence(project_root, wanted, *, now_ts, refresh_stale, prober_parts,
+                     exec_roles=(), audit_roles=(), author_families=(),
+                     ondemand_probe=True, probe_max_workers=4, pool_concurrency_limits=None,
+                     expected_fingerprints=None, conflict_keys=frozenset(),
+                     change_driven=True, explicit_now_ts=False,
+                     advisory_seats_enabled=False):
+    """Ledger evidence per wanted item after running planned retests."""
+    reasons, active, wanted_map, probes = _run_probes_impl(
+        project_root, wanted, now_ts=now_ts, refresh_stale=refresh_stale,
+        prober_parts=prober_parts, exec_roles=exec_roles, audit_roles=audit_roles,
+        author_families=author_families, ondemand_probe=ondemand_probe,
+        probe_max_workers=probe_max_workers,
+        pool_concurrency_limits=pool_concurrency_limits,
+        expected_fingerprints=expected_fingerprints,
+        conflict_keys=conflict_keys, change_driven=change_driven,
+        explicit_now_ts=explicit_now_ts,
+        advisory_seats_enabled=advisory_seats_enabled)
+    valid = read_valid_evidence(
+        project_root, now_ts=now_ts, expected_fingerprints=expected_fingerprints)
+    usable, retests, skipped = {}, [], []
+    for key, item in wanted_map.items():
+        reason, row = reasons.get(key), valid.get(key)
+        if key in conflict_keys:
+            retests.append(_retest_row(item, reason or 'config_changed', None))
+            skipped.append(('probe_failed:executor_resolved_model_mismatch', item))
+            continue
+        if reason is None and row is not None:
+            usable[key] = row
+            continue
+        if _reason_is_active(key, reason, active, expected_fingerprints,
+                             refresh_stale):
+            probe = probes.get(key)
+            if probe is None:
+                retests.append(_retest_row(item, reason, None))
+                if row is not None:
+                    usable[key] = row
+                else:
+                    skipped.append(('not_retested:probe_not_run', item))
+                continue
+            retests.append(_retest_row(item, reason, probe))
+            if probe.get('ok') and row is not None:
+                usable[key] = row
+            elif probe.get('ok'):
+                skipped.append(('evidence_ttl_unknown', item))
+            else:
+                skipped.append((f'probe_failed:{probe.get("failure_reason")}', item))
+            continue
+        retests.append(_retest_row(item, reason, None))
+        if row is not None:
+            usable[key] = row  # refresh_due: still unexpired, stays consumable
+        else:
+            skipped.append((f'not_retested:{reason}', item))
+    return usable, retests, skipped
+
+
+def _evidence_capabilities(item, evidence, meta) -> tuple[str, str]:
+    """Resolve ledger-evidenced tool access and SRI; declared potential never leaks."""
+    declared_ta = meta.get('declared_tool_access')
+    verified_ta = evidence.get('verified_tool_access')
+    tool_access = ('readonly_repo' if declared_ta == 'readonly_repo'
+                   and verified_ta == 'readonly_repo' else 'none')
+    declared_sri = meta.get('declared_sri')
+    verified_sri = evidence.get('verified_sensitive_read_isolation')
+    if declared_sri == 'enforced' and verified_sri == 'enforced':
+        return tool_access, 'enforced'
+    if verified_sri in ('not_applicable', 'unverified_host_user'):
+        return tool_access, verified_sri
+    if verified_sri == 'enforced' and declared_sri != 'enforced':
+        return tool_access, 'unverified_host_user'
+    return tool_access, ('unverified_host_user' if declared_sri == 'enforced'
+                         else 'not_applicable')
+
+
+def _candidate_capability_fields(item, evidence) -> dict:
+    """Attach evidenced capability fields only when ask profile metadata exists."""
+    if item.get('has_ask_profile') is not True:
+        return {}
+    meta = {key: item.get(key) for key in (
+        'declared_tool_access', 'declared_sri', 'execution_style',
+        'recommended_roles', 'excluded_roles')}
+    tool_access, sri = _evidence_capabilities(item, evidence, meta)
+    return {
+        'tool_access': tool_access,
+        'sensitive_read_isolation': sri,
+        'execution_style': item.get('execution_style') or 'unspecified',
+        'recommended_roles': list(item.get('recommended_roles') or ()),
+        'excluded_roles': list(item.get('excluded_roles') or ()),
+    }
+
+
+def _candidate_impl(item, evidence, quota, cost, cost_source, expected_fps=None, *,
+                    extract_fingerprint_str_fn=None) -> dict:
+    extract = extract_fingerprint_str_fn or _extract_fingerprint_str
+    audit = item['kind'] == 'audit'
+    fingerprint = extract(
+        expected_fps, (item['pool'], item['model'], item['evidence_tier']))
+    result = {
+        'profile_id': encode_model_key(item['pool'], item['model']), 'runtime_id': item['runtime_id'],
+        'model_id': item['model'], 'exact_model_id': item['model'], 'observed_model_id': item.get('observed_model_id'), 'declared_family': item.get('declared_family'),
+        'permission_set_id': _AUDIT_PERMISSION if audit else _EXEC_PERMISSION,
+        'origin_family': item['family'], 'backend_pool_id': item['pool'],
+        'tier': item['tier'], 'capability_tier': item['tier'],
+        'tier_taxonomy_version': CURRENT_TIER_TAXONOMY_VERSION,
+        'evidence_tier': item['evidence_tier'], 'handshake_passed': True,
+        'available': True, 'quota_exhausted': quota.get('quota_exhausted'),
+        'expires_at': evidence['expires_at'], 'credit_multiplier': cost, 'cost_source': cost_source,
+        'preferred_rank': item.get('preferred_rank'), 'bound_roles': list(item.get('bound_roles') or ()),
+        'supported_efforts': [], 'executor_fingerprint': fingerprint,
+    }
+    for key in ('default_auto_call_disabled', 'explicit_pool_bound_roles'):
+        if key in item:
+            result[key] = item[key]
+    result.update(_candidate_capability_fields(item, evidence))
+    return result
+
+
+def _candidate(item, evidence, quota, cost, cost_source, expected_fps=None) -> dict:
+    return _candidate_impl(
+        item, evidence, quota, cost, cost_source, expected_fps=expected_fps,
+        extract_fingerprint_str_fn=_extract_fingerprint_str)
+
+
+def _resolve_cost(quota, multipliers, item, *, prior=None):
+    """Cost chain: explicit quota > config model key > config tier key > unknown."""
+    explicit = (quota or {}).get('credit_multiplier')
+    origin = (quota or {}).get('credit_origin')
+    if valid_credit_cost(explicit) and origin != 'matrix_derived':
+        return explicit, 'declared'
+    cost, source = resolve_config_credit(
+        multipliers, item['model'], item['tier'], pool=item['pool'], prior=prior)
+    return (cost, source) if cost is not None else (None, None)
+
+
+def _project_hard_quota(project_root) -> dict:
+    """Load project matrix hard-quota flags without creating runtime files."""
+    if project_root is None:
+        return {}
+    try:
+        if not resolve_project_matrix_path(project_root).is_file():
+            return {}
+        known = load_project_known_quota(project_root)
+    except (ProjectCapabilityMatrixError, OSError, ValueError):
+        return {}
+    return {
+        key: bool(row.get('quota_exhausted'))
+        for key, row in known.items()
+        if isinstance(row, Mapping) and row.get('quota_exhausted') is True
+    }
+
+
+def _quota_gated_impl(wanted, usable, quota_evidence, multipliers, project_root=None,
+                      prior=None, expected_fps=None, *, candidate_fn=None,
+                      resolve_cost_fn=None):
+    """Candidates only for wanted items with explicit quota declarations.
+
+    Missing quota/cost stays visible as a skip reason instead of passing as
+    unexhausted or costing 0; cost follows explicit > config-model > config-tier.
+    Hard project-matrix exhaustion always overrides an explicit ``False``.
+    """
+    candidate_fn = candidate_fn or _candidate
+    resolve_cost_fn = resolve_cost_fn or _resolve_cost
+    evidence = quota_evidence if isinstance(quota_evidence, Mapping) else {}
+    hard_exhausted = _project_hard_quota(project_root)
+    candidates, skipped = [], []
+    for key, item in _wanted_map(wanted).items():
+        if key not in usable:
+            continue
+        quota = evidence.get((item['pool'], item['model']))
+        declared = isinstance(quota, Mapping) and type(quota.get('quota_exhausted')) is bool
+        if not declared:
+            skipped.append(('quota_evidence_missing', item))
+            continue
+        effective_quota = dict(quota)
+        if hard_exhausted.get((item['pool'], item['model'])) is True:
+            effective_quota['quota_exhausted'] = True
+        cost, source = resolve_cost_fn(effective_quota, multipliers, item, prior=prior)
+        if cost is None:
+            skipped.append(('cost_evidence_missing', item))
+            continue
+        candidates.append(candidate_fn(
+            item, usable[key], effective_quota, cost, source,
+            expected_fps=expected_fps))
+    return candidates, skipped
+
+
+def _quota_gated(wanted, usable, quota_evidence, multipliers, project_root=None,
+                 prior=None, expected_fps=None):
+    return _quota_gated_impl(
+        wanted, usable, quota_evidence, multipliers, project_root=project_root,
+        prior=prior, expected_fps=expected_fps,
+        candidate_fn=_candidate, resolve_cost_fn=_resolve_cost)

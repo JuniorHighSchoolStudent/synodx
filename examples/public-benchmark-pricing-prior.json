@@ -1,0 +1,119 @@
+{
+  "schema": "public-benchmark-pricing-prior/1",
+  "tier_taxonomy_version": 2,
+  "prior_version": "2026-12-18.example.1",
+  "published_at": "2026-12-18T00:00:00Z",
+  "source_url": "https://example.com/public-benchmark-pricing-prior",
+  "entries": {
+    "gemini-web-pool:*": {
+      "free_tier": true,
+      "credit_multiplier": 0.0,
+      "notes": "Example non-authoritative prior: free web pool default."
+    },
+    "codebuddy-pool:hy4flash-free": {
+      "free_tier": true,
+      "credit_multiplier": 0.0,
+      "prior_tier": "tier_e3",
+      "notes": "Example non-authoritative prior: free execution model."
+    },
+    "minimax-m4": {
+      "prior_tier": "tier_e2",
+      "credit_multiplier": 1.0,
+      "pricing": {
+        "input_per_1m_usd": 0.3,
+        "cached_input_per_1m_usd": 0.03,
+        "output_per_1m_usd": 1.2,
+        "reasoning_per_1m_usd": 1.2
+      },
+      "benchmark_scores": {
+        "coding": 72.0,
+        "reasoning": 70.0
+      }
+    },
+    "minimax-m4-highspeed": {
+      "prior_tier": "tier_e2",
+      "credit_multiplier": 2.0,
+      "pricing": {
+        "input_per_1m_usd": 0.6,
+        "cached_input_per_1m_usd": 0.06,
+        "output_per_1m_usd": 2.4,
+        "reasoning_per_1m_usd": 2.4
+      },
+      "benchmark_scores": {
+        "coding": 73.0,
+        "reasoning": 71.0
+      },
+      "notes": "Highspeed variant is priced above the standard model."
+    },
+    "gpt-4o": {
+      "prior_tier": "tier_s3",
+      "credit_multiplier": 2.5,
+      "pricing": {
+        "input_per_1m_usd": 2.5,
+        "cached_input_per_1m_usd": 1.25,
+        "output_per_1m_usd": 10.0,
+        "reasoning_per_1m_usd": 10.0
+      },
+      "benchmark_scores": {
+        "coding": 80.0,
+        "reasoning": 82.0
+      }
+    },
+    "claude-sonnet-4": {
+      "prior_tier": "tier_s3",
+      "credit_multiplier": 3.0,
+      "pricing": {
+        "input_per_1m_usd": 3.0,
+        "cached_input_per_1m_usd": 0.3,
+        "output_per_1m_usd": 15.0,
+        "reasoning_per_1m_usd": 15.0
+      },
+      "benchmark_scores": {
+        "coding": 82.0,
+        "reasoning": 83.0
+      }
+    },
+    "gemini-2.5-pro": {
+      "prior_tier": "tier_s3",
+      "credit_multiplier": 1.25,
+      "pricing": {
+        "input_per_1m_usd": 1.25,
+        "cached_input_per_1m_usd": 0.31,
+        "output_per_1m_usd": 10.0,
+        "reasoning_per_1m_usd": 10.0
+      },
+      "benchmark_scores": {
+        "coding": 78.0,
+        "reasoning": 84.0
+      }
+    },
+    "deepseek-chat": {
+      "prior_tier": "tier_s3",
+      "credit_multiplier": 0.27,
+      "pricing": {
+        "input_per_1m_usd": 0.27,
+        "cached_input_per_1m_usd": 0.07,
+        "output_per_1m_usd": 1.1,
+        "reasoning_per_1m_usd": 1.1
+      },
+      "benchmark_scores": {
+        "coding": 76.0,
+        "reasoning": 79.0
+      }
+    },
+    "qwen-max": {
+      "prior_tier": "tier_s3",
+      "credit_multiplier": 1.6,
+      "pricing": {
+        "input_per_1m_usd": 1.6,
+        "cached_input_per_1m_usd": 0.4,
+        "output_per_1m_usd": 6.4,
+        "reasoning_per_1m_usd": 6.4
+      },
+      "benchmark_scores": {
+        "coding": 77.0,
+        "reasoning": 78.0
+      }
+    }
+  }
+}

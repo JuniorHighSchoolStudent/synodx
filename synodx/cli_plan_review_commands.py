@@ -1,0 +1,181 @@
+"""`plan-review` subcommand: 方案冻结、盲审、跨审、收敛与批准门禁。"""
+
+import json
+from pathlib import Path
+
+from .plan_cross_review_engine import (
+    PlanCrossReviewEngineError,
+    check_plan_approval_gate,
+    discover_project_config_for_plan_review,
+    finalize_plan_review,
+    freeze_plan_candidate,
+    get_visible_plan_review,
+    seal_r1_and_start_r2,
+    start_blind_round1,
+    submit_advisory_review,
+    submit_r1_review,
+    submit_r2_cross_review,
+)
+from .plan_cross_review_policy import PlanCrossReviewPolicyError
+from .store_locked_json import atomic_write_json
+from .store_plan_cross_review import (
+    PlanCrossReviewCorruptError,
+    PlanCrossReviewLockError,
+)
+
+ERROR_SCHEMA = 'plan-review-cli-error/1'
+
+_CLI_ERRORS = (
+    PlanCrossReviewPolicyError, PlanCrossReviewCorruptError,
+    PlanCrossReviewLockError, PlanCrossReviewEngineError,
+    ValueError, OSError, json.JSONDecodeError,
+)
+
+_LEDGER = (('--ledger',), {'type': Path, 'required': True})
+_PLAN_ID = (('--plan-id',), {'required': True})
+_SPEC_FILE = (('--spec',), {'type': Path, 'required': True})
+_NOW = (('--now-ts',), {'type': int, 'default': None})
+_OUTPUT = (('--output',), {'type': Path})
+
+
+def _leaf(actions, name, *arguments) -> None:
+    command = actions.add_parser(name)
+    for flags, options in arguments:
+        command.add_argument(*flags, **options)
+
+
+def register_plan_review_subcommand(commands) -> None:
+    """注册 `plan-review` 及 9 个动作；参数即契约，省略 now-ts 使用真实 UTC 秒。"""
+    actions = commands.add_parser('plan-review').add_subparsers(
+        dest='plan_review_action', required=True)
+    _leaf(actions, 'freeze', _LEDGER, _SPEC_FILE, _NOW, _OUTPUT)
+    _leaf(actions, 'start-r1', _LEDGER, _PLAN_ID, _NOW, _OUTPUT)
+    _leaf(actions, 'submit-r1', _LEDGER, _PLAN_ID, _SPEC_FILE, _NOW, _OUTPUT)
+    _leaf(actions, 'submit-advisory', _LEDGER, _PLAN_ID, _SPEC_FILE, _NOW, _OUTPUT)
+    _leaf(actions, 'seal-r1', _LEDGER, _PLAN_ID, _NOW, _OUTPUT)
+    _leaf(actions, 'submit-r2', _LEDGER, _PLAN_ID, _SPEC_FILE, _NOW, _OUTPUT)
+    _leaf(actions, 'finalize', _LEDGER, _PLAN_ID,
+          (('--receipt-output',), {'type': Path}),
+          (('--resolutions',), {'type': Path}), _NOW, _OUTPUT)
+    _leaf(actions, 'status', _LEDGER, _PLAN_ID,
+          (('--actor-role',), {'default': 'viewer'}),
+          (('--actor-family',), {}), (('--actor-seat',), {}), _OUTPUT)
+    _leaf(actions, 'check-gate',
+          (('--receipt',), {'type': Path}),
+          (('--ledger',), {'type': Path}),
+          (('--plan-id',), {}),
+          (('--expected-plan-sha256',), {}),
+          (('--expected-base-commit',), {}),
+          _OUTPUT)
+
+
+def _emit(value, output: Path | None) -> None:
+    safe = json.loads(json.dumps(value, default=str))
+    if output is not None:
+        atomic_write_json(output, safe, prefix='.plan-review-cli-')
+    else:
+        print(json.dumps(safe, ensure_ascii=False, indent=2))
+
+
+def _read_json(path: Path) -> dict:
+    payload = json.loads(Path(path).read_text(encoding='utf-8-sig'))
+    if not isinstance(payload, dict):
+        raise ValueError(f'expected a JSON object in {path}')
+    return payload
+
+
+def _read_resolutions(path: Path | None):
+    if path is None:
+        return None
+    return json.loads(Path(path).read_text(encoding='utf-8-sig'))
+
+
+def _freeze(args) -> dict:
+    spec = _read_json(args.spec)
+    project_root = getattr(args, 'project_root', None)
+    project_config_path = getattr(args, 'project_config_path', None)
+    if project_root is None and project_config_path is None:
+        project_root, project_config_path = discover_project_config_for_plan_review(args.ledger)
+    return freeze_plan_candidate(
+        args.ledger, plan_id=spec.get('plan_id'),
+        plan_sha256=spec.get('plan_sha256'), base_commit=spec.get('base_commit'),
+        goal_digest=spec.get('goal_digest'),
+        acceptance_criteria=spec.get('acceptance_criteria'),
+        required_seats=spec.get('required_seats'),
+        tainted_families=spec.get('tainted_families'),
+        non_goals=spec.get('non_goals'),
+        write_set=spec.get('write_set'),
+        execution_roster_intent=spec.get('execution_roster_intent'),
+        cross_review_mode=spec.get('cross_review_mode'),
+        supersedes=spec.get('supersedes'), now_ts=args.now_ts,
+        project_root=project_root, project_config_path=project_config_path,
+    )
+
+
+def _start_r1(args) -> dict:
+    return start_blind_round1(args.ledger, plan_id=args.plan_id, now_ts=args.now_ts)
+
+
+def _submit_r1(args) -> dict:
+    return submit_r1_review(
+        args.ledger, plan_id=args.plan_id, submission=_read_json(args.spec),
+        now_ts=args.now_ts,
+    )
+
+
+def _submit_advisory(args) -> dict:
+    return submit_advisory_review(
+        args.ledger, plan_id=args.plan_id, submission=_read_json(args.spec),
+        now_ts=args.now_ts,
+    )
+
+
+def _seal_r1(args) -> dict:
+    return seal_r1_and_start_r2(args.ledger, plan_id=args.plan_id, now_ts=args.now_ts)
+
+
+def _submit_r2(args) -> dict:
+    return submit_r2_cross_review(
+        args.ledger, plan_id=args.plan_id, submission=_read_json(args.spec),
+        now_ts=args.now_ts,
+    )
+
+
+def _finalize(args) -> dict:
+    return finalize_plan_review(
+        args.ledger, plan_id=args.plan_id, receipt_path=args.receipt_output,
+        owner_resolutions=_read_resolutions(args.resolutions), now_ts=args.now_ts,
+    )
+
+
+def _status(args) -> dict:
+    return get_visible_plan_review(
+        args.ledger, plan_id=args.plan_id, actor_role=args.actor_role,
+        actor_family=args.actor_family, actor_seat=args.actor_seat,
+    )
+
+
+def _check_gate(args) -> dict:
+    return check_plan_approval_gate(
+        receipt_path=args.receipt, ledger_path=args.ledger, plan_id=args.plan_id,
+        expected_plan_sha256=args.expected_plan_sha256,
+        expected_base_commit=args.expected_base_commit,
+    )
+
+
+def execute_plan_review_subcommand(args) -> int:
+    handlers = {'freeze': _freeze, 'start-r1': _start_r1, 'submit-r1': _submit_r1,
+                'submit-advisory': _submit_advisory,
+                'seal-r1': _seal_r1, 'submit-r2': _submit_r2,
+                'finalize': _finalize, 'status': _status, 'check-gate': _check_gate}
+    try:
+        result = handlers[args.plan_review_action](args)
+    except _CLI_ERRORS as exc:
+        _emit({'schema': ERROR_SCHEMA, 'ok': False,
+               'code': getattr(exc, 'code', type(exc).__name__),
+               'error': str(exc)}, getattr(args, 'output', None))
+        return 1
+    _emit(result, args.output)
+    if args.plan_review_action == 'check-gate':
+        return 0 if result.get('ok') is True else 2
+    return 0

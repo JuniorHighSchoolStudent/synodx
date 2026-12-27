@@ -1,0 +1,43 @@
+# Local credentials and host configuration
+.env
+.env.*
+!.env.example
+*.local.yaml
+*.local.json
+
+# Python / frontend build artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+node_modules/
+frontend/node_modules/
+frontend/.vite/
+dist/
+build/
+
+# Local collaboration runtime, evidence archives, and projections
+.archify/
+.synodx/*
+!.synodx/doc-governance-policy.json
+!.synodx/doc-code-bindings.json
+coordination/requests/
+coordination/.runtime/
+coordination/state/
+coordination/STATUS.md
+
+# Local agent / workflow toolchains (never committed to public release repo)
+.trellis/
+.agents/
+.claude/
+.cursor/
+.spec-packs/
+.spec-kit*.json
+spec-kit.lock.json
+
+# Editor / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

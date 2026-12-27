@@ -1,0 +1,60 @@
+# 运行时与模型扩展约定
+
+- **范围**：定义 `RuntimeAdapter`、`ExecutionProfile`、跨用户客观能力发现、ACP/结构化 CLI 传输、无头子进程防挂起看门狗与声明式执行器接入合同。
+- **维护责任 / 权威**：从属 [docs/design.md](design.md) 与 [AGENTS.md](../AGENTS.md)；隔离样例与各切片验收/合入状态以 [实施路线](roadmap.md) 及 [CHANGELOG.md](../CHANGELOG.md) 为准。
+- **状态**：完整接入设计合同（已合入主线的有界组件覆盖六层 **363** 个模块与 **31** 个统一 CLI 子命令；完整通用插件适配器持续演进）。
+- **来源**：[docs/design.md](design.md#41-角色完全可配置)、[docs/design/configuration.md](design/configuration.md)、[docs/design/scheduler/probe-lifecycle.md](design/scheduler/probe-lifecycle.md)。
+
+## 1. 分离的配置维度
+
+| 维度 | 职责 |
+|---|---|
+| Role | 目标、输入输出、允许职责与独立性要求 |
+| ExecutionProfile | 绑定 runtime、provider/model、预算、权限及账号组 |
+| RuntimeAdapter | 某类 agent 的启动、协议、事件、取消、恢复与能力探针 |
+| ProjectAdapter | 项目事实、任务引用、工作目录及原证据位置 |
+| GateAdapter | 项目原验证命令、验收条件与接收入口 |
+
+原生模型网关由宿主 agent 管理时，profile 可不单列 provider；需显式 provider 的宿主保留完整命名空间。适配器负责映射而不强行改写模型 ID 格式；新增 profile 不新增角色类型，新增 runtime 不改工作流拓扑。
+
+## 2. 执行与审监角色的声明式策略绑定
+
+`Role → ExecutionProfile → RuntimeAdapter` 完全由三层配置与用户策略声明（见 [configuration.md](design/configuration.md)），通用内核与接入规范严禁预设固定厂商或默认推荐模型。
+
+- **客观事实探针（`discover`）**：核对本机已安装运行时版本、受支持协议参数（如 `--acp`、结构化事件流、推理档位与会话恢复）及结构化语义错误（`is_error` → `semantic_probe_error`），中立保留 `model_source`（`official` / `custom`）、`observed_model_id` 与 `invocation_mode`。
+- **静态目录 ≠ 可用凭证**：帮助文档或目录列出某模型 ID 仅代表宣告或目录可见，不证明已登录、配额充足或满足质量；执行前须核对分层能力证据与 `pool_gates` 启停门禁，停用池或能力不足时 fail-closed 阻断，严禁静默回退到其他模型。
+- **推理档位与多池共享**：`compile_model_invocation_params` 对 `supported_efforts`（`low` / `medium` / `high` / `xhigh`）执行 fail-closed 校验，禁止静默吞参数。共享同一后端套餐池（`backend_pool_id` / `account_group`）的不同模型 profile 须保持独立 `actor/attempt/session` 身份，共同计入该池 AIMD 并发上限、停用门禁与 `pool_usage_weights`。
+
+## 根据配置清单与能力推荐
+
+操作模式（`ask` / `work`）与模型档位解耦：按当前池执行器声明与项目策略识别问答、离线打包与隔离写入等可用能力，再按具体模型、操作模式、执行器指纹及有效期核验证据（分层证据与 TTL 契约见 [probe-lifecycle.md](design/scheduler/probe-lifecycle.md)）。同一模型可具备多种调用方式，但只读成功不能替代隔离写入验证，打包补丁通道操作范围仍以适配器声明为准。
+
+- **目录发现边界**：`RuntimeAdapter` 从宿主正式模型目录、配置 schema 或 ACP `configOptions` 发现候选项；缺少发现接口时允许用户显式登记并标手工来源。不扫描私有账户文件，不猜测 model ID，不按名称相似合并不同 provider 条目。
+- **诚实快照语义**：目录快照记录 runtime/version、provider/model ID、可选参数、来源、观测时间与有效期，区分「宿主列出」「账号可用」与「实际调用已验证」。账户或网络不可达标 `unknown`，目录过期时刷新或提示确认，绝不显示虚假绿色状态。
+- **证据驱动推荐**：先过滤角色必需能力、权限、预算、平台与输出合同，再比较适用实测证据与用户偏好；未知指标保留 `unknown` 不填零，缺质量数据时只输出可行候选与待验证项。推荐仅生成候选与切换影响，不静默改变 active profile 或在途 attempt。
+
+## 3. 通用适配器接口与准入合同
+
+以下固定通用接口语义；现有主线承接限定有界子集，不能将局部 CLI/ACP 桥接视为全部通用插件 API 已交付：
+
+- `probe`：获取版本与能力，严格区分 `supported`、`unsupported`、`unknown`。
+- `start`：接收已授权 attempt、工作目录、profile、输入与预算，返回精确进程/会话身份。
+- `events`：输出规范化进展、权限等待、工件、usage 与终态事件；不将原始 token 流等同有效进展。
+- `cancel`：递归停止本 attempt 进程树并举证，不终止用户已有无关进程。
+- `recover`：核对原会话与进程；原生恢复不可用时不得假装续接，改为受控新 attempt 或人工接管。
+
+接入准入须实测：正常退出与缺工件、结构化事件、取消与进程树清理、权限等待、恢复或明确不支持、错误/额度/认证状态、实际模型标识、未知成本、Windows 路径及 UTF-8。声明式配置禁止注入任意 shell 命令，参数须结构化传递。
+
+## 4. 已合入主线的有界运行时组件
+
+以下组件已合入本地主线 `main`（精确交付与验证证据见 [实施路线](roadmap.md) 与 [CHANGELOG.md](../CHANGELOG.md)）：
+
+- **跨用户环境发现与三级配置回退**：`resolve_runtime_executable` 支持裁剪 `PATH` 与额外 shim 目录；`discover_user_environment` 采集分层证据并将异常配置归入 `quarantined_profiles`；`runtime_model_probe.py` 支持项目级 → `~/.synodx/model-probes.json` → 主项目缓存三级只读回退与 24h 目录缓存。
+- **声明式执行器档案与能力边界（`dispatch_executor_profile.py`）**：支持项目级 `.git/synodx/turn-executors.json` → `~/.synodx/turn-executors.json` 回退；`load_turn_executors` 强制校验 `declared_readonly` 为布尔值（`observe` 只读项目拒绝未声明执行器）；`ask`/`work` 能力边界诚实区分 `tool_access`、`execution_style` 与 `sensitive_read_isolation`（详参 [audit-capability-routing.md](design/scheduler/audit-capability-routing.md)）。
+- **ACP v1 与只读补丁桥接（`acp-exec` / `patch-apply-exec`）**：`acp_exec_bridge.py` 提供品牌中立 ACP v1 JSON-RPC over stdio 探测、流式执行、权限仲裁、精确 `observed_model_id` 与结构化 Token 用量提取（`runtime_usage_extractor.py`）；`patch-apply-exec` 承接只读模型的结构化补丁受控落地。
+- **无头子进程隔离与双计时器看门狗（`watched-exec`）**：`process_env_policy.py` 与 `headless_subprocess_watchdog.py` 统一裁剪宿主阻断环境变量与钩子回流、强制闭合 `stdin` EOF、以落盘文件 `os.fstat` 字节增长驱动双计时器防挂起、校验 `protected_paths` SHA-256 防篡改，并在超时/取消时递归清理后代进程树产出 `qualified_stop_proven`（详参 [lease-and-recovery.md](design/scheduler/lease-and-recovery.md)）。
+
+## 5. 外部扩展与固定样例边界
+
+- **OpenCode / 用户扩展 agent**：接入时按实际安装版本探针选择 ACP 或结构化 CLI 传输，不将官网示例视作本机验证；未安装或未验证前诚实标 `unknown`。
+- **固定样例权限细化候选**：早期隔离样例权限细化草案已归档至私有历史孵化仓，现行运行时权限边界以本文与 [docs/design/console/state-and-safety.md](design/console/state-and-safety.md) 为准。

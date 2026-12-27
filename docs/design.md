@@ -1,0 +1,139 @@
+---
+status: active
+owner: synodx-maintainers
+---
+
+# SynodX 产品与协作设计
+
+> **范围**：产品与协作合同 L0 全局总纲（核心对象、六层架构边界、全局红线与子合同路由）；各领域详细契约、Schema 与细则以 `docs/design/` 子合同为唯一正文权威。
+> **状态**：设计文档持续有效；隔离样例、核心组件验收、本地主线合入与发布边界以 [实施路线](roadmap.md) 与 [CHANGELOG.md](../CHANGELOG.md) 为准。
+
+## 1. 决策摘要
+
+SynodX 是面向实际项目的轻量多 Agent 协作工具：以**薄确定性内核（Scheduler + Monitor + Store）+ 三类可插拔适配器（RuntimeAdapter / ProjectAdapter / GateAdapter）**承接多源异族协作、受治文档生命周期与经验闭环。当前代码树涵盖六层 **363** 个 `synodx/*.py` 模块与 **31** 个统一 CLI 子命令。
+
+- **全局红线**：① 单一写入者（仅 coordinator 发布工具状态，模型只提提案或受派工作）；② 零品牌硬编码（执行、评审、监督与 0 权重顾问按客观能力快照、源池门禁与异族约束动态选路）；③ 诚实能力与成本（未知标 `unknown`、缺能力 fail-closed、禁止静默换模型或放宽权限）；④ 通用运行状态与业务领域完成严格分离；⑤ 历史冻结原件不可变，有效未闭合阻断与 `hold` 项永不因超时或清理消失。
+- **子合同全量路由（20 份受管子合同，唯一正文权威）**：
+  - **配置、统计与扩展**：[分层配置与源池策略](design/configuration.md) · [派发统计、四态成本与 Tracing](design/analytics-and-trace.md) · [插件边界与知识闭环](design/plugins-and-knowledge.md)
+  - **调度与恢复核心**：[调度器总纲与资源预算](design/scheduler/index.md) · [租约围栏与恢复](design/scheduler/lease-and-recovery.md) · [波次 DAG 与写集](design/scheduler/wave-dag-and-trellis.md) · [多项目调度枢纽](design/scheduler/multi-project-hub.md)
+  - **调度选路、探测与审监**：[选路与成本均衡](design/scheduler/selection-and-cost.md) · [探测生命周期](design/scheduler/probe-lifecycle.md) · [级联免费优先](design/scheduler/cascade-free-first-routing.md) · [审监能力路由与波次](design/scheduler/audit-capability-routing.md)
+  - **协作与评审域**：[角色分离与法定人数](design/collaboration/index.md) · [工作流与方案交叉评审](design/collaboration/workflow-and-plan-review.md) · [握手、会话续接与轮换](design/collaboration/sessions-and-handoff.md)
+  - **治理与状态退出域**：[受治文档与演进治理](design/governance/index.md) · [交流归档与四层自动退出](design/governance/evidence-and-archive.md) · [长程“回头看”完整度治理（draft）](design/governance/long-horizon-lookback.md)
+  - **控制台与互联域**：[控制台入口与前后端一致](design/console/index.md) · [状态监控、简单模式与脱敏](design/console/state-and-safety.md) · [扫码配对、语音与盲中继](design/console/remote-access.md)
+
+## 4. 用户操作与核心模型
+
+系统围绕 7 个核心对象协同：`Role`（职责与独立性）、`RuntimeProfile`（宿主/模型/预算/权限绑定）、`WorkRef`（指向原项目任务，不复制领域权威）、`Attempt`（固定输入执行身份）、`Claim`（有期占用与 fencing epoch）、`Handshake`（跨角色具名请求/响应）与 `Receipt`（不可伪造的原件摘要引用）。协议能力由探针核验，任务质量由实测证据建立；角色定义与运行实例分离，同源池多模型共享配额与频度权重。
+
+### 4.1 角色完全可配置
+
+角色 ID 由用户自由配置（非内核枚举），通过职责槽位与 `RuntimeProfile` 动态解耦绑定；作者不自审、同家族不进正式审监席，配置变更仅作用于新 attempt。完整角色配置、可选阶段模板与法定人数契约见 [角色分离与法定人数](design/collaboration/index.md)、[分层配置合同](design/configuration.md) 与 [运行时接入约定](runtime-adapters.md)。
+
+## 5. 架构与唯一写入者
+
+Web 控制台、CLI、MCP 与宿主薄插件统一经 intent API 访问本机 `coordinator`（Scheduler / Monitor / Store）；SQLite 仅存调度事务与发布 outbox，领域完成状态仍归原项目权威。外部仓库默认以只读 `observe` 接入，仅经 `owner` 授权后方可执行隔离工作树写入。架构图示见 [图 1 · 总体架构](diagrams/01-architecture-overview.svg) 与 [图 2 · 设计思想](diagrams/02-design-principles.svg)。
+
+### 5.1 项目内的协作文件
+
+项目默认使用可读 `coordination/` 目录（`team.yaml`、`requests/<id>/`、`knowledge/`、`handshakes/`、`decisions/` 及 Git 忽略的 `.runtime/`），多 worktree 共用单一 `coordination_root`；派生视图（`STATUS.md`、`state/current.json`）仅由单写入事务 outbox 发布，手改即判漂移。
+
+### 5.2 交流与归档合同
+
+关键交流留存、`finding_id` 闭环、四类证据分层、保留与 `hold` 策略、归档读回验证与删除分离，以及**状态管理四层自动退出与分层清理体系**（严格区分 `implemented` 底座与 `planned` 自动化强化，未闭合阻断与 `hold` 永不消失）统一归属 [交流归档与四层自动退出合同](design/governance/evidence-and-archive.md)。
+
+### 5.3 内核架构六层模块边界
+
+所有 `synodx/*.py` 模块由 `arch_layer_catalog.py` 唯一映射至六个单向职责层，经 `docs audit` 与 `verify` 执行 AST 静态对账（100% 归属零孤儿，第 1–5 层及内部治理模块禁止反向导入外层入口）：
+
+| 层级 | 职责与公开入口 | 禁止依赖 | 权威子合同 |
+|---|---|---|---|
+| 1 | 跨用户客观探测、执行器档案、ACP/只读桥接与用量提取 | 禁止反向依赖 Layer 2–6 与外层入口 | [runtime-adapters.md](runtime-adapters.md) · [probe-lifecycle.md](design/scheduler/probe-lifecycle.md) |
+| 2 | 三层配置、源池门禁、异族分配、成本/GC/路由纯策略 | 禁止反向依赖 Layer 3–6 与外层入口 | [configuration.md](design/configuration.md) · [selection-and-cost.md](design/scheduler/selection-and-cost.md) |
+| 3 | SQLite/WAL 事务、跨进程租约、epoch 围栏、锁安全账本与统计 | 禁止反向依赖 Layer 4–6 与外层入口 | [lease-and-recovery.md](design/scheduler/lease-and-recovery.md) · [analytics-and-trace.md](design/analytics-and-trace.md) |
+| 4 | 波次并行 DAG、单实例多项目枢纽、审批绑定、扇出与会话消息 | 禁止反向依赖 Layer 5–6 与外层入口 | [wave-dag-and-trellis.md](design/scheduler/wave-dag-and-trellis.md) · [multi-project-hub.md](design/scheduler/multi-project-hub.md) |
+| 5 | 无头防挂起看门狗、停止证明、Trace 归集、请求压缩与运行态 GC | 禁止反向依赖 Layer 6 外层入口 | [evidence-and-archive.md](design/governance/evidence-and-archive.md) · [analytics-and-trace.md](design/analytics-and-trace.md) |
+| 6 | 文档真值/洁净度/生命周期治理、`verify` 及 CLI/Dashboard/MCP/移动端入口 | 外部项目默认不强启 `builtin.doc_governance` | [governance/index.md](design/governance/index.md) · [console/index.md](design/console/index.md) |
+
+## 7. 调度与恢复合同
+
+### 7.1 一个项目一个触发权威
+
+持久 Scheduler 为唯一派发权威，接收六类触发并按语义去重键、老化防饥饿与具名未派发原因确定性调度；详参 [调度器总纲](design/scheduler/index.md)。
+
+### 7.2 进程、会话和证据分开
+
+attempt 状态、进程退出与领域交付严格分离，经两阶段启动对账、递增 `epoch` 租约、独立工作树、WAL 原子发布与无头看门狗 `qualified_stop_proven` 消除双 writer；详参 [租约围栏与恢复](design/scheduler/lease-and-recovery.md)（图示 [图 4](diagrams/04-execution-and-handshake.svg) · [图 6](diagrams/06-multi-agent-dag-and-watchdog.svg)）。
+
+### 7.3 资源与预算
+
+按源池、工作树、集成锁与设备四维声明容量（按 `backend_pool_id` 独立 AIMD 并发），共享源池多模型共用配额与权重；硬执行显式预算且不可计量标 `unknown`；详参 [调度器总纲](design/scheduler/index.md)、[选路与成本](design/scheduler/selection-and-cost.md)、[级联免费优先](design/scheduler/cascade-free-first-routing.md) 与 [审监能力路由](design/scheduler/audit-capability-routing.md)。
+
+### 7.4 评审和接收
+
+交付绑定准确基线与验证证据；独立评审席与作者 `origin_family` 互不相交并基于不可变提交增量对账，输入/HEAD 漂移使旧票失效；详参 [角色分离与法定人数](design/collaboration/index.md)。
+
+### 7.5 独立监督者
+
+`supervisor` 为独立只读跨家族 `tier_s1` 语义监督角色，输出只追加 `SupervisionOpinion`，严禁实现者或集成者代签关闭 `blocking`；详参 [角色分离与法定人数](design/collaboration/index.md)。
+
+### 7.6 状态监控
+
+Monitor 提供主机/进程、会话、进展、证据当前性、依赖阻断与资源预算六维确定性观测，仅产事件不改调度态；完整观测、简单模式与跨面 `viewer` 脱敏见 [状态监控、简单模式与脱敏合同](design/console/state-and-safety.md)。
+
+#### 7.6.1 关键受治文档全生命周期管理合同
+
+关键文档由内核 `doc_truth_auditor` 与可选软插件 `builtin.doc_governance` 保护，覆盖链接/锚点、六层架构、CLI 覆盖、代码绑定、实时指标、防膨胀、BFS 反孤儿、锁安全受审修订及 Feature/架构演进治理协同规则；详参 [受治文档与演进治理合同](design/governance/index.md)。
+
+### 7.7 角色握手与交接
+
+跨角色交接遵循显式握手状态机（`offered → acknowledged → accepted | changes_requested | rejected | cancelled | expired`）与幂等/CAS 约束；详参 [握手、会话续接与轮换合同](design/collaboration/sessions-and-handoff.md)。
+
+### 7.8 暂停、继续与断续开发
+
+暂停仅禁新派发而让在途交付至安全点，断续开发基于既有运行库与证据投影，支持长程轮换交接（`<= 4096B` 信封）与诚实原生恢复核验；详参 [握手、会话续接与轮换合同](design/collaboration/sessions-and-handoff.md)。
+
+## 8. 配置与命令草案
+
+所有配置、需求提交、只读探索与控制台交互统一经后端 typed intent 与 CAS 持久化，实际可用统一 CLI 以 [README.md](../README.md#统一-cli-命令速览) 与 `docs audit` 实测为准（流程见 [图 3](diagrams/03-request-to-dispatch.svg) · [图 5](diagrams/05-knowledge-loop.svg)），详参 [控制台入口合同](design/console/index.md) 与 [扫码配对、语音与盲中继合同](design/console/remote-access.md)。
+
+### 8.2 插入节点与在途工作流
+
+在途工作流节点插入经 `prepare → validate → activate` 与 `expected_revision` CAS 生成后继版本或 `RunAmendment`，不追认已运行节点满足新增前置；详参 [控制台入口合同](design/console/index.md)。
+
+### 8.5 工作流推荐、协同设计与多方评审
+
+工作流定义与多文件/架构改造须经 `plan-review` 编码前置跨家族评审（`freeze → Blind R1 → seal-r1 → Cross-Review R2 → plan-approval-receipt/1`）及覆盖矩阵核验，严禁多数票覆盖未闭合 Blocker；详参 [工作流与方案交叉评审合同](design/collaboration/workflow-and-plan-review.md)。
+
+## 11. 必须可否决的验收
+
+原 §11 全部 **62 条**可否决验收判据已按职责域 100% 无损迁入唯一所属子合同（零遗漏、零双份正文）：
+
+| 所属子合同 | 承接的原 §11 判据编号 |
+|---|---|
+| [scheduler/index.md](design/scheduler/index.md) | #1、#6、#9、#10、#16、#49 |
+| [scheduler/lease-and-recovery.md](design/scheduler/lease-and-recovery.md) | #2、#3、#4、#7、#12、#19、#45、#50 |
+| [scheduler/wave-dag-and-trellis.md](design/scheduler/wave-dag-and-trellis.md) | #8、#11、#47、#48 |
+| [collaboration/index.md](design/collaboration/index.md) | #5、#13、#14、#17、#51 |
+| [collaboration/workflow-and-plan-review.md](design/collaboration/workflow-and-plan-review.md) | #31、#32、#33、#34 |
+| [collaboration/sessions-and-handoff.md](design/collaboration/sessions-and-handoff.md) | #18、#37、#38、#39、#40、#46 |
+| [governance/index.md](design/governance/index.md) | #20、#43、#44 |
+| [governance/evidence-and-archive.md](design/governance/evidence-and-archive.md) | #55、#56、#57、#58、#59、#60、#61、#62 |
+| [console/index.md](design/console/index.md) | #21、#22、#23、#24、#25、#26、#41、#42 |
+| [console/state-and-safety.md](design/console/state-and-safety.md) | #15 |
+| [plugins-and-knowledge.md](design/plugins-and-knowledge.md) | #27、#28、#29、#30、#35、#36、#52、#53、#54 |
+
+### 11.1 会话线程续接与跨会话消息合同（`AC-PROD-SESSION-THREAD-MESSAGING`）
+
+共享锁安全原子账本、不可变会话身份、唯一 `PERMISSION_RANK` 禁提权、fail-closed 原生续接证据、`<= 4096B` 跨执行器摘要、权威跨会话消息策略与受限 `start-intent`（含批量与单项 `consume-one`）完整契约见 [握手、会话续接与轮换合同](design/collaboration/sessions-and-handoff.md)。
+
+### 11.3 单实例多项目调度路由、可视化配置与审批闭环合同（`AC-PROD-MOBILE-SCHEDULER-ROUTING`）
+
+单实例 `UnifiedSchedulerHub`、三层配置 `scheduler_routing`、三态源池、`observe` 只读硬拦截（`declared_readonly: true`）、审批前零执行与一次渲染原始字节防 TOCTOU、单文件隔离及移动端跨项目/操作者恢复完整契约见 [多项目调度枢纽合同](design/scheduler/multi-project-hub.md) 与 [分层配置合同](design/configuration.md)。
+
+### 11.4 跨进程租约围栏、后代进程树停止证明、多项目异构 HEAD 扇出确认、会话级有界授权、启动意图消费与项目能力权重矩阵合同（`AC-PROD-DISTRIBUTED-FANOUT-INTENTS`）
+
+跨进程 `epoch` 租约与后代停止证明见 [租约围栏与恢复合同](design/scheduler/lease-and-recovery.md)；会话级有界授权（`allow_session`）、异构 HEAD 扇出确认与结果查询及能力权重矩阵见 [多项目调度枢纽合同](design/scheduler/multi-project-hub.md)；`start-intent` 三阶段消费见 [握手、会话续接与轮换合同](design/collaboration/sessions-and-handoff.md)；派发治理自举门禁见 [受治文档与演进治理合同](design/governance/index.md)。
+
+## 13. 研究来源与当前交付边界
+
+调研导入来源见 [docs/research/design-import.json](research/design-import.json)；配置示例草案见 [examples/executor-profile.proposed.yaml](../examples/executor-profile.proposed.yaml)。本文件及 `docs/design/` 子合同只定义产品与协作契约，不在设计正文堆砌历史合入流水——各切片验收、本地主线合入与发布状态统一以 [实施路线](roadmap.md) 及 [CHANGELOG.md](../CHANGELOG.md) 为准。

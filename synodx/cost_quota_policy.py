@@ -1,0 +1,101 @@
+"""Layer 2: 成本估算、配额策略与公开先验的纯合同（向物理子包转发）。
+
+只依赖标准库与 ``synodx.policy`` 下的单一职责子模块；门面仅做显式
+属性绑定以保持全部既有符号与对象身份不变。
+"""
+
+from __future__ import annotations
+
+from importlib import import_module
+
+_primitives = import_module(".policy.cost_quota_primitives", __package__)
+_public_prior = import_module(".policy.cost_public_prior", __package__)
+_pricing_catalog = import_module(".policy.cost_pricing_catalog", __package__)
+_usage_estimator = import_module(".policy.cost_usage_estimator", __package__)
+_record_summary = import_module(".policy.cost_record_summary", __package__)
+
+_tier_ssot = _primitives._tier_ssot
+ALL_TIERS = _primitives.ALL_TIERS
+CURRENT_TIER_TAXONOMY_VERSION = _primitives.CURRENT_TIER_TAXONOMY_VERSION
+normalize_capability_tier = _primitives.normalize_capability_tier
+parse_tier_taxonomy_version = _primitives.parse_tier_taxonomy_version
+resolve_item_taxonomy_version = _primitives.resolve_item_taxonomy_version
+COST_QUOTA_POLICY_SCHEMA = _primitives.COST_QUOTA_POLICY_SCHEMA
+COST_ESTIMATE_SCHEMA = _primitives.COST_ESTIMATE_SCHEMA
+PUBLIC_PRIOR_SCHEMA = _primitives.PUBLIC_PRIOR_SCHEMA
+PRICING_CATALOG_SCHEMA = _primitives.PRICING_CATALOG_SCHEMA
+PRICING_CATALOG_FILENAME = _primitives.PRICING_CATALOG_FILENAME
+VALID_COST_BALANCE_MODES = _primitives.VALID_COST_BALANCE_MODES
+DEFAULT_COST_BALANCE_MODE = _primitives.DEFAULT_COST_BALANCE_MODE
+_PUBLIC_PRIOR_ENTRY_KEYS = _primitives._PUBLIC_PRIOR_ENTRY_KEYS
+_PRICING_CATALOG_TOP_KEYS = _primitives._PRICING_CATALOG_TOP_KEYS
+_CATALOG_META_KEYS = _primitives._CATALOG_META_KEYS
+_PRICING_KEYS = _primitives._PRICING_KEYS
+_POOL_POLICY_KEYS = _primitives._POOL_POLICY_KEYS
+_VALID_PERIOD_UNITS = _primitives._VALID_PERIOD_UNITS
+_STATUS_RANK = _primitives._STATUS_RANK
+CostQuotaPolicyError = _primitives.CostQuotaPolicyError
+_is_finite_number = _primitives._is_finite_number
+_normalize_price = _primitives._normalize_price
+_normalize_pricing_entry = _primitives._normalize_pricing_entry
+_normalize_pool_entry = _primitives._normalize_pool_entry
+_normalize_named_table = _primitives._normalize_named_table
+normalize_cost_quota_policy = _primitives.normalize_cost_quota_policy
+_quota_status_payload = _primitives._quota_status_payload
+evaluate_pool_quota_status = _primitives.evaluate_pool_quota_status
+free_first_cost_bucket = _primitives.free_first_cost_bucket
+_normalize_named_key = _primitives._normalize_named_key
+
+_normalize_public_prior_key = _public_prior._normalize_public_prior_key
+_normalize_benchmark_scores = _public_prior._normalize_benchmark_scores
+_parse_prior_taxonomy_version = _public_prior._parse_prior_taxonomy_version
+_normalize_prior_tier = _public_prior._normalize_prior_tier
+_normalize_public_prior_entry = _public_prior._normalize_public_prior_entry
+normalize_public_prior = _public_prior.normalize_public_prior
+_path_within = _public_prior._path_within
+_allowed_prior_roots = _public_prior._allowed_prior_roots
+_reject_duplicate_json_keys = _public_prior._reject_duplicate_json_keys
+load_public_prior = _public_prior.load_public_prior
+_public_prior_entries = _public_prior._public_prior_entries
+_resolved_entry_with_canonical_tier = (
+    _public_prior._resolved_entry_with_canonical_tier
+)
+resolve_public_prior_entry = _public_prior.resolve_public_prior_entry
+
+normalize_pricing_catalog = _pricing_catalog.normalize_pricing_catalog
+_catalog_core = _pricing_catalog._catalog_core
+_looks_like_pricing_catalog = _pricing_catalog._looks_like_pricing_catalog
+_looks_like_policy = _pricing_catalog._looks_like_policy
+load_pricing_catalog = _pricing_catalog.load_pricing_catalog
+_bare_pricing_table = _pricing_catalog._bare_pricing_table
+_table_from_source = _pricing_catalog._table_from_source
+merge_pricing_tables = _pricing_catalog.merge_pricing_tables
+_prior_entry_has_free_tier_conflict = (
+    _pricing_catalog._prior_entry_has_free_tier_conflict
+)
+_resolve_prior_pricing = _pricing_catalog._resolve_prior_pricing
+_lookup_pricing_candidates = _pricing_catalog._lookup_pricing_candidates
+resolve_model_pricing = _pricing_catalog.resolve_model_pricing
+
+_token_count = _usage_estimator._token_count
+_unknown_estimate = _usage_estimator._unknown_estimate
+_lookup_pricing = _usage_estimator._lookup_pricing
+_is_zero_pricing_entry = _usage_estimator._is_zero_pricing_entry
+_inclusion_state = _usage_estimator._inclusion_state
+derive_usage_total_tokens = _usage_estimator.derive_usage_total_tokens
+_usage_side_usd = _usage_estimator._usage_side_usd
+_usage_total_usd = _usage_estimator._usage_total_usd
+_unsplit_or_unknown_estimate = _usage_estimator._unsplit_or_unknown_estimate
+estimate_usage_cost = _usage_estimator.estimate_usage_cost
+
+_cost_estimate_state = _record_summary._cost_estimate_state
+_validated_existing_cost_estimate = (
+    _record_summary._validated_existing_cost_estimate
+)
+_record_model_key = _record_summary._record_model_key
+_existing_estimate_consistent = _record_summary._existing_estimate_consistent
+resolve_effective_record_cost = _record_summary.resolve_effective_record_cost
+summarize_cost_estimates = _record_summary.summarize_cost_estimates
+_breakdown_cost_estimate = _record_summary._breakdown_cost_estimate
+_add_valid_credit = _record_summary._add_valid_credit
+summarize_cost_breakdown = _record_summary.summarize_cost_breakdown

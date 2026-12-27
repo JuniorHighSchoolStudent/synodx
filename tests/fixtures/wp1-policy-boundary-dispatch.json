@@ -1,0 +1,7413 @@
+{
+  "schema": "dispatch-receipt/1",
+  "status": "dispatched",
+  "project_root": "D:\\work\\example-repo",
+  "exec_roles": [
+    "EXEC-E3"
+  ],
+  "author_families": [
+    "google-gemini"
+  ],
+  "effective_tainted_families": [
+    "deepseek",
+    "google-gemini",
+    "tencent-hunyuan"
+  ],
+  "cumulative_exec_families": [
+    "deepseek",
+    "google-gemini",
+    "tencent-hunyuan"
+  ],
+  "quorum": {
+    "origin": "config",
+    "reviewers": 2,
+    "supervisors": 1,
+    "roles": [
+      "REVIEW-1",
+      "REVIEW-2",
+      "SUP-1"
+    ],
+    "config_source": {
+      "quorum_min_reviewers": {
+        "layer": "project",
+        "sha256": "c7e54de06224a170edd7221fada1730bdc8863bc90ae763f6977f076d759181b"
+      },
+      "quorum_min_supervisors": {
+        "layer": "project",
+        "sha256": "c7e54de06224a170edd7221fada1730bdc8863bc90ae763f6977f076d759181b"
+      }
+    }
+  },
+  "seats": {
+    "execution": [
+      {
+        "role": "EXEC-E1",
+        "pool": "antigravity-pool",
+        "model": "gemini-4-neon-medium",
+        "family": "google-gemini",
+        "tier": "tier_e1",
+        "profile_id": "antigravity-pool:gemini-4-neon-medium",
+        "observed_model_id": null,
+        "declared_family": null,
+        "credit_multiplier": 0.4,
+        "cost_source": "config_tier",
+        "evidence": {
+          "evidence_tier": "verified_isolated_write",
+          "recorded_at": 1798014266,
+          "expires_at": 1798619066,
+          "source": "fresh"
+        }
+      }
+    ],
+    "audit": [
+      {
+        "role": "REVIEW-1",
+        "pool": "codex-chatgpt-pool",
+        "model": "gpt-6.3-astra",
+        "family": "openai-gpt",
+        "tier": "tier_s1",
+        "profile_id": "codex-chatgpt-pool:gpt-6.3-astra",
+        "observed_model_id": null,
+        "declared_family": null,
+        "credit_multiplier": 0.8,
+        "cost_source": "config_tier",
+        "evidence": {
+          "evidence_tier": "verified_readonly_invocation",
+          "recorded_at": 1798016236,
+          "expires_at": 1798621036,
+          "source": "fresh"
+        }
+      },
+      {
+        "role": "SUP-1",
+        "pool": "grok-pool",
+        "model": "grok-4.7",
+        "family": "xai-grok",
+        "tier": "tier_s1",
+        "profile_id": "grok-pool:grok-4.7",
+        "observed_model_id": null,
+        "declared_family": null,
+        "credit_multiplier": 0.8,
+        "cost_source": "config_tier",
+        "evidence": {
+          "evidence_tier": "verified_readonly_invocation",
+          "recorded_at": 1798016585,
+          "expires_at": 1798621385,
+          "source": "fresh"
+        }
+      }
+    ],
+    "advisory": [
+      {
+        "role": "ADVISORY-1",
+        "pool": "gemini-web-pool",
+        "model": "carbon",
+        "family": "google-gemini",
+        "tier": "tier_s1",
+        "profile_id": "gemini-web-pool:carbon",
+        "observed_model_id": null,
+        "declared_family": null,
+        "credit_multiplier": 0.0,
+        "cost_source": "config_pool_default",
+        "evidence": {
+          "evidence_tier": "verified_readonly_invocation",
+          "recorded_at": 1798016006,
+          "expires_at": 1798620806,
+          "source": "fresh"
+        },
+        "voting_weight": 0,
+        "advisory_only": true
+      }
+    ]
+  },
+  "prompt": {
+    "task_file": "coordination/requests/audit-capability-routing-and-packaged-context-20261223/wp1-policy-boundary-task.md",
+    "sha256": "b0848f36bba2339ec6aa40ac89431d9a3dd118214f844e9c8a41e08241ae698f",
+    "bytes": 79420
+  },
+  "materials": [
+    {
+      "path": "coordination/requests/audit-capability-routing-and-packaged-context-20261223/plan-frozen-v1.7.md",
+      "sha256": "bec29729b5ca28fcd2f63eebae17b76fba6973dab33c74c524231018973a944e",
+      "bytes": 55424
+    },
+    {
+      "path": ".trellis/spec/executor-work-package.md",
+      "sha256": "dc150f852fc17c6a3758fc6b0c2548061eb8b5b4db9d42f62020b3cef029cd27",
+      "bytes": 2408
+    },
+    {
+      "path": ".trellis/spec/wp-decomposition.md",
+      "sha256": "c8983597a292e100b299f8540e7d5ad86bf125526363b3f1c2ffb63492750f31",
+      "bytes": 1734
+    },
+    {
+      "path": ".trellis/tasks/audit-capability-routing-and-packaged-context-20261223/implement.jsonl",
+      "sha256": "74039adc0bebb6da3bc8b9cdb080e6ab995d9619578423fdfa4d9203e6139bc7",
+      "bytes": 2772
+    },
+    {
+      "path": ".trellis/tasks/audit-capability-routing-and-packaged-context-20261223/prd.md",
+      "sha256": "14e1e656dc9fe6d47fd0a524274de21ff500fb05d8648e4b142ce61e6984b3a8",
+      "bytes": 2527
+    }
+  ],
+  "evidence_ttl": {
+    "cli_arg_seconds": null,
+    "config_ttl_seconds": null,
+    "effective_ttl_seconds": 604800,
+    "source": "dispatch_default"
+  },
+  "retests": [
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-4-carbon-high",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "config_changed",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-4-neon-high",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-4-neon-medium",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-4-hydrogen-low",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "config_changed",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-4-carbon-medium",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "config_changed",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-4-neon-xhigh",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-4-neon-low",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "config_changed",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "claude-opus-5-5-medium",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "claude-opus-5-5-medium",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "claude-sonnet-5-5-high",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "claude-sonnet-5-5-high",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-4-hydrogen-high",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "config_changed",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-4-carbon-low",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "config_changed",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-4-carbon-low",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-4-hydrogen-xhigh",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "config_changed",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "claude-sonnet-5-5-medium",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "claude-sonnet-5-5-medium",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-4-hydrogen-medium",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "config_changed",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "claude-opus-5-5-low",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "config_changed",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "claude-opus-5-5-low",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-helium-high",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-helium-xhigh",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "claude-sonnet-5-5-low",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "config_changed",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "claude-sonnet-5-5-low",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-pro-orchestrator-neon",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "claude-opus-5-5-high",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "claude-opus-5-5-high",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-helium-low",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-helium-medium",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "config_changed",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-pro-orchestrator",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model": "hy4std",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model": "hy4std",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model": "hy4flash-free",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "config_changed",
+      "probed": false
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model": "hy4flash",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model": "hy4flash",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model": "minimax-m4",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model": "minimax-m4",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model": "deepseek-v4.1-flash",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model": "deepseek-v4.1-flash",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model": "glm-5.4",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model": "glm-5.4",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model": "kimi-k3.1-pro",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model": "kimi-k3.1-pro",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model": "deepseek-v4-pro",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model": "deepseek-v4-pro",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "codex-chatgpt-pool",
+      "model": "gpt-6.3-astra",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "config_changed",
+      "probed": false
+    },
+    {
+      "pool": "codex-chatgpt-pool",
+      "model": "gpt-6.2-astra",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "codex-chatgpt-pool",
+      "model": "gpt-6.2-astra",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "codex-chatgpt-pool",
+      "model": "gpt-6.2-sol",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "codex-chatgpt-pool",
+      "model": "gpt-6.1-terra",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "codex-chatgpt-pool",
+      "model": "gpt-6.1-sol",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "codex-chatgpt-pool",
+      "model": "gpt-6-astra",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "codex-chatgpt-pool",
+      "model": "gpt-6-sol",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "codex-chatgpt-pool",
+      "model": "gpt-6-luna",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "codex-chatgpt-pool",
+      "model": "gpt-5.6-luna",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "deepseek-official-pool",
+      "model": "deepseek/deepseek-v4-pro",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "deepseek-official-pool",
+      "model": "deepseek/deepseek-flash",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "config_changed",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "豆包 2.2 Turbo",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "豆包 2.2 Turbo",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "DeepSeek V4.1 Flash",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "DeepSeek V4.1 Flash",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "config_changed",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "Doubao 2.1 Pro",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "Kimi K3.2 Flash",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "Kimi K3.2 Flash",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "Kimi K3.1 Pro",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "Kimi K3.1 Pro",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "Qwen 4 Max",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "Qwen 4 Max",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "GLM 5.4",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "GLM 5.4",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "DeepSeek V4 Pro",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "DeepSeek V4 Pro",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "MiniMax M4",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "MiniMax M4",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "gemini-web-pool",
+      "model": "hydrogen",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "grok-pool",
+      "model": "grok-4.7-build-fast",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "grok-pool",
+      "model": "grok-4.7-build-fast",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "grok-pool",
+      "model": "grok-4.5",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "grok-pool",
+      "model": "grok-4.5",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "kimi-code-pool",
+      "model": "kimi-code/k3.1-pro",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-4-carbon-high",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "config_changed",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-4-neon-high",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-4-neon-medium",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-4-hydrogen-low",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "config_changed",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-4-carbon-medium",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "config_changed",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-4-neon-xhigh",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-4-neon-low",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "config_changed",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "claude-opus-5-5-medium",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "claude-opus-5-5-medium",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "claude-sonnet-5-5-high",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "claude-sonnet-5-5-high",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-4-hydrogen-high",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "config_changed",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-4-carbon-low",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "config_changed",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-4-carbon-low",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-4-hydrogen-xhigh",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "config_changed",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "claude-sonnet-5-5-medium",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "claude-sonnet-5-5-medium",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-4-hydrogen-medium",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "config_changed",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "claude-opus-5-5-low",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "config_changed",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "claude-opus-5-5-low",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-helium-high",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-helium-xhigh",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "claude-sonnet-5-5-low",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "config_changed",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "claude-sonnet-5-5-low",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-pro-orchestrator-neon",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "claude-opus-5-5-high",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "claude-opus-5-5-high",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-helium-low",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-helium-medium",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "config_changed",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-pro-orchestrator",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model": "hy4std",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model": "hy4std",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model": "hy4flash-free",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "config_changed",
+      "probed": false
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model": "hy4flash",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model": "hy4flash",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model": "minimax-m4",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model": "minimax-m4",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model": "deepseek-v4.1-flash",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model": "deepseek-v4.1-flash",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model": "glm-5.4",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model": "glm-5.4",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model": "kimi-k3.1-pro",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model": "kimi-k3.1-pro",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model": "deepseek-v4-pro",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model": "deepseek-v4-pro",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "codex-chatgpt-pool",
+      "model": "gpt-6.3-astra",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "config_changed",
+      "probed": false
+    },
+    {
+      "pool": "codex-chatgpt-pool",
+      "model": "gpt-6.2-astra",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "codex-chatgpt-pool",
+      "model": "gpt-6.2-astra",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "codex-chatgpt-pool",
+      "model": "gpt-6.2-sol",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "codex-chatgpt-pool",
+      "model": "gpt-6.1-terra",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "codex-chatgpt-pool",
+      "model": "gpt-6.1-sol",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "codex-chatgpt-pool",
+      "model": "gpt-6-astra",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "codex-chatgpt-pool",
+      "model": "gpt-6-sol",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "codex-chatgpt-pool",
+      "model": "gpt-6-luna",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "codex-chatgpt-pool",
+      "model": "gpt-5.6-luna",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "deepseek-official-pool",
+      "model": "deepseek/deepseek-v4-pro",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "deepseek-official-pool",
+      "model": "deepseek/deepseek-flash",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "config_changed",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "豆包 2.2 Turbo",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "豆包 2.2 Turbo",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "DeepSeek V4.1 Flash",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "DeepSeek V4.1 Flash",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "config_changed",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "Doubao 2.1 Pro",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "Kimi K3.2 Flash",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "Kimi K3.2 Flash",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "Kimi K3.1 Pro",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "Kimi K3.1 Pro",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "Qwen 4 Max",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "Qwen 4 Max",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "GLM 5.4",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "GLM 5.4",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "DeepSeek V4 Pro",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "DeepSeek V4 Pro",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "MiniMax M4",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "MiniMax M4",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "gemini-web-pool",
+      "model": "hydrogen",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "grok-pool",
+      "model": "grok-4.7-build-fast",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "grok-pool",
+      "model": "grok-4.7-build-fast",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "grok-pool",
+      "model": "grok-4.5",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "grok-pool",
+      "model": "grok-4.5",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "kimi-code-pool",
+      "model": "kimi-code/k3.1-pro",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-4-carbon-high",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "config_changed",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-4-neon-high",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-4-neon-medium",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-4-hydrogen-low",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "config_changed",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-4-carbon-medium",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "config_changed",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-4-neon-xhigh",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-4-neon-low",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "config_changed",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "claude-opus-5-5-medium",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "claude-opus-5-5-medium",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "claude-sonnet-5-5-high",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "claude-sonnet-5-5-high",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-4-hydrogen-high",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "config_changed",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-4-carbon-low",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "config_changed",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-4-carbon-low",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-4-hydrogen-xhigh",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "config_changed",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "claude-sonnet-5-5-medium",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "claude-sonnet-5-5-medium",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-4-hydrogen-medium",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "config_changed",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "claude-opus-5-5-low",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "config_changed",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "claude-opus-5-5-low",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-helium-high",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-helium-xhigh",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "claude-sonnet-5-5-low",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "config_changed",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "claude-sonnet-5-5-low",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-pro-orchestrator-neon",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "claude-opus-5-5-high",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "claude-opus-5-5-high",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-helium-low",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-helium-medium",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "config_changed",
+      "probed": false
+    },
+    {
+      "pool": "antigravity-pool",
+      "model": "gemini-pro-orchestrator",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model": "hy4std",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model": "hy4std",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model": "hy4flash-free",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "config_changed",
+      "probed": false
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model": "hy4flash",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model": "hy4flash",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model": "minimax-m4",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model": "minimax-m4",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model": "deepseek-v4.1-flash",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model": "deepseek-v4.1-flash",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model": "glm-5.4",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model": "glm-5.4",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model": "kimi-k3.1-pro",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model": "kimi-k3.1-pro",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model": "deepseek-v4-pro",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model": "deepseek-v4-pro",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "codex-chatgpt-pool",
+      "model": "gpt-6.3-astra",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "config_changed",
+      "probed": false
+    },
+    {
+      "pool": "codex-chatgpt-pool",
+      "model": "gpt-6.2-astra",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "codex-chatgpt-pool",
+      "model": "gpt-6.2-astra",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "codex-chatgpt-pool",
+      "model": "gpt-6.2-sol",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "codex-chatgpt-pool",
+      "model": "gpt-6.1-terra",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "codex-chatgpt-pool",
+      "model": "gpt-6.1-sol",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "codex-chatgpt-pool",
+      "model": "gpt-6-astra",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "codex-chatgpt-pool",
+      "model": "gpt-6-sol",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "codex-chatgpt-pool",
+      "model": "gpt-6-luna",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "codex-chatgpt-pool",
+      "model": "gpt-5.6-luna",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "deepseek-official-pool",
+      "model": "deepseek/deepseek-v4-pro",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "deepseek-official-pool",
+      "model": "deepseek/deepseek-flash",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "deepseek-official-pool",
+      "model": "deepseek/deepseek-flash",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "config_changed",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "豆包 2.2 Turbo",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "豆包 2.2 Turbo",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "DeepSeek V4.1 Flash",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "DeepSeek V4.1 Flash",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "config_changed",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "Doubao 2.1 Pro",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "Kimi K3.2 Flash",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "Kimi K3.2 Flash",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "Kimi K3.1 Pro",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "Kimi K3.1 Pro",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "Qwen 4 Max",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "Qwen 4 Max",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "GLM 5.4",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "GLM 5.4",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "DeepSeek V4 Pro",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "DeepSeek V4 Pro",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "MiniMax M4",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "doubao-pool",
+      "model": "MiniMax M4",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "gemini-web-pool",
+      "model": "hydrogen",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "grok-pool",
+      "model": "grok-4.7-build-fast",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "grok-pool",
+      "model": "grok-4.7-build-fast",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "grok-pool",
+      "model": "grok-4.5",
+      "evidence_tier": "verified_isolated_write",
+      "reason": "stale",
+      "probed": false
+    },
+    {
+      "pool": "grok-pool",
+      "model": "grok-4.5",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "missing",
+      "probed": false
+    },
+    {
+      "pool": "kimi-code-pool",
+      "model": "kimi-code/k3.1-pro",
+      "evidence_tier": "verified_readonly_invocation",
+      "reason": "stale",
+      "probed": false
+    }
+  ],
+  "gate_summary": {
+    "deselected": [
+      {
+        "profile_id": "codebuddy-pool:minimax-m4-highspeed",
+        "model_id": "minimax-m4-highspeed",
+        "backend_pool_id": "codebuddy-pool",
+        "model_source": "official",
+        "deselection_reason": "excluded_by_model_filter"
+      },
+      {
+        "profile_id": "codebuddy-pool:glm-5.3",
+        "model_id": "glm-5.3",
+        "backend_pool_id": "codebuddy-pool",
+        "model_source": "official",
+        "deselection_reason": "excluded_by_pool_model_denylist"
+      },
+      {
+        "profile_id": "codebuddy-pool:glm-5.3-flash",
+        "model_id": "glm-5.3-flash",
+        "backend_pool_id": "codebuddy-pool",
+        "model_source": "official",
+        "deselection_reason": "excluded_by_pool_model_denylist"
+      },
+      {
+        "profile_id": "codebuddy-pool:glm-5.3-flashx",
+        "model_id": "glm-5.3-flashx",
+        "backend_pool_id": "codebuddy-pool",
+        "model_source": "official",
+        "deselection_reason": "excluded_by_pool_model_denylist"
+      },
+      {
+        "profile_id": "codebuddy-pool:glm-5.2",
+        "model_id": "glm-5.2",
+        "backend_pool_id": "codebuddy-pool",
+        "model_source": "official",
+        "deselection_reason": "excluded_by_pool_model_denylist"
+      },
+      {
+        "profile_id": "codebuddy-pool:minimax-m3.1-flash",
+        "model_id": "minimax-m3.1-flash",
+        "backend_pool_id": "codebuddy-pool",
+        "model_source": "official",
+        "deselection_reason": "excluded_by_pool_model_denylist"
+      },
+      {
+        "profile_id": "codebuddy-pool:minimax-m3-pay",
+        "model_id": "minimax-m3-pay",
+        "backend_pool_id": "codebuddy-pool",
+        "model_source": "official",
+        "deselection_reason": "excluded_by_pool_model_denylist"
+      },
+      {
+        "profile_id": "codebuddy-pool:kimi-k3.1-pro-highspeed",
+        "model_id": "kimi-k3.1-pro-highspeed",
+        "backend_pool_id": "codebuddy-pool",
+        "model_source": "official",
+        "deselection_reason": "excluded_by_model_filter"
+      },
+      {
+        "profile_id": "codebuddy-pool:kimi-k3-2",
+        "model_id": "kimi-k3-2",
+        "backend_pool_id": "codebuddy-pool",
+        "model_source": "official",
+        "deselection_reason": "excluded_by_model_filter"
+      },
+      {
+        "profile_id": "codebuddy-pool:kimi-k2.8-preview",
+        "model_id": "kimi-k2.8-preview",
+        "backend_pool_id": "codebuddy-pool",
+        "model_source": "official",
+        "deselection_reason": "excluded_by_model_filter"
+      },
+      {
+        "profile_id": "codebuddy-pool:step-5",
+        "model_id": "step-5",
+        "backend_pool_id": "codebuddy-pool",
+        "model_source": "official",
+        "deselection_reason": "excluded_by_pool_model_denylist"
+      },
+      {
+        "profile_id": "codebuddy-pool:mimo-v2.6-pro",
+        "model_id": "mimo-v2.6-pro",
+        "backend_pool_id": "codebuddy-pool",
+        "model_source": "official",
+        "deselection_reason": "excluded_by_pool_model_denylist"
+      },
+      {
+        "profile_id": "doubao-pool:豆包 2.1 Lite",
+        "model_id": "豆包 2.1 Lite",
+        "backend_pool_id": "doubao-pool",
+        "model_source": "official",
+        "deselection_reason": "excluded_by_pool_model_denylist"
+      },
+      {
+        "profile_id": "doubao-pool:Coze 2.2 Turbo",
+        "model_id": "Coze 2.2 Turbo",
+        "backend_pool_id": "doubao-pool",
+        "model_source": "official",
+        "deselection_reason": "excluded_by_pool_model_denylist"
+      },
+      {
+        "profile_id": "doubao-pool:Kimi K3.1 Pro 高速",
+        "model_id": "Kimi K3.1 Pro 高速",
+        "backend_pool_id": "doubao-pool",
+        "model_source": "official",
+        "deselection_reason": "excluded_by_pool_model_denylist"
+      },
+      {
+        "profile_id": "doubao-pool:Kimi K3",
+        "model_id": "Kimi K3",
+        "backend_pool_id": "doubao-pool",
+        "model_source": "official",
+        "deselection_reason": "excluded_by_pool_model_denylist"
+      },
+      {
+        "profile_id": "doubao-pool:GLM 5.3",
+        "model_id": "GLM 5.3",
+        "backend_pool_id": "doubao-pool",
+        "model_source": "official",
+        "deselection_reason": "excluded_by_pool_model_denylist"
+      },
+      {
+        "profile_id": "doubao-pool:GLM 5.3 Flash",
+        "model_id": "GLM 5.3 Flash",
+        "backend_pool_id": "doubao-pool",
+        "model_source": "official",
+        "deselection_reason": "excluded_by_pool_model_denylist"
+      },
+      {
+        "profile_id": "doubao-pool:Qwen 3.8 Max",
+        "model_id": "Qwen 3.8 Max",
+        "backend_pool_id": "doubao-pool",
+        "model_source": "official",
+        "deselection_reason": "excluded_by_pool_model_denylist"
+      },
+      {
+        "profile_id": "doubao-pool:Qwen 3.8 Flash",
+        "model_id": "Qwen 3.8 Flash",
+        "backend_pool_id": "doubao-pool",
+        "model_source": "official",
+        "deselection_reason": "excluded_by_pool_model_denylist"
+      },
+      {
+        "profile_id": "doubao-pool:MiniMax M4 高速",
+        "model_id": "MiniMax M4 高速",
+        "backend_pool_id": "doubao-pool",
+        "model_source": "official",
+        "deselection_reason": "excluded_by_model_filter"
+      },
+      {
+        "profile_id": "doubao-pool:MiMo V2.6 Pro",
+        "model_id": "MiMo V2.6 Pro",
+        "backend_pool_id": "doubao-pool",
+        "model_source": "official",
+        "deselection_reason": "excluded_by_pool_model_denylist"
+      },
+      {
+        "profile_id": "doubao-pool:MiMo V2.6 Flash",
+        "model_id": "MiMo V2.6 Flash",
+        "backend_pool_id": "doubao-pool",
+        "model_source": "official",
+        "deselection_reason": "excluded_by_pool_model_denylist"
+      },
+      {
+        "profile_id": "doubao-pool:Step 5",
+        "model_id": "Step 5",
+        "backend_pool_id": "doubao-pool",
+        "model_source": "official",
+        "deselection_reason": "excluded_by_pool_model_denylist"
+      },
+      {
+        "profile_id": "doubao-pool:Doubao 2.1 Turbo",
+        "model_id": "Doubao 2.1 Turbo",
+        "backend_pool_id": "doubao-pool",
+        "model_source": "official",
+        "deselection_reason": "excluded_by_pool_model_denylist"
+      },
+      {
+        "profile_id": "grok-pool:grok-4.6",
+        "model_id": "grok-4.6",
+        "backend_pool_id": "grok-pool",
+        "model_source": "official",
+        "deselection_reason": "excluded_by_model_filter"
+      },
+      {
+        "profile_id": "kimi-code-pool:kimi-code/kimi-for-coding-highspeed",
+        "model_id": "kimi-code/kimi-for-coding-highspeed",
+        "backend_pool_id": "kimi-code-pool",
+        "model_source": "official",
+        "deselection_reason": "excluded_by_pool_model_denylist"
+      },
+      {
+        "profile_id": "kimi-code-pool:kimi-code/k3",
+        "model_id": "kimi-code/k3",
+        "backend_pool_id": "kimi-code-pool",
+        "model_source": "official",
+        "deselection_reason": "excluded_by_pool_model_denylist"
+      },
+      {
+        "profile_id": "kimi-code-pool:kimi-code/k3-256k",
+        "model_id": "kimi-code/k3-256k",
+        "backend_pool_id": "kimi-code-pool",
+        "model_source": "official",
+        "deselection_reason": "excluded_by_pool_model_denylist"
+      },
+      {
+        "profile_id": "kimi-code-pool:kimi-code/k3.1-pro-highspeed",
+        "model_id": "kimi-code/k3.1-pro-highspeed",
+        "backend_pool_id": "kimi-code-pool",
+        "model_source": "official",
+        "deselection_reason": "excluded_by_pool_model_denylist"
+      }
+    ],
+    "disabled_pools": [
+      "claude-code-pool"
+    ]
+  },
+  "skipped": {
+    "probe_or_evidence": [
+      {
+        "pool": "antigravity-pool",
+        "model": "gemini-4-carbon-high",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "antigravity-pool",
+        "model": "gemini-4-neon-high",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "antigravity-pool",
+        "model": "gemini-4-neon-medium",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "antigravity-pool",
+        "model": "gemini-4-hydrogen-low",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "antigravity-pool",
+        "model": "gemini-4-carbon-medium",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "antigravity-pool",
+        "model": "gemini-4-neon-xhigh",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "antigravity-pool",
+        "model": "gemini-4-neon-low",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "antigravity-pool",
+        "model": "claude-opus-5-5-medium",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "antigravity-pool",
+        "model": "claude-opus-5-5-medium",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "antigravity-pool",
+        "model": "claude-sonnet-5-5-high",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "antigravity-pool",
+        "model": "claude-sonnet-5-5-high",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "antigravity-pool",
+        "model": "gemini-4-hydrogen-high",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "antigravity-pool",
+        "model": "gemini-4-carbon-low",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "antigravity-pool",
+        "model": "gemini-4-carbon-low",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "antigravity-pool",
+        "model": "gemini-4-hydrogen-xhigh",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "antigravity-pool",
+        "model": "claude-sonnet-5-5-medium",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "antigravity-pool",
+        "model": "claude-sonnet-5-5-medium",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "antigravity-pool",
+        "model": "gemini-4-hydrogen-medium",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "antigravity-pool",
+        "model": "claude-opus-5-5-low",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "antigravity-pool",
+        "model": "claude-opus-5-5-low",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "antigravity-pool",
+        "model": "gemini-helium-high",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "antigravity-pool",
+        "model": "gemini-helium-xhigh",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "antigravity-pool",
+        "model": "claude-sonnet-5-5-low",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "antigravity-pool",
+        "model": "claude-sonnet-5-5-low",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "antigravity-pool",
+        "model": "gemini-pro-orchestrator-neon",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "antigravity-pool",
+        "model": "claude-opus-5-5-high",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "antigravity-pool",
+        "model": "claude-opus-5-5-high",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "antigravity-pool",
+        "model": "gemini-helium-low",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "antigravity-pool",
+        "model": "gemini-helium-medium",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "antigravity-pool",
+        "model": "gemini-pro-orchestrator",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model": "hy4std",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model": "hy4std",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model": "hy4flash-free",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model": "hy4flash",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model": "hy4flash",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model": "minimax-m4",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model": "minimax-m4",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model": "deepseek-v4.1-flash",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model": "deepseek-v4.1-flash",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model": "glm-5.4",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model": "glm-5.4",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model": "kimi-k3.1-pro",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model": "kimi-k3.1-pro",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model": "deepseek-v4-pro",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model": "deepseek-v4-pro",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model": "gpt-6.3-astra",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model": "gpt-6.2-astra",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model": "gpt-6.2-astra",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model": "gpt-6.2-sol",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model": "gpt-6.1-terra",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model": "gpt-6.1-sol",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model": "gpt-6-astra",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model": "gpt-6-sol",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model": "gpt-6-luna",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model": "gpt-5.6-luna",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "deepseek-official-pool",
+        "model": "deepseek/deepseek-v4-pro",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "deepseek-official-pool",
+        "model": "deepseek/deepseek-flash",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "deepseek-official-pool",
+        "model": "deepseek/deepseek-flash",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "doubao-pool",
+        "model": "豆包 2.2 Turbo",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "doubao-pool",
+        "model": "豆包 2.2 Turbo",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "doubao-pool",
+        "model": "DeepSeek V4.1 Flash",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "doubao-pool",
+        "model": "DeepSeek V4.1 Flash",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "doubao-pool",
+        "model": "Doubao 2.1 Pro",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "doubao-pool",
+        "model": "Kimi K3.2 Flash",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "doubao-pool",
+        "model": "Kimi K3.2 Flash",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "doubao-pool",
+        "model": "Kimi K3.1 Pro",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "doubao-pool",
+        "model": "Kimi K3.1 Pro",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "doubao-pool",
+        "model": "Qwen 4 Max",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "doubao-pool",
+        "model": "Qwen 4 Max",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "doubao-pool",
+        "model": "GLM 5.4",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "doubao-pool",
+        "model": "GLM 5.4",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "doubao-pool",
+        "model": "DeepSeek V4 Pro",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "doubao-pool",
+        "model": "DeepSeek V4 Pro",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "doubao-pool",
+        "model": "MiniMax M4",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "doubao-pool",
+        "model": "MiniMax M4",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "gemini-web-pool",
+        "model": "hydrogen",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "grok-pool",
+        "model": "grok-4.7-build-fast",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "grok-pool",
+        "model": "grok-4.7-build-fast",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "grok-pool",
+        "model": "grok-4.5",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "grok-pool",
+        "model": "grok-4.5",
+        "reason": "probe_budget_deferred"
+      },
+      {
+        "pool": "kimi-code-pool",
+        "model": "kimi-code/k3.1-pro",
+        "reason": "probe_budget_deferred"
+      }
+    ],
+    "quota_or_cost": [
+      {
+        "pool": "gemini-web-pool",
+        "model": "helium",
+        "reason": "quota_evidence_missing"
+      }
+    ],
+    "cooldown": [],
+    "tier_unknown": [
+      {
+        "pool": "codebuddy-pool",
+        "model": "qwen4-max",
+        "probed_tier": null
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model": "space-bunny",
+        "probed_tier": null
+      }
+    ],
+    "family_unknown": [],
+    "model_unavailable": [],
+    "no_executor_profile": []
+  },
+  "cost_routing": {
+    "max_credit_multiplier": {
+      "value": 0.85,
+      "source": "allocate_default"
+    },
+    "config_credit_entries": 13
+  },
+  "execution": {
+    "ran_seat_role": "EXEC-E1",
+    "non_interactive": {
+      "status": "unknown",
+      "argv": null
+    },
+    "semantic_state": "ok",
+    "exit_code": 0,
+    "error_code": null,
+    "duration_ms": 137328,
+    "stderr_excerpt": "",
+    "killed_tree": false,
+    "qualified_stop_proven": true,
+    "stall_reason": null,
+    "liveness_mode": "process_activity",
+    "was_active_at_timeout": false,
+    "last_activity_age_sec": 0.359,
+    "executor_qualified_stop_proven": true,
+    "observed_model_id": "unknown"
+  },
+  "output": {
+    "file": "coordination\\requests\\audit-capability-routing-and-packaged-context-20261223\\evidence\\wp1-policy-boundary-out.txt",
+    "sha256": "606ef0205e3e16863a411470f9e173eabf4312a333a5133a086d796dab3a0d45",
+    "bytes": 3659
+  },
+  "allocation": {
+    "exec_assignments": {
+      "EXEC-E1": {
+        "profile_id": "antigravity-pool:gemini-4-neon-medium",
+        "runtime_id": "antigravity-pool",
+        "model_id": "gemini-4-neon-medium",
+        "exact_model_id": "gemini-4-neon-medium",
+        "observed_model_id": null,
+        "declared_family": null,
+        "permission_set_id": "verified_isolated_worktree_write",
+        "origin_family": "google-gemini",
+        "backend_pool_id": "antigravity-pool",
+        "tier": "tier_e1",
+        "capability_tier": "tier_e1",
+        "evidence_tier": "verified_isolated_write",
+        "handshake_passed": true,
+        "available": true,
+        "quota_exhausted": false,
+        "expires_at": 1798619066,
+        "credit_multiplier": 0.4,
+        "cost_source": "config_tier",
+        "preferred_rank": 1,
+        "bound_roles": [],
+        "supported_efforts": [],
+        "executor_fingerprint": "449c5e3e0663b05086afbb3f1c097f1313cc43ca88bda8a2f38992acc22ae0ac",
+        "generation_version": "4",
+        "generation_status": "latest_flagship",
+        "is_fast_variant": false,
+        "family_latest_version": "4",
+        "generation_rank": 2
+      }
+    },
+    "audit_assignments": {
+      "REVIEW-1": {
+        "profile_id": "codex-chatgpt-pool:gpt-6.3-astra",
+        "runtime_id": "codex-chatgpt-pool",
+        "model_id": "gpt-6.3-astra",
+        "exact_model_id": "gpt-6.3-astra",
+        "observed_model_id": null,
+        "declared_family": null,
+        "permission_set_id": "readonly_zero_shell_zero_write",
+        "origin_family": "openai-gpt",
+        "backend_pool_id": "codex-chatgpt-pool",
+        "tier": "tier_s1",
+        "capability_tier": "tier_s1",
+        "evidence_tier": "verified_readonly_invocation",
+        "handshake_passed": true,
+        "available": true,
+        "quota_exhausted": false,
+        "expires_at": 1798621036,
+        "credit_multiplier": 0.8,
+        "cost_source": "config_tier",
+        "preferred_rank": 0,
+        "bound_roles": [],
+        "supported_efforts": [],
+        "executor_fingerprint": "c846a1a82e041067988eabb2f3fced92018b481131133025958e11afb2a87816",
+        "generation_version": "6.3",
+        "generation_status": "latest_flagship",
+        "is_fast_variant": false,
+        "family_latest_version": "6.3",
+        "generation_rank": 2
+      },
+      "SUP-1": {
+        "profile_id": "grok-pool:grok-4.7",
+        "runtime_id": "grok-pool",
+        "model_id": "grok-4.7",
+        "exact_model_id": "grok-4.7",
+        "observed_model_id": null,
+        "declared_family": null,
+        "permission_set_id": "readonly_zero_shell_zero_write",
+        "origin_family": "xai-grok",
+        "backend_pool_id": "grok-pool",
+        "tier": "tier_s1",
+        "capability_tier": "tier_s1",
+        "evidence_tier": "verified_readonly_invocation",
+        "handshake_passed": true,
+        "available": true,
+        "quota_exhausted": false,
+        "expires_at": 1798621385,
+        "credit_multiplier": 0.8,
+        "cost_source": "config_tier",
+        "preferred_rank": 0,
+        "bound_roles": [],
+        "supported_efforts": [],
+        "executor_fingerprint": "e4800017043cbdeb2723f00f875180d9c5586eecf2f9c15542606f48523aa6c4",
+        "generation_version": "4.7",
+        "generation_status": "latest_flagship",
+        "is_fast_variant": false,
+        "family_latest_version": "4.7",
+        "generation_rank": 2
+      }
+    },
+    "tainted_families": [
+      "deepseek",
+      "google-gemini",
+      "tencent-hunyuan"
+    ],
+    "distinct_family_count": 3,
+    "backend_pool_usage": {
+      "antigravity-pool": 1,
+      "codex-chatgpt-pool": 1,
+      "grok-pool": 1
+    },
+    "cumulative_backend_pool_usage": {
+      "antigravity-pool": 105,
+      "codebuddy-pool": 187,
+      "codex-chatgpt-pool": 27,
+      "deepseek-official-pool": 310,
+      "doubao-pool": 36,
+      "gemini-web-pool": 142,
+      "grok-pool": 15,
+      "kimi-code-pool": 8
+    },
+    "cumulative_audit_pool_usage": {
+      "antigravity-pool": 149,
+      "codebuddy-pool": 174,
+      "codex-chatgpt-pool": 1155,
+      "deepseek-official-pool": 281,
+      "doubao-pool": 395,
+      "gemini-web-pool": 952,
+      "grok-pool": 959,
+      "kimi-code-pool": 633
+    },
+    "weighted_pool_pressure": {
+      "doubao-pool": 215.5,
+      "grok-pool": 324.666667,
+      "codebuddy-pool": 90.25,
+      "kimi-code-pool": 641.0,
+      "antigravity-pool": 127.0,
+      "gemini-web-pool": 364.666667,
+      "codex-chatgpt-pool": 591.0,
+      "deepseek-official-pool": 147.75
+    },
+    "unoccupied_audit_standbys": [],
+    "selection_diagnostics": {
+      "filtered_out": [
+        {
+          "pool": "antigravity-pool",
+          "model_id": "gemini-4-carbon-high",
+          "family": "google-gemini",
+          "tier": "tier_s1",
+          "reasons": [
+            "family_tainted"
+          ]
+        },
+        {
+          "pool": "antigravity-pool",
+          "model_id": "gemini-4-neon-high",
+          "family": "google-gemini",
+          "tier": "tier_s1",
+          "reasons": [
+            "family_tainted"
+          ]
+        },
+        {
+          "pool": "antigravity-pool",
+          "model_id": "gemini-4-neon-xhigh",
+          "family": "google-gemini",
+          "tier": "tier_s1",
+          "reasons": [
+            "unavailable"
+          ]
+        },
+        {
+          "pool": "antigravity-pool",
+          "model_id": "gemini-helium-high",
+          "family": "google-gemini",
+          "tier": "tier_s",
+          "reasons": [
+            "family_tainted"
+          ]
+        },
+        {
+          "pool": "antigravity-pool",
+          "model_id": "gemini-helium-xhigh",
+          "family": "google-gemini",
+          "tier": "tier_s",
+          "reasons": [
+            "family_tainted"
+          ]
+        },
+        {
+          "pool": "antigravity-pool",
+          "model_id": "gemini-pro-orchestrator-neon",
+          "family": "google-gemini",
+          "tier": "tier_s",
+          "reasons": [
+            "unavailable"
+          ]
+        },
+        {
+          "pool": "antigravity-pool",
+          "model_id": "gemini-pro-orchestrator",
+          "family": "google-gemini",
+          "tier": "tier_s",
+          "reasons": [
+            "unavailable"
+          ]
+        },
+        {
+          "pool": "codex-chatgpt-pool",
+          "model_id": "gpt-6.1-sol",
+          "family": "openai-gpt",
+          "tier": "tier_s1",
+          "reasons": [
+            "unavailable"
+          ]
+        },
+        {
+          "pool": "codex-chatgpt-pool",
+          "model_id": "gpt-6-astra",
+          "family": "openai-gpt",
+          "tier": "tier_s1",
+          "reasons": [
+            "unavailable"
+          ]
+        },
+        {
+          "pool": "codex-chatgpt-pool",
+          "model_id": "gpt-6-sol",
+          "family": "openai-gpt",
+          "tier": "tier_s1",
+          "reasons": [
+            "unavailable"
+          ]
+        },
+        {
+          "pool": "gemini-web-pool",
+          "model_id": "carbon",
+          "family": "google-gemini",
+          "tier": "tier_s1",
+          "reasons": [
+            "family_tainted"
+          ]
+        },
+        {
+          "pool": "gemini-web-pool",
+          "model_id": "neon",
+          "family": "google-gemini",
+          "tier": "tier_s1",
+          "reasons": [
+            "family_tainted"
+          ]
+        },
+        {
+          "pool": "kimi-code-pool",
+          "model_id": "kimi-code/kimi-for-coding",
+          "family": "moonshot-kimi",
+          "tier": "tier_s2",
+          "reasons": [
+            "tier_mismatch"
+          ]
+        },
+        {
+          "pool": "antigravity-pool",
+          "model_id": "gemini-4-hydrogen-low",
+          "family": "google-gemini",
+          "tier": "tier_e2",
+          "reasons": [
+            "tier_mismatch"
+          ]
+        },
+        {
+          "pool": "antigravity-pool",
+          "model_id": "gemini-4-neon-low",
+          "family": "google-gemini",
+          "tier": "tier_e2",
+          "reasons": [
+            "tier_mismatch"
+          ]
+        },
+        {
+          "pool": "antigravity-pool",
+          "model_id": "gemini-4-hydrogen-medium",
+          "family": "google-gemini",
+          "tier": "tier_e2",
+          "reasons": [
+            "tier_mismatch"
+          ]
+        },
+        {
+          "pool": "antigravity-pool",
+          "model_id": "gemini-helium-low",
+          "family": "google-gemini",
+          "tier": "tier_e2",
+          "reasons": [
+            "tier_mismatch"
+          ]
+        },
+        {
+          "pool": "codex-chatgpt-pool",
+          "model_id": "gpt-6-luna",
+          "family": "openai-gpt",
+          "tier": "tier_e2",
+          "reasons": [
+            "tier_mismatch"
+          ]
+        },
+        {
+          "pool": "codex-chatgpt-pool",
+          "model_id": "gpt-5.6-luna",
+          "family": "openai-gpt",
+          "tier": "tier_e3",
+          "reasons": [
+            "tier_mismatch"
+          ]
+        },
+        {
+          "pool": "deepseek-official-pool",
+          "model_id": "deepseek/deepseek-v4-pro",
+          "family": "deepseek",
+          "tier": "tier_s",
+          "reasons": [
+            "tier_mismatch"
+          ]
+        },
+        {
+          "pool": "doubao-pool",
+          "model_id": "Doubao 2.1 Pro",
+          "family": "bytedance-doubao",
+          "tier": "tier_s",
+          "reasons": [
+            "tier_mismatch"
+          ]
+        },
+        {
+          "pool": "kimi-code-pool",
+          "model_id": "kimi-code/k3.1-pro",
+          "family": "moonshot-kimi",
+          "tier": "tier_s",
+          "reasons": [
+            "tier_mismatch"
+          ]
+        }
+      ],
+      "exec_ranking": [
+        {
+          "pool": "antigravity-pool",
+          "model_id": "gemini-4-neon-medium",
+          "family": "google-gemini",
+          "tier": "tier_e1",
+          "quota_low": false,
+          "pool_pressure": 127.0
+        }
+      ],
+      "cost_balance_mode": "free_first_weighted",
+      "pool_allowed_roles": {}
+    },
+    "advisory_assignments": [
+      {
+        "profile_id": "gemini-web-pool:carbon",
+        "runtime_id": "gemini-web-pool",
+        "model_id": "carbon",
+        "exact_model_id": "carbon",
+        "observed_model_id": null,
+        "declared_family": null,
+        "permission_set_id": "readonly_zero_shell_zero_write",
+        "origin_family": "google-gemini",
+        "backend_pool_id": "gemini-web-pool",
+        "tier": "tier_s1",
+        "capability_tier": "tier_s1",
+        "evidence_tier": "verified_readonly_invocation",
+        "handshake_passed": true,
+        "available": true,
+        "quota_exhausted": false,
+        "expires_at": 1798620806,
+        "credit_multiplier": 0.0,
+        "cost_source": "config_pool_default",
+        "preferred_rank": 0,
+        "bound_roles": [],
+        "supported_efforts": [],
+        "executor_fingerprint": "4905e5fa72fc98c4794e027d0bec345ce285dfb490884a0969e5cff4011ec5f9",
+        "generation_version": null,
+        "generation_status": "unversioned",
+        "is_fast_variant": false,
+        "family_latest_version": null,
+        "generation_rank": 1,
+        "role": "ADVISORY-1",
+        "voting_weight": 0,
+        "advisory_only": true
+      }
+    ],
+    "quorum_shortage_resolution": {
+      "triggered": true,
+      "strategy": "advisory_plus_1r1s",
+      "allocation_decision_id": "alloc-beaf7b6d6de68d59",
+      "capability_snapshot_digest": "d4a96007f87e200fb7fa84c8788880c4cc20742d2cf9a9bd2f1a4a9a4f81c6fd",
+      "configured_quorum": [
+        2,
+        1
+      ],
+      "effective_quorum": [
+        1,
+        1
+      ],
+      "shortage_floor_quorum": [
+        1,
+        1
+      ],
+      "degraded_fallback_tiers": [
+        "tier_s"
+      ],
+      "available_untainted_s1_families": 2,
+      "qualified_s1_families": [
+        "openai-gpt",
+        "xai-grok"
+      ],
+      "tainted_families": [
+        "deepseek",
+        "google-gemini",
+        "tencent-hunyuan"
+      ],
+      "degraded_audit_tier": false,
+      "degraded_seats": [],
+      "advisory_seats": [
+        {
+          "role": "ADVISORY-1",
+          "profile_id": "gemini-web-pool:carbon",
+          "pool": "gemini-web-pool",
+          "model_id": "carbon",
+          "family": "google-gemini",
+          "tier": "tier_s1",
+          "voting_weight": 0,
+          "advisory_only": true
+        }
+      ]
+    },
+    "package_routing": {
+      "purpose": "work",
+      "eligible_exec_roles": [
+        "EXEC-E1"
+      ],
+      "selected_role": "EXEC-E1",
+      "candidates": [
+        {
+          "role": "EXEC-E1",
+          "profile_id": "antigravity-pool:gemini-4-neon-medium",
+          "credit_multiplier": 0.4,
+          "reason": "selected"
+        },
+        {
+          "role": "EXEC-E1",
+          "profile_id": "antigravity-pool:gemini-4-carbon-medium",
+          "credit_multiplier": 0.4,
+          "reason": "not_selected"
+        },
+        {
+          "role": "EXEC-E1",
+          "profile_id": "antigravity-pool:gemini-4-hydrogen-high",
+          "credit_multiplier": 0.4,
+          "reason": "not_selected"
+        },
+        {
+          "role": "EXEC-E1",
+          "profile_id": "antigravity-pool:gemini-4-hydrogen-xhigh",
+          "credit_multiplier": 0.4,
+          "reason": "not_selected"
+        },
+        {
+          "role": "EXEC-E1",
+          "profile_id": "antigravity-pool:gemini-helium-medium",
+          "credit_multiplier": 0.4,
+          "reason": "not_selected"
+        },
+        {
+          "role": "EXEC-E1",
+          "profile_id": "codex-chatgpt-pool:gpt-6.1-terra",
+          "credit_multiplier": 0.4,
+          "reason": "not_selected"
+        },
+        {
+          "role": "EXEC-E1",
+          "profile_id": "grok-pool:grok-4.7",
+          "credit_multiplier": 0.8,
+          "reason": "not_selected"
+        }
+      ],
+      "prior_version": "2026-12-18.example.1",
+      "sample_count": 67,
+      "p0": 0.5,
+      "public_coding_score": null,
+      "p0_source": "neutral_fallback",
+      "p0_fallback_reason": "public_prior_entry_missing",
+      "sample_scope": "merged_exec_roles",
+      "sample_count_by_role": {
+        "EXEC-E2": 4,
+        "EXEC-E1": 62,
+        "EXEC-E3": 1
+      }
+    }
+  },
+  "prior_pool_usage": {
+    "source": "persisted",
+    "counts": {
+      "antigravity-pool": 104,
+      "claude-code-pool": 0,
+      "codebuddy-pool": 187,
+      "codex-chatgpt-pool": 27,
+      "deepseek-official-pool": 310,
+      "doubao-pool": 36,
+      "gemini-web-pool": 142,
+      "grok-pool": 15,
+      "kimi-code-pool": 8
+    }
+  },
+  "pool_usage_recorded": {
+    "recorded": true,
+    "pool": "antigravity-pool",
+    "usage": {
+      "antigravity-pool": 105,
+      "claude-code-pool": 0,
+      "codebuddy-pool": 188,
+      "codex-chatgpt-pool": 27,
+      "deepseek-official-pool": 314,
+      "doubao-pool": 36,
+      "gemini-web-pool": 142,
+      "grok-pool": 15,
+      "kimi-code-pool": 8
+    },
+    "audit_usage": {
+      "antigravity-pool": 149,
+      "claude-code-pool": 0,
+      "codebuddy-pool": 174,
+      "codex-chatgpt-pool": 1160,
+      "deepseek-official-pool": 281,
+      "doubao-pool": 395,
+      "gemini-web-pool": 952,
+      "grok-pool": 965,
+      "kimi-code-pool": 633
+    }
+  },
+  "warnings": [],
+  "probe_budget": {
+    "remaining": 4,
+    "p1_used": 0,
+    "p23_used": 0,
+    "probed_count": 0,
+    "failed_pools": []
+  },
+  "trellis_context": {
+    "schema": "trellis-dispatch-context/1",
+    "plugin_state": "enabled",
+    "active": true,
+    "material_paths": [
+      ".trellis/spec/executor-work-package.md",
+      ".trellis/spec/wp-decomposition.md",
+      ".trellis/tasks/audit-capability-routing-and-packaged-context-20261223/implement.jsonl",
+      ".trellis/tasks/audit-capability-routing-and-packaged-context-20261223/prd.md"
+    ],
+    "refs": [
+      {
+        "path": ".trellis/spec/executor-work-package.md",
+        "sha256": "dc150f852fc17c6a3758fc6b0c2548061eb8b5b4db9d42f62020b3cef029cd27",
+        "size_bytes": 2408,
+        "kind": "spec"
+      },
+      {
+        "path": ".trellis/spec/wp-decomposition.md",
+        "sha256": "c8983597a292e100b299f8540e7d5ad86bf125526363b3f1c2ffb63492750f31",
+        "size_bytes": 1734,
+        "kind": "spec"
+      },
+      {
+        "path": ".trellis/tasks/audit-capability-routing-and-packaged-context-20261223/implement.jsonl",
+        "sha256": "74039adc0bebb6da3bc8b9cdb080e6ab995d9619578423fdfa4d9203e6139bc7",
+        "size_bytes": 2772,
+        "kind": "task_implement_jsonl"
+      },
+      {
+        "path": ".trellis/tasks/audit-capability-routing-and-packaged-context-20261223/prd.md",
+        "sha256": "14e1e656dc9fe6d47fd0a524274de21ff500fb05d8648e4b142ce61e6984b3a8",
+        "size_bytes": 2527,
+        "kind": "task_prd"
+      }
+    ],
+    "spec_count": 2,
+    "task_info": {
+      "task_id": "audit-capability-routing-and-packaged-context-20261223",
+      "has_prd": true,
+      "has_implement_jsonl": true,
+      "work_package_count": 4
+    },
+    "citation_only": true,
+    "diagnostics": []
+  },
+  "trellis_package": {
+    "task_id": "audit-capability-routing-and-packaged-context-20261223",
+    "wp_id": "WP-ACR-POLICY-BOUNDARY",
+    "task_trait": "domain_module",
+    "depends_on": [],
+    "manifest_sha256": "74039adc0bebb6da3bc8b9cdb080e6ab995d9619578423fdfa4d9203e6139bc7",
+    "min_exec_rank": 2,
+    "eligible_exec_roles": [
+      "EXEC-E1",
+      "EXEC-E2",
+      "EXEC-E3"
+    ]
+  },
+  "declared_write_set": [
+    "synodx/dispatch_executor_profile.py",
+    "synodx/layered_config_manager.py",
+    "synodx/model_selection_config_helper.py",
+    "synodx/user_selection_policy.py"
+  ],
+  "declared_write_set_source": "trellis_manifest",
+  "cascade_routing": {
+    "trait_min_exec_rank": 2,
+    "hard_min_exec_rank": 1,
+    "baseline_min_rank": 2,
+    "free_trial_min_rank": 1,
+    "effective_start_min_rank": 1,
+    "escalation_min_rank": 2,
+    "free_trial_eligible": true,
+    "free_trial_reason": "free_first_try_trait",
+    "max_free_trials": 1,
+    "escalate_on_verify_failure": true
+  },
+  "complexity_routing": {
+    "mode": "auto",
+    "initial_roles": [
+      "EXEC-E3"
+    ],
+    "escalation_chain": [
+      "EXEC-E3",
+      "EXEC-E2",
+      "EXEC-E1"
+    ],
+    "auto_escalate": true,
+    "classification": {
+      "complexity": "simple",
+      "recommended_exec_role": "EXEC-E3",
+      "escalation_chain": [
+        "EXEC-E3",
+        "EXEC-E2",
+        "EXEC-E1"
+      ],
+      "source": "structured_package_free_first",
+      "reasons": [
+        "structured package free-first suppresses prompt length"
+      ],
+      "metrics": {
+        "prompt_chars": 11668,
+        "write_set_count": 4,
+        "complex_signals": [],
+        "medium_signals": []
+      }
+    },
+    "trellis_spec_count": 2,
+    "trellis_complexity_hint": {
+      "active": true,
+      "spec_count": 2,
+      "trellis_spec_count": 2,
+      "work_package_count": 4,
+      "recommended_min_complexity": "medium",
+      "suggested_complexity": "medium",
+      "complexity": "medium",
+      "reasons": [
+        "trellis spec count 2 (>= 2)",
+        "trellis work package count 4 (>= 2)"
+      ]
+    },
+    "prompt_length_suppressed_reason": "structured_package_free_first"
+  },
+  "escalation_trace": [
+    {
+      "attempt_index": 1,
+      "role": "EXEC-E3",
+      "pool": "codebuddy-pool",
+      "model": "hy4flash-free",
+      "origin_family": "tencent-hunyuan",
+      "status": "failed",
+      "error_code": null,
+      "duration_ms": 326686,
+      "stop_proof_status": "proven",
+      "verification_status": "failed",
+      "verification_exit_code": 1,
+      "evidence_renewal": {
+        "renewed": true,
+        "pool": "codebuddy-pool",
+        "model": "hy4flash-free",
+        "evidence_tier": "verified_isolated_write",
+        "recorded_at": 1798016875,
+        "expires_at": 1798621675,
+        "last_invoked_at": 1798016875,
+        "executor_fingerprint": "4243e67cc32c9951430fb29a6316208a92bd61f4002fa902044a02935a3c99e2",
+        "reason": "real_invocation_ok",
+        "ttl_seconds": 604800,
+        "ttl_source": "dispatch_default"
+      },
+      "evidence_invalidation": null,
+      "handoff_injected": true,
+      "touched_paths": [
+        "synodx/dispatch_executor_profile.py",
+        "synodx/layered_config_manager.py",
+        "synodx/model_selection_config_helper.py",
+        "synodx/user_selection_policy.py"
+      ]
+    },
+    {
+      "attempt_index": 2,
+      "role": "EXEC-E2",
+      "pool": "deepseek-official-pool",
+      "model": "deepseek/deepseek-flash",
+      "origin_family": "deepseek",
+      "status": "failed",
+      "error_code": "protocol_error",
+      "duration_ms": 36562,
+      "stop_proof_status": "proven",
+      "evidence_renewal": {
+        "renewed": false,
+        "reason": "invocation_failed"
+      },
+      "evidence_invalidation": {
+        "invalidated": true,
+        "attempted": true,
+        "reason": "failure:protocol_error",
+        "marked_at": 1798016918,
+        "pool": "deepseek-official-pool",
+        "model": "deepseek/deepseek-flash"
+      },
+      "handoff_injected": true,
+      "touched_paths": [
+        "synodx/dispatch_executor_profile.py",
+        "synodx/layered_config_manager.py",
+        "synodx/model_selection_config_helper.py",
+        "synodx/user_selection_policy.py"
+      ]
+    },
+    {
+      "attempt_index": 3,
+      "role": "EXEC-E1",
+      "pool": "antigravity-pool",
+      "model": "gemini-4-neon-medium",
+      "origin_family": "google-gemini",
+      "status": "failed",
+      "error_code": null,
+      "duration_ms": 137328,
+      "stop_proof_status": null,
+      "verification_status": "failed",
+      "verification_exit_code": 1,
+      "evidence_renewal": {
+        "renewed": true,
+        "pool": "antigravity-pool",
+        "model": "gemini-4-neon-medium",
+        "evidence_tier": "verified_isolated_write",
+        "recorded_at": 1798017059,
+        "expires_at": 1798621859,
+        "last_invoked_at": 1798017059,
+        "executor_fingerprint": "449c5e3e0663b05086afbb3f1c097f1313cc43ca88bda8a2f38992acc22ae0ac",
+        "reason": "real_invocation_ok",
+        "ttl_seconds": 604800,
+        "ttl_source": "dispatch_default"
+      },
+      "evidence_invalidation": null
+    }
+  ],
+  "dispatch_id": "dsp-01bd7b0b328f",
+  "enforce_exec_le_audit_declared": null,
+  "enforce_exec_le_audit_effective": true,
+  "enforce_exec_le_audit_source": "dispatch_default",
+  "quota_evidence": {
+    "file": "D:\\work\\example-repo\\.git\\synodx\\project-capability-matrix.json",
+    "declared_entries": 90
+  },
+  "l2_trial": {
+    "applied": false,
+    "status": "no_active_trial",
+    "trial_id": null,
+    "reservation_id": null,
+    "reserved_cost": null,
+    "reason": null,
+    "attempts": [
+      {
+        "attempt_index": 1,
+        "applied": false,
+        "status": "no_active_trial",
+        "trial_id": null,
+        "reservation_id": null,
+        "reserved_cost": null,
+        "settled": false,
+        "charged_cost": null,
+        "cost_accounting": null
+      },
+      {
+        "attempt_index": 2,
+        "applied": false,
+        "status": "no_active_trial",
+        "trial_id": null,
+        "reservation_id": null,
+        "reserved_cost": null,
+        "settled": false,
+        "charged_cost": null,
+        "cost_accounting": null
+      },
+      {
+        "attempt_index": 3,
+        "applied": false,
+        "status": "no_active_trial",
+        "trial_id": null,
+        "reservation_id": null,
+        "reserved_cost": null,
+        "settled": false,
+        "charged_cost": null,
+        "cost_accounting": null
+      }
+    ]
+  },
+  "uncovered_enabled_pools": [
+    {
+      "pool": "antigravity-pool",
+      "model_id": "claude-opus-5-5-high",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "antigravity-pool",
+      "model_id": "claude-opus-5-5-low",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "antigravity-pool",
+      "model_id": "claude-opus-5-5-medium",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "antigravity-pool",
+      "model_id": "claude-sonnet-5-5-high",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "antigravity-pool",
+      "model_id": "claude-sonnet-5-5-low",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "antigravity-pool",
+      "model_id": "claude-sonnet-5-5-medium",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "antigravity-pool",
+      "model_id": "gemini-4-carbon-high",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "antigravity-pool",
+      "model_id": "gemini-4-carbon-low",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "antigravity-pool",
+      "model_id": "gemini-4-carbon-medium",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "antigravity-pool",
+      "model_id": "gemini-4-hydrogen-high",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "antigravity-pool",
+      "model_id": "gemini-4-hydrogen-low",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "antigravity-pool",
+      "model_id": "gemini-4-hydrogen-medium",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "antigravity-pool",
+      "model_id": "gemini-4-hydrogen-xhigh",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "antigravity-pool",
+      "model_id": "gemini-4-neon-high",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "antigravity-pool",
+      "model_id": "gemini-4-neon-low",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "antigravity-pool",
+      "model_id": "gemini-4-neon-medium",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "antigravity-pool",
+      "model_id": "gemini-4-neon-xhigh",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "antigravity-pool",
+      "model_id": "gemini-helium-high",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "antigravity-pool",
+      "model_id": "gemini-helium-low",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "antigravity-pool",
+      "model_id": "gemini-helium-medium",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "antigravity-pool",
+      "model_id": "gemini-helium-xhigh",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "antigravity-pool",
+      "model_id": "gemini-pro-orchestrator",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "antigravity-pool",
+      "model_id": "gemini-pro-orchestrator-neon",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model_id": "deepseek-v4-pro",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model_id": "deepseek-v4.1-flash",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model_id": "glm-5.4",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model_id": "hy4flash",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model_id": "hy4flash-free",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model_id": "hy4std",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model_id": "kimi-k3.1-pro",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model_id": "minimax-m4",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model_id": "qwen4-max",
+      "family": null,
+      "tier": null,
+      "reason": "unprobed_or_expired",
+      "reasons": [
+        "unprobed_or_expired"
+      ]
+    },
+    {
+      "pool": "codebuddy-pool",
+      "model_id": "space-bunny",
+      "family": null,
+      "tier": null,
+      "reason": "unprobed_or_expired",
+      "reasons": [
+        "unprobed_or_expired"
+      ]
+    },
+    {
+      "pool": "codex-chatgpt-pool",
+      "model_id": "gpt-5.6-luna",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "codex-chatgpt-pool",
+      "model_id": "gpt-6-astra",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "codex-chatgpt-pool",
+      "model_id": "gpt-6-luna",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "codex-chatgpt-pool",
+      "model_id": "gpt-6-sol",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "codex-chatgpt-pool",
+      "model_id": "gpt-6.1-sol",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "codex-chatgpt-pool",
+      "model_id": "gpt-6.1-terra",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "codex-chatgpt-pool",
+      "model_id": "gpt-6.2-astra",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "codex-chatgpt-pool",
+      "model_id": "gpt-6.2-sol",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "codex-chatgpt-pool",
+      "model_id": "gpt-6.3-astra",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "deepseek-official-pool",
+      "model_id": "deepseek/deepseek-flash",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "deepseek-official-pool",
+      "model_id": "deepseek/deepseek-v4-pro",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "doubao-pool",
+      "model_id": "DeepSeek V4 Pro",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "doubao-pool",
+      "model_id": "DeepSeek V4.1 Flash",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "doubao-pool",
+      "model_id": "Doubao 2.1 Pro",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "doubao-pool",
+      "model_id": "GLM 5.4",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "doubao-pool",
+      "model_id": "Kimi K3.1 Pro",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "doubao-pool",
+      "model_id": "Kimi K3.2 Flash",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "doubao-pool",
+      "model_id": "MiniMax M4",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "doubao-pool",
+      "model_id": "Qwen 4 Max",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "doubao-pool",
+      "model_id": "豆包 2.2 Turbo",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "gemini-web-pool",
+      "model_id": "helium",
+      "family": null,
+      "tier": null,
+      "reason": "quota_evidence_missing",
+      "reasons": [
+        "quota_evidence_missing"
+      ]
+    },
+    {
+      "pool": "gemini-web-pool",
+      "model_id": "hydrogen",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "grok-pool",
+      "model_id": "grok-4.5",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "grok-pool",
+      "model_id": "grok-4.7-build-fast",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    },
+    {
+      "pool": "kimi-code-pool",
+      "model_id": "kimi-code/k3.1-pro",
+      "family": null,
+      "tier": null,
+      "reason": "probe_budget_deferred",
+      "reasons": [
+        "probe_budget_deferred"
+      ]
+    }
+  ],
+  "selection_diagnostics": {
+    "filtered_out": [
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-carbon-high",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-neon-high",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-neon-medium",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-hydrogen-low",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-carbon-medium",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-neon-xhigh",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-neon-low",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "claude-opus-5-5-medium",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "claude-sonnet-5-5-high",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-hydrogen-high",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-carbon-low",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-hydrogen-xhigh",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "claude-sonnet-5-5-medium",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-hydrogen-medium",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "claude-opus-5-5-low",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-helium-high",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-helium-xhigh",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "claude-sonnet-5-5-low",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-pro-orchestrator-neon",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "claude-opus-5-5-high",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-helium-low",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-helium-medium",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-pro-orchestrator",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model_id": "hy4std",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model_id": "hy4flash-free",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model_id": "hy4flash",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model_id": "minimax-m4",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model_id": "deepseek-v4.1-flash",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model_id": "glm-5.4",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model_id": "kimi-k3.1-pro",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model_id": "deepseek-v4-pro",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-6.3-astra",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-6.2-astra",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-6.2-sol",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-6.1-terra",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-6.1-sol",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-6-astra",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-6-sol",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-6-luna",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-5.6-luna",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "deepseek-official-pool",
+        "model_id": "deepseek/deepseek-v4-pro",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "deepseek-official-pool",
+        "model_id": "deepseek/deepseek-flash",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "doubao-pool",
+        "model_id": "豆包 2.2 Turbo",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "doubao-pool",
+        "model_id": "DeepSeek V4.1 Flash",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "doubao-pool",
+        "model_id": "Doubao 2.1 Pro",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "doubao-pool",
+        "model_id": "Kimi K3.2 Flash",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "doubao-pool",
+        "model_id": "Kimi K3.1 Pro",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "doubao-pool",
+        "model_id": "Qwen 4 Max",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "doubao-pool",
+        "model_id": "GLM 5.4",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "doubao-pool",
+        "model_id": "DeepSeek V4 Pro",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "doubao-pool",
+        "model_id": "MiniMax M4",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "gemini-web-pool",
+        "model_id": "hydrogen",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "grok-pool",
+        "model_id": "grok-4.7-build-fast",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "grok-pool",
+        "model_id": "grok-4.5",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "kimi-code-pool",
+        "model_id": "kimi-code/k3.1-pro",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "gemini-web-pool",
+        "model_id": "helium",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "quota_evidence_missing"
+        ]
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model_id": "qwen4-max",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "unprobed_or_expired"
+        ]
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model_id": "space-bunny",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "unprobed_or_expired"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-carbon-high",
+        "family": "google-gemini",
+        "tier": "tier_s1",
+        "reasons": [
+          "family_tainted"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-neon-high",
+        "family": "google-gemini",
+        "tier": "tier_s1",
+        "reasons": [
+          "family_tainted"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-neon-xhigh",
+        "family": "google-gemini",
+        "tier": "tier_s1",
+        "reasons": [
+          "unavailable"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-helium-high",
+        "family": "google-gemini",
+        "tier": "tier_s",
+        "reasons": [
+          "family_tainted"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-helium-xhigh",
+        "family": "google-gemini",
+        "tier": "tier_s",
+        "reasons": [
+          "family_tainted"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-pro-orchestrator-neon",
+        "family": "google-gemini",
+        "tier": "tier_s",
+        "reasons": [
+          "unavailable"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-pro-orchestrator",
+        "family": "google-gemini",
+        "tier": "tier_s",
+        "reasons": [
+          "unavailable"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-6.1-sol",
+        "family": "openai-gpt",
+        "tier": "tier_s1",
+        "reasons": [
+          "unavailable"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-6-astra",
+        "family": "openai-gpt",
+        "tier": "tier_s1",
+        "reasons": [
+          "unavailable"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-6-sol",
+        "family": "openai-gpt",
+        "tier": "tier_s1",
+        "reasons": [
+          "unavailable"
+        ]
+      },
+      {
+        "pool": "gemini-web-pool",
+        "model_id": "carbon",
+        "family": "google-gemini",
+        "tier": "tier_s1",
+        "reasons": [
+          "family_tainted"
+        ]
+      },
+      {
+        "pool": "gemini-web-pool",
+        "model_id": "neon",
+        "family": "google-gemini",
+        "tier": "tier_s1",
+        "reasons": [
+          "family_tainted"
+        ]
+      },
+      {
+        "pool": "kimi-code-pool",
+        "model_id": "kimi-code/kimi-for-coding",
+        "family": "moonshot-kimi",
+        "tier": "tier_s2",
+        "reasons": [
+          "tier_mismatch"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-hydrogen-low",
+        "family": "google-gemini",
+        "tier": "tier_e2",
+        "reasons": [
+          "tier_mismatch"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-neon-low",
+        "family": "google-gemini",
+        "tier": "tier_e2",
+        "reasons": [
+          "tier_mismatch"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-hydrogen-medium",
+        "family": "google-gemini",
+        "tier": "tier_e2",
+        "reasons": [
+          "tier_mismatch"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-helium-low",
+        "family": "google-gemini",
+        "tier": "tier_e2",
+        "reasons": [
+          "tier_mismatch"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-6-luna",
+        "family": "openai-gpt",
+        "tier": "tier_e2",
+        "reasons": [
+          "tier_mismatch"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-5.6-luna",
+        "family": "openai-gpt",
+        "tier": "tier_e3",
+        "reasons": [
+          "tier_mismatch"
+        ]
+      },
+      {
+        "pool": "deepseek-official-pool",
+        "model_id": "deepseek/deepseek-v4-pro",
+        "family": "deepseek",
+        "tier": "tier_s",
+        "reasons": [
+          "tier_mismatch"
+        ]
+      },
+      {
+        "pool": "doubao-pool",
+        "model_id": "Doubao 2.1 Pro",
+        "family": "bytedance-doubao",
+        "tier": "tier_s",
+        "reasons": [
+          "tier_mismatch"
+        ]
+      },
+      {
+        "pool": "kimi-code-pool",
+        "model_id": "kimi-code/k3.1-pro",
+        "family": "moonshot-kimi",
+        "tier": "tier_s",
+        "reasons": [
+          "tier_mismatch"
+        ]
+      }
+    ],
+    "filtered_candidates": [
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-carbon-high",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-neon-high",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-neon-medium",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-hydrogen-low",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-carbon-medium",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-neon-xhigh",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-neon-low",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "claude-opus-5-5-medium",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "claude-sonnet-5-5-high",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-hydrogen-high",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-carbon-low",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-hydrogen-xhigh",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "claude-sonnet-5-5-medium",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-hydrogen-medium",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "claude-opus-5-5-low",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-helium-high",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-helium-xhigh",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "claude-sonnet-5-5-low",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-pro-orchestrator-neon",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "claude-opus-5-5-high",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-helium-low",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-helium-medium",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-pro-orchestrator",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model_id": "hy4std",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model_id": "hy4flash-free",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model_id": "hy4flash",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model_id": "minimax-m4",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model_id": "deepseek-v4.1-flash",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model_id": "glm-5.4",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model_id": "kimi-k3.1-pro",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model_id": "deepseek-v4-pro",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-6.3-astra",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-6.2-astra",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-6.2-sol",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-6.1-terra",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-6.1-sol",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-6-astra",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-6-sol",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-6-luna",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-5.6-luna",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "deepseek-official-pool",
+        "model_id": "deepseek/deepseek-v4-pro",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "deepseek-official-pool",
+        "model_id": "deepseek/deepseek-flash",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "doubao-pool",
+        "model_id": "豆包 2.2 Turbo",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "doubao-pool",
+        "model_id": "DeepSeek V4.1 Flash",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "doubao-pool",
+        "model_id": "Doubao 2.1 Pro",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "doubao-pool",
+        "model_id": "Kimi K3.2 Flash",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "doubao-pool",
+        "model_id": "Kimi K3.1 Pro",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "doubao-pool",
+        "model_id": "Qwen 4 Max",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "doubao-pool",
+        "model_id": "GLM 5.4",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "doubao-pool",
+        "model_id": "DeepSeek V4 Pro",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "doubao-pool",
+        "model_id": "MiniMax M4",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "gemini-web-pool",
+        "model_id": "hydrogen",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "grok-pool",
+        "model_id": "grok-4.7-build-fast",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "grok-pool",
+        "model_id": "grok-4.5",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "kimi-code-pool",
+        "model_id": "kimi-code/k3.1-pro",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "gemini-web-pool",
+        "model_id": "helium",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "quota_evidence_missing"
+        ]
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model_id": "qwen4-max",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "unprobed_or_expired"
+        ]
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model_id": "space-bunny",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "unprobed_or_expired"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-carbon-high",
+        "family": "google-gemini",
+        "tier": "tier_s1",
+        "reasons": [
+          "family_tainted"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-neon-high",
+        "family": "google-gemini",
+        "tier": "tier_s1",
+        "reasons": [
+          "family_tainted"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-neon-xhigh",
+        "family": "google-gemini",
+        "tier": "tier_s1",
+        "reasons": [
+          "unavailable"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-helium-high",
+        "family": "google-gemini",
+        "tier": "tier_s",
+        "reasons": [
+          "family_tainted"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-helium-xhigh",
+        "family": "google-gemini",
+        "tier": "tier_s",
+        "reasons": [
+          "family_tainted"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-pro-orchestrator-neon",
+        "family": "google-gemini",
+        "tier": "tier_s",
+        "reasons": [
+          "unavailable"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-pro-orchestrator",
+        "family": "google-gemini",
+        "tier": "tier_s",
+        "reasons": [
+          "unavailable"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-6.1-sol",
+        "family": "openai-gpt",
+        "tier": "tier_s1",
+        "reasons": [
+          "unavailable"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-6-astra",
+        "family": "openai-gpt",
+        "tier": "tier_s1",
+        "reasons": [
+          "unavailable"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-6-sol",
+        "family": "openai-gpt",
+        "tier": "tier_s1",
+        "reasons": [
+          "unavailable"
+        ]
+      },
+      {
+        "pool": "gemini-web-pool",
+        "model_id": "carbon",
+        "family": "google-gemini",
+        "tier": "tier_s1",
+        "reasons": [
+          "family_tainted"
+        ]
+      },
+      {
+        "pool": "gemini-web-pool",
+        "model_id": "neon",
+        "family": "google-gemini",
+        "tier": "tier_s1",
+        "reasons": [
+          "family_tainted"
+        ]
+      },
+      {
+        "pool": "kimi-code-pool",
+        "model_id": "kimi-code/kimi-for-coding",
+        "family": "moonshot-kimi",
+        "tier": "tier_s2",
+        "reasons": [
+          "tier_mismatch"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-hydrogen-low",
+        "family": "google-gemini",
+        "tier": "tier_e2",
+        "reasons": [
+          "tier_mismatch"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-neon-low",
+        "family": "google-gemini",
+        "tier": "tier_e2",
+        "reasons": [
+          "tier_mismatch"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-hydrogen-medium",
+        "family": "google-gemini",
+        "tier": "tier_e2",
+        "reasons": [
+          "tier_mismatch"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-helium-low",
+        "family": "google-gemini",
+        "tier": "tier_e2",
+        "reasons": [
+          "tier_mismatch"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-6-luna",
+        "family": "openai-gpt",
+        "tier": "tier_e2",
+        "reasons": [
+          "tier_mismatch"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-5.6-luna",
+        "family": "openai-gpt",
+        "tier": "tier_e3",
+        "reasons": [
+          "tier_mismatch"
+        ]
+      },
+      {
+        "pool": "deepseek-official-pool",
+        "model_id": "deepseek/deepseek-v4-pro",
+        "family": "deepseek",
+        "tier": "tier_s",
+        "reasons": [
+          "tier_mismatch"
+        ]
+      },
+      {
+        "pool": "doubao-pool",
+        "model_id": "Doubao 2.1 Pro",
+        "family": "bytedance-doubao",
+        "tier": "tier_s",
+        "reasons": [
+          "tier_mismatch"
+        ]
+      },
+      {
+        "pool": "kimi-code-pool",
+        "model_id": "kimi-code/k3.1-pro",
+        "family": "moonshot-kimi",
+        "tier": "tier_s",
+        "reasons": [
+          "tier_mismatch"
+        ]
+      }
+    ],
+    "skipped": [
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-carbon-high",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-neon-high",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-neon-medium",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-hydrogen-low",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-carbon-medium",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-neon-xhigh",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-neon-low",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "claude-opus-5-5-medium",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "claude-sonnet-5-5-high",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-hydrogen-high",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-carbon-low",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-hydrogen-xhigh",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "claude-sonnet-5-5-medium",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-hydrogen-medium",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "claude-opus-5-5-low",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-helium-high",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-helium-xhigh",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "claude-sonnet-5-5-low",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-pro-orchestrator-neon",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "claude-opus-5-5-high",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-helium-low",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-helium-medium",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-pro-orchestrator",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model_id": "hy4std",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model_id": "hy4flash-free",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model_id": "hy4flash",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model_id": "minimax-m4",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model_id": "deepseek-v4.1-flash",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model_id": "glm-5.4",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model_id": "kimi-k3.1-pro",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model_id": "deepseek-v4-pro",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-6.3-astra",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-6.2-astra",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-6.2-sol",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-6.1-terra",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-6.1-sol",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-6-astra",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-6-sol",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-6-luna",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-5.6-luna",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "deepseek-official-pool",
+        "model_id": "deepseek/deepseek-v4-pro",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "deepseek-official-pool",
+        "model_id": "deepseek/deepseek-flash",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "doubao-pool",
+        "model_id": "豆包 2.2 Turbo",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "doubao-pool",
+        "model_id": "DeepSeek V4.1 Flash",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "doubao-pool",
+        "model_id": "Doubao 2.1 Pro",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "doubao-pool",
+        "model_id": "Kimi K3.2 Flash",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "doubao-pool",
+        "model_id": "Kimi K3.1 Pro",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "doubao-pool",
+        "model_id": "Qwen 4 Max",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "doubao-pool",
+        "model_id": "GLM 5.4",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "doubao-pool",
+        "model_id": "DeepSeek V4 Pro",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "doubao-pool",
+        "model_id": "MiniMax M4",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "gemini-web-pool",
+        "model_id": "hydrogen",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "grok-pool",
+        "model_id": "grok-4.7-build-fast",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "grok-pool",
+        "model_id": "grok-4.5",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "kimi-code-pool",
+        "model_id": "kimi-code/k3.1-pro",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "gemini-web-pool",
+        "model_id": "helium",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "quota_evidence_missing"
+        ]
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model_id": "qwen4-max",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "unprobed_or_expired"
+        ]
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model_id": "space-bunny",
+        "family": null,
+        "tier": null,
+        "reasons": [
+          "unprobed_or_expired"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-carbon-high",
+        "family": "google-gemini",
+        "tier": "tier_s1",
+        "reasons": [
+          "family_tainted"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-neon-high",
+        "family": "google-gemini",
+        "tier": "tier_s1",
+        "reasons": [
+          "family_tainted"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-neon-xhigh",
+        "family": "google-gemini",
+        "tier": "tier_s1",
+        "reasons": [
+          "unavailable"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-helium-high",
+        "family": "google-gemini",
+        "tier": "tier_s",
+        "reasons": [
+          "family_tainted"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-helium-xhigh",
+        "family": "google-gemini",
+        "tier": "tier_s",
+        "reasons": [
+          "family_tainted"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-pro-orchestrator-neon",
+        "family": "google-gemini",
+        "tier": "tier_s",
+        "reasons": [
+          "unavailable"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-pro-orchestrator",
+        "family": "google-gemini",
+        "tier": "tier_s",
+        "reasons": [
+          "unavailable"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-6.1-sol",
+        "family": "openai-gpt",
+        "tier": "tier_s1",
+        "reasons": [
+          "unavailable"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-6-astra",
+        "family": "openai-gpt",
+        "tier": "tier_s1",
+        "reasons": [
+          "unavailable"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-6-sol",
+        "family": "openai-gpt",
+        "tier": "tier_s1",
+        "reasons": [
+          "unavailable"
+        ]
+      },
+      {
+        "pool": "gemini-web-pool",
+        "model_id": "carbon",
+        "family": "google-gemini",
+        "tier": "tier_s1",
+        "reasons": [
+          "family_tainted"
+        ]
+      },
+      {
+        "pool": "gemini-web-pool",
+        "model_id": "neon",
+        "family": "google-gemini",
+        "tier": "tier_s1",
+        "reasons": [
+          "family_tainted"
+        ]
+      },
+      {
+        "pool": "kimi-code-pool",
+        "model_id": "kimi-code/kimi-for-coding",
+        "family": "moonshot-kimi",
+        "tier": "tier_s2",
+        "reasons": [
+          "tier_mismatch"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-hydrogen-low",
+        "family": "google-gemini",
+        "tier": "tier_e2",
+        "reasons": [
+          "tier_mismatch"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-neon-low",
+        "family": "google-gemini",
+        "tier": "tier_e2",
+        "reasons": [
+          "tier_mismatch"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-hydrogen-medium",
+        "family": "google-gemini",
+        "tier": "tier_e2",
+        "reasons": [
+          "tier_mismatch"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-helium-low",
+        "family": "google-gemini",
+        "tier": "tier_e2",
+        "reasons": [
+          "tier_mismatch"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-6-luna",
+        "family": "openai-gpt",
+        "tier": "tier_e2",
+        "reasons": [
+          "tier_mismatch"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-5.6-luna",
+        "family": "openai-gpt",
+        "tier": "tier_e3",
+        "reasons": [
+          "tier_mismatch"
+        ]
+      },
+      {
+        "pool": "deepseek-official-pool",
+        "model_id": "deepseek/deepseek-v4-pro",
+        "family": "deepseek",
+        "tier": "tier_s",
+        "reasons": [
+          "tier_mismatch"
+        ]
+      },
+      {
+        "pool": "doubao-pool",
+        "model_id": "Doubao 2.1 Pro",
+        "family": "bytedance-doubao",
+        "tier": "tier_s",
+        "reasons": [
+          "tier_mismatch"
+        ]
+      },
+      {
+        "pool": "kimi-code-pool",
+        "model_id": "kimi-code/k3.1-pro",
+        "family": "moonshot-kimi",
+        "tier": "tier_s",
+        "reasons": [
+          "tier_mismatch"
+        ]
+      }
+    ],
+    "skipped_by_bucket": {
+      "probe_or_evidence": [
+        {
+          "pool": "antigravity-pool",
+          "model": "gemini-4-carbon-high",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "antigravity-pool",
+          "model": "gemini-4-neon-high",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "antigravity-pool",
+          "model": "gemini-4-neon-medium",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "antigravity-pool",
+          "model": "gemini-4-hydrogen-low",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "antigravity-pool",
+          "model": "gemini-4-carbon-medium",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "antigravity-pool",
+          "model": "gemini-4-neon-xhigh",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "antigravity-pool",
+          "model": "gemini-4-neon-low",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "antigravity-pool",
+          "model": "claude-opus-5-5-medium",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "antigravity-pool",
+          "model": "claude-opus-5-5-medium",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "antigravity-pool",
+          "model": "claude-sonnet-5-5-high",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "antigravity-pool",
+          "model": "claude-sonnet-5-5-high",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "antigravity-pool",
+          "model": "gemini-4-hydrogen-high",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "antigravity-pool",
+          "model": "gemini-4-carbon-low",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "antigravity-pool",
+          "model": "gemini-4-carbon-low",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "antigravity-pool",
+          "model": "gemini-4-hydrogen-xhigh",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "antigravity-pool",
+          "model": "claude-sonnet-5-5-medium",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "antigravity-pool",
+          "model": "claude-sonnet-5-5-medium",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "antigravity-pool",
+          "model": "gemini-4-hydrogen-medium",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "antigravity-pool",
+          "model": "claude-opus-5-5-low",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "antigravity-pool",
+          "model": "claude-opus-5-5-low",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "antigravity-pool",
+          "model": "gemini-helium-high",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "antigravity-pool",
+          "model": "gemini-helium-xhigh",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "antigravity-pool",
+          "model": "claude-sonnet-5-5-low",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "antigravity-pool",
+          "model": "claude-sonnet-5-5-low",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "antigravity-pool",
+          "model": "gemini-pro-orchestrator-neon",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "antigravity-pool",
+          "model": "claude-opus-5-5-high",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "antigravity-pool",
+          "model": "claude-opus-5-5-high",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "antigravity-pool",
+          "model": "gemini-helium-low",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "antigravity-pool",
+          "model": "gemini-helium-medium",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "antigravity-pool",
+          "model": "gemini-pro-orchestrator",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "codebuddy-pool",
+          "model": "hy4std",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "codebuddy-pool",
+          "model": "hy4std",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "codebuddy-pool",
+          "model": "hy4flash-free",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "codebuddy-pool",
+          "model": "hy4flash",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "codebuddy-pool",
+          "model": "hy4flash",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "codebuddy-pool",
+          "model": "minimax-m4",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "codebuddy-pool",
+          "model": "minimax-m4",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "codebuddy-pool",
+          "model": "deepseek-v4.1-flash",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "codebuddy-pool",
+          "model": "deepseek-v4.1-flash",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "codebuddy-pool",
+          "model": "glm-5.4",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "codebuddy-pool",
+          "model": "glm-5.4",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "codebuddy-pool",
+          "model": "kimi-k3.1-pro",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "codebuddy-pool",
+          "model": "kimi-k3.1-pro",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "codebuddy-pool",
+          "model": "deepseek-v4-pro",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "codebuddy-pool",
+          "model": "deepseek-v4-pro",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "codex-chatgpt-pool",
+          "model": "gpt-6.3-astra",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "codex-chatgpt-pool",
+          "model": "gpt-6.2-astra",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "codex-chatgpt-pool",
+          "model": "gpt-6.2-astra",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "codex-chatgpt-pool",
+          "model": "gpt-6.2-sol",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "codex-chatgpt-pool",
+          "model": "gpt-6.1-terra",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "codex-chatgpt-pool",
+          "model": "gpt-6.1-sol",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "codex-chatgpt-pool",
+          "model": "gpt-6-astra",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "codex-chatgpt-pool",
+          "model": "gpt-6-sol",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "codex-chatgpt-pool",
+          "model": "gpt-6-luna",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "codex-chatgpt-pool",
+          "model": "gpt-5.6-luna",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "deepseek-official-pool",
+          "model": "deepseek/deepseek-v4-pro",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "deepseek-official-pool",
+          "model": "deepseek/deepseek-flash",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "deepseek-official-pool",
+          "model": "deepseek/deepseek-flash",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "doubao-pool",
+          "model": "豆包 2.2 Turbo",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "doubao-pool",
+          "model": "豆包 2.2 Turbo",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "doubao-pool",
+          "model": "DeepSeek V4.1 Flash",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "doubao-pool",
+          "model": "DeepSeek V4.1 Flash",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "doubao-pool",
+          "model": "Doubao 2.1 Pro",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "doubao-pool",
+          "model": "Kimi K3.2 Flash",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "doubao-pool",
+          "model": "Kimi K3.2 Flash",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "doubao-pool",
+          "model": "Kimi K3.1 Pro",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "doubao-pool",
+          "model": "Kimi K3.1 Pro",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "doubao-pool",
+          "model": "Qwen 4 Max",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "doubao-pool",
+          "model": "Qwen 4 Max",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "doubao-pool",
+          "model": "GLM 5.4",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "doubao-pool",
+          "model": "GLM 5.4",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "doubao-pool",
+          "model": "DeepSeek V4 Pro",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "doubao-pool",
+          "model": "DeepSeek V4 Pro",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "doubao-pool",
+          "model": "MiniMax M4",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "doubao-pool",
+          "model": "MiniMax M4",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "gemini-web-pool",
+          "model": "hydrogen",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "grok-pool",
+          "model": "grok-4.7-build-fast",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "grok-pool",
+          "model": "grok-4.7-build-fast",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "grok-pool",
+          "model": "grok-4.5",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "grok-pool",
+          "model": "grok-4.5",
+          "reason": "probe_budget_deferred"
+        },
+        {
+          "pool": "kimi-code-pool",
+          "model": "kimi-code/k3.1-pro",
+          "reason": "probe_budget_deferred"
+        }
+      ],
+      "quota_or_cost": [
+        {
+          "pool": "gemini-web-pool",
+          "model": "helium",
+          "reason": "quota_evidence_missing"
+        }
+      ],
+      "cooldown": [],
+      "tier_unknown": [
+        {
+          "pool": "codebuddy-pool",
+          "model": "qwen4-max",
+          "probed_tier": null
+        },
+        {
+          "pool": "codebuddy-pool",
+          "model": "space-bunny",
+          "probed_tier": null
+        }
+      ],
+      "family_unknown": [],
+      "model_unavailable": [],
+      "no_executor_profile": []
+    },
+    "exec_ranking": [
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-neon-medium",
+        "family": "google-gemini",
+        "tier": "tier_e1",
+        "quota_low": false,
+        "pool_pressure": 127.0
+      }
+    ],
+    "quota_low_pools": [],
+    "tainted_families": [
+      "deepseek",
+      "google-gemini",
+      "tencent-hunyuan"
+    ],
+    "without_prior_usage_winner": null,
+    "cost_balance_mode": "free_first_weighted",
+    "pool_allowed_roles": {}
+  },
+  "package_routing": {
+    "purpose": "work",
+    "eligible_exec_roles": [
+      "EXEC-E1"
+    ],
+    "selected_role": "EXEC-E1",
+    "candidates": [
+      {
+        "role": "EXEC-E1",
+        "profile_id": "antigravity-pool:gemini-4-neon-medium",
+        "credit_multiplier": 0.4,
+        "reason": "selected"
+      },
+      {
+        "role": "EXEC-E1",
+        "profile_id": "antigravity-pool:gemini-4-carbon-medium",
+        "credit_multiplier": 0.4,
+        "reason": "not_selected"
+      },
+      {
+        "role": "EXEC-E1",
+        "profile_id": "antigravity-pool:gemini-4-hydrogen-high",
+        "credit_multiplier": 0.4,
+        "reason": "not_selected"
+      },
+      {
+        "role": "EXEC-E1",
+        "profile_id": "antigravity-pool:gemini-4-hydrogen-xhigh",
+        "credit_multiplier": 0.4,
+        "reason": "not_selected"
+      },
+      {
+        "role": "EXEC-E1",
+        "profile_id": "antigravity-pool:gemini-helium-medium",
+        "credit_multiplier": 0.4,
+        "reason": "not_selected"
+      },
+      {
+        "role": "EXEC-E1",
+        "profile_id": "codex-chatgpt-pool:gpt-6.1-terra",
+        "credit_multiplier": 0.4,
+        "reason": "not_selected"
+      },
+      {
+        "role": "EXEC-E1",
+        "profile_id": "grok-pool:grok-4.7",
+        "credit_multiplier": 0.8,
+        "reason": "not_selected"
+      }
+    ],
+    "prior_version": "2026-12-18.example.1",
+    "sample_count": 67,
+    "p0": 0.5,
+    "public_coding_score": null,
+    "p0_source": "neutral_fallback",
+    "p0_fallback_reason": "public_prior_entry_missing",
+    "sample_scope": "merged_exec_roles",
+    "sample_count_by_role": {
+      "EXEC-E2": 4,
+      "EXEC-E1": 62,
+      "EXEC-E3": 1
+    }
+  },
+  "quorum_shortage_resolution": {
+    "triggered": true,
+    "strategy": "advisory_plus_1r1s",
+    "allocation_decision_id": "alloc-beaf7b6d6de68d59",
+    "capability_snapshot_digest": "d4a96007f87e200fb7fa84c8788880c4cc20742d2cf9a9bd2f1a4a9a4f81c6fd",
+    "configured_quorum": [
+      2,
+      1
+    ],
+    "effective_quorum": [
+      1,
+      1
+    ],
+    "shortage_floor_quorum": [
+      1,
+      1
+    ],
+    "degraded_fallback_tiers": [
+      "tier_s"
+    ],
+    "available_untainted_s1_families": 2,
+    "qualified_s1_families": [
+      "openai-gpt",
+      "xai-grok"
+    ],
+    "tainted_families": [
+      "deepseek",
+      "google-gemini",
+      "tencent-hunyuan"
+    ],
+    "degraded_audit_tier": false,
+    "degraded_seats": [],
+    "advisory_seats": [
+      {
+        "role": "ADVISORY-1",
+        "profile_id": "gemini-web-pool:carbon",
+        "pool": "gemini-web-pool",
+        "model_id": "carbon",
+        "family": "google-gemini",
+        "tier": "tier_s1",
+        "voting_weight": 0,
+        "advisory_only": true
+      }
+    ]
+  },
+  "scheduling_decision": {
+    "schema": "dispatch-scheduling-decision/1",
+    "why": "selected",
+    "skipped_preferred_models": [
+      {
+        "pool": "antigravity-pool",
+        "model": "gemini-4-hydrogen-low",
+        "declared_by": "unknown",
+        "reasons": [
+          "tier_mismatch",
+          "family_tainted",
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model": "gemini-4-carbon-high",
+        "declared_by": "unknown",
+        "reasons": [
+          "family_tainted",
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model": "hy4flash-free",
+        "declared_by": "unknown",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model": "deepseek-v4.1-flash",
+        "declared_by": "unknown",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "deepseek-official-pool",
+        "model": "deepseek/deepseek-flash",
+        "declared_by": "unknown",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "deepseek-official-pool",
+        "model": "deepseek/deepseek-v4-pro",
+        "declared_by": "unknown",
+        "reasons": [
+          "tier_mismatch",
+          "family_tainted",
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "doubao-pool",
+        "model": "DeepSeek V4.1 Flash",
+        "declared_by": "unknown",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "gemini-web-pool",
+        "model": "carbon",
+        "declared_by": "unknown",
+        "reasons": [
+          "family_tainted"
+        ]
+      },
+      {
+        "pool": "gemini-web-pool",
+        "model": "neon",
+        "declared_by": "unknown",
+        "reasons": [
+          "family_tainted"
+        ]
+      },
+      {
+        "pool": "gemini-web-pool",
+        "model": "hydrogen",
+        "declared_by": "unknown",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "kimi-code-pool",
+        "model": "kimi-code/k3.1-pro",
+        "declared_by": "unknown",
+        "reasons": [
+          "tier_mismatch",
+          "probe_budget_deferred"
+        ]
+      }
+    ],
+    "roster_drift_alerts": [],
+    "utilization_window": {
+      "zero_hit_window": 3,
+      "project_id": "synodx",
+      "anchor_id": null,
+      "records_scanned": 3449,
+      "records_filtered_out": 2643,
+      "hold_or_nondispatched_excluded": 0,
+      "duplicate_attempts_collapsed": 22,
+      "unique_executed_dispatches": 784,
+      "unique_dispatches": 784,
+      "window_dispatches": 3,
+      "dispatches_in_window": 3,
+      "window_dispatch_ids": [
+        "dsp-190c776b13d2",
+        "dsp-8e925f667b55",
+        "dsp-2fe735cefe30"
+      ],
+      "hits_by_model": [
+        {
+          "pool": "deepseek-official-pool",
+          "model": "deepseek/deepseek-flash",
+          "hits": 3
+        }
+      ]
+    },
+    "cost_quota_policy_digest": null,
+    "cost_quota_policy_source": "missing",
+    "uncovered_enabled_pools": [
+      {
+        "pool": "antigravity-pool",
+        "model_id": "claude-opus-5-5-high",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "claude-opus-5-5-low",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "claude-opus-5-5-medium",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "claude-sonnet-5-5-high",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "claude-sonnet-5-5-low",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "claude-sonnet-5-5-medium",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-carbon-high",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-carbon-low",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-carbon-medium",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-hydrogen-high",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-hydrogen-low",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-hydrogen-medium",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-hydrogen-xhigh",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-neon-high",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-neon-low",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-neon-medium",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-4-neon-xhigh",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-helium-high",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-helium-low",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-helium-medium",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-helium-xhigh",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-pro-orchestrator",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "antigravity-pool",
+        "model_id": "gemini-pro-orchestrator-neon",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model_id": "deepseek-v4-pro",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model_id": "deepseek-v4.1-flash",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model_id": "glm-5.4",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model_id": "hy4flash",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model_id": "hy4flash-free",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model_id": "hy4std",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model_id": "kimi-k3.1-pro",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model_id": "minimax-m4",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model_id": "qwen4-max",
+        "family": null,
+        "tier": null,
+        "reason": "unprobed_or_expired",
+        "reasons": [
+          "unprobed_or_expired"
+        ]
+      },
+      {
+        "pool": "codebuddy-pool",
+        "model_id": "space-bunny",
+        "family": null,
+        "tier": null,
+        "reason": "unprobed_or_expired",
+        "reasons": [
+          "unprobed_or_expired"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-5.6-luna",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-6-astra",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-6-luna",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-6-sol",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-6.1-sol",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-6.1-terra",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-6.2-astra",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-6.2-sol",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "codex-chatgpt-pool",
+        "model_id": "gpt-6.3-astra",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "deepseek-official-pool",
+        "model_id": "deepseek/deepseek-flash",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "deepseek-official-pool",
+        "model_id": "deepseek/deepseek-v4-pro",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "doubao-pool",
+        "model_id": "DeepSeek V4 Pro",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "doubao-pool",
+        "model_id": "DeepSeek V4.1 Flash",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "doubao-pool",
+        "model_id": "Doubao 2.1 Pro",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "doubao-pool",
+        "model_id": "GLM 5.4",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "doubao-pool",
+        "model_id": "Kimi K3.1 Pro",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "doubao-pool",
+        "model_id": "Kimi K3.2 Flash",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "doubao-pool",
+        "model_id": "MiniMax M4",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "doubao-pool",
+        "model_id": "Qwen 4 Max",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "doubao-pool",
+        "model_id": "豆包 2.2 Turbo",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "gemini-web-pool",
+        "model_id": "helium",
+        "family": null,
+        "tier": null,
+        "reason": "quota_evidence_missing",
+        "reasons": [
+          "quota_evidence_missing"
+        ]
+      },
+      {
+        "pool": "gemini-web-pool",
+        "model_id": "hydrogen",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "grok-pool",
+        "model_id": "grok-4.5",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "grok-pool",
+        "model_id": "grok-4.7-build-fast",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      },
+      {
+        "pool": "kimi-code-pool",
+        "model_id": "kimi-code/k3.1-pro",
+        "family": null,
+        "tier": null,
+        "reason": "probe_budget_deferred",
+        "reasons": [
+          "probe_budget_deferred"
+        ]
+      }
+    ],
+    "probe_budget": {
+      "remaining": 4,
+      "p1_used": 0,
+      "p23_used": 0,
+      "probed_count": 0,
+      "failed_pools": []
+    },
+    "task_trait": "domain_module",
+    "warnings": [],
+    "invocation_ok": true,
+    "verification_ok": false,
+    "executor_fingerprint": "449c5e3e0663b05086afbb3f1c097f1313cc43ca88bda8a2f38992acc22ae0ac"
+  },
+  "executor_fingerprint": "449c5e3e0663b05086afbb3f1c097f1313cc43ca88bda8a2f38992acc22ae0ac",
+  "token_usage": {
+    "schema": "runtime-token-usage/1",
+    "usage_source": "runtime_reported",
+    "input_tokens": 163516,
+    "cached_input_tokens": 341002,
+    "output_tokens": 9081,
+    "reasoning_tokens": 4551,
+    "total_tokens": 172597,
+    "input_includes_cached": false,
+    "output_includes_reasoning": false
+  },
+  "cost_estimate": {
+    "schema": "cost-estimate/1",
+    "usage_source": "runtime_reported",
+    "cost_source": "unknown",
+    "cost_usd": null
+  },
+  "adapted_workspace": "D:\\work\\example-repo\\acr-20261223\\wp1-policy-boundary",
+  "evidence_renewal": {
+    "renewed": true,
+    "pool": "antigravity-pool",
+    "model": "gemini-4-neon-medium",
+    "evidence_tier": "verified_isolated_write",
+    "recorded_at": 1798017059,
+    "expires_at": 1798621859,
+    "last_invoked_at": 1798017059,
+    "executor_fingerprint": "449c5e3e0663b05086afbb3f1c097f1313cc43ca88bda8a2f38992acc22ae0ac",
+    "reason": "real_invocation_ok",
+    "ttl_seconds": 604800,
+    "ttl_source": "dispatch_default"
+  },
+  "verification": {
+    "verify_cmd_sha256": "8c8c0c06d727f152b2c6694f1c8b60fc52386a11a1d98b307b9f8fba5c6a213a",
+    "worktree_root": "D:\\work\\example-repo\\acr-20261223\\wp1-policy-boundary",
+    "git_commit": "a29effa41aa6db898e49154a51a300070757a079",
+    "exit_code": 1,
+    "started_at": 1798017060.949195,
+    "finished_at": 1798017065.0260928,
+    "status": "failed",
+    "output_excerpt": "E..................................................................\n======================================================================\nERROR: test_user_selection_policy (unittest.loader._FailedTest.test_user_selection_policy)\n----------------------------------------------------------------------\nImportError: Failed to import test module: test_user_selection_policy\nTraceback (most recent call last):\n  File \"C:\\Users\\dev\\miniconda3\\Lib\\unittest\\loader.py\", line 137, in loadTestsFromName\n    module = __import__(module_name)\n             ^^^^^^^^^^^^^^^^^^^^^^^\nModuleNotFoundError: No module named 'tests.test_user_selection_policy'\n\n\n----------------------------------------------------------------------\nRan 67 tests in 2.762s\n\nFAILED (errors=1)\n",
+    "timed_out": false,
+    "stop_proven": true
+  }
+}
