@@ -312,5 +312,30 @@ class DashboardServerTests(unittest.TestCase):
         self.assertIs(refused['online'], True)
         self.assertIsNone(victim.poll())
 
+    def test_probe_rejects_legacy_coopsync_manifest_without_synodx_id(self):
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+
+        class _LegacyManifestHandler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                body = json.dumps({'name': 'agent-coop · Coop Mobile', 'short_name': 'CoopSync'}).encode('utf-8')
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/manifest+json')
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, format, *args):
+                return
+
+        legacy = HTTPServer(('127.0.0.1', 0), _LegacyManifestHandler)
+        thread = threading.Thread(target=legacy.serve_forever, daemon=True)
+        thread.start()
+        try:
+            self.assertFalse(probe_coop_dashboard_api(legacy.server_port))
+        finally:
+            legacy.shutdown()
+            legacy.server_close()
+            thread.join(5)
+
 if __name__ == '__main__':
     unittest.main()

@@ -64,7 +64,7 @@ def _v2_reads(work_spec, seal, parsed, raw, package_ref, cwd):
 
 def v2_launch(store, request):
     from synodx.orchestration.pipeline import project_execution
-    from synodx.telemetry.resources import resource_policy
+    from synodx.runtime import provenance_vocab as resource_policy
     log_text = request['log_dir']
     if not Path(log_text).is_absolute():
         return None, 'provenance_invalid'
@@ -142,7 +142,7 @@ def v2_launch(store, request):
 
 def prepare_v2(store, request):
     """typed-terminal-request/2：复核 capture 后装配 v2 终态文档。"""
-    from synodx.telemetry.resources import resource_policy
+    from synodx.runtime import provenance_vocab as resource_policy
     launch, code = store_terminal._v2_launch(store, request)
     if code is not None:
         return None, code

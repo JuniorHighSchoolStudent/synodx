@@ -14,8 +14,8 @@
   <rect width="1280" height="720" fill="#0F1219"/>
   <rect width="1280" height="720" fill="url(#grid5)"/>
 
-  <text x="40" y="54" font-family="'Segoe UI','Microsoft YaHei',system-ui,sans-serif" font-size="27" font-weight="700" fill="#E8ECF3">知识积累与受控改进闭环</text>
-  <text x="40" y="82" font-family="'Segoe UI','Microsoft YaHei',system-ui,sans-serif" font-size="14.5" fill="#98A2B3">先记录后优化；验证为真与选择供任务使用是两件事——反馈点赞不算晋级</text>
+  <text x="40" y="54" font-family="'Segoe UI','Microsoft YaHei',system-ui,sans-serif" font-size="25" font-weight="700" fill="#E8ECF3">经验知识积累与受控改进闭环（Roadmap P5 远期规划蓝图 · 尚未落地）</text>
+  <text x="40" y="82" font-family="'Segoe UI','Microsoft YaHei',system-ui,sans-serif" font-size="14" fill="#E0A83C">状态说明：当前 v0.1.0 仅落地遥测统计与离线 Pareto/影子回放；项目内 Lesson 知识库检索复用与自动策略晋级属 P5 规划</text>
 
   <!-- 第 1 行 -->
   <g font-family="'Segoe UI','Microsoft YaHei',system-ui,sans-serif">

@@ -14,10 +14,9 @@ from synodx.storage.analytics.analytics_report_facts import _is_audit_role, _rec
 from synodx.storage.analytics.analytics_report_strata import _report_strata
 
 _EXECUTION_COST_REPORT_SCHEMA = "execution-cost-report/1"
-_AUDIT_VERDICTS = ("PASS", "SUPPORT", "CHANGES_REQUESTED", "BLOCK")
-_TOKEN_TOTAL_KEYS = (
-    "input_tokens", "cached_input_tokens", "output_tokens",
-    "reasoning_tokens", "total_tokens",
+from synodx.runtime.usage_vocab import (
+    AUDIT_VERDICTS as _AUDIT_VERDICTS,
+    TOKEN_USAGE_KEYS as _TOKEN_TOTAL_KEYS,
 )
 _UNSET = object()
 _REQUIRED_INJECTIONS = (

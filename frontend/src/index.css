@@ -3,62 +3,62 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme inline {
-  --color-background: var(--coop-bg);
-  --color-foreground: var(--coop-fg);
-  --color-surface: var(--coop-surface);
-  --color-surface-muted: var(--coop-surface-muted);
-  --color-border-subtle: var(--coop-border);
-  --color-border-strong: var(--coop-border-strong);
-  --color-muted: var(--coop-muted);
-  --color-accent: var(--coop-accent);
-  --color-accent-foreground: var(--coop-accent-fg);
-  --color-success: var(--coop-success);
-  --color-warning: var(--coop-warning);
-  --color-danger: var(--coop-danger);
+  --color-background: var(--synodx-bg);
+  --color-foreground: var(--synodx-fg);
+  --color-surface: var(--synodx-surface);
+  --color-surface-muted: var(--synodx-surface-muted);
+  --color-border-subtle: var(--synodx-border);
+  --color-border-strong: var(--synodx-border-strong);
+  --color-muted: var(--synodx-muted);
+  --color-accent: var(--synodx-accent);
+  --color-accent-foreground: var(--synodx-accent-fg);
+  --color-success: var(--synodx-success);
+  --color-warning: var(--synodx-warning);
+  --color-danger: var(--synodx-danger);
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
 }
 
 :root,
 [data-theme="light"] {
-  --coop-bg: #ffffff;
-  --coop-surface: #ffffff;
-  --coop-surface-muted: #fafafa;
-  --coop-fg: #18181b;
-  --coop-muted: #71717a;
-  --coop-border: #e4e4e7;
-  --coop-border-strong: #d4d4d8;
-  --coop-accent: #18181b;
-  --coop-accent-fg: #fafafa;
-  --coop-success: #15803d;
-  --coop-warning: #b45309;
-  --coop-danger: #b91c1c;
-  --coop-ring: #a1a1aa;
-  --coop-shadow: 0 1px 2px 0 rgb(24 24 27 / 0.06);
+  --synodx-bg: #f6f8fb;
+  --synodx-surface: #ffffff;
+  --synodx-surface-muted: #f1f5f9;
+  --synodx-fg: #0f172a;
+  --synodx-muted: #64748b;
+  --synodx-border: #e2e8f0;
+  --synodx-border-strong: #cbd5e1;
+  --synodx-accent: #4f46e5;
+  --synodx-accent-fg: #ffffff;
+  --synodx-success: #059669;
+  --synodx-warning: #d97706;
+  --synodx-danger: #dc2626;
+  --synodx-ring: #6366f1;
+  --synodx-shadow: 0 1px 3px 0 rgb(15 23 42 / 0.05), 0 1px 2px -1px rgb(15 23 42 / 0.04);
   color-scheme: light;
 }
 
 [data-theme="dark"],
 .dark {
-  --coop-bg: #09090b;
-  --coop-surface: #18181b;
-  --coop-surface-muted: #111114;
-  --coop-fg: #fafafa;
-  --coop-muted: #a1a1aa;
-  --coop-border: #27272a;
-  --coop-border-strong: #3f3f46;
-  --coop-accent: #fafafa;
-  --coop-accent-fg: #18181b;
-  --coop-success: #4ade80;
-  --coop-warning: #fbbf24;
-  --coop-danger: #f87171;
-  --coop-ring: #52525b;
-  --coop-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.4);
+  --synodx-bg: #0b0f19;
+  --synodx-surface: #131926;
+  --synodx-surface-muted: #1a2234;
+  --synodx-fg: #f1f5f9;
+  --synodx-muted: #94a3b8;
+  --synodx-border: #232e42;
+  --synodx-border-strong: #334155;
+  --synodx-accent: #818cf8;
+  --synodx-accent-fg: #0b0f19;
+  --synodx-success: #34d399;
+  --synodx-warning: #fbbf24;
+  --synodx-danger: #fb7185;
+  --synodx-ring: #818cf8;
+  --synodx-shadow: 0 2px 8px -2px rgb(0 0 0 / 0.45);
   color-scheme: dark;
 }
 
 * {
-  border-color: var(--coop-border);
+  border-color: var(--synodx-border);
 }
 
 html,
@@ -69,8 +69,8 @@ body,
 
 body {
   margin: 0;
-  background: var(--coop-bg);
-  color: var(--coop-fg);
+  background: var(--synodx-bg);
+  color: var(--synodx-fg);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
 }
@@ -85,14 +85,14 @@ button:focus-visible,
 a:focus-visible,
 select:focus-visible,
 input:focus-visible {
-  outline: 2px solid var(--coop-ring);
+  outline: 2px solid var(--synodx-ring);
   outline-offset: 1px;
 }
 
-.coop-popover,
-.coop-dialog {
-  background: var(--coop-surface);
-  color: var(--coop-fg);
-  border: 1px solid var(--coop-border-strong);
+.synodx-popover,
+.synodx-dialog {
+  background: var(--synodx-surface);
+  color: var(--synodx-fg);
+  border: 1px solid var(--synodx-border-strong);
   box-shadow: 0 10px 30px -8px rgb(0 0 0 / 0.18);
 }

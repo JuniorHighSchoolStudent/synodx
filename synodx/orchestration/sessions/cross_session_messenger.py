@@ -80,9 +80,16 @@ def _ensure_not_superseded(session: dict) -> None:
 
 
 def _check_rebind(previous: dict, fields: dict, native: str | None,
-                  anchor_id: str | None = None) -> dict:
+                  anchor_id: str | None = None,
+                  interaction_mode: str | None = None,
+                  declared_family: str | None = None) -> dict:
     """已登记会话的不可变身份：冲突即拒，``None`` 指针保留旧值。"""
     if any(previous.get(key) != fields[key] for key in _IMMUTABLE):
+        raise CrossSessionError("session_identity_conflict")
+    if previous.get("interaction_mode") != interaction_mode:
+        raise CrossSessionError("session_identity_conflict")
+    old_fam = previous.get("declared_family")
+    if declared_family is not None and old_fam is not None and declared_family != old_fam:
         raise CrossSessionError("session_identity_conflict")
     old = previous.get("native_session_id")
     if native is not None and old is not None and native != old:
@@ -94,13 +101,17 @@ def _check_rebind(previous: dict, fields: dict, native: str | None,
     resolved_anchor = anchor_id if anchor_id is not None else old_anchor
     if resolved_anchor is not None:
         record["anchor_id"] = resolved_anchor
+    resolved_fam = declared_family if declared_family is not None else old_fam
+    if resolved_fam is not None:
+        record["declared_family"] = resolved_fam
     return record
 
 
 def register_session_thread(
     ledger_path: Path, *, session_id: str, project_id: str, pool: str, model: str,
     permission_set: str, revision: str, native_session_id: str | None = None,
-    anchor_id: str | None = None, now_ts: int | None = None,
+    anchor_id: str | None = None, interaction_mode: str | None = None,
+    declared_family: str | None = None, now_ts: int | None = None,
     context_fingerprint: str | None = None, skill_bindings_digest: str | None = None,
 ) -> dict:
     if not is_sha256_digest(context_fingerprint) or not is_sha256_digest(skill_bindings_digest):
@@ -113,17 +124,31 @@ def register_session_thread(
         _text(native_session_id, "invalid_native_session_id")
     if anchor_id is not None:
         _text(anchor_id, "invalid_anchor_id")
+    if interaction_mode is not None:
+        _text(interaction_mode, "invalid_interaction_mode")
+    if declared_family is not None:
+        _text(declared_family, "invalid_declared_family")
     fields["permission_set"] = _perm(permission_set)
     stamp = _now(now_ts)
     with locked_session_ledger(ledger_path):
         ledger = load_session_ledger(ledger_path)
+        if session_id in (ledger.get("archived_sessions") or {}):
+            raise CrossSessionError("session_superseded", session_id)
         previous = ledger["sessions"].get(session_id)
         if previous is None:
             record = {**fields, "native_session_id": native_session_id, "registered_at": stamp}
             if anchor_id is not None:
                 record["anchor_id"] = anchor_id
+            if interaction_mode is not None:
+                record["interaction_mode"] = interaction_mode
+            if declared_family is not None:
+                record["declared_family"] = declared_family
         else:
-            record = _check_rebind(previous, fields, native_session_id, anchor_id)
+            _ensure_not_superseded(previous)
+            record = _check_rebind(
+                previous, fields, native_session_id, anchor_id,
+                interaction_mode=interaction_mode, declared_family=declared_family,
+            )
         if record != previous:
             ledger["sessions"][session_id] = record
             save_session_ledger(ledger_path, ledger)

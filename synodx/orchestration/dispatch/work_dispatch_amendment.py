@@ -37,7 +37,7 @@ def _amend_replacements(store, state, observation, authority, leaves):
 def _apply_amendment(store, state, next_revision, document, request, controller_check):
     owner = _wd()
     observation = document['observation']
-    from synodx.telemetry.resources import resource_policy
+    from synodx.runtime import provenance_vocab as resource_policy
     authority = owner._load_authority(observation['authority_ref'])
     if canonical_absolute(store.root) != canonical_absolute(authority['root']):
         raise ConfigError('authority_root_mismatch')

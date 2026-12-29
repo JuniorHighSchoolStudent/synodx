@@ -2,11 +2,18 @@
 
 from __future__ import annotations
 
+import argparse
 from pathlib import Path
 
 from synodx.policy.allocator.capability_discovery_allocator import ROLE_RANK
 from synodx.orchestration.dispatch.dispatch_executor_profile import DispatchProfileError
 from synodx.policy.routing.user_selection_policy import VALID_AUDIT_CONTEXT_MODES, VALID_AUDIT_PURPOSES
+
+
+class _ExplicitChoiceAction(argparse.Action):
+    def __call__(self, parser, namespace, values, option_string=None):
+        setattr(namespace, self.dest, values)
+        setattr(namespace, f'_{self.dest}_explicit', True)
 
 
 def register_dispatch_subcommand(commands) -> None:
@@ -44,6 +51,12 @@ def register_dispatch_subcommand(commands) -> None:
     command.add_argument('--no-auto-escalate', dest='auto_escalate', action='store_false')
     command.add_argument('--work-workspace', type=Path, default=None,
                          help='explicit isolated worktree for work execution')
+    command.add_argument('--ephemeral-worktree', action='store_true', default=False,
+                         help='run work execution in an isolated temporary worktree overlay and harvest write-set changes')
+    command.add_argument('--working-tree', action='store_true', default=False,
+                         help='anchor single-seat audit against uncommitted working-tree write-set bytes')
+    command.add_argument('--working-tree-audit', action='store_true', default=False,
+                         help='run multi-seat cross-family audit quorum against uncommitted working-tree write-set')
     command.add_argument('--verify-cmd', default=None,
                          help='verification command forwarded to packaged-patch executor')
     command.add_argument('--commit-work', action='store_true',
@@ -62,7 +75,8 @@ def register_dispatch_subcommand(commands) -> None:
                          help='explicit read-only audit seat role (REVIEW-* / SUP-*)')
     command.add_argument('--audit-seat-pool', default=None)
     command.add_argument('--audit-seat-model', default=None)
-    command.add_argument('--audit-purpose', choices=sorted(VALID_AUDIT_PURPOSES), default='general')
+    command.add_argument('--audit-purpose', choices=sorted(VALID_AUDIT_PURPOSES),
+                         default='general', action=_ExplicitChoiceAction)
     command.add_argument('--context-mode', choices=sorted(VALID_AUDIT_CONTEXT_MODES), default=None)
     command.add_argument('--author-receipt', action='append', type=Path, default=[])
     command.add_argument('--exclude-family', action='append', default=[])
@@ -169,6 +183,13 @@ def _parse_cli_write_set(args) -> list[str] | None:
         raise DispatchProfileError('declared_write_set_invalid')
     if not raw:
         raise DispatchProfileError('declared_write_set_empty')
+    if getattr(args, '_structured_write_set', False):
+        for part in raw:
+            if part == '' or part.strip() == '':
+                raise DispatchProfileError('declared_write_set_empty')
+            if part != part.strip():
+                raise DispatchProfileError('invalid_writeset_path')
+        return _normalize_structured_writeset_list(raw)
     items = []
     for entry in raw:
         if entry == '':
@@ -183,6 +204,17 @@ def _parse_cli_write_set(args) -> list[str] | None:
 
 
 def _validate_execution_claim_args(args) -> None:
+    wt = bool(getattr(args, 'working_tree', False))
+    wta = bool(getattr(args, 'working_tree_audit', False))
+    adv = getattr(args, 'advisory_bridge_raw', None) is not None
+    if (wt or adv) and (wta or getattr(args, 'plan_draft', False) or getattr(args, 'ephemeral_worktree', False)):
+        raise ValueError('conflicting_working_tree_audit_flags')
+    if wta and (getattr(args, 'plan_draft', False) or getattr(args, 'ephemeral_worktree', False)):
+        raise ValueError('conflicting_working_tree_audit_flags')
+    if wt or adv:
+        seat = getattr(args, 'audit_exec_seat', None)
+        if not isinstance(seat, str) or not seat.strip():
+            raise ValueError('invalid_audit_seat_role')
     profile = getattr(args, 'expected_exec_profile', None)
     role = getattr(args, 'expected_exec_role', None)
     if profile is None and role is None:

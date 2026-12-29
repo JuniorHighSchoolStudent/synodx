@@ -9,7 +9,7 @@ latest/current 读出；不写 Store、不造信封/分类/CAS、不签 SourceUs
 import copy
 from synodx.policy.quorum.authority_guard import ConfigError
 from synodx.runtime.paths import canonical_absolute
-from synodx.telemetry.resources.resource_policy import controller_binding, read_ref
+from synodx.runtime.provenance_vocab import controller_binding, read_ref
 from synodx.storage.store.store import canonical_digest
 
 from synodx.orchestration.pipeline.project_pin_authority_helpers import (

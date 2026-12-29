@@ -93,17 +93,8 @@ def _discard_temp(handle: int, tmp_name: str) -> None:
 
 
 def _atomic_write(reg: Path, document: dict) -> None:
-    reg.parent.mkdir(parents=True, exist_ok=True)
-    text = json.dumps(document, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
-    handle, tmp_name = tempfile.mkstemp(prefix=".registry-", dir=str(reg.parent))
-    try:
-        os.write(handle, text.encode("utf-8"))
-        os.fsync(handle)
-        os.close(handle)
-        os.replace(tmp_name, reg)
-    except BaseException:
-        _discard_temp(handle, tmp_name)
-        raise
+    from synodx.runtime.io_primitives import atomic_write_json
+    atomic_write_json(reg, document, prefix=".registry-", indent=2, sort_keys=True, trailing_newline=True)
 
 
 def _write_registry(reg: Path, projects: dict) -> None:

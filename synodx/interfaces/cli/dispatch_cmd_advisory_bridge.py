@@ -5,6 +5,10 @@ import re
 import time
 from collections.abc import Mapping
 from pathlib import Path
+from synodx.runtime.evidence.capability_evidence_ledger import (
+    detect_quota_or_billing_fault,
+    is_quota_or_billing_fault_reason,
+)
 from synodx.runtime.evidence.capability_evidence_policy import (
     resolve_evidence_policy,
     with_dispatch_evidence_defaults,
@@ -22,6 +26,10 @@ from synodx.orchestration.dispatch.dispatch_prompt import (
     evaluate_executor_prompt_budget,
     load_task_prompt,
     prompt_record,
+)
+from synodx.orchestration.dispatch.working_tree_audit import (
+    build_working_tree_packaged_context,
+    compute_working_tree_anchor,
 )
 from synodx.orchestration.dispatch.dispatch_seats import build_selection_catalog, select_seats
 from synodx.interfaces.cli.cli_dispatch_parser import _parse_cli_write_set
@@ -164,6 +172,9 @@ def _dispatch_host_native_advisory_bridge(args) -> tuple[dict, int]:
     _write_bridge_wp_receipt(
         args, root, fields, family, digest, raw_output, raw_sha,
         proof_path, proof_sha, host_ref, verdict)
+    if fields.get('working_tree') is True and isinstance(wt_a := fields.get('working_tree_anchor'), Mapping):
+        if compute_working_tree_anchor(root, wt_a.get('write_set') or ()).get('working_tree_sha256') != wt_a.get('working_tree_sha256'):
+            raise ValueError('audit_code_anchor_mismatch')
     _emit_bridge_telemetry(
         args, root, fields, family, digest, config_view, now_ts,
         verdict, prompt_info['sha256'], raw_sha)
@@ -248,6 +259,7 @@ def _select_audit_seat_auto(root, args, config_view, fields, seat_req,
         pool_coverage_probe=True,
         eager_background_probe=_should_eager_background_probe(args, effective),
         probe_budget=_resolve_probe_budget(args, effective),
+        probe_budget_state=getattr(args, '_probe_budget_state', None),
         public_prior=_load_public_prior(root, config_view),
         explicit_now_ts=getattr(args, 'now_ts', None) is not None,
         restrict_pools=frozenset({locked_pool}) if locked_pool else None,
@@ -308,11 +320,17 @@ def _prepare_audit_prompt(root, args, fields, seat_req, profile, effective,
         ws = _parse_cli_write_set(args)
         if ws is None:
             ws = dgg._extract_write_set(task_prompt) or None
-        pkg = build_packaged_repo_context(
-            root, code_anchor=fields['code_anchor'], base_commit=base_commit,
-            write_set=ws,
-            max_bytes=int(audit_policy['packaged_context_max_bytes']),
-            max_files=int(audit_policy['packaged_context_max_files']))
+        if fields.get('working_tree') is True:
+            pkg = build_working_tree_packaged_context(
+                root, write_set=ws, code_anchor=fields['code_anchor'],
+                max_bytes=int(audit_policy['packaged_context_max_bytes']),
+                max_files=int(audit_policy['packaged_context_max_files']))
+        else:
+            pkg = build_packaged_repo_context(
+                root, code_anchor=fields['code_anchor'], base_commit=base_commit,
+                write_set=ws,
+                max_bytes=int(audit_policy['packaged_context_max_bytes']),
+                max_files=int(audit_policy['packaged_context_max_files']))
         if not pkg.get('ok'):
             return ('', [], None, str(pkg.get('reason') or 'packaged_context_failed'),
                     bool(pkg.get('overflow')), bool(pkg.get('unsupported_object')))
@@ -340,7 +358,7 @@ _TRANSIENT_FAILOVER_ERROR_CODES = frozenset({
     'executor_timeout', 'executor_idle_timeout',
     'rate_limited', 'quota_exceeded', 'capacity_exhausted',
     'transient_network_error', 'executor_transient_error', 'upstream_5xx',
-    'process_crashed', 'nonzero_exit', 'executor_failed',
+    'process_crashed', 'nonzero_exit', 'executor_failed', 'stop_refusal',
 })
 
 
@@ -351,7 +369,8 @@ def _audit_can_failover(receipt, code, outcome_map, tier_mode, audit_policy) -> 
         return False
     status = receipt.get('status') if isinstance(receipt, Mapping) else None
     if status in ('observed_model_mismatch', 'readonly_violation',
-                  'readonly_snapshot_unavailable', 'acp_telemetry_incomplete'):
+                  'readonly_snapshot_unavailable', 'acp_telemetry_incomplete',
+                  'working_tree_drifted'):
         return False
     if not isinstance(outcome_map, Mapping):
         return False
@@ -361,7 +380,13 @@ def _audit_can_failover(receipt, code, outcome_map, tier_mode, audit_policy) -> 
     if outcome_map.get('qualified_stop_proven') is not True:
         return False
     err_code = str(outcome_map.get('error_code') or '').strip().lower()
-    return err_code in _TRANSIENT_FAILOVER_ERROR_CODES
+    if err_code in _TRANSIENT_FAILOVER_ERROR_CODES:
+        return True
+    inv = (receipt.get('evidence_invalidation')
+           if isinstance(receipt, Mapping) else None)
+    inv_reason = inv.get('reason') if isinstance(inv, Mapping) else None
+    return (is_quota_or_billing_fault_reason(inv_reason)
+            or detect_quota_or_billing_fault(outcome_map) is not None)
 
 
 def _audit_config_view(root, args):

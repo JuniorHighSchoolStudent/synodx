@@ -80,7 +80,7 @@ def _lenient_ledger(path: Path) -> dict:
 
 def _ledger_snapshot(ledger_path: Path, project_id: str) -> dict:
     path = Path(ledger_path)
-    empty = {"sessions": {}, "messages": [], "links": [], "corrupt": False}
+    empty = {"sessions": {}, "messages": [], "links": [], "reservations": [], "corrupt": False}
     if not path.is_file():
         return empty
     corrupt = False
@@ -111,10 +111,21 @@ def _ledger_snapshot(ledger_path: Path, project_id: str) -> dict:
                 if isinstance(item, dict) and any(
                     sid in project_sids for sid in (item.get("sessions") or []))
             ]
+            reservations = [
+                {
+                    "next_session_id": rid,
+                    "from_session_id": item.get("from_session_id"),
+                    "project_id": item.get("project_id"),
+                    "max_permission_set": item.get("max_permission_set"),
+                    "created_at": item.get("created_at"),
+                }
+                for rid, item in sorted((ledger.get("rotation_reservations") or {}).items())
+                if isinstance(item, dict) and item.get("project_id") == project_id and item.get("consumed") is not True
+            ]
     except Exception:
         return {**empty, "corrupt": True}
     return {"sessions": sessions, "messages": messages, "links": links,
-            "corrupt": corrupt}
+            "reservations": reservations, "corrupt": corrupt}
 
 
 def _lifecycle_bucket(session: dict) -> str:
@@ -140,6 +151,8 @@ def _lifecycle_bucket(session: dict) -> str:
         if (isinstance(expires, (int, float)) and not isinstance(expires, bool)
                 and time.time() > expires):
             return "gc_candidate"
+        if isinstance(session.get("rotation_auth_sha256"), str) and session.get("pending_rotation_intent") is None:
+            return "active"
         return "unknown"
     normalized = raw.replace("_", "-")
     if normalized in _CLOSED_STATES:
@@ -212,7 +225,8 @@ def _public_session_row(session: dict, *, authorized: bool, viewer: bool) -> dic
             "authorized_actors": sorted(actors),
         })
         for key in ("status", "state", "lifecycle_state", "paused",
-                    "handoff_ready", "closed_at", "superseded_by"):
+                    "handoff_ready", "closed_at", "superseded_by",
+                    "interaction_mode", "declared_family"):
             if key in session:
                 row[key] = session.get(key)
     return row

@@ -259,7 +259,7 @@ def _proof(store, state, request, observation):
 
 def _source(store, state, request, observation):
     from synodx.orchestration.dispatch import work_dispatch, work_fact
-    from synodx.telemetry.resources import resource_policy
+    from synodx.runtime import provenance_vocab as resource_policy
     from synodx.orchestration.pipeline import stage_state
     from synodx.orchestration.pipeline import project_prestart_evidence
     from synodx.runtime.paths import canonical_absolute

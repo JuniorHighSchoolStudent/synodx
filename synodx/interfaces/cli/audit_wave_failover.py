@@ -9,6 +9,7 @@ from typing import Any
 
 from synodx.policy.allocator import capability_discovery_allocator as cda
 from synodx.interfaces.cli import dispatch_command as dc
+from synodx.runtime.evidence.capability_evidence_ledger import is_quota_or_billing_fault_reason
 from synodx.runtime.evidence.capability_evidence_tiers import CURRENT_TIER_TAXONOMY_VERSION, normalize_capability_tier, resolve_item_taxonomy_version
 from synodx.interfaces.cli.audit_wave_advisory_plan import _update_formal_expected_cost
 from synodx.interfaces.cli.audit_wave_artifacts import _payload_dispatch_id, _payload_duration_ms, _payload_error_code, _payload_execution
@@ -22,6 +23,7 @@ _NON_FAILOVER_STATUSES = frozenset({
     'canceled',
     'audit_readonly_snapshot_unavailable',
     'readonly_snapshot_unavailable',
+    'working_tree_drifted',
 })
 
 _NON_FAILOVER_INVALIDATION_REASONS = frozenset({
@@ -64,7 +66,11 @@ def _is_transient_failover_outcome(outcome: Mapping[str, Any]) -> bool:
     )
     if exec_info.get('qualified_stop_proven') is not True:
         return False
-    return exec_info.get('error_code') in dc._TRANSIENT_FAILOVER_ERROR_CODES
+    if exec_info.get('error_code') in dc._TRANSIENT_FAILOVER_ERROR_CODES:
+        return True
+    inv_reason = (invalidation.get('reason')
+                  if isinstance(invalidation, Mapping) else None)
+    return is_quota_or_billing_fault_reason(inv_reason)
 
 
 def _release_failed_attempt_occupancy(

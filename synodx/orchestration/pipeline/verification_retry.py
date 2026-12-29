@@ -139,7 +139,7 @@ def _reject_duplicate_consume(state, authorize_digest):
 
 def _verify_gate(store, state, request, observation, controller_check):
     """当前 operation 的 Root 门：authority/SU/grant preimage 与 CAS，无旧 archive 绑定。"""
-    from synodx.telemetry.resources import resource_policy
+    from synodx.runtime import provenance_vocab as resource_policy
     from synodx.orchestration.dispatch import work_dispatch
     from synodx.runtime.paths import canonical_absolute
     if not callable(controller_check):

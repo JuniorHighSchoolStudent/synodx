@@ -19,6 +19,7 @@ import { asRecord } from '../../lib/utils';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card';
+import { FORM_CONTROL_CLASS, SettingSwitchRow } from '../ui/form-primitives';
 import type { UseSettingsConfigResult } from './useSettingsConfig';
 
 export interface StrategySubsectionProps {
@@ -38,9 +39,9 @@ const COST_BALANCE_OPTIONS: SelectOption[] = [
 ];
 
 const SHORTAGE_OPTIONS: SelectOption[] = [
-  { value: 'strict_hold', label: '严格暂停 (HOLD)' },
-  { value: 'advisory_plus_1r1s', label: '同源顾问 + 1R1S' },
-  { value: 'advisory_plus_2r1s_degraded', label: '同源顾问 + 2R1S 降级' },
+  { value: 'strict_hold', label: '严格暂停派发' },
+  { value: 'advisory_plus_1r1s', label: '同源顾问 + 1 审 1 监' },
+  { value: 'advisory_plus_2r1s_degraded', label: '同源顾问 + 2 审 1 监降级' },
 ];
 
 const PLAN_CROSS_REVIEW_OPTIONS: SelectOption[] = [
@@ -54,8 +55,8 @@ const RANKING_OPTIONS: SelectOption[] = [
 ];
 
 const ROUTE_OPTIONS: SelectOption[] = [
-  { value: 'direct_turn', label: '直接回合调度（direct_turn）' },
-  { value: 'approval_gated', label: '审批门控调度（approval_gated）' },
+  { value: 'direct_turn', label: '直接回合调度' },
+  { value: 'approval_gated', label: '审批门控调度' },
 ];
 
 const AUDIT_FLOOR_OPTIONS: SelectOption[] = AUDIT_MIN_FLOOR_TIERS.map((tier) => ({
@@ -77,46 +78,124 @@ function floorTier(raw: unknown): string {
   return (AUDIT_MIN_FLOOR_TIERS as readonly string[]).includes(normalized) ? normalized : '';
 }
 
+type ProvenanceLayer = 'project' | 'global' | 'default' | 'draft_project' | 'draft_global';
+
+const PROVENANCE_META: Record<
+  ProvenanceLayer,
+  { label: string; title: string; variant: 'accent' | 'outline' | 'default' | 'warning' }
+> = {
+  project: { label: '项目层', title: '当前生效值来自项目层配置（project）', variant: 'accent' },
+  global: { label: '全局层', title: '当前生效值来自全局层配置（global）', variant: 'outline' },
+  default: { label: '默认', title: '当前生效值来自内置默认值（default）', variant: 'default' },
+  draft_project: { label: '草稿·项目', title: '存在未保存的项目层修改', variant: 'warning' },
+  draft_global: { label: '草稿·全局', title: '存在未保存的全局层修改', variant: 'warning' },
+};
+
+function hasPendingField(patch: Record<string, unknown>, field: string, mapKey?: string): boolean {
+  if (!(field in patch)) return false;
+  if (!mapKey) return true;
+  const entry = patch[field];
+  return isRecord(entry) && mapKey in entry;
+}
+
+function resolveFieldProvenance(
+  config: UseSettingsConfigResult,
+  field: string,
+  mapKey?: string,
+): ProvenanceLayer | null {
+  if (hasPendingField(config.projectPatch, field, mapKey)) return 'draft_project';
+  if (hasPendingField(config.globalPatch, field, mapKey)) return 'draft_global';
+  const raw = config.summary?.provenance?.[field];
+  if (raw === 'project' || raw === 'global' || raw === 'default') return raw;
+  return null;
+}
+
+function ProvenanceTag({ layer }: { layer?: ProvenanceLayer | null }) {
+  if (!layer) return null;
+  const item = PROVENANCE_META[layer];
+  return (
+    <Badge
+      variant={item.variant}
+      data-provenance={layer}
+      title={item.title}
+      className="shrink-0 whitespace-nowrap px-1.5 py-0 text-[9px] leading-4"
+    >
+      {item.label}
+    </Badge>
+  );
+}
+
+function FieldHeader({
+  label,
+  unit,
+  protocolKey,
+  provenance,
+}: {
+  label: string;
+  unit?: string;
+  protocolKey?: string;
+  provenance?: ProvenanceLayer | null;
+}) {
+  return (
+    <span className="flex items-center justify-between gap-1.5" title={protocolKey}>
+      <span className="flex min-w-0 items-center gap-1.5">
+        <span className="truncate text-xs font-medium text-foreground/90">{label}</span>
+        {unit && <span className="shrink-0 text-[10px] text-muted">{unit}</span>}
+      </span>
+      <ProvenanceTag layer={provenance} />
+    </span>
+  );
+}
+
 function SelectField({
   label,
+  unit,
+  protocolKey,
   value,
   options,
   onChange,
   disabled,
   testId,
   hint,
+  provenance,
 }: {
   label: string;
+  unit?: string;
+  protocolKey?: string;
   value: string;
   options: readonly SelectOption[];
   onChange: (value: string) => void;
   disabled?: boolean;
   testId?: string;
   hint?: string;
+  provenance?: ProvenanceLayer | null;
 }) {
   const known = options.some((option) => option.value === value);
   return (
-    <label className="flex min-w-0 flex-col gap-1 text-[11px]">
-      <span className="text-muted">{label}</span>
+    <label className="flex h-full min-w-0 flex-col gap-1.5">
+      <FieldHeader label={label} unit={unit} protocolKey={protocolKey} provenance={provenance} />
       <select
         data-testid={testId}
+        title={protocolKey}
         value={known ? value : ''}
         disabled={disabled}
         onChange={(event) => onChange(event.target.value)}
-        className="h-7 w-full rounded-md border border-border-subtle bg-surface px-2 text-xs text-foreground disabled:cursor-not-allowed disabled:opacity-60"
+        className={FORM_CONTROL_CLASS}
       >
         {!known && <option value="" disabled>未知</option>}
         {options.map((option) => (
           <option key={option.value} value={option.value}>{option.label}</option>
         ))}
       </select>
-      {hint && <span className="text-[10px] text-muted">{hint}</span>}
+      {hint && <span className="text-[10px] leading-4 text-muted">{hint}</span>}
     </label>
   );
 }
 
 function NumberField({
   label,
+  unit,
+  protocolKey,
   value,
   onChange,
   disabled,
@@ -127,8 +206,12 @@ function NumberField({
   testId,
   hint,
   allowEmpty = false,
+  provenance,
+  hideHeader = false,
 }: {
   label: string;
+  unit?: string;
+  protocolKey?: string;
   value: number | null | undefined;
   onChange: (value: number | null) => void;
   disabled?: boolean;
@@ -139,6 +222,8 @@ function NumberField({
   testId?: string;
   hint?: string;
   allowEmpty?: boolean;
+  provenance?: ProvenanceLayer | null;
+  hideHeader?: boolean;
 }) {
   const [text, setText] = React.useState(() => (value === null || value === undefined ? '' : String(value)));
   React.useEffect(() => {
@@ -159,11 +244,14 @@ function NumberField({
   };
   const resetText = () => setText(value === null || value === undefined ? '' : String(value));
   return (
-    <label className="flex min-w-0 flex-col gap-1 text-[11px]">
-      <span className="text-muted">{label}</span>
+    <label className="flex h-full min-w-0 flex-col gap-1.5" aria-label={hideHeader ? label : undefined}>
+      {!hideHeader && (
+        <FieldHeader label={label} unit={unit} protocolKey={protocolKey} provenance={provenance} />
+      )}
       <input
         type="number"
         data-testid={testId}
+        title={protocolKey ?? label}
         value={text}
         min={min}
         max={max}
@@ -172,37 +260,9 @@ function NumberField({
         disabled={disabled}
         onChange={(event) => handleChange(event.target.value)}
         onBlur={resetText}
-        className="h-7 w-full rounded-md border border-border-subtle bg-surface px-2 text-xs text-foreground disabled:cursor-not-allowed disabled:opacity-60"
+        className={FORM_CONTROL_CLASS}
       />
-      {hint && <span className="text-[10px] text-muted">{hint}</span>}
-    </label>
-  );
-}
-
-function ToggleField({
-  label,
-  checked,
-  onChange,
-  disabled,
-  testId,
-}: {
-  label: string;
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-  disabled?: boolean;
-  testId?: string;
-}) {
-  return (
-    <label className="inline-flex items-center gap-2 text-[11px] leading-4">
-      <input
-        type="checkbox"
-        data-testid={testId}
-        checked={checked}
-        disabled={disabled}
-        onChange={(event) => onChange(event.target.checked)}
-        className="h-3.5 w-3.5 accent-accent disabled:cursor-not-allowed"
-      />
-      <span>{label}</span>
+      {hint && <span className="text-[10px] leading-4 text-muted">{hint}</span>}
     </label>
   );
 }
@@ -214,66 +274,83 @@ function AuditQuorumGrid({ config, disabled }: { config: UseSettingsConfigResult
     config.updateMapEntry('audit_role_min_tiers', role, value);
   };
   return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-      <NumberField
-        label="内容评审最低人数（quorum_min_reviewers，≥2）"
-        testId="f2-quorum-reviewers"
-        value={numberOrNull(eff.quorum_min_reviewers)}
-        min={2}
-        step={1}
-        disabled={disabled}
-        onChange={(v) => { if (v !== null) config.updateField('quorum_min_reviewers', Math.trunc(v)); }}
-      />
-      <NumberField
-        label="独立监督最低人数（quorum_min_supervisors，≥1）"
-        testId="f2-quorum-supervisors"
-        value={numberOrNull(eff.quorum_min_supervisors)}
-        min={1}
-        step={1}
-        disabled={disabled}
-        onChange={(v) => { if (v !== null) config.updateField('quorum_min_supervisors', Math.trunc(v)); }}
-      />
-      <SelectField
-        label="内容评审最低档（audit_role_min_tiers.REVIEW）"
-        testId="f2-audit-min-tier-REVIEW"
-        value={floorTier(minTiers.REVIEW)}
-        options={AUDIT_FLOOR_OPTIONS}
-        disabled={disabled}
-        onChange={(value) => updateMinTier('REVIEW', value)}
-      />
-      <SelectField
-        label="独立监督最低档（audit_role_min_tiers.SUP）"
-        testId="f2-audit-min-tier-SUP"
-        value={floorTier(minTiers.SUP)}
-        options={AUDIT_FLOOR_OPTIONS}
-        disabled={disabled}
-        onChange={(value) => updateMinTier('SUP', value)}
-      />
-      <SelectField
-        label="审监短缺策略（audit_quorum_shortage_strategy）"
-        testId="f2-shortage-strategy"
-        value={typeof eff.audit_quorum_shortage_strategy === 'string' ? eff.audit_quorum_shortage_strategy : ''}
-        options={SHORTAGE_OPTIONS}
-        disabled={disabled}
-        onChange={(value) => config.updateField('audit_quorum_shortage_strategy', value)}
-      />
-      <SelectField
-        label="方案跨审模式（plan_cross_review_mode）"
-        testId="f2-plan-cross-review-mode"
-        value={typeof eff.plan_cross_review_mode === 'string' ? eff.plan_cross_review_mode : ''}
-        options={PLAN_CROSS_REVIEW_OPTIONS}
-        disabled={disabled}
-        onChange={(value) => config.updateField('plan_cross_review_mode', value)}
-      />
-      <div className="flex items-end pb-1">
-        <ToggleField
-          label="强制方案计划评审（require_plan_review）"
-          testId="f2-require-plan-review"
-          checked={eff.require_plan_review === true}
+    <div className="flex flex-col gap-3.5">
+      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-3">
+        <NumberField
+          label="内容评审最低人数"
+          unit="≥ 2 人"
+          protocolKey="quorum_min_reviewers"
+          testId="f2-quorum-reviewers"
+          value={numberOrNull(eff.quorum_min_reviewers)}
+          min={2}
+          step={1}
           disabled={disabled}
-          onChange={(checked) => config.updateField('require_plan_review', checked)}
+          provenance={resolveFieldProvenance(config, 'quorum_min_reviewers')}
+          onChange={(v) => { if (v !== null) config.updateField('quorum_min_reviewers', Math.trunc(v)); }}
+        />
+        <NumberField
+          label="独立监督最低人数"
+          unit="≥ 1 人"
+          protocolKey="quorum_min_supervisors"
+          testId="f2-quorum-supervisors"
+          value={numberOrNull(eff.quorum_min_supervisors)}
+          min={1}
+          step={1}
+          disabled={disabled}
+          provenance={resolveFieldProvenance(config, 'quorum_min_supervisors')}
+          onChange={(v) => { if (v !== null) config.updateField('quorum_min_supervisors', Math.trunc(v)); }}
+        />
+        <SelectField
+          label="审监短缺处置策略"
+          protocolKey="audit_quorum_shortage_strategy"
+          testId="f2-shortage-strategy"
+          value={typeof eff.audit_quorum_shortage_strategy === 'string' ? eff.audit_quorum_shortage_strategy : ''}
+          options={SHORTAGE_OPTIONS}
+          disabled={disabled}
+          provenance={resolveFieldProvenance(config, 'audit_quorum_shortage_strategy')}
+          onChange={(value) => config.updateField('audit_quorum_shortage_strategy', value)}
+        />
+        <SelectField
+          label="内容评审最低档位"
+          protocolKey="audit_role_min_tiers.REVIEW"
+          testId="f2-audit-min-tier-REVIEW"
+          value={floorTier(minTiers.REVIEW)}
+          options={AUDIT_FLOOR_OPTIONS}
+          disabled={disabled}
+          provenance={resolveFieldProvenance(config, 'audit_role_min_tiers', 'REVIEW')}
+          onChange={(value) => updateMinTier('REVIEW', value)}
+        />
+        <SelectField
+          label="独立监督最低档位"
+          protocolKey="audit_role_min_tiers.SUP"
+          testId="f2-audit-min-tier-SUP"
+          value={floorTier(minTiers.SUP)}
+          options={AUDIT_FLOOR_OPTIONS}
+          disabled={disabled}
+          provenance={resolveFieldProvenance(config, 'audit_role_min_tiers', 'SUP')}
+          onChange={(value) => updateMinTier('SUP', value)}
+        />
+        <SelectField
+          label="方案交叉评审模式"
+          protocolKey="plan_cross_review_mode"
+          testId="f2-plan-cross-review-mode"
+          value={typeof eff.plan_cross_review_mode === 'string' ? eff.plan_cross_review_mode : ''}
+          options={PLAN_CROSS_REVIEW_OPTIONS}
+          disabled={disabled}
+          provenance={resolveFieldProvenance(config, 'plan_cross_review_mode')}
+          onChange={(value) => config.updateField('plan_cross_review_mode', value)}
         />
       </div>
+      <SettingSwitchRow
+        label="强制方案计划评审"
+        description="执行多模块或高风险写操作前，须先完成异族方案交叉评审并签发批准回执"
+        protocolKey="require_plan_review"
+        testId="f2-require-plan-review"
+        checked={eff.require_plan_review === true}
+        disabled={disabled}
+        badge={<ProvenanceTag layer={resolveFieldProvenance(config, 'require_plan_review')} />}
+        onChange={(checked) => config.updateField('require_plan_review', checked)}
+      />
     </div>
   );
 }
@@ -281,38 +358,48 @@ function AuditQuorumGrid({ config, disabled }: { config: UseSettingsConfigResult
 function AdvisoryPolicyGrid({ config, disabled }: { config: UseSettingsConfigResult; disabled: boolean }) {
   const eff = config.effective;
   return (
-    <div className="grid grid-cols-1 gap-3 border-t border-border-subtle pt-3 sm:grid-cols-3">
-      <div className="flex items-end pb-1">
-        <ToggleField
-          label="启用 0 票权同源顾问席（advisory_seats_enabled）"
-          testId="f2-advisory-enabled"
-          checked={eff.advisory_seats_enabled === true}
+    <div className="flex flex-col gap-3 rounded-xl border border-border-subtle/80 bg-surface-muted/20 p-3.5">
+      <SettingSwitchRow
+        label="启用 0 票权同源顾问席"
+        description="允许与作者同家族模型担任无表决权顾问席，辅助补充审查视角但不计入法定人数"
+        protocolKey="advisory_seats_enabled"
+        testId="f2-advisory-enabled"
+        checked={eff.advisory_seats_enabled === true}
+        disabled={disabled}
+        compact
+        badge={<ProvenanceTag layer={resolveFieldProvenance(config, 'advisory_seats_enabled')} />}
+        onChange={(checked) => config.updateField('advisory_seats_enabled', checked)}
+      />
+      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+        <NumberField
+          label="顾问席人数上限"
+          unit="0 – 4 席"
+          protocolKey="advisory_seat_count"
+          testId="f2-advisory-count"
+          value={numberOrNull(eff.advisory_seat_count)}
+          min={0}
+          max={4}
+          step={1}
+          allowEmpty
           disabled={disabled}
-          onChange={(checked) => config.updateField('advisory_seats_enabled', checked)}
+          provenance={resolveFieldProvenance(config, 'advisory_seat_count')}
+          onChange={(v) => config.updateField('advisory_seat_count', v === null ? 0 : Math.trunc(v))}
+        />
+        <NumberField
+          label="顾问付费成本占比上限"
+          unit="0 – 1 比例"
+          protocolKey="advisory_paid_cost_cap_ratio"
+          testId="f2-advisory-cap"
+          value={numberOrNull(eff.advisory_paid_cost_cap_ratio)}
+          min={0}
+          max={1}
+          step="any"
+          allowEmpty
+          disabled={disabled}
+          provenance={resolveFieldProvenance(config, 'advisory_paid_cost_cap_ratio')}
+          onChange={(v) => { if (v !== null) config.updateField('advisory_paid_cost_cap_ratio', v); }}
         />
       </div>
-      <NumberField
-        label="顾问席人数（advisory_seat_count，0–4）"
-        testId="f2-advisory-count"
-        value={numberOrNull(eff.advisory_seat_count)}
-        min={0}
-        max={4}
-        step={1}
-        allowEmpty
-        disabled={disabled}
-        onChange={(v) => config.updateField('advisory_seat_count', v === null ? 0 : Math.trunc(v))}
-      />
-      <NumberField
-        label="顾问付费成本上限比例（advisory_paid_cost_cap_ratio，0–1）"
-        testId="f2-advisory-cap"
-        value={numberOrNull(eff.advisory_paid_cost_cap_ratio)}
-        min={0}
-        max={1}
-        step="any"
-        allowEmpty
-        disabled={disabled}
-        onChange={(v) => { if (v !== null) config.updateField('advisory_paid_cost_cap_ratio', v); }}
-      />
     </div>
   );
 }
@@ -323,7 +410,7 @@ export function AuditSeatsSubsection({ config, readOnly }: StrategySubsectionPro
     <Card data-testid="f2-audit-seats-section">
       <CardHeader>
         <CardTitle>审监席位与短缺治理</CardTitle>
-        <CardDescription>正式审监法定人数、最低档位（仅 S1/S2）与短缺处置策略。</CardDescription>
+        <CardDescription>配置异族正式审监法定人数、最低能力档位（仅允许 S1 / S2）与短缺降级护栏。</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <AuditQuorumGrid config={config} disabled={disabled} />
@@ -333,124 +420,161 @@ export function AuditSeatsSubsection({ config, readOnly }: StrategySubsectionPro
   );
 }
 
-function CostAndProbeGrid({ config, disabled }: { config: UseSettingsConfigResult; disabled: boolean }) {
+function PrimaryRoutingGrid({ config, disabled }: { config: UseSettingsConfigResult; disabled: boolean }) {
   const eff = config.effective;
-  return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-      <SelectField
-        label="成本均衡模式（cost_balance_mode）"
-        testId="f2-cost-balance-mode"
-        value={typeof eff.cost_balance_mode === 'string' ? eff.cost_balance_mode : ''}
-        options={COST_BALANCE_OPTIONS}
-        disabled={disabled}
-        onChange={(value) => config.updateField('cost_balance_mode', value)}
-      />
-      <SelectField
-        label="排序偏好（ranking_preference）"
-        testId="f2-ranking-preference"
-        value={typeof eff.ranking_preference === 'string' ? eff.ranking_preference : ''}
-        options={RANKING_OPTIONS}
-        disabled={disabled}
-        onChange={(value) => config.updateField('ranking_preference', value)}
-      />
-      <NumberField
-        label="成本容忍比例（cost_tolerance_ratio，0–0.5）"
-        testId="f2-cost-tolerance-ratio"
-        value={numberOrNull(eff.cost_tolerance_ratio)}
-        min={0}
-        max={0.5}
-        step="any"
-        allowEmpty
-        disabled={disabled}
-        onChange={(v) => { if (v !== null) config.updateField('cost_tolerance_ratio', v); }}
-      />
-      <NumberField
-        label="单次派发探测预算（probe_budget_per_dispatch，≥0）"
-        testId="f2-probe-budget"
-        value={numberOrNull(eff.probe_budget_per_dispatch)}
-        min={0}
-        step={1}
-        disabled={disabled}
-        onChange={(v) => { if (v !== null) config.updateField('probe_budget_per_dispatch', Math.trunc(v)); }}
-      />
-      <NumberField
-        label="空闲看门狗超时（watchdog_idle_timeout_sec）"
-        testId="f2-watchdog-idle"
-        value={numberOrNull(eff.watchdog_idle_timeout_sec)}
-        min={1}
-        step="any"
-        allowEmpty
-        disabled={disabled}
-        onChange={(v) => { if (v !== null) config.updateField('watchdog_idle_timeout_sec', v); }}
-      />
-      <NumberField
-        label="总时长看门狗超时（watchdog_wall_timeout_sec）"
-        testId="f2-watchdog-wall"
-        value={numberOrNull(eff.watchdog_wall_timeout_sec)}
-        min={1}
-        step="any"
-        allowEmpty
-        disabled={disabled}
-        onChange={(v) => { if (v !== null) config.updateField('watchdog_wall_timeout_sec', v); }}
-      />
-    </div>
-  );
-}
-
-function SchedulerRoutingGrid({ config, disabled }: { config: UseSettingsConfigResult; disabled: boolean }) {
-  const routing = asRecord(config.effective.scheduler_routing);
+  const routing = asRecord(eff.scheduler_routing);
   const currentPool = typeof routing.default_preferred_pool === 'string' ? routing.default_preferred_pool : '';
   const poolNames = new Set<string>();
   for (const item of config.summary?.discovery?.pools ?? []) {
     const name = item.pool ?? item.runtime;
     if (typeof name === 'string' && name) poolNames.add(name);
   }
-  for (const name of Object.keys(asRecord(config.effective.pool_gates))) poolNames.add(name);
+  for (const name of Object.keys(asRecord(eff.pool_gates))) poolNames.add(name);
   if (currentPool) poolNames.add(currentPool);
   const poolOptions: SelectOption[] = [
-    { value: '', label: '自动（按策略与权重）' },
+    { value: '', label: '自动（按策略与权重均衡）' },
     ...[...poolNames].sort((a, b) => a.localeCompare(b)).map((name) => ({ value: name, label: name })),
   ];
   const updateRouting = (partial: Record<string, unknown>) => {
     config.updateMapEntries('scheduler_routing', partial);
   };
   return (
-    <div className="grid grid-cols-1 gap-3 border-t border-border-subtle pt-3 sm:grid-cols-2 xl:grid-cols-4">
-      <SelectField
-        label="默认调度路由（default_route）"
-        testId="f2-routing-default-route"
-        value={typeof routing.default_route === 'string' ? routing.default_route : ''}
-        options={ROUTE_OPTIONS}
-        disabled={disabled}
-        onChange={(value) => updateRouting({ default_route: value })}
-      />
-      <SelectField
-        label="默认偏好源池（default_preferred_pool）"
-        testId="f2-routing-default-pool"
-        value={currentPool}
-        options={poolOptions}
-        disabled={disabled}
-        onChange={(value) => updateRouting({ default_preferred_pool: value === '' ? null : value })}
-      />
-      <div className="flex items-end pb-1">
-        <ToggleField
-          label="允许自动故障转移（allow_auto_failover）"
-          testId="f2-routing-auto-failover"
-          checked={routing.allow_auto_failover === true}
+    <div className="flex flex-col gap-3.5">
+      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+        <SelectField
+          label="成本均衡模式"
+          protocolKey="cost_balance_mode"
+          testId="f2-cost-balance-mode"
+          value={typeof eff.cost_balance_mode === 'string' ? eff.cost_balance_mode : ''}
+          options={COST_BALANCE_OPTIONS}
           disabled={disabled}
-          onChange={(checked) => updateRouting({ allow_auto_failover: checked })}
+          provenance={resolveFieldProvenance(config, 'cost_balance_mode')}
+          onChange={(value) => config.updateField('cost_balance_mode', value)}
+        />
+        <SelectField
+          label="候选排序偏好"
+          protocolKey="ranking_preference"
+          testId="f2-ranking-preference"
+          value={typeof eff.ranking_preference === 'string' ? eff.ranking_preference : ''}
+          options={RANKING_OPTIONS}
+          disabled={disabled}
+          provenance={resolveFieldProvenance(config, 'ranking_preference')}
+          onChange={(value) => config.updateField('ranking_preference', value)}
+        />
+        <SelectField
+          label="默认调度路由"
+          protocolKey="scheduler_routing.default_route"
+          testId="f2-routing-default-route"
+          value={typeof routing.default_route === 'string' ? routing.default_route : ''}
+          options={ROUTE_OPTIONS}
+          disabled={disabled}
+          provenance={resolveFieldProvenance(config, 'scheduler_routing', 'default_route')}
+          onChange={(value) => updateRouting({ default_route: value })}
+        />
+        <SelectField
+          label="默认偏好源池"
+          protocolKey="scheduler_routing.default_preferred_pool"
+          testId="f2-routing-default-pool"
+          value={currentPool}
+          options={poolOptions}
+          disabled={disabled}
+          provenance={resolveFieldProvenance(config, 'scheduler_routing', 'default_preferred_pool')}
+          onChange={(value) => updateRouting({ default_preferred_pool: value === '' ? null : value })}
         />
       </div>
-      <NumberField
-        label="最大并发项目数（max_concurrent_projects，1–8）"
-        testId="f2-routing-max-projects"
-        value={numberOrNull(routing.max_concurrent_projects)}
-        min={1}
-        max={8}
-        step={1}
+      <SettingSwitchRow
+        label="允许自动故障转移"
+        description="首选源池出现配额耗尽、限流或探测异常时，自动按权重与等级切换到健康备选池"
+        protocolKey="scheduler_routing.allow_auto_failover"
+        testId="f2-routing-auto-failover"
+        checked={routing.allow_auto_failover === true}
         disabled={disabled}
-        onChange={(v) => { if (v !== null) updateRouting({ max_concurrent_projects: Math.trunc(v) }); }}
+        badge={<ProvenanceTag layer={resolveFieldProvenance(config, 'scheduler_routing', 'allow_auto_failover')} />}
+        onChange={(checked) => updateRouting({ allow_auto_failover: checked })}
       />
+    </div>
+  );
+}
+
+function BudgetAndWatchdogGrid({ config, disabled }: { config: UseSettingsConfigResult; disabled: boolean }) {
+  const eff = config.effective;
+  const routing = asRecord(eff.scheduler_routing);
+  const updateRouting = (partial: Record<string, unknown>) => {
+    config.updateMapEntries('scheduler_routing', partial);
+  };
+  return (
+    <div className="flex flex-col gap-3 rounded-xl border border-border-subtle/80 bg-surface-muted/20 p-3.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-semibold text-foreground/90">预算容差、并发与看门狗阈值</span>
+        <span className="text-[10px] text-muted">控制单次探测开销与挂起超时保护</span>
+      </div>
+      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-5">
+        <NumberField
+          label="成本容忍比例"
+          unit="0 – 0.5"
+          protocolKey="cost_tolerance_ratio"
+          testId="f2-cost-tolerance-ratio"
+          value={numberOrNull(eff.cost_tolerance_ratio)}
+          min={0}
+          max={0.5}
+          step="any"
+          allowEmpty
+          disabled={disabled}
+          provenance={resolveFieldProvenance(config, 'cost_tolerance_ratio')}
+          onChange={(v) => { if (v !== null) config.updateField('cost_tolerance_ratio', v); }}
+        />
+        <NumberField
+          label="单次探测预算"
+          unit="≥ 0 次"
+          protocolKey="probe_budget_per_dispatch"
+          testId="f2-probe-budget"
+          value={numberOrNull(eff.probe_budget_per_dispatch)}
+          min={0}
+          step={1}
+          disabled={disabled}
+          provenance={resolveFieldProvenance(config, 'probe_budget_per_dispatch')}
+          onChange={(v) => { if (v !== null) config.updateField('probe_budget_per_dispatch', Math.trunc(v)); }}
+        />
+        <NumberField
+          label="空闲看门狗超时"
+          unit="秒"
+          protocolKey="watchdog_idle_timeout_sec"
+          testId="f2-watchdog-idle"
+          value={numberOrNull(eff.watchdog_idle_timeout_sec)}
+          min={1}
+          step="any"
+          allowEmpty
+          disabled={disabled}
+          provenance={resolveFieldProvenance(config, 'watchdog_idle_timeout_sec')}
+          onChange={(v) => { if (v !== null) config.updateField('watchdog_idle_timeout_sec', v); }}
+        />
+        <NumberField
+          label="总时长看门狗"
+          unit="秒"
+          protocolKey="watchdog_wall_timeout_sec"
+          testId="f2-watchdog-wall"
+          value={numberOrNull(eff.watchdog_wall_timeout_sec)}
+          min={1}
+          step="any"
+          allowEmpty
+          disabled={disabled}
+          provenance={resolveFieldProvenance(config, 'watchdog_wall_timeout_sec')}
+          onChange={(v) => { if (v !== null) config.updateField('watchdog_wall_timeout_sec', v); }}
+        />
+        <NumberField
+          label="最大并发项目数"
+          unit="1 – 8"
+          protocolKey="scheduler_routing.max_concurrent_projects"
+          testId="f2-routing-max-projects"
+          value={numberOrNull(routing.max_concurrent_projects)}
+          min={1}
+          max={8}
+          step={1}
+          disabled={disabled}
+          provenance={resolveFieldProvenance(config, 'scheduler_routing', 'max_concurrent_projects')}
+          onChange={(v) => { if (v !== null) updateRouting({ max_concurrent_projects: Math.trunc(v) }); }}
+        />
+      </div>
     </div>
   );
 }
@@ -501,13 +625,13 @@ function IsolationRowCard({
     }
   };
   return (
-    <div className="flex flex-col gap-1.5 rounded border border-warning/20 bg-surface/60 p-2">
+    <div className="flex flex-col gap-2 rounded-lg border border-warning/25 bg-surface/80 p-2.5">
       <div className="text-muted">
         项目：{row.project_id ?? projectId ?? '未知'} · 隔离 ID：{String(isolation.isolation_id ?? '未知')} · 尝试：
         {String(isolation.attempt_id ?? '未知')} · 版本：{String(isolation.isolation_revision ?? '未知')}
       </div>
       <div className="text-muted">原因：{String(isolation.reason ?? '未知')}</div>
-      <div className="flex flex-wrap items-center gap-1.5">
+      <div className="flex flex-wrap items-center gap-2">
         <input
           type="text"
           data-testid="f2-isolation-reason"
@@ -515,7 +639,7 @@ function IsolationRowCard({
           disabled={readOnly || busy}
           onChange={(event) => setReason(event.target.value)}
           placeholder="解除原因"
-          className="h-7 min-w-[180px] flex-1 rounded-md border border-border-subtle bg-surface px-2 text-[11px] disabled:opacity-60"
+          className={`${FORM_CONTROL_CLASS} min-w-[180px] flex-1`}
         />
         <Button
           size="sm"
@@ -547,7 +671,7 @@ function ActiveIsolationCard({
 }) {
   if (!routing) {
     return routingError ? (
-      <p className="rounded-md border border-warning/30 bg-warning/10 px-2.5 py-1.5 text-[11px] text-warning">
+      <p className="rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-[11px] text-warning">
         调度路由实时状态读取失败：{routingError}
       </p>
     ) : null;
@@ -557,7 +681,7 @@ function ActiveIsolationCard({
   const activeRows = rows.filter((row) => isRecord(row.active_isolation) && row.active_isolation !== null);
   if (activeRows.length === 0) {
     return routingError ? (
-      <p className="rounded-md border border-warning/30 bg-warning/10 px-2.5 py-1.5 text-[11px] text-warning">
+      <p className="rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-[11px] text-warning">
         调度路由实时状态读取失败：{routingError}
       </p>
     ) : null;
@@ -565,9 +689,9 @@ function ActiveIsolationCard({
   return (
     <section
       data-testid="f2-active-isolation"
-      className="space-y-2 rounded-md border border-warning/30 bg-warning/10 px-2.5 py-2 text-[11px]"
+      className="space-y-2 rounded-xl border border-warning/30 bg-warning/10 px-3 py-2.5 text-[11px]"
     >
-      <div className="font-semibold text-warning">活跃工作树隔离（仅 owner 可解除）</div>
+      <div className="font-semibold text-warning">活跃工作树隔离（仅所有者可解除）</div>
       {activeRows.map((row, index) => {
         const iso = isRecord(row.active_isolation) ? row.active_isolation : {};
         const key = `${String(iso.isolation_id ?? 'iso')}-${index}`;
@@ -583,12 +707,12 @@ export function RoutingCostSubsection({ config, readOnly }: StrategySubsectionPr
   return (
     <Card data-testid="f2-routing-cost-section">
       <CardHeader>
-        <CardTitle>成本均衡、路由与探测</CardTitle>
-        <CardDescription>成本均衡模式、探测与看门狗预算、调度路由默认项及活跃隔离处置。</CardDescription>
+        <CardTitle>成本均衡、路由与探测阈值</CardTitle>
+        <CardDescription>统筹免费优先权重分配、默认调度路由、自动故障转移以及看门狗超时保护。</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        <CostAndProbeGrid config={config} disabled={disabled} />
-        <SchedulerRoutingGrid config={config} disabled={disabled} />
+        <PrimaryRoutingGrid config={config} disabled={disabled} />
+        <BudgetAndWatchdogGrid config={config} disabled={disabled} />
         <ActiveIsolationCard
           routing={config.routing}
           routingError={config.routingError}
@@ -616,27 +740,34 @@ function TierRow({
   return (
     <div
       data-testid={`f2-tier-row-${tier}`}
-      className="flex items-start justify-between gap-3 rounded-md border border-border-subtle bg-surface px-2.5 py-2"
+      className="flex items-center justify-between gap-3 rounded-lg border border-border-subtle/85 bg-surface px-3 py-2.5"
     >
-      <div className="min-w-0">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Badge variant={meta.series === 'audit' ? 'warning' : 'success'} className="font-mono">{meta.code}</Badge>
-          <span className="text-xs font-medium">{meta.title}</span>
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge variant={meta.series === 'audit' ? 'warning' : 'success'} className="w-8 justify-center font-mono">
+            {meta.code}
+          </Badge>
+          <span className="text-xs font-semibold text-foreground">{meta.title}</span>
         </div>
-        <p className="mt-1 text-[10px] leading-4 text-muted">{meta.description}</p>
+        <p className="mt-0.5 text-[11px] leading-4 text-muted">{meta.description}</p>
       </div>
-      <div className="w-24 shrink-0">
-        <NumberField
-          label={`倍率`}
-          testId={`f2-tier-mult-${tier}`}
-          value={value}
-          min={0}
-          step="any"
-          allowEmpty
-          placeholder="默认（未覆盖）"
-          disabled={disabled}
-          onChange={(next) => onChange(tier, next)}
-        />
+      <div className="flex shrink-0 items-center gap-2">
+        <span className="text-[11px] text-muted">计费倍率</span>
+        <div className="w-24">
+          <NumberField
+            label={`${meta.code} 计费倍率`}
+            protocolKey={`model_credit_multipliers.${tier}`}
+            testId={`f2-tier-mult-${tier}`}
+            value={value}
+            min={0}
+            step="any"
+            allowEmpty
+            hideHeader
+            placeholder="默认"
+            disabled={disabled}
+            onChange={(next) => onChange(tier, next)}
+          />
+        </div>
       </div>
     </div>
   );
@@ -658,10 +789,10 @@ function TierColumn({
   onChange: (tier: CanonicalTier, value: number | null) => void;
 }) {
   return (
-    <section className="flex flex-col gap-2 rounded-lg border border-border-subtle bg-surface-muted/30 p-2.5">
-      <div>
-        <h4 className="text-xs font-semibold">{title}</h4>
-        <p className="mt-0.5 text-[10px] text-muted">{subtitle}</p>
+    <section className="flex flex-col gap-2.5 rounded-xl border border-border-subtle/85 bg-surface-muted/25 p-3">
+      <div className="px-0.5">
+        <h4 className="text-xs font-semibold text-foreground">{title}</h4>
+        <p className="mt-0.5 text-[11px] text-muted">{subtitle}</p>
       </div>
       <div className="flex flex-col gap-2">
         {tiers.map((tier) => (
@@ -681,27 +812,35 @@ function TierColumn({
 export function TierMatrixSubsection({ config, readOnly }: StrategySubsectionProps) {
   const disabled = readOnly || config.isApplying;
   const multipliers = normalizeTierMultiplierMapV2(config.effective.model_credit_multipliers);
+  const matrixProvenance = resolveFieldProvenance(config, 'model_credit_multipliers');
   return (
     <Card data-testid="f2-tier-matrix">
-      <CardHeader>
-        <CardTitle>严格 3+3 对称分级体系与倍率（Tier SSOT v2）</CardTitle>
-        <CardDescription>
-          左侧 S1/S2/S3 为审监旗舰系列，右侧 E1/E2/E3 为执行开发系列；修改任一档位倍率时保存将自动附带
-          tier_taxonomy_version: 2，确保各档位独立生效。
-        </CardDescription>
+      <CardHeader className="flex-row flex-wrap items-start justify-between gap-2">
+        <div>
+          <CardTitle className="flex items-center gap-2">
+            <span>3+3 对称能力分级与成本倍率</span>
+            <Badge variant="outline" className="font-mono text-[10px]" title="tier_taxonomy_version: 2">
+              Tier v2
+            </Badge>
+          </CardTitle>
+          <CardDescription>
+            左侧 S1–S3 为审监旗舰系列，右侧 E1–E3 为执行开发系列；各档位成本倍率相互独立计算与覆盖。
+          </CardDescription>
+        </div>
+        <ProvenanceTag layer={matrixProvenance} />
       </CardHeader>
       <CardContent className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <TierColumn
-          title="审监旗舰系列（Audit）"
-          subtitle="正式审监仅允许 S1 / S2；S3 仅作辅助参考"
+          title="审监旗舰系列（S 系列）"
+          subtitle="正式审监仅允许 S1 / S2；S3 仅作轻量辅助参考"
           tiers={CANONICAL_AUDIT_TIERS}
           multipliers={multipliers}
           disabled={disabled}
           onChange={config.updateTierMultiplier}
         />
         <TierColumn
-          title="执行开发系列（Execution）"
-          subtitle="E1 复杂架构 / E2 常规开发 / E3 轻量免费优先"
+          title="执行开发系列（E 系列）"
+          subtitle="E1 复杂架构 · E2 常规实现 · E3 轻量免费优先"
           tiers={CANONICAL_EXEC_TIERS}
           multipliers={multipliers}
           disabled={disabled}

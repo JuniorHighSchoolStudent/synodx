@@ -3,19 +3,19 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '../../lib/utils';
 
 const buttonVariants = cva(
-  'inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md text-xs font-medium transition-colors disabled:pointer-events-none disabled:opacity-50',
+  'inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md text-xs font-medium transition-all disabled:pointer-events-none disabled:opacity-45 cursor-pointer',
   {
     variants: {
       variant: {
-        default: 'bg-accent text-accent-foreground hover:opacity-90',
-        secondary: 'bg-surface-muted text-foreground border border-border-subtle hover:bg-surface',
-        outline: 'border border-border-subtle bg-background text-foreground hover:bg-surface-muted',
+        default: 'bg-accent text-accent-foreground shadow-xs hover:opacity-92',
+        secondary: 'bg-accent/10 text-accent border border-accent/25 hover:bg-accent/15',
+        outline: 'border border-border-subtle bg-surface text-foreground hover:border-border-strong hover:bg-surface-muted',
         ghost: 'text-muted hover:bg-surface-muted hover:text-foreground',
-        destructive: 'border border-danger/30 text-danger hover:bg-danger/10',
+        destructive: 'border border-danger/30 bg-danger/5 text-danger hover:bg-danger/12',
       },
       size: {
         default: 'h-8 px-3',
-        sm: 'h-7 px-2 text-[11px]',
+        sm: 'h-7 px-2.5 text-[11px]',
         icon: 'h-8 w-8 p-0',
       },
     },

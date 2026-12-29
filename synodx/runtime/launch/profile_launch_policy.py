@@ -5,7 +5,7 @@
 
 from synodx.runtime.launch.profile_launch_contracts import admitted_bundle_code, root_shape_code
 from synodx.runtime.launch.profile_launch_roots import execution_path_code
-from synodx.storage.store.store import canonical_digest
+from synodx.runtime.io_primitives import canonical_digest
 
 _IDENTITY_KEYS = frozenset({
     "capability_profile_id",

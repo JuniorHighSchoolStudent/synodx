@@ -5,10 +5,7 @@ from synodx.policy.quorum.authority_guard import ConfigError
 from synodx.policy.config.global_config_evidence import validate_capability_evidence_record
 from synodx.storage.store.store import canonical_digest
 
-_ENVELOPE_KEYS = frozenset((
-    'schema', 'record_digest', 'idempotency_key', 'request_digest',
-    'store_revision', 'document',
-))
+from synodx.runtime.provenance_vocab import STORE_ENVELOPE_KEYS as _ENVELOPE_KEYS
 _OBSERVATION_SCHEMA = 'availability-observation/1'
 _OBSERVATION_KEYS = frozenset((
     'schema', 'observation_id', 'probe_digest',

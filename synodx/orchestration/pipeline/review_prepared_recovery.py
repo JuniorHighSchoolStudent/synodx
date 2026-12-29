@@ -184,18 +184,18 @@ def apply_receipt(store, state, next_revision, request, controller_check):
 
 
 def _override_binding():
-    from synodx.telemetry.resources import resource_policy
+    from synodx.runtime import provenance_vocab as resource_policy
     return resource_policy.controller_binding(PreparedReviewContinuationHandler._prepare_children)
 
 
 def _begin_binding():
-    from synodx.telemetry.resources import resource_policy
+    from synodx.runtime import provenance_vocab as resource_policy
     from synodx.storage.store import store_begin
     return resource_policy.controller_binding(store_begin.begin)
 
 
 def _adapter(store, state, binding):
-    from synodx.telemetry.resources import resource_policy
+    from synodx.runtime import provenance_vocab as resource_policy
     from synodx.orchestration.dispatch import work_dispatch
     if type(binding.handler) is not PreparedReviewContinuationHandler:
         raise ConfigError('prepared_review_adapter')

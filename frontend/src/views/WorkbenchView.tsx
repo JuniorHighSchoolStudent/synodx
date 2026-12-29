@@ -1,4 +1,4 @@
-import { Activity, CheckCircle2, Database, ShieldAlert, ShieldCheck, Zap } from 'lucide-react';
+import { Activity, Archive, CheckCircle2, Database, ShieldAlert, ShieldCheck, Zap } from 'lucide-react';
 import type { DashboardSnapshot } from '../lib/api';
 import { asArray, asRecord, displayCount, displayValue, UNKNOWN } from '../lib/utils';
 import {
@@ -13,6 +13,7 @@ import {
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card';
+import { EmptyStateBox } from '../components/ui/form-primitives';
 import { WorkbenchActiveTasksCard } from '../components/workbench/WorkbenchActiveTasksCard';
 import { WorkbenchQuickControlCard } from '../components/workbench/WorkbenchQuickControlCard';
 import { KpiCard } from './KpiCard';
@@ -27,6 +28,7 @@ export interface WorkbenchViewProps {
   onRefresh: () => void;
   onOpenTasks: (tab: 'inbox' | 'sessions') => void;
   onOpenFlowTask: (taskKey: string, runVersion: string) => void;
+  onOpenFlowPanorama?: () => void;
 }
 
 function pendingHint(pending: ActionPendingSummary): string {
@@ -37,9 +39,25 @@ function pendingHint(pending: ActionPendingSummary): string {
 
 function activePoolSummary(snapshot?: DashboardSnapshot): { value: string; hint: string } {
   const pools = snapshot?.pools;
-  if (!Array.isArray(pools) || pools.length === 0) return { value: UNKNOWN, hint: '未获取到源池配置' };
-  const allowed = pools.filter((item) => item.allowed === true).length;
-  return { value: `${allowed} / ${pools.length}`, hint: '允许使用 / 已配置源池' };
+  if (Array.isArray(pools)) {
+    if (pools.length === 0) return { value: UNKNOWN, hint: '未获取到源池配置' };
+    const allowed = pools.filter((item) => item.allowed === true).length;
+    return { value: `${allowed} / ${pools.length}`, hint: '允许使用 / 已配置源池' };
+  }
+  if (pools && typeof pools === 'object') {
+    const poolCount = pools.pool_count;
+    const allowedCount = pools.allowed_count;
+    if (
+      typeof poolCount === 'number'
+      && Number.isFinite(poolCount)
+      && poolCount > 0
+      && typeof allowedCount === 'number'
+      && Number.isFinite(allowedCount)
+    ) {
+      return { value: `${allowedCount} / ${poolCount}`, hint: '允许使用 / 已配置源池' };
+    }
+  }
+  return { value: UNKNOWN, hint: '未获取到源池配置' };
 }
 
 function gcSummary(snapshot?: DashboardSnapshot): { value: string; hint: string; raw: string } {
@@ -83,7 +101,12 @@ function RecentResultsCard({ snapshot }: { snapshot?: DashboardSnapshot }) {
         {!snapshot ? (
           <p className="text-xs text-muted">等待实时快照…</p>
         ) : recent.length === 0 ? (
-          <p className="text-xs text-muted">暂无额外归档的交付记录</p>
+          <EmptyStateBox
+            icon={Archive}
+            title="暂无额外归档的交付记录"
+            hint="正式闭环切片或阶段交付归档后，摘要条目将在此聚合"
+            className="py-4"
+          />
         ) : (
           <ul className="space-y-1.5 text-xs">
             {recent.slice(0, 6).map((item, index) => (
@@ -171,6 +194,7 @@ export function WorkbenchView({
   onRefresh,
   onOpenTasks,
   onOpenFlowTask,
+  onOpenFlowPanorama,
 }: WorkbenchViewProps) {
   const pending = computeActionPendingSummary(snapshot);
   const pools = activePoolSummary(snapshot);
@@ -242,8 +266,10 @@ export function WorkbenchView({
           <WorkbenchActiveTasksCard
             key={`tasks-${projectKey}`}
             activeProjectId={activeProjectId}
+            snapshot={snapshot}
             refreshToken={refreshToken}
             onOpenFlowTask={onOpenFlowTask}
+            onOpenFlowPanorama={onOpenFlowPanorama}
           />
           <RecentResultsCard snapshot={snapshot} />
         </div>

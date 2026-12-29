@@ -1,0 +1,31 @@
+{
+  "schema": "model-probes/1",
+  "tier_taxonomy_version": 2,
+  "probes": [
+    {
+      "pool": "codex-pool",
+      "source": {
+        "kind": "json_file",
+        "path": "~/.synodx/codex-models.json"
+      },
+      "parse": {
+        "kind": "json_list",
+        "list_key": "models",
+        "id_key": "id",
+        "label_key": "label"
+      }
+    },
+    {
+      "pool": "opencode-pool",
+      "source": {
+        "kind": "command",
+        "argv": ["opencode", "models"],
+        "timeout_sec": 15
+      },
+      "parse": {
+        "kind": "lines_regex",
+        "pattern": "^([a-zA-Z0-9._/-]+)$"
+      }
+    }
+  ]
+}

@@ -57,7 +57,7 @@ _ALLOWED_TRANSITIONS = {
 }
 
 
-_HEX64_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+from synodx.runtime.io_primitives import HEX64_ANY_RE as _HEX64_RE
 
 
 def _is_safe_id(value: object) -> bool:

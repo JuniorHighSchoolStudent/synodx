@@ -7,7 +7,9 @@ from synodx.policy.routing.cost_quota_policy import DEFAULT_COST_BALANCE_MODE, V
 
 SELECTION_POLICY_SCHEMA = "user-model-selection-policy/1"
 SELECTION_RESULT_SCHEMA = "user-model-selection-result/1"
-UNKNOWN_FAMILY_SENTINELS = frozenset({"", "unknown", "local-runtime", "configured-pool"})
+from synodx.policy.config.model_family_generation import (
+    UNKNOWN_GENERATION_FAMILIES as UNKNOWN_FAMILY_SENTINELS,
+)
 def resolve_effective_family(profile: Mapping | None) -> str:
     for key in ("origin_family", "declared_family"):
         value = profile.get(key) if isinstance(profile, Mapping) else None

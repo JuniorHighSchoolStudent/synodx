@@ -96,12 +96,12 @@
   <h2>怎么看</h2>
   <p>建议按 1 → 6 的顺序阅读：先看清「什么东西、谁说话算数」，再看「凭什么这么设计」，接着看「需求、执行、知识三条流程如何走」，最后看「客观能力发现、可配源池门禁与频度权重、波次并行 DAG、无头看门狗与受治文档自举生命周期如何协同」。</p>
   <ul class="order">
-    <li><span class="n">1</span><a href="#d1">总体架构</a></li>
-    <li><span class="n">2</span><a href="#d2">设计思想</a></li>
-    <li><span class="n">3</span><a href="#d3">需求与配置流程</a></li>
-    <li><span class="n">4</span><a href="#d4">执行与握手</a></li>
-    <li><span class="n">5</span><a href="#d5">知识闭环</a></li>
-    <li><span class="n">6</span><a href="#d6">多源编排与看门狗</a></li>
+    <li><span class="n">1</span><a href="#d1">总体架构（已落地）</a></li>
+    <li><span class="n">2</span><a href="#d2">设计不变量</a></li>
+    <li><span class="n">3</span><a href="#d3">需求与门禁流程</a></li>
+    <li><span class="n">4</span><a href="#d4">执行与握手（含 P4 规划）</a></li>
+    <li><span class="n">5</span><a href="#d5">知识闭环（P5 规划）</a></li>
+    <li><span class="n">6</span><a href="#d6">多源编排与自动体检（已落地）</a></li>
   </ul>
   <div class="toc">
     <a href="#d1"><b>想看“由哪些部分组成”</b><span>入口层 · coordinator 内核 · 三类适配器 · 项目内证据</span></a>
@@ -117,18 +117,17 @@
 <section id="d1">
   <div class="card">
     <div class="head">
-      <span class="tag">图 1 / 总体架构</span>
-      <h2>小内核 + 可插拔适配器</h2>
-      <p class="q"><b>这张图回答：</b>系统由哪些部分组成？谁有权写状态？项目里到底留下什么可审阅的东西？</p>
+      <span class="tag">图 1 / 总体架构（v0.1.0 已落地）</span>
+      <h2>多端统一入口 + 六层单向内核 + 双层零侵入状态</h2>
+      <p class="q"><b>这张图回答：</b>系统由哪些真实模块组成？配置放在哪里？挂载外部 Git 仓库时为什么不会污染业务代码树？</p>
       <p class="file">01-architecture-overview.svg · <a href="./01-architecture-overview.svg">打开原图 / 放大查看</a></p>
     </div>
     <div class="body"><img src="./01-architecture-overview.svg" alt="SynodX 总体架构"></div>
     <div class="notes">
       <ul>
-        <li><b>唯一写入者：</b>三个入口（Web / 宿主插件 / 人工 CLI）共享同一后端，只有 coordinator 能发布工具状态；agent 提交具名 intent。</li>
-        <li><b>内核固定与六层对账：</b>Scheduler（派发权威）、Monitor（只产事件，不决定重试/取消）、Store（SQLite 事务 + outbox + Win32 NTFS WAL 围栏）在同一协调内核内按六层模块目录组织，由 <code>verify</code> 自动核验 100% 模块归属与零反向依赖外层入口。</li>
-        <li><b>边界插件化：</b>RuntimeAdapter / ProjectAdapter / GateAdapter 承担宿主、项目事实与验证入口；内核不含任何业务规则。</li>
-        <li><b>证据在项目里：</b><code>coordination/</code> 是人工阅读入口；派生投影（STATUS、current.json）只由生成器产出，手改判为漂移。</li>
+        <li><b>多端共享单写入内核：</b>Web 控制台（127.0.0.1）、IDE <code>stdio</code> MCP、CLI 与手机端共享同一套 Python 六层内核与锁安全账本，AI 子进程无权直接改写状态。</li>
+        <li><b>双层零侵入状态存储：</b>全局模型探测（<code>model-probes.json</code>）、执行器模板（<code>turn-executors.json</code>）与全局偏好存于 <code>~/.synodx/</code>；项目策略、实测能力矩阵、异族审监回执与遥测全部隔离在 <code>&lt;仓库&gt;/.git/synodx/</code>，零工作树污染。</li>
+        <li><b>已落地与远期规划清晰分界：</b>通用文件级 <code>handshakes</code> 状态机、<code>team.yaml</code> 编排与经验库自动检索晋级归属 Roadmap P4/P5 规划，不在当前架构图中混充已落地组件。</li>
       </ul>
     </div>
   </div>
@@ -175,8 +174,8 @@
 <section id="d4">
   <div class="card">
     <div class="head">
-      <span class="tag">图 4 / 流程</span>
-      <h2>一次执行怎么算完成</h2>
+      <span class="tag">图 4 / 状态机（含 Roadmap P4 规划）</span>
+      <h2>任务执行状态与跨角色握手规划蓝图</h2>
       <p class="q"><b>这张图回答：</b>任务状态怎么流转？跨角色怎么交接？状态文件是怎么被“只写一次”地发布出去的？</p>
       <p class="file">04-execution-and-handshake.svg · <a href="./04-execution-and-handshake.svg">打开原图 / 放大查看</a></p>
     </div>
@@ -194,8 +193,8 @@
 <section id="d5">
   <div class="card">
     <div class="head">
-      <span class="tag">图 5 / 闭环</span>
-      <h2>知识积累与受控改进</h2>
+      <span class="tag">图 5 / 远期蓝图（Roadmap P5 规划 · 待落地）</span>
+      <h2>经验知识积累与受控改进闭环（规划态）</h2>
       <p class="q"><b>这张图回答：</b>踩过的坑怎么沉淀？什么时候允许它改变系统行为？</p>
       <p class="file">05-knowledge-loop.svg · <a href="./05-knowledge-loop.svg">打开原图 / 放大查看</a></p>
     </div>
@@ -232,7 +231,7 @@
 
 <footer>
   图源为 <code>docs/diagrams/*.svg</code>，纯手写 SVG，无外部依赖与脚本。图只为审阅提供直观入口，冲突时以 <code>docs/design.md</code> 与 <code>docs/design/</code> 子合同文字为准。
-  <br>当前代码树规模：六层 707 个模块与 31 个统一 CLI 子命令（由 <code>docs audit</code> 与 <code>pool-gate</code> 等入口实时核验）；切片精确合入状态、未实现边界与发布状态统一以 <code>docs/roadmap.md</code> 与 <code>CHANGELOG.md</code> 为准，不在图集页脚重复维护状态副本。
+  <br>当前代码树规模：六层 738 个模块与 31 个统一 CLI 子命令（由 <code>docs audit</code> 与 <code>pool-gate</code> 等入口实时核验）；切片精确合入状态、未实现边界与发布状态统一以 <code>docs/roadmap.md</code> 与 <code>CHANGELOG.md</code> 为准，不在图集页脚重复维护状态副本。
 </footer>
 
 </div>

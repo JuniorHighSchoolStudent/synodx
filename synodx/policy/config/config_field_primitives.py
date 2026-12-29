@@ -114,6 +114,14 @@ def _public_prior_path(value):
     return value.strip()
 
 
+def _pricing_catalog_path(value):
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.strip() or _has_control_chars(value):
+        raise LayeredConfigError("pricing_catalog_path_invalid")
+    return value.strip()
+
+
 def _float_range(value, low: float, high: float, code: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise LayeredConfigError(code)

@@ -90,12 +90,21 @@ export interface ConfigView {
   [key: string]: unknown;
 }
 
+export interface RedactedPoolsSummary {
+  pool_count?: number;
+  allowed_count?: number;
+  blocked_count?: number;
+  quota_exhausted_count?: number;
+  status?: string;
+  [key: string]: unknown;
+}
+
 export interface DashboardSnapshot {
   schema?: string;
   project_id?: string;
   redacted?: boolean;
   config_view?: ConfigView;
-  pools?: PoolItem[];
+  pools?: PoolItem[] | RedactedPoolsSummary;
   candidates?: unknown[];
   mobile_sync?: MobileSyncSummary;
   simple_mode_view?: SimpleModeView;

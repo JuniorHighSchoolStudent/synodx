@@ -7,7 +7,7 @@ repair13 覆盖键的名单 owner 是 global_config_structures.OVERRIDE_KEYS。
 from pathlib import PureWindowsPath
 
 from synodx.policy.config.global_config_structures import OVERRIDE_KEYS
-from synodx.storage.store.store import canonical_digest
+from synodx.runtime.io_primitives import canonical_digest
 
 _BUNDLE_KEYS = frozenset((
     "schema",

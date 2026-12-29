@@ -3,7 +3,7 @@
 - **范围**：定义 `default → global → project` 三层配置合并、字段级溯源（`provenance`）、`PROJECT_ONLY` 双向隔离字段、CAS/WAL 原子落盘、`effective_policy_digest` 计算、统一按池模型禁调/白名单契约与调度成本均衡调优键校验。
 - **维护责任 / 权威**：从属 [docs/design.md](../design.md) 与 [AGENTS.md](../../AGENTS.md)，由配置与策略层维护者更新。
 - **状态**：有效（核心三层配置、统一按池模型显式禁调与白名单契约、成本均衡调优键校验均已实现）。
-- **来源**：`synodx/capability_evidence_tiers.py`、`synodx/layered_config_manager.py`、`synodx/model_selection_config_helper.py`、`synodx/pool_gate_policy.py`、`synodx/user_selection_policy.py`。
+- **来源**：`synodx/runtime/evidence/capability_evidence_tiers.py`、`synodx/policy/config/layered_config_manager.py`、`synodx/policy/config/model_selection_config_helper.py`、`synodx/policy/routing/pool_gate_policy.py`、`synodx/policy/routing/user_selection_policy.py`。
 
 ## 1. 三层分层与合并优先级（`implemented`）
 
@@ -19,7 +19,7 @@
 - **跨层模型控制**：`pool_model_controls` 不列入 `PROJECT_ONLY_CONFIG_FIELDS` / `GLOBAL_ONLY_CONFIG_FIELDS`，允许 `default` 基线、`global` 默认与 `project` 覆写按第 3 节的单调收紧规则合并；P1 成本均衡调优键同样允许三层声明并按第 4 节范围校验。
 - **并发安全与防漂移**：`config preview` 干跑输出选路影响；`config set` 与 `/api/v1/config/apply` 强制核验 `expected_sha256`（CAS），经 Win32 NTFS WAL 原子写入，并发冲突拒绝覆盖（对应原验收 #22）。
 - **版本冻结原则**：配置更新只作用于新 attempt，严禁篡改在途 attempt 的角色绑定、权限或模型身份（对应原验收 #1、#11、#17）。
-- **L2 纯物理子包拆分**：配置模式与跨层合并、字段原语、有效配置校验与治理摘要分别拆入 `synodx/policy/config_{schema_and_merge,field_primitives,effective_validator,governance_digest}.py`，`synodx/layered_config_manager.py` 保留 I/O 与编排入口。
+- **L2 纯物理子包拆分**：配置模式与跨层合并、字段原语、有效配置校验与治理摘要分别拆入 `synodx/policy/config/config_{schema_and_merge,field_primitives,effective_validator,governance_digest}.py`，`synodx/policy/config/layered_config_manager.py` 保留 I/O 与编排入口。
 
 ## 2. 源池门禁、权重与模型选控基线（`implemented`）
 

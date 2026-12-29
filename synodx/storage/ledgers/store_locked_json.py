@@ -7,47 +7,23 @@
 from __future__ import annotations
 
 import contextlib
-import hashlib
-import json
 import os
-import tempfile
 import threading
 from pathlib import Path
+
+from synodx.runtime.io_primitives import (
+    acquire_file_lock,
+    atomic_write_bytes,
+    atomic_write_compact_json,
+    atomic_write_json,
+    canonical_digest,
+    canonical_json,
+    release_file_lock,
+)
 
 _LOCKS_GUARD = threading.Lock()
 _LOCKS: dict[str, threading.RLock] = {}
 _HELD = threading.local()
-
-
-def canonical_json(value: object) -> str:
-    """键排序、紧凑分隔、不转义非 ASCII 的规范 JSON。"""
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-
-
-def canonical_digest(value: object) -> str:
-    return hashlib.sha256(canonical_json(value).encode("utf-8")).hexdigest()
-
-
-def acquire_file_lock(handle) -> None:
-    if os.name == "nt":
-        import msvcrt
-        handle.seek(0)
-        msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
-        return
-    import fcntl
-    fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-
-
-def release_file_lock(handle) -> None:
-    if os.name == "nt":
-        import msvcrt
-        handle.seek(0)
-        with contextlib.suppress(OSError):
-            msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
-        return
-    import fcntl
-    with contextlib.suppress(OSError):
-        fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
 @contextlib.contextmanager
@@ -88,42 +64,6 @@ def locked_file(path, *, lock_error_factory, acquire_fn=None, release_fn=None, o
                 release(handle)
         finally:
             handle.close()
-
-
-def atomic_write_bytes(path, data: bytes, *, prefix: str = ".atomic-") -> None:
-    """``mkstemp`` + 完整写入 + ``fsync`` + ``os.replace``；失败清理临时件并保留原文件。"""
-    target = Path(path)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(dir=os.fspath(target.parent), prefix=prefix, suffix=".tmp")
-    try:
-        with os.fdopen(fd, "wb") as stream:
-            stream.write(data)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(tmp_name, target)
-    except BaseException:
-        with contextlib.suppress(OSError):
-            os.close(fd)
-        with contextlib.suppress(OSError):
-            os.unlink(tmp_name)
-        raise
-
-
-def atomic_write_json(path, payload: object, *, prefix: str = ".json-",
-                      indent: int | None = 2, sort_keys: bool = False,
-                      separators: tuple[str, str] | None = None,
-                      trailing_newline: bool = True) -> None:
-    """基于 ``atomic_write_bytes`` 原子写 UTF-8 JSON，可配置分隔符与尾部换行。"""
-    text = json.dumps(payload, sort_keys=sort_keys, indent=indent, ensure_ascii=False,
-                      separators=separators)
-    if trailing_newline:
-        text += "\n"
-    atomic_write_bytes(path, text.encode("utf-8"), prefix=prefix)
-
-
-def atomic_write_compact_json(path, payload: object) -> None:
-    """紧凑 JSON（无缩进、``','``/``':'`` 分隔、无尾换行），复用单一写实现。"""
-    atomic_write_json(path, payload, indent=None, separators=(",", ":"), trailing_newline=False)
 
 
 def dir_lock(directory) -> threading.RLock:

@@ -15,7 +15,7 @@ export const DropdownMenuContent = React.forwardRef<
       ref={ref}
       sideOffset={sideOffset}
       align={align}
-      className={cn('coop-dialog z-50 min-w-[180px] rounded-lg p-1 outline-none', className)}
+      className={cn('synodx-dialog z-50 min-w-[180px] rounded-lg p-1 outline-none', className)}
       {...props}
     />
   </DropdownMenuPrimitive.Portal>

@@ -7,13 +7,14 @@ from collections.abc import Mapping
 from synodx.runtime.evidence.capability_evidence_policy import resolve_evidence_policy
 from synodx.runtime.evidence.capability_evidence_tiers import CURRENT_TIER_TAXONOMY_VERSION
 from synodx.policy.routing.cost_routing_policy import normalize_model_credit_multipliers
+from synodx.policy.routing.online_calibration_policy import normalize_online_calibration_policy
 from synodx.policy.config.model_selection_config_helper import binding_explicitly_targets_pool, build_selection_policy_from_effective_config, normalize_pool_model_controls, pool_control_forbids_model, resolve_effective_pool_model_controls, validate_model_control_config
 from synodx.policy.routing.pool_gate_policy import normalize_pool_gates
 from synodx.policy.lifecycle.runtime_gc_policy import normalize_runtime_gc_policy
 from synodx.policy.routing.scheduler_routing_policy import normalize_scheduler_routing
 from synodx.policy.lifecycle.session_rotation_policy import normalize_session_rotation_policy
 from synodx.policy.routing.user_selection_policy import ALL_TIERS, SELECTION_POLICY_SCHEMA, normalize_audit_capability_policy, normalize_cascade_routing_policy, normalize_cost_balance_mode, normalize_pool_allowed_roles, normalize_pool_usage_weights, validate_selection_policy
-from synodx.policy.config.config_field_primitives import _allowed_hosts, _argv, _audit_granularities, _bool_field, _choice, _enabled_plugins, _int_low, _int_range, _limits, _paths, _plugin_configs, _port, _public_prior_path, _sources, _text, _timeouts, _validate_float_policy
+from synodx.policy.config.config_field_primitives import _allowed_hosts, _argv, _audit_granularities, _bool_field, _choice, _enabled_plugins, _int_low, _int_range, _limits, _paths, _plugin_configs, _port, _pricing_catalog_path, _public_prior_path, _sources, _text, _timeouts, _validate_float_policy
 from synodx.policy.config.config_patch_validators import LayeredConfigError, _degraded_fallback_tiers, _parse_layer_taxonomy_version
 from synodx.policy.config.config_schema_and_merge import _MODES, _PLAN_CROSS_REVIEW_MODES, _POLICY_ERRORS, _PREFS, _QUORUM_SHORTAGE_STRATEGIES, _invoke
 
@@ -103,6 +104,13 @@ def _selection_policy(eff: dict) -> dict:
     return policy
 
 
+def _validate_pricing_and_calibration(eff: dict) -> None:
+    eff["public_prior_path"] = _public_prior_path(eff["public_prior_path"])
+    eff["pricing_catalog_path"] = _pricing_catalog_path(eff.get("pricing_catalog_path"))
+    eff["online_calibration_policy"] = _invoke(
+        normalize_online_calibration_policy, eff.get("online_calibration_policy"))
+
+
 def _validate_effective(eff: dict, *, swimlanes_validator=None,
                         allowed_roots_validator=None) -> dict:
     eff = dict(eff)
@@ -120,7 +128,7 @@ def _validate_effective(eff: dict, *, swimlanes_validator=None,
         normalize_pool_allowed_roles, eff["pool_allowed_roles"])
     eff["cost_balance_mode"] = _invoke(
         normalize_cost_balance_mode, eff["cost_balance_mode"])
-    eff["public_prior_path"] = _public_prior_path(eff["public_prior_path"])
+    _validate_pricing_and_calibration(eff)
     eff["cascade_routing_policy"] = _invoke(
         normalize_cascade_routing_policy, eff["cascade_routing_policy"])
     eff["audit_capability_policy"] = _invoke(

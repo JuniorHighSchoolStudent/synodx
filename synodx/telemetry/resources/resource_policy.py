@@ -6,8 +6,10 @@ import re
 import datetime
 import marshal
 from pathlib import Path
+from synodx.runtime import provenance_vocab as _provenance_vocab
+from synodx.runtime.io_primitives import canonical_digest
 from synodx.runtime.paths import canonical_absolute
-from synodx.storage.store.store import canonical_digest
+from synodx.runtime.provenance_vocab import controller_binding
 
 from synodx.telemetry.resources.resource_policy_helpers import (
     FIELDS,
@@ -263,18 +265,6 @@ def renewal_window(state, row):
     return True
 
 
-def controller_binding(callback):
-    """函数、bound method与callable实例共享准确文件/code绑定。"""
-    target = callback if getattr(callback, '__code__', None) is not None else getattr(callback, '__call__', None)
-    code = getattr(target, '__code__', None)
-    if code is None:
-        raise ValueError('resource Python controller code required')
-    path = canonical_absolute(code.co_filename)
-    return {'path': path, 'sha256': hashlib.sha256(Path(path).read_bytes()).hexdigest(),
-            # format0不依赖marshal引用/字符串intern标志；实际code值不变即稳定。
-            'code_sha256': hashlib.sha256(marshal.dumps(code, 0)).hexdigest()}
-
-
 def released(row, proof):
     if proof.get('scope_complete') is not True:
         return False
@@ -289,4 +279,4 @@ def released(row, proof):
                     for item in participants))
 
 
-install_facade_bridge(__name__, (_resource_policy_helpers,))
+install_facade_bridge(__name__, (_resource_policy_helpers, _provenance_vocab))

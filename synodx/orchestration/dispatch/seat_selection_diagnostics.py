@@ -15,10 +15,8 @@ _EXEC_PERMISSION, _AUDIT_PERMISSION = 'verified_isolated_worktree_write', 'reado
 SEATS_MAX_CREDIT_MULTIPLIER_DEFAULT = 0.85
 _DEFAULT_DEGRADED_FALLBACK_TIERS = ('tier_s2',)
 _P1_EXHAUSTIVE_LIMIT = 12
-_P1_ALLOCATOR_KEYS = (
-    'cost_tolerance_ratio', 'cost_tolerance_abs',
-    'advisory_paid_cost_cap_ratio', 'deficit_decay_half_life_sec',
-    'deficit_clamp_max',
+from synodx.policy.allocator.allocator_shortage_policy import (
+    P1_OBJECTIVE_POLICY_KEYS as _P1_ALLOCATOR_KEYS,
 )
 _SHORTAGE_ADVISORY_STRATEGIES = (
     'advisory_plus_1r1s', 'advisory_plus_2r1s_degraded',

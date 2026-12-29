@@ -11,7 +11,8 @@ from synodx.interfaces.governance.collaboration_status_projector import project_
 from synodx.interfaces.governance.dispatch_governance_gate import verify_dispatch_governance
 from synodx.interfaces.governance.governed_doc_lifecycle import apply_doc_amendment, get_effective_audit_quorum, propose_doc_amendment
 from synodx.policy.config.layered_config_manager import LayeredConfigError
-from synodx.interfaces.governance.post_merge_projection_hook import PostMergeProjectionHookError, get_post_merge_hook_status, install_post_merge_hook, run_post_merge_projection_hook, sync_live_status_projection, uninstall_post_merge_hook
+from synodx.interfaces.governance.post_merge_projection_hook import PostMergeProjectionHookError, get_post_merge_hook_status, install_all_projection_hooks, install_post_commit_hook, install_post_merge_hook, run_post_merge_projection_hook, sync_live_status_projection, uninstall_all_projection_hooks, uninstall_post_commit_hook, uninstall_post_merge_hook
+from synodx.interfaces.governance.slice_closeout import refresh_doc_code_bindings, run_slice_closeout
 from synodx.policy.routing.user_selection_policy import SelectionPolicyError
 from synodx.interfaces.governance.verification import KNOWN_CLI_SUBCOMMANDS, _roadmap, run_repository_doc_audit
 
@@ -122,12 +123,41 @@ def _register_hook(sub):
         action = actions.add_parser(name)
         action.add_argument('--root', type=Path, default=Path('.'))
         action.add_argument('--output', type=Path)
+        if name in ('install', 'uninstall'):
+            group = action.add_mutually_exclusive_group()
+            group.add_argument('--post-commit', action='store_true', dest='post_commit')
+            group.add_argument('--all', action='store_true', dest='all_hooks')
         if name == 'install':
             action.add_argument('--python-executable', type=Path)
         if name == 'run':
             action.add_argument('--output-json', type=Path)
             action.add_argument('--output-md', type=Path)
             action.add_argument('--quiet', action='store_true')
+
+
+def _register_closeout(sub):
+    refresh = sub.add_parser('refresh-bindings')
+    refresh.add_argument('--root', type=Path, default=Path('.'))
+    refresh.add_argument('--bindings', type=Path, default=None)
+    refresh.add_argument('--dry-run', action='store_true')
+    refresh.add_argument('--output', type=Path)
+
+    closeout = sub.add_parser('closeout')
+    closeout.add_argument('--root', type=Path, default=Path('.'))
+    closeout.add_argument('--slice-id', default=None)
+    closeout.add_argument('--changelog-entry', default=None)
+    closeout.add_argument('--changelog-section', default='Changed',
+                          choices=('Added', 'Changed', 'Deprecated', 'Removed', 'Fixed', 'Security'))
+    closeout.add_argument('--roadmap-note', default=None)
+    closeout.add_argument('--bindings', type=Path, default=None)
+    closeout.add_argument('--no-refresh-bindings', action='store_true')
+    closeout.add_argument('--no-sync-projection', action='store_true')
+    closeout.add_argument('--no-audit', action='store_true')
+    closeout.add_argument('--commit-message', default=None)
+    closeout.add_argument('--push', action='store_true')
+    closeout.add_argument('--push-remote', default='origin')
+    closeout.add_argument('--dry-run', action='store_true')
+    closeout.add_argument('--output', type=Path)
 
 
 def register_docs_subcommand(commands):
@@ -138,6 +168,7 @@ def register_docs_subcommand(commands):
     _register_apply(sub)
     _register_sync(sub)
     _register_hook(sub)
+    _register_closeout(sub)
 
 
 def _audit(args):
@@ -240,7 +271,13 @@ def _sync(args):
 
 def _hook_install(args):
     executable = str(args.python_executable) if args.python_executable is not None else None
-    _emit(install_post_merge_hook(args.root, python_executable=executable), args.output)
+    if getattr(args, 'all_hooks', False):
+        payload = install_all_projection_hooks(args.root, python_executable=executable)
+    elif getattr(args, 'post_commit', False):
+        payload = install_post_commit_hook(args.root, python_executable=executable)
+    else:
+        payload = install_post_merge_hook(args.root, python_executable=executable)
+    _emit(payload, args.output)
     return 0
 
 
@@ -250,7 +287,13 @@ def _hook_status(args):
 
 
 def _hook_uninstall(args):
-    _emit(uninstall_post_merge_hook(args.root), args.output)
+    if getattr(args, 'all_hooks', False):
+        payload = uninstall_all_projection_hooks(args.root)
+    elif getattr(args, 'post_commit', False):
+        payload = uninstall_post_commit_hook(args.root)
+    else:
+        payload = uninstall_post_merge_hook(args.root)
+    _emit(payload, args.output)
     return 0
 
 
@@ -268,9 +311,39 @@ def _hook_dispatch(args):
     return handlers[args.hook_action](args)
 
 
+def _refresh_bindings(args):
+    root = _resolve_cli_root(getattr(args, 'root', None))
+    result = refresh_doc_code_bindings(
+        root, bindings_path=args.bindings, dry_run=args.dry_run)
+    _emit(result, args.output)
+    return 0
+
+
+def _closeout(args):
+    root = _resolve_cli_root(getattr(args, 'root', None))
+    result = run_slice_closeout(
+        root, slice_id=args.slice_id,
+        changelog_entry=args.changelog_entry,
+        changelog_section=args.changelog_section,
+        roadmap_note=args.roadmap_note,
+        refresh_bindings=not args.no_refresh_bindings,
+        sync_projection=not args.no_sync_projection,
+        run_audit=not args.no_audit,
+        commit_message=args.commit_message,
+        push=args.push,
+        push_remote=args.push_remote,
+        bindings_path=args.bindings,
+        dry_run=args.dry_run,
+    )
+    _emit(result, args.output)
+    audit = result.get('audit')
+    return 0 if audit is None or audit.get('aligned') else 1
+
+
 def execute_docs_subcommand(args) -> int:
     handlers = {'audit': _audit, 'propose': _propose, 'apply': _apply,
-                'sync-status': _sync, 'hook': _hook_dispatch}
+                'sync-status': _sync, 'hook': _hook_dispatch,
+                'refresh-bindings': _refresh_bindings, 'closeout': _closeout}
     try:
         return handlers[args.docs_action](args)
     except DocGovernanceError as err:

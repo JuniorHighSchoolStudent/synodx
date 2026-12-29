@@ -8,15 +8,22 @@ from collections.abc import Mapping
 from pathlib import Path
 from synodx.runtime.evidence.capability_evidence_tiers import CURRENT_TIER_TAXONOMY_VERSION
 from synodx.orchestration.dispatch.dispatch_prompt import dump_json_bytes, load_task_prompt
-from synodx.interfaces.cli.cli_dispatch_parser import _validate_execution_claim_args
+from synodx.orchestration.dispatch.working_tree_audit import reject_working_tree_output_collision
+from synodx.interfaces.cli.cli_dispatch_parser import (
+    _parse_cli_write_set,
+    _validate_execution_claim_args,
+)
+from synodx.interfaces.cli.dispatch_cmd_constants import (
+    _ERRORS,
+    _RECEIPT_SCHEMA,
+    _extract_packaged_write_set,
+)
 from synodx.policy.config.layered_config_manager import compute_effective_governance_policy_digest
 from synodx.runtime.paths import resolve_project_runtime_dir
 from synodx.telemetry.watchdog.dispatch_diagnostics_offload import (
     SchedulingEvidenceBudgetError,
     compact_dispatch_receipt_diagnostics,
 )
-
-from synodx.interfaces.cli.dispatch_cmd_constants import _ERRORS, _RECEIPT_SCHEMA
 from synodx.interfaces.cli.dispatch_cmd_plan_binding import _scheduling_decision
 from synodx.interfaces.cli.dispatch_cmd_local_targets import (
     _merged_dispatch_materials,
@@ -26,6 +33,9 @@ from synodx.interfaces.cli.dispatch_cmd_local_targets import (
 )
 from synodx.interfaces.cli.dispatch_cmd_plan_draft import _run_plan_draft_command
 from synodx.interfaces.cli.dispatch_cmd_dispatch_loop_core import _dispatch
+from synodx.interfaces.cli.dispatch_working_tree_runner import (
+    run_working_tree_audit_quorum,
+)
 from synodx.interfaces.cli.dispatch_cmd_dispatch_loop_ext import _audit_request_fields
 from synodx.interfaces.cli.dispatch_cmd_audit_preflight import (
     _audit_author_context,
@@ -162,15 +172,41 @@ def execute_dispatch_subcommand(args) -> int:
         audit_state = {'attempt_id': _audit_stable_attempt_id(copy.copy(args)),
                        'process_spawned': False}
         args._audit_execution_state = audit_state
+    suppress_receipt = False
+    has_ws_scope = bool(getattr(args, 'working_tree_audit', False) or getattr(args, 'working_tree', False)
+                        or getattr(args, 'ephemeral_worktree', False) or getattr(args, 'write_set', None))
+    collision_checked = not has_ws_scope
     try:
+        if has_ws_scope:
+            raw_root = getattr(args, 'project_root', '.') or '.'
+            e_root = Path(raw_root).resolve() if Path(raw_root).exists() else Path(raw_root)
+            raw_toks = ([t.strip().replace('\\', '/') for t in (getattr(args, 'write_set', None) or ()) if isinstance(t, str) and t.strip()]
+                        if getattr(args, '_structured_write_set', False)
+                        else [t.strip().replace('\\', '/') for item in (getattr(args, 'write_set', None) or ())
+                              if isinstance(item, str) for t in item.split(',') if t.strip()])
+            if raw_toks:
+                reject_working_tree_output_collision(
+                    e_root, raw_toks, getattr(args, 'receipt', None), getattr(args, 'output', None),
+                    getattr(args, 'raw_output', None), getattr(args, 'wp_audit_receipt', None))
+            e_ws = _parse_cli_write_set(args)
+            if not e_ws and getattr(args, 'task_file', None) is not None and Path(args.task_file).is_file():
+                e_ws = _extract_packaged_write_set(load_task_prompt(Path(args.task_file)))
+            if e_ws:
+                reject_working_tree_output_collision(
+                    e_root, e_ws, getattr(args, 'receipt', None), getattr(args, 'output', None),
+                    getattr(args, 'raw_output', None), getattr(args, 'wp_audit_receipt', None))
+            collision_checked = True
         _validate_execution_claim_args(args)
-        if getattr(args, 'plan_draft', False):
+        if getattr(args, 'working_tree_audit', False):
+            receipt, code = run_working_tree_audit_quorum(args, _dispatch_audit)
+        elif getattr(args, 'plan_draft', False):
             receipt, code = _run_plan_draft_command(args)
-        elif getattr(args, 'audit_exec_seat', None) is not None:
+        elif getattr(args, 'audit_exec_seat', None) is not None or getattr(args, 'working_tree', False):
             receipt, code = _dispatch_audit(args)
         else:
             receipt, code = _dispatch(args)
     except _ERRORS as error:
+        suppress_receipt = bool(getattr(error, 'suppress_receipt_write', False)) or not collision_checked
         receipt = {
             'schema': _RECEIPT_SCHEMA, 'status': 'invalid_dispatch_request',
             'tier_taxonomy_version': CURRENT_TIER_TAXONOMY_VERSION,
@@ -197,7 +233,7 @@ def execute_dispatch_subcommand(args) -> int:
         receipt['scheduling_evidence_error'] = str(exc)
         receipt['status'] = 'failed'
         code = 2 if code == 0 else code
-    _emit(receipt, args.receipt, root=getattr(args, 'project_root', None))
+    _emit(receipt, None if suppress_receipt else args.receipt, root=getattr(args, 'project_root', None))
     return code
 
 

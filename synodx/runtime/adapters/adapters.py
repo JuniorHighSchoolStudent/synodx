@@ -158,7 +158,7 @@ def _content_kind(value):
 def _tool_digest(value):
     if value is None:
         return None
-    from synodx.storage.store.store import canonical_digest
+    from synodx.runtime.io_primitives import canonical_digest
     return canonical_digest(value)
 
 

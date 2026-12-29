@@ -36,10 +36,9 @@ from synodx.policy.routing.user_selection_policy import (
 PRODUCT_COMMANDS = ('discover', 'allocate', 'pool-gate', 'project-status', 'watched-exec', 'docs', *EXTENSION_COMMANDS, *MOBILE_COMMANDS, 'dispatch', 'audit-wave', 'gc', 'import-sources', 'inbox', 'session', 'plan-review', 'analytics', 'patch-apply-exec', 'acp-exec')
 
 
-_P1_ALLOCATION_KEYS = (
-    'cost_tolerance_ratio', 'cost_tolerance_abs', 'advisory_paid_cost_cap_ratio',
-    'deficit_decay_half_life_sec', 'deficit_clamp_max',
-)
+from synodx.policy.allocator.allocator_shortage_policy import P1_OBJECTIVE_POLICY_KEYS
+
+_P1_ALLOCATION_KEYS = P1_OBJECTIVE_POLICY_KEYS
 
 
 def _execute_acp_exec(args):

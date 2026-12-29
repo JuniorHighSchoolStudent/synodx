@@ -24,8 +24,12 @@ from synodx.storage.ledgers.store_cost_quota_ledger import (
 from synodx.storage.ledgers.store_project_capability_matrix import (
     ProjectCapabilityMatrixError,
     clear_project_model_cooldown,
+    load_project_known_quota,
+    mark_project_model_quota,
     record_project_model_cooldown,
+    resolve_project_matrix_path,
 )
+from synodx.orchestration.mobile.mobile_task_executor import sync_runtime_quota_exhaustion
 from synodx.orchestration.plan_review import plan_binding_verifier as _pbv
 
 from synodx.interfaces.cli.dispatch_cmd_receipt_quota import (
@@ -71,6 +75,13 @@ def _record_attempt_post(args, root, exec_seat, exec_block, *, current_role, pla
             if semantic_ok:
                 clear_project_model_cooldown(root, exec_seat['pool'], exec_seat['model'],
                                              now_ts=finish_ts)
+                if not mismatch and resolve_project_matrix_path(root).is_file():
+                    known = load_project_known_quota(root)
+                    ident = (exec_seat['pool'], exec_seat['model'])
+                    if (known.get(ident) or {}).get('quota_exhausted') is True:
+                        mark_project_model_quota(
+                            root, ident[0], ident[1], quota_exhausted=False,
+                            source='verified_evidence', now_ts=finish_ts)
             else:
                 err_code = str(exec_block.get('error_code') or '')
                 reason = ('capacity_exhausted' if err_code == 'capacity_exhausted'
@@ -251,6 +262,11 @@ def _post_invocation_evidence(root, *, pool, model, tier, outcome, semantic_stat
                 root, pool=pool, model=model, outcome=outcome_map,
                 policy=dispatch_policy, now_ts=completed_at,
                 semantic_state='semantic_error', evidence_tier=tier)
+            if isinstance(dispatch_policy, Mapping):
+                sync_runtime_quota_exhaustion(
+                    root, str(pool or ''), str(model or ''),
+                    inv.get('reason') if isinstance(inv, Mapping) else None,
+                    outcome_map, completed_at, semantic_state='semantic_error')
             invalidation = None
             if isinstance(inv, Mapping):
                 invalidation = {

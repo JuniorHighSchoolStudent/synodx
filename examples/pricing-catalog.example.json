@@ -1,0 +1,27 @@
+{
+  "schema": "pricing-catalog/1",
+  "catalog_version": "2026-12-27.example.1",
+  "currency": "USD",
+  "updated_at": "2026-12-27T00:00:00Z",
+  "notes": "Example non-authoritative local pricing catalog template (copy to .git/synodx/pricing-catalog.json or set pricing_catalog_path in project/global config).",
+  "entries": {
+    "free-exec-pool:*": {
+      "input_per_1m_usd": 0.0,
+      "cached_input_per_1m_usd": 0.0,
+      "output_per_1m_usd": 0.0,
+      "reasoning_per_1m_usd": 0.0
+    },
+    "standard-exec-model": {
+      "input_per_1m_usd": 0.25,
+      "cached_input_per_1m_usd": 0.05,
+      "output_per_1m_usd": 1.0,
+      "reasoning_per_1m_usd": 1.0
+    },
+    "flagship-audit-model": {
+      "input_per_1m_usd": 2.5,
+      "cached_input_per_1m_usd": 0.5,
+      "output_per_1m_usd": 10.0,
+      "reasoning_per_1m_usd": 10.0
+    }
+  }
+}

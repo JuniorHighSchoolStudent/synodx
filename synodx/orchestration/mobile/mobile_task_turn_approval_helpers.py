@@ -19,7 +19,7 @@ FINGERPRINT_KEYS = ("pool", "modes", "argv_template", "stdin_mode", "output_mode
                     "env", "blocked_env_keys", "capability_boundary")
 
 
-_TERMINAL = frozenset({"completed", "failed", "cancelled"})
+from synodx.orchestration.mobile.mobile_task_turn_store import TERMINAL_TURN_STATES as _TERMINAL
 
 
 ROTATION_REF_PREFIX = "session-rotation:v1:"

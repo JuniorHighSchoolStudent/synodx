@@ -36,8 +36,11 @@ class CooldownProbeTests(unittest.TestCase):
 
     def _select(self, models, *, exec_roles=('EXEC-E2',), audit_roles=(),
                 author_families=(), prober=None, active_cooldowns=None,
-                ondemand_probe=True, probe_max_workers=4, pool_concurrency_limits=None):
+                ondemand_probe=True, probe_max_workers=4, pool_concurrency_limits=None,
+                advisory_seats_enabled=None):
         kwargs = {'prober': prober} if prober is not None else {}
+        if advisory_seats_enabled is not None:
+            kwargs['advisory_seats_enabled'] = advisory_seats_enabled
         return select_seats(
             self.root, models=models, selection_policy=validate_selection_policy(None),
             executors=_executors(models), exec_roles=exec_roles, audit_roles=audit_roles,
@@ -80,16 +83,27 @@ class CooldownProbeTests(unittest.TestCase):
             _model('pool-e2', 'model-e2', 'fam-e2', 'tier_e2'),
             _model('pool-e3', 'model-e3', 'fam-e3', 'tier_e3'),
             _model('pool-audit-t', 'model-audit-t', 'fam-tainted', 'tier_s1'),
+            _model('pool-audit-t2', 'model-audit-t2', 'fam-tainted', 'tier_s2'),
             _model('pool-audit-c', 'model-audit-c', 'fam-clean', 'tier_s1'),
         ]
         calls = []
         self._select(models, exec_roles=('EXEC-E2',), audit_roles=('SUP-1',),
-                     author_families={'fam-tainted'}, prober=self._recording_prober(calls))
+                     author_families={'fam-tainted'}, prober=self._recording_prober(calls),
+                     advisory_seats_enabled=False)
         probed = {(pool, model) for pool, model, _tier in calls}
         self.assertIn(('pool-e2', 'model-e2'), probed)
         self.assertIn(('pool-audit-c', 'model-audit-c'), probed)
         self.assertNotIn(('pool-e3', 'model-e3'), probed)
         self.assertNotIn(('pool-audit-t', 'model-audit-t'), probed)
+        self.assertNotIn(('pool-audit-t2', 'model-audit-t2'), probed)
+
+        adv_calls = []
+        self._select(models, exec_roles=('EXEC-E2',), audit_roles=('SUP-1',),
+                     author_families={'fam-tainted'}, prober=self._recording_prober(adv_calls),
+                     advisory_seats_enabled=True)
+        adv_probed = {(pool, model) for pool, model, _tier in adv_calls}
+        self.assertIn(('pool-audit-t', 'model-audit-t'), adv_probed)
+        self.assertNotIn(('pool-audit-t2', 'model-audit-t2'), adv_probed)
 
     def test_sufficient_evidence_avoids_probing_surplus_expired_models(self):
         models = [

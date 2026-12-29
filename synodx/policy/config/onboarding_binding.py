@@ -13,8 +13,8 @@ from synodx.policy.quorum.authority_guard import ConfigError
 from synodx.policy.config.global_config_set import validate_configuration_set
 from synodx.runtime.paths import canonical_absolute
 from synodx.runtime.launch.profile_launch_policy import validate_admitted_bundle
-from synodx.telemetry.resources.resource_policy import controller_binding, read_ref
-from synodx.storage.store.store import canonical_digest
+from synodx.runtime.provenance_vocab import controller_binding, read_ref
+from synodx.runtime.io_primitives import canonical_digest
 
 SCOPE = 'new_nonproduction_c1'
 WRITE_PATHS = ('c1-bootstrap-intent.json', 'c1-bootstrap-receipt.json', '.runtime/')
@@ -58,7 +58,7 @@ RECEIPT_KEYS = frozenset({
     'registration_record_digest', 'registered_revision', 'intent_ref'})
 _CONTROLLER_PROOF_KEYS = frozenset({
     'controller_id', 'subject_digest', 'actor_id', 'scope_complete'})
-_DIGEST = re.compile(r'^[0-9a-f]{64}$')
+from synodx.runtime.io_primitives import HEX64_LOWER_RE as _DIGEST
 _IDENTITY = re.compile(r'^store:[0-9a-f]{32}$')
 _COMMIT = re.compile(r'^[0-9a-f]{40}$')
 

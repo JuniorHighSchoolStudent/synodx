@@ -3,7 +3,7 @@
 import copy
 import json
 from pathlib import Path
-from synodx.telemetry.resources import resource_policy
+from synodx.runtime import provenance_vocab as resource_policy
 from synodx.runtime.execution import terminal_provenance as prov
 from synodx.policy.quorum.authority_guard import ConfigError
 from synodx.storage.store.store import canonical_digest

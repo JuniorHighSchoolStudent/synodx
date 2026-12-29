@@ -9,6 +9,9 @@ import math
 from collections.abc import Mapping
 
 SESSION_ROTATION_POLICY_SCHEMA = "session-rotation-policy/1"
+DEFAULT_SAFE_REQUEST_BYTE_CAP = 24 * 1024 * 1024  # 24 MiB escape valve (< 30 MB API cap)
+MIN_RECOMMENDED_COMPACTION_RATIO = 0.60
+MIN_RECOMMENDED_SESSION_TURNS = 24
 
 DEFAULT_SESSION_ROTATION_POLICY = {
     "enabled": False,
@@ -19,7 +22,7 @@ DEFAULT_SESSION_ROTATION_POLICY = {
     "stall_convergence_threshold": 3,
 }
 
-_POLICY_KEYS = frozenset(DEFAULT_SESSION_ROTATION_POLICY)
+_POLICY_KEYS = frozenset(DEFAULT_SESSION_ROTATION_POLICY) | {"max_request_bytes"}
 
 
 class SessionRotationPolicyError(ValueError):
@@ -68,7 +71,7 @@ def normalize_session_rotation_policy(raw=None) -> dict:
         raise SessionRotationPolicyError("session_rotation_policy_schema_invalid")
     if set(raw) - (_POLICY_KEYS | {"schema"}):
         raise SessionRotationPolicyError("session_rotation_policy_unknown_field")
-    return {
+    result = {
         "enabled": _bool_field(raw, "enabled"),
         "rotate_on_stage_boundary": _bool_field(raw, "rotate_on_stage_boundary"),
         "max_session_wall_sec": _positive_int_field(raw, "max_session_wall_sec"),
@@ -77,6 +80,12 @@ def normalize_session_rotation_policy(raw=None) -> dict:
         "stall_convergence_threshold": _positive_int_field(
             raw, "stall_convergence_threshold"),
     }
+    if "max_request_bytes" in raw:
+        val = raw["max_request_bytes"]
+        if type(val) is not int or not (65536 <= val <= 31457280):
+            raise SessionRotationPolicyError("session_rotation_policy_invalid")
+        result["max_request_bytes"] = val
+    return result
 
 
 def _metric_number(value) -> float | None:
@@ -103,7 +112,24 @@ def _resource_reasons(metrics: Mapping, policy: Mapping) -> list[str]:
     if (context_ratio is not None
             and context_ratio >= policy["max_context_ratio"]):
         reasons.append("context_ratio_limit")
+    request_bytes = _metric_number(metrics.get("request_bytes"))
+    byte_cap = policy.get("max_request_bytes", DEFAULT_SAFE_REQUEST_BYTE_CAP)
+    if request_bytes is not None and request_bytes >= byte_cap:
+        reasons.append("request_byte_limit")
     return reasons
+
+
+def evaluate_harness_compaction_priors(policy: Mapping | None) -> list[str]:
+    """Return empirical HarnessTax warnings when compaction acts as an early savings button."""
+    norm = normalize_session_rotation_policy(policy)
+    if not norm["enabled"]:
+        return []
+    warnings: list[str] = []
+    if norm["max_context_ratio"] < MIN_RECOMMENDED_COMPACTION_RATIO:
+        warnings.append("early_compaction_sawtooth_risk")
+    if norm["max_session_turns"] < MIN_RECOMMENDED_SESSION_TURNS:
+        warnings.append("early_turn_rotation_cache_invalidation_risk")
+    return warnings
 
 
 def _convergence_reasons(checkpoint_eval, threshold: int) -> list[str]:

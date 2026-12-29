@@ -92,7 +92,7 @@ def read(ref):
 
 def verified_ref(ref):
     from synodx.orchestration.pipeline import project_execution_contracts as contracts
-    from synodx.telemetry.resources import resource_policy
+    from synodx.runtime import provenance_vocab as resource_policy
     value = contracts._ref(ref)
     try:
         resource_policy.read_ref(value)

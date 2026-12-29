@@ -7,11 +7,13 @@
 from __future__ import annotations
 
 import hashlib
+import time
 from pathlib import Path
 
 from synodx.orchestration.mobile import mobile_task_turn_store
-from synodx.orchestration.scheduler import project_fanout_coordinator
 from synodx.orchestration.projects import project_needs_me_inbox
+from synodx.orchestration.projects.project_collab_inbox_reader import collect_project_collab_inbox_rows
+from synodx.orchestration.scheduler import project_fanout_coordinator
 from synodx.storage.ledgers.store_fanout_ledger import FANOUT_LEDGER_SCHEMA, FanoutLedgerCorruptError, FanoutLedgerLockError, compute_proposal_digest, fanout_ledger_lock, load_fanout_ledger, save_fanout_ledger
 
 __all__ = [
@@ -260,8 +262,9 @@ def query_project_inbox(
     approvals: list[dict] = (), state_dir: Path | None = None,
     limit_per_project: int = 50, now_ts: float | None = None,
 ) -> dict:
-    """聚合多个项目的排队回合为单一「需要我」优先收件箱。"""
-    turns: list[dict] = []
+    """聚合多个项目的排队回合与显式握手/续接预留为单一「需要我」优先收件箱。"""
+    turns, handshakes, reservations = [], [], []
+    ts = int(time.time() if now_ts is None else float(now_ts))
     for root in project_roots:
         resolved = Path(root).resolve()
         for turn in mobile_task_turn_store.list_task_turns(
@@ -270,9 +273,14 @@ def query_project_inbox(
             row = dict(turn)
             row.setdefault("project_root", str(resolved))
             turns.append(row)
+        if state_dir is None:
+            hs_rows, res_rows = collect_project_collab_inbox_rows(resolved, limit=limit_per_project, now_ts=ts)
+            handshakes.extend(hs_rows)
+            reservations.extend(res_rows)
     return project_needs_me_inbox.build_needs_me_inbox(
         turns, help_requests=list(help_requests),
-        approvals=list(approvals), now_ts=now_ts,
+        approvals=list(approvals), handshakes=handshakes,
+        relay_reservations=reservations, now_ts=now_ts,
     )
 
 

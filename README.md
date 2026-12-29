@@ -1,76 +1,430 @@
-# SynodX
+<div align="center">
 
-面向实际项目的轻量多 Agent 协作内核与控制台，通过可配置角色、跨家族异族审监、防挂起看门狗与受治文档生命周期，统一多源调度、监控、交接与经验积累。
+<h1>SynodX</h1>
 
-> 本文提供快速上手、核心能力概览与按任务导航；当前主线涵盖六层 **707** 个 `synodx/*.py` 模块与 **31** 个统一 CLI 子命令，各切片精确状态以 [实施路线](docs/roadmap.md) 及 [CHANGELOG.md](CHANGELOG.md) 为准。
+<h3>装在本机的多 AI 编程协作管家与离线控制台</h3>
 
-## 快速开始
+<p>
+  把电脑上已登录的 <b>Claude Code</b>、<b>Codex</b>、<b>Gemini</b>、<b>Grok</b>、<b>OpenCode</b> 等 CLI 工具管成有分工的小团队：<br />
+  临时隔离目录写代码 · 换别家大模型交叉审代码 · 后台进程卡死自动回收 · 代码改完自动体检架构与文档。
+</p>
 
-- **零运行依赖**：Python `>= 3.11`，标准库零第三方运行依赖（`dependencies = []`）；可选 `[mobile-crypto]` 用于自托管端到端加密中继。
-- **安装与启动**：
-  ```bash
-  pipx install synodx        # 或 uvx synodx --help
-  synodx discover            # 客观探测本机可用 CLI / 模型源池
-  synodx dashboard           # 启动 127.0.0.1 离线零 CDN 控制台
-  ```
-- **本地增量提交门禁与 CI**：启用仓内预置钩子 `git config core.hooksPath .githooks` 后，提交前自动运行 `python -m synodx verify --changed`（仅执行受影响单测与架构/文档门禁）；完整回归执行 `python -m synodx verify --full`。
-- **远程移动接入**：配套独立远程套件见 [synodx-remote](https://github.com/JuniorHighSchoolStudent/synodx-remote)（E2EE WSS 盲中继 + PC 出站 Bridge + Mobile-First PWA + 飞书/企业微信脱敏推送），通过 `Remote Control Protocol v1` 与本机 `127.0.0.1` 的 `synodx` 控制面解耦协作。
+<p>
+  <a href="#项目是干什么的">为什么需要 SynodX</a> ·
+  <a href="#能做什么">6 项核心能力</a> ·
+  <a href="#前置配置与审查席位设置"><b>前置配置与席位</b></a> ·
+  <a href="#导入项目的两种方式"><b>免安装 / 安装导入</b></a> ·
+  <a href="#如何验证与日常工作流"><b>如何验证</b></a> ·
+  <a href="#系统架构与演进边界">系统架构</a> ·
+  <a href="#统一-cli-命令速览">CLI &amp; MCP</a> ·
+  <a href="#使用规则发布门禁与许可证">规则与许可证</a> ·
+  <a href="docs/diagrams/index.html">架构图集</a>
+</p>
 
-## 产品组成
+<p>
+  <sub>主线 <code>v0.1.0</code> 基于 Python 3.11+ 标准库（<b>零第三方运行依赖</b>），涵盖六层 738 个模块与 31 个统一 CLI 子命令。详见 <a href="docs/roadmap.md">实施路线</a> 与 <a href="CHANGELOG.md">CHANGELOG.md</a>。</sub>
+</p>
 
-- **客观能力发现与分层策略选路**：探测层（`discover`）采集分层环境证据与结构化 `is_error` 状态；策略层（`config`、`pool-gate`、`allocate`）解耦源池启停门禁、频度权重、角色白名单与对称 3+3 审监能力下限（`tier_s1 > tier_s2 > tier_s3` 对齐 `tier_e1 > tier_e2 > tier_e3`，`tier_taxonomy_version: 2`），详参 [配置合同](docs/design/configuration.md) 与 [选路合同](docs/design/scheduler/selection-and-cost.md)。
-- **工作流、波次并行 DAG 与方案门禁**：版本化工作流与跨家族 `plan-review` 编码前置门禁，配合不相交写集波次并行、跨进程 `epoch` 租约与 Win32 NTFS WAL 崩溃恢复，详参 [波次 DAG](docs/design/scheduler/wave-dag-and-trellis.md) 与 [租约恢复](docs/design/scheduler/lease-and-recovery.md)。
-- **项目适配与无头防挂起看门狗**：零侵入外部项目挂载（`onboard`）保持原项目权威；`watched-exec` 提供环境裁剪、源池门禁硬拦截、双计时器防挂起与后代进程树停止证明。
-- **关键受治文档自举与状态投影**：`docs` 自动发现仓内 `.synodx/doc-governance-policy.json` 治理策略，校验六层依赖倒置、链接锚点、CLI 覆盖、代码绑定、文档防膨胀与实时指标，配合锁安全受审修订与双表路线图投影（`project-status`）。
-- **多项目控制台、移动端与 MCP**：`dashboard`（Control Center 按功能 SSOT 组织为 5 面板：`调度与审监策略` / `模型源池与能力` / `插件与业务规范` / `项目接入与互联` / `运行监控与诊断`）、`pair`/`voice`/`relay`、移动聚合视图 `GET /api/v1/mobile/feed`、`tailscale_serve` 私有 Tailnet 通道与标准 `stdio` `mcp` 共享同一状态权威，详参 [控制台](docs/design/console/index.md)、[状态与安全](docs/design/console/state-and-safety.md) 与 [远程互联](docs/design/console/remote-access.md)。
-  `dashboard` 随包分发离线零 CDN 预构建 React SPA（`GET /`，Vite 6 + React 19 + TypeScript + Tailwind v4 + Radix UI），与 `/legacy` 双轨并存；前端重建执行 `cd frontend && npm ci && npm run build`。
-- **知识积累、状态自动退出与受控改进**：沉淀可复核经验并按四层状态退出合同治理生命周期，详参 [插件与知识](docs/design/plugins-and-knowledge.md) 与 [归档与状态退出](docs/design/governance/evidence-and-archive.md)。
+<p>
+  <img src="docs/diagrams/00-readme-hero.svg" alt="SynodX 多 AI 编程协作工作台全景" width="100%" />
+</p>
 
-## 跨用户能力发现与多源异族协作配置
+</div>
 
-产品采用零品牌硬编码的客观能力探测与多源异族动态选路：
+---
 
-- **分层证据与续期**：区分 `declared`、`observed_catalog`（24h 缓存）、`verified_readonly_invocation` 与 `verified_isolated_write`，支持默认 7 天证据 TTL、实调续期、指纹变更失效与源池停用前置跳过（详见 [探测生命周期](docs/design/scheduler/probe-lifecycle.md)）。
-- **成本优先与异族约束**：支持 `free_first_weighted` 级联免费 `EXEC-E3` 试跑、审监能力路由（离线打包 `packaged_repo` / `readonly_repo`）、按池 AIMD 自适应并发与作者/评审/监督 `origin_family` 两两互不相交（详见 [级联免费优先](docs/design/scheduler/cascade-free-first-routing.md) 与 [审监能力路由](docs/design/scheduler/audit-capability-routing.md)）。
+## 项目是干什么的
 
-| 接入目标 | 当前证据与边界 | 实现入口 |
+在一台电脑上同时混用 Claude Code、Codex、Gemini、Grok 等多个 AI 编程工具时，开发者经常会踩到 **4 个真实痛点**：
+
+| 平时混用多个 AI 工具的痛点 | SynodX 怎么帮你管起来 |
+|---|---|
+| **1. 同一个模型自写自审，顺着自己的盲区错下去** | 自动避开写代码的模型家族，换**另一家厂商的大模型**做代码评审与独立复核 |
+| **2. 开多个终端并行改文件容易撞车，后台子进程还会偷偷卡死** | 写代码放进**临时 Git 工作树**锁定可改文件范围；看门狗盯住耗时与输出增长，假死自动清理整棵进程树 |
+| **3. 多套订阅额度、免费池和付费池全靠手切，用超了才发现烧钱** | 集中管理各模型池开关，支持**免费额度优先试跑**、欠费自动暂停冷却、恢复后自动重探 |
+| **4. 代码天天迭代，`README`、架构图和 `docs/` 却慢慢腐烂失步** | 内置 `docs audit` 自动扫描代码分层、失效源码路径/行号、漏写模块和过期架构图 |
+
+**一句话讲明白**：**SynodX 是装在你自己电脑上的多 AI 编程协作管家与离线控制台**。它不上传你的代码到第三方中转服务器，直接调用你电脑上已登录的各个 AI CLI 工具，把分工写代码、换别家模型审代码、防卡死和防文档腐烂串成一套顺手的本地工作流。
+
+---
+
+## 能做什么
+
+<table>
+<tr>
+<td width="33%" valign="top">
+
+### 1. 实测摸清本机可用 AI 工具
+
+按探测配置自动检查本机装了哪些 AI CLI、能只读审代码还是能改代码、模型属于什么规格，并将连通结果缓存 7 天，免去每次重复试探。
+
+</td>
+<td width="33%" valign="top">
+
+### 2. 跨模型家族交叉评审（拒绝自写自审）
+
+写代码前可对方案做多方盲审（`plan-review`）；写完代码自动换**非作者厂商**的高规格模型做评审（Reviewer）与监督（Supervisor），硬伤没改完直接拦下。
+
+</td>
+<td width="33%" valign="top">
+
+### 3. 模型池开关、省钱优先 &amp; 临时工作树隔离
+
+随时一键停用欠费或维护中的模型池，优先派免费池试跑；改代码隔离在临时 Git Worktree 并锁定可改文件清单（`write_set`），跑过测试才写回主目录。
+
+</td>
+</tr>
+<tr>
+<td width="33%" valign="top">
+
+### 4. 后台进程防卡死看门狗
+
+同时盯着子进程的总耗时和磁盘输出是否还在继续增长；一旦发现后台 AI 命令假死挂起，立即连同整棵子孙进程树干净回收（`watched-exec`）。
+
+</td>
+<td width="33%" valign="top">
+
+### 5. 本地离线控制台 + IDE MCP + 手机端查看
+
+自带 `127.0.0.1` 零外链网页控制台，可通过 `synodx mcp` 接进 Claude Code / Cursor 等 IDE 对话调用，也能配 [synodx-remote](https://github.com/JuniorHighSchoolStudent/synodx-remote) 在手机端加密看进度、点确认。
+
+</td>
+<td width="33%" valign="top">
+
+### 6. 架构与文档自动体检
+
+一行 `synodx docs audit` 自动查出代码跨层违规引用、文档里的死链与失效源码路径/越界行号、新增子包或命令漏写，以及把未落地规划画进现行架构图的问题。
+
+</td>
+</tr>
+</table>
+
+---
+
+## 前置配置与审查席位设置
+
+SynodX 不捆绑特定厂商 SDK，也不托管你的 API Key。开始干活前只需配好两件事：**告诉它本机装了哪些 AI 工具**（全局配一次），以及**定好项目的跨模型审查席位规则**。
+
+### 1. 模型发现与 CLI 启动模板（`~/.synodx/`，配一次全机通用）
+
+系统按「项目 `<repo>/.git/synodx/` → 全局 `~/.synodx/`」顺序读取两份 JSON，可直接复制仓内现成模板改路径起步：
+
+```bash
+mkdir -p ~/.synodx
+cp examples/model-probes.example.json ~/.synodx/model-probes.json
+cp examples/turn-executors.example.json ~/.synodx/turn-executors.json
+```
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+**① 模型发现规则 `~/.synodx/model-probes.json`**
+
+告诉 SynodX 如何通过运行命令（`command`）或读本地文件（`json_file` / `text_file`）获取每个模型池（`pool`）的可用模型列表，自动识别所属厂商与规格档位（旗舰 `tier_s1`、主力 `tier_s2`、执行 `tier_e1..e3`）：
+
+```json
+{
+  "schema": "model-probes/1",
+  "tier_taxonomy_version": 2,
+  "probes": [
+    {
+      "pool": "codex-pool",
+      "source": {"kind": "json_file", "path": "~/.synodx/codex-models.json"},
+      "parse": {"kind": "json_list", "list_key": "models", "id_key": "id", "label_key": "label"}
+    },
+    {
+      "pool": "opencode-pool",
+      "source": {"kind": "command", "argv": ["opencode", "models"], "timeout_sec": 15},
+      "parse": {"kind": "lines_regex", "pattern": "^([a-zA-Z0-9._/-]+)$"}
+    }
+  ]
+}
+```
+
+</td>
+<td width="50%" valign="top">
+
+**② CLI 启动模板 `~/.synodx/turn-executors.json`**
+
+告诉 SynodX 怎么启动对应 CLI。分只读审代码（`"modes": ["ask"]`，**必须写明 `"declared_readonly": true`** 才能进审查席位和只读项目）与改代码（`"modes": ["work"]`）：
+
+```json
+{
+  "executors": [
+    {
+      "pool": "codex-pool", "modes": ["ask"], "declared_readonly": true,
+      "capability_boundary": {"tool_access": "readonly_repo", "execution_style": "interactive_tools"},
+      "argv_template": ["codex", "exec", "--sandbox", "read-only", "-m", "{model}", "-C", "{project_root}", "-o", "{output_file}", "-"],
+      "stdin_mode": "prompt", "output_mode": "output_file", "timeout_sec": 360, "idle_timeout_sec": 120
+    },
+    {
+      "pool": "opencode-pool", "modes": ["work"], "declared_readonly": false,
+      "argv_template": ["opencode", "run", "-m", "{model}", "--file", "{prompt_file}"],
+      "non_interactive": {"argv": ["--no-interactive"]},
+      "stdin_mode": "eof", "output_mode": "stdout", "timeout_sec": 600, "idle_timeout_sec": 180
+    }
+  ]
+}
+```
+
+</td>
+</tr>
+</table>
+
+> 命令占位符与完整协议见 [运行时接入约定](docs/runtime-adapters.md)、[model-probes 示例](examples/model-probes.example.json) 与 [turn-executors 示例](examples/turn-executors.example.json)。
+
+### 2. 关键的审查席位与模型池设置（`<repo>/.git/synodx/project-config.json`）
+
+为什么这项设置是工作的前提？因为 SynodX 要求**写代码的作者、做代码评审的 Reviewer、做独立复核的 Supervisor 必须来自不同厂商的模型家族**（比如你正在用 Gemini 写代码，审查席位就只能从 OpenAI GPT、Anthropic Claude、xAI Grok 等其他厂商配好只读 `ask` 模板的模型池里挑）。如果本机只装了 2～3 家工具，按默认「2 评审 + 1 监督」（加上作者共需 4 家不同厂商）就会因凑不够厂商而停下，按下表调好即可顺畅运行：
+
+| 关键配置项 | 默认值 | 用途与常见调整建议 |
 |---|---|---|
-| 本地 CLI / 聚合池（ACP / 结构化 CLI） | 分层目录与语义探针、按池门禁/权重/AIMD、看门狗、三层配置、跨项目挂载与多家族审监 | 已纳入 `v0.1.0` 主线（精确交付见 [CHANGELOG.md](CHANGELOG.md) 与 [实施路线](docs/roadmap.md)）；通用 `RuntimeAdapter` 插件持续演进 |
-| 自定义扩展运行时 | 扩展接口合同与配置模板，接入前需本机探针验证 | 接入约定见 [运行时接入约定](docs/runtime-adapters.md) 与 [配置草案](examples/executor-profile.proposed.yaml) |
+| `quorum_min_reviewers` / `quorum_min_supervisors` | `2` / `1` | 正式审查席位数（常规下限为 `2` 评审 + `1` 监督；厂商少于 4 家时保持默认并配合下方 `audit_quorum_shortage_strategy` 自动启用 1R1S 缺席模式） |
+| `audit_role_min_tiers` | `{"REVIEW": "tier_s1", "SUP": "tier_s1"}` | 评审与监督席要求的最低模型规格，防止拿小模型敷衍走过场 |
+| `audit_quorum_shortage_strategy` | `"strict_hold"` | 不同厂商池不够时的处理：`"strict_hold"` 直接报错；**本机装 3 家工具推荐设 `"advisory_plus_1r1s"`**（1 别家评审 + 1 别家监督 + 1 不计票顾问）；设 `"advisory_plus_2r1s_degraded"` 则允许评审按 `degraded_audit_fallback_tiers` 退回 `tier_s2`（监督不降档） |
+| `advisory_seats_enabled` | `true` | 是否允许同厂商 `tier_s1` 模型出任不计票的参考顾问（只提补充建议，不决定通过与否） |
+| `pool_gates` / `pool_usage_weights` | 全开 / 等权 | 单独开关某个模型池（`{"grok-pool": {"enabled": false}}`）或调整日常分配比例 |
+| `pool_allowed_roles` | 不限 | 限制某模型池只干特定活（例如昂贵池只设 `["REVIEW-1", "SUP-1"]` 专门审代码） |
+
+**先按下一节执行 `onboard --mode observe` 完成只读导入**（确保配置文件建在 `<repo>/.git/synodx/project-config.json`），之后即可在 `synodx dashboard` 网页控制台可视化点选，或用命令行先预览再写入（全部字段见 [分层配置](docs/design/configuration.md) 与 [角色分离](docs/design/collaboration/index.md)）：
+
+```bash
+# 0. 若尚未导入目标仓库，先执行一次只读导入（将项目配置落入 <repo>/.git/synodx/）
+synodx onboard /path/to/repo --mode observe
+
+# 1. 预览席位变化（适合本机装了 3 家大模型：保持 2R1S 常规基线，异族不足时自动切换 1R1S + 顾问策略）
+synodx config preview --project /path/to/repo --scope project --impact \
+  --patch-json '{"audit_quorum_shortage_strategy":"advisory_plus_1r1s"}'
+
+# 2. 确认无误后写入 <repo>/.git/synodx/project-config.json（并发场景可改用预览返回的 --expected-sha256）
+synodx config set --project /path/to/repo --scope project --no-cas \
+  --patch-json '{"audit_quorum_shortage_strategy":"advisory_plus_1r1s"}'
+
+# 3. 随时在项目配置中停用或重新开启某个欠费/维护中的模型池
+synodx config set --project /path/to/repo --scope project --no-cas \
+  --patch-json '{"pool_gates":{"grok-pool":{"enabled":false}}}'
+```
+
+---
+
+## 导入项目的两种方式
+
+无论免安装还是安装后运行，`onboard --mode observe` 默认都以**严格只读**模式把配置与运行记录放进目标仓库的 `<repo>/.git/synodx/`，**不会往你的业务代码目录塞任何多余文件，也不污染 Git 提交历史**；后续需要派 AI 去临时隔离工作树改代码时，推荐用 `config set` 原地将 `mode` 切为 `"active"`，所有既有池开关与审查配置都原样保留在 `.git/synodx/` 内（注意：`onboard --force` 会重建初始配置，切换模式时勿用 `--force` 覆盖）。
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+### 方式一：免安装直接导入（零环境侵入）
+
+核心包保持 `dependencies = []`，只要电脑装有 **Python `>= 3.11`**，拉下源码或用 `uvx` 就能直接导入现有项目：
+
+```bash
+git clone https://github.com/JuniorHighSchoolStudent/synodx.git
+cd synodx
+
+# Linux / macOS 免安装只读导入目标仓库
+PYTHONPATH="$PWD" python3 -m synodx onboard /path/to/repo --mode observe
+# Windows PowerShell 免安装只读导入目标仓库
+$env:PYTHONPATH="$PWD"; python -m synodx onboard D:\work\repo --mode observe
+# 或用 uvx 单行免克隆导入
+uvx --from git+https://github.com/JuniorHighSchoolStudent/synodx \
+  synodx onboard /path/to/repo --mode observe
+```
+
+免安装启动网页控制台或接进 IDE `stdio` MCP：
+
+```bash
+PYTHONPATH="/path/to/synodx" python3 -m synodx dashboard --project /path/to/repo
+PYTHONPATH="/path/to/synodx" python3 -m synodx mcp --project /path/to/repo
+```
+
+</td>
+<td width="50%" valign="top">
+
+### 方式二：全局安装后导入（日常多项目推荐）
+
+适合在多个业务仓库之间经常使用 `synodx` 命令行、控制台与 IDE MCP：
+
+```bash
+# 1. 独立环境安装（推荐 pipx；需自托管手机加密中继可装 ".[mobile-crypto]"）
+git clone https://github.com/JuniorHighSchoolStudent/synodx.git
+pipx install ./synodx
+
+# 2. 只读导入你的业务 Git 仓库
+synodx onboard /path/to/repo --mode observe
+
+# 3. 需要启用临时隔离工作树改代码时，原地将 .git/synodx/project-config.json 切为 active
+synodx config set --project /path/to/repo --scope project --no-cas --patch-json '{"mode":"active"}'
+```
+
+启动 `127.0.0.1` 离线控制台或配置到 IDE MCP：
+
+```bash
+synodx dashboard --project /path/to/repo
+synodx mcp --project /path/to/repo
+```
+
+</td>
+</tr>
+</table>
+
+---
+
+## 如何验证与日常工作流
+
+导入项目后，前两步用于验证**你的任意业务项目**已配通并可开展跨模型审查与隔离编码；后两步用于 **SynodX 仓库自身开发（或主动开启了文档治理插件的项目）**做架构文档防漂移体检与回归测试（无外部 CLI 时可按 [隔离样例操作指南](docs/isolated-pilot.md) 跑本机离线演示）：
+
+1. **验证业务项目的模型发现与跨家族审查席位是否就绪**：
+   ```bash
+   synodx project-status --project-root /path/to/repo --sync --format markdown
+   ```
+   看输出里的三行：`Ready exec pools`（可写代码的池）、`Ready readonly audit pools`（可只读审代码的池）和 `Cross-family audit ready: True`（若为 `False`，检查只读池是否写了 `declared_readonly: true`，或按上一节开启 `advisory_plus_1r1s`）。
+
+2. **验证业务项目换别家大模型审代码 &amp; 临时隔离工作树写代码**：
+   ```bash
+   # 对业务仓尚未 git commit 的改动发起跨厂商审查（自动排除作者模型家族）
+   synodx dispatch --project-root /path/to/repo --working-tree-audit \
+     --task-file review-brief.md --author-family google-gemini \
+     --audit-purpose diff_review --write-set src/app.py
+
+   # 在 active 模式下派外部模型到临时 Git Worktree 改代码，跑过业务项目自己的测试才写回主目录
+   synodx dispatch --project-root /path/to/repo --ephemeral-worktree --sync-matrix \
+     --task-file task.md --write-set src/app.py --verify-cmd "pytest -q"
+   ```
+
+3. **验证架构分层与文档防漂移自动体检（SynodX 自检 / 已启用 `builtin.doc_governance` 的仓库）**：
+   ```bash
+   synodx docs audit --root /path/to/synodx
+   ```
+   自动检查六层代码反向引用、函数/文件超长膨胀、死链与失效源码路径/行号、新增子包/CLI/MCP 漏写及过期架构图（注：外部业务仓默认未启用文档治理软插件，运行会返回 `skipped_by_soft_plugin: true` 免打扰）。
+
+4. **验证 SynodX 自身开发回归单测与本地 Git 提交钩子**：
+   ```bash
+   python -m synodx verify --root /path/to/synodx --changed   # 按改动影响范围跑单测 + 架构与文档体检
+   git -C /path/to/synodx config core.hooksPath .githooks    # 可选：启用 SynodX 仓内 pre-commit / pre-push 钩子
+   python -m synodx verify --root /path/to/synodx --full     # 合入主线或发版前跑全量单测与全套门禁
+   ```
+
+---
+
+## 系统架构与演进边界
+
+<p align="center">
+  <img src="docs/diagrams/01-architecture-overview.svg" alt="SynodX 总体架构（v0.1.0 真实落地实现）" width="100%" />
+</p>
+
+- **按需启动无黑盒后台常驻 + 双层零打扰目录**：网页控制台、CLI 与 IDE MCP 均按需启动，统一通过本地文件锁、版本校验与 SQLite 事务读写记录，外部 AI 子进程不能直接涂改账本；全局工具配置放在 `~/.synodx/`，项目运行记录放在 `<repo>/.git/synodx/`。
+- **单向六层代码结构**（下层禁止反向引用上层，每次 `docs audit` 与 `verify` 自动检查）：
+
+| 层级 | 包目录 | 负责什么 |
+|---|---|---|
+| **L1 运行时层** | `synodx/runtime/` | 按配置发现可用模型、实测读写连通性、启动外部 CLI / ACP 进程并统计 Token 用量 |
+| **L2 策略层** | `synodx/policy/` | 合并全局与项目配置、控制模型池开关与免费优先选路、按不同厂商避嫌分配审查席位 |
+| **L3 存储层** | `synodx/storage/` | SQLite 本地事务、多进程防抢写文件锁、可用模型记录、会话账本与花费台账 |
+| **L4 编排层** | `synodx/orchestration/` | 并行任务编排、临时隔离工作树、编码前方案盲审、多项目排队、写任务审批与会话续接 |
+| **L5 观测层** | `synodx/telemetry/` | 盯总耗时与输出增长的防卡死看门狗、回收假死进程树、执行时间线归集与临时文件清理 |
+| **L6 入口与门禁层** | `synodx/interfaces/` | 31 个 CLI 子命令、`127.0.0.1` 控制台、17 个 MCP 工具、手机配对/加密中继与架构文档体检 |
+
+<details>
+<summary><b>展开查看：多模型池探测、并行派发、防卡死看门狗与文档自动体检流程图（图 6）</b></summary>
+<br />
+<p align="center">
+  <img src="docs/diagrams/06-multi-agent-dag-and-watchdog.svg" alt="SynodX 多源编排与文档自举" width="100%" />
+</p>
+<p align="center"><sub>完整图集见 <a href="docs/diagrams/index.html">架构图表索引</a>；各模块详细边界见 <a href="docs/design.md#53-内核架构六层模块边界">产品设计总纲</a>。</sub></p>
+</details>
+
+### 当前已落地能力（`v0.1.0`） vs Roadmap 待落地规划
+
+结合社区成熟工程实践（Git Worktree 写隔离、跨模型交叉 Code Review、Docs-as-Code 静态代码与文档对账），下表如实区分**当前直接可用的能力**与**排在后续阶段的规划**（详见 [实施路线](docs/roadmap.md)）：
+
+| 能力方向 | 当前 `v0.1.0` 已落地实现 | Roadmap 待落地规划（P4 / P5，当前未启用） |
+|---|---|---|
+| **团队与角色配置** | `~/.synodx/` + `.git/synodx/project-config.json` 分层 JSON 配置、模型池开关与跨厂商审查席位规则 | 声明式 `team.yaml` 团队角色模板、后台常驻定时触发器与第三方插件开发包（P4） |
+| **角色协同与交接** | 多 Desktop MCP 显式握手信箱（`.git/synodx/handshakes/ledger.json`）、Trellis 只读图纸进度投影、方案盲审（`plan-review`）、工作区异族审查与长会话接力（`session`） | 终态会话与握手超保留窗口自动折入历史归档视图（P4） |
+| **花费统计与经验积累** | 每次调用的耗时/Token/花费台账、欠费冷却与自动重探、`analytics` 离线策略对比回放 | 项目内 `knowledge/` 经验库自动沉淀检索、固定评测集对照验证与自动晋级闭环（P5） |
+| **架构与文档防腐烂** | `docs audit` / `verify` 自动检查六层依赖、死链、失效源码路径/行号、子包/CLI/MCP 漏写与架构图真实性 | 跨多周期的长程模块完整度半自动复盘草案（P4） |
+
+---
 
 ## 统一 CLI 命令速览
 
-通过 `synodx <subcommand>` 或 `python -m synodx <subcommand>` 调用全部 **31** 个统一子命令（由 `docs audit` 与 `verify` 自动对账覆盖率）：
+通过 `synodx <子命令>`（或免安装 `python -m synodx <子命令>`）调用 **31** 个统一 CLI 子命令，并通过 `synodx mcp` 提供 **17** 个 `stdio` MCP 工具：
 
-| 命令域 | 子命令 | 核心职责 |
+<details open>
+<summary><b>31 个 CLI 子命令分组速查表</b></summary>
+
+| 分类 | 子命令 | 用来做什么 |
 |---|---|---|
-| 探测与选路 | `discover` · `allocate` · `pool-gate` | 客观环境分层探测、按池门禁/权重/异族动态分配席位、源池启停策略查询与持久化 |
-| 任务与审监派发 | `dispatch` · `audit-wave` · `plan-review` | 单席/工作包派发与能力路由、多席并发审监波次与故障转移、跨家族方案冻结与 R1/R2 批准门禁 |
-| 桥接与统计 | `acp-exec` · `patch-apply-exec` · `analytics` | 品牌中立 ACP v1 stdio 探测执行桥接、只读模型结构化补丁受控落地、派发统计与四态执行成本报告 |
-| 文档治理与投影 | `docs` · `project-status` | 受治文档真值/洁净度/防膨胀审计、锁安全受审修订、双表状态同步与托管 `post-merge` 钩子 |
-| 执行、回收与验证 | `watched-exec` · `gc` · `verify` | 无头防挂起看门狗执行、终态 `.runtime` 回收与历史请求无损压缩、全量与 `--changed` 影响域门禁验证 |
-| 配置与接入 | `config` · `onboard` · `import-sources` | 三层配置溯源/预览/CAS 写回、外部 Git 仓库零侵入挂载、只读导入源扫描与零复制指针索引 |
-| 会话、收件箱与控制台 | `session` · `inbox` · `dashboard` · `mcp` | 不可变会话线程与受限跨会话消息/意图消费、跨项目收件箱与异构 HEAD 扇出确认、实时控制台与 `stdio` MCP |
-| 移动端与中继 | `pair` · `voice` · `relay` | 扫码配对与 30 天持久化会话、本地优先语音口述与离线 STT 门禁、可选自托管零知识盲中继 |
-| 隔离协作样例 | `init` · `run` · `status` · `pause` · `resume` · `serve` · `resources` | 隔离纵向样例 Store 初始化、有界步进、多视图查询、暂停恢复、只读 Web 预览与资源清点 |
+| 探测与开关 | `discover` · `allocate` · `pool-gate` | 实测本机 AI 工具与模型规格、试算执行与审查席位、校验或导出独立池开关策略文件 |
+| 派发与评审 | `dispatch` · `audit-wave` · `plan-review` | 派发隔离工作树任务或未提交代码跨模型审查、并发多席评审、编码前盲审方案 |
+| 桥接与统计 | `acp-exec` · `patch-apply-exec` · `analytics` | 经 ACP 协议调外部 Agent、安全应用补丁、查看花费统计与候选策略回放 |
+| 看门狗与验证 | `watched-exec` · `gc` · `verify` | 防卡死运行后台命令、清理过期临时文件、执行增量或全量测试与门禁 |
+| 配置与接入 | `config` · `onboard` · `import-sources` | 查看/预览/修改分层配置、零侵入只读挂载 Git 仓库、只读索引本地历史会话 |
+| 文档与状态 | `docs` · `project-status` | 自动体检架构与文档同步度及收口、查看或 `--sync` 刷新各池与跨模型审查就绪态 |
+| 会话与控制台 | `session` · `inbox` · `dashboard` · `mcp` | 长会话接力续接与跨会话传信、多项目待办确认、启动离线控制台或 IDE `stdio` MCP |
+| 手机与中继 | `pair` · `voice` · `relay` | 扫码配对手机端审批、本地优先语音转任务草稿、自托管端到端加密盲中继 |
+| 隔离演示样例 | `init` · `run` · `status` · `pause` · `resume` · `serve` · `resources` | 免外部大模型初始化独立演示库、步进、查状态、暂停恢复、预览与清点资源 |
 
-## 工程规范与按任务导航
+</details>
 
-工程开发规则（SSOT、SOLID、单函数 ≤100 行、质量门禁与文档组织）以 [AGENTS.md](AGENTS.md) 为唯一权威入口，本文件不复制规则。
+<details>
+<summary><b>17 个标准 <code>stdio</code> MCP 工具速查表（<code>synodx mcp</code>）</b></summary>
 
-| 我想…… | 权威入口 |
+| MCP 工具名 | 用途（支持传 `project_root` 或 `project_id` 定位仓库） |
 |---|---|
-| 了解产品总纲、六层边界与模块子合同 | [产品设计总纲](docs/design.md)（含 [§5.3 六层模块边界](docs/design.md#53-内核架构六层模块边界) 与 [§7.6.1 关键文档生命周期](docs/design.md#761-关键受治文档全生命周期管理合同)） |
-| 查看当前进度、活跃切片矩阵与历史交付 | [实施路线](docs/roadmap.md) · [变更日志](CHANGELOG.md) · [历史切片归档](docs/roadmap-archive.md) |
-| 按工程规则参与开发、增量测试与 CI 回归 | [AGENTS.md](AGENTS.md)（[文档组织规范](AGENTS.md#文档组织)） · [增量测试与提交 CI 规范](docs/design/governance/testing-and-ci.md) · [CLAUDE.md](CLAUDE.md) |
-| 核对运行时适配器、模型探测与配置草案 | [运行时接入约定](docs/runtime-adapters.md) · [拟议配置草案](examples/executor-profile.proposed.yaml) · [隔离样例操作](docs/isolated-pilot.md) |
-| 通过架构图辅助理解核心流程（图 1–6） | [图表索引](docs/diagrams/index.html)（[图 1：总体架构](docs/diagrams/index.html#d1) · [图 6：多源编排与受治文档](docs/diagrams/index.html#d6)） |
-| 溯源调研来源 | [调研导入记录](docs/research/design-import.json) |
+| `coop_self_host_status` · `coop_status_snapshot` | 查询（可传 `sync`）模型池可用性、欠费冷却与跨模型审查就绪度；读池开关与文档体检快照 |
+| `coop_review_working_tree` · `coop_verify_changed` | 对未提交 `write_set`（可选绑定 `trellis_task`）调起别家大模型审查；跑增量单测与门禁 |
+| `coop_session_register` · `coop_session_rotate` · `coop_session_preflight` · `coop_trellis_status` | 免命令行登记窗口模式；会话到寿原子轮换并生成 `<=4KB` 干净接力包；开新窗前执行四维活动会话与写锁防冲突预检；查 `.trellis/` 进度 |
+| `coop_handshake_offer` · `coop_handshake_inbox` · `coop_handshake_transition` | 按角色或目标模式发握手单（如 ChatGPT 讨论模式交接给 Antigravity 浏览器验证/编码模式）；查信箱与锁写集跃迁 |
+| `coop_pool_gate` · `coop_onboard_project` · `coop_docs_audit` | 查询或开关模型池；检查或只读导入项目；执行架构分层与文档防漂移体检 |
+| `coop_config_get` · `coop_config_preview` · `coop_config_apply` | 读取当前生效配置；预览配置改动对席位的影响；带版本校验安全写回配置 |
 
-## 许可证（MITNC-1.1 / Source-Available）
+</details>
 
-本项目采用 **`MIT + No Capture License (MITNC-1.1)`**（SPDX：`LicenseRef-MITNC-1.1`，Source-Available，非 OSI 开源许可证），完整法律文本见 [LICENSE](LICENSE)。对个人开发者、科研人员、普通企业与正常商用集成，授权权限与标准 MIT 等价；后续如上游 `MITNC` 协议发布修订版，将由维护者在发版检查点显式核对差异并同步更新 `LICENSE` 与 `CHANGELOG.md`。
+---
+
+## 使用规则、发布门禁与许可证
+
+### 1. 日常使用安全规则
+
+| 维度 | 行为承诺与红线 |
+|---|---|
+| **默认只读零打扰** | 控制台默认只监听本机 `127.0.0.1`；外部项目首次 `onboard` 默认 `observe` 只读且状态全在 `.git/synodx/`，未手动切为 `active` 绝不改业务文件 |
+| **宁可报错也不暗箱替换** | 模型池被停用、额度用尽或凑不齐非作者审查席位时直接报错停下，**绝不在后台偷偷换成同厂商/低规格模型，也绝不私自放宽写权限** |
+| **凭据与隐私红线** | 只复用本机已登录 CLI，不上传密钥；向公开仓提交内容时严禁带入个人域名、私服地址、账号密钥、本机绝对路径或运行期日志 |
+
+### 2. 开发提交与发版四级门禁
+
+核心包维持 `dependencies = []`（修改 `frontend/` 后须执行 `cd frontend && npm ci && npm run build` 同步前端静态资源），禁止用 `--no-verify` 跳过检查（详见 [AGENTS.md](AGENTS.md) 与 [测试与 CI 规范](docs/design/governance/testing-and-ci.md)）：
+
+| 级别 | 触发时机 | 必过检查 |
+|---|---|---|
+| **L0 提交** | `git commit`（`git config core.hooksPath .githooks`） | `python -m synodx verify --changed` 跑受影响单测与架构/文档自动体检 |
+| **L1 PR** | `git push` 及 PR | 跨平台增量单测、前端构建产物同步、`wheel`/`sdist` 打包洁净度 |
+| **L2 主线** | 合入 `main` / `full-ci` | `python -m synodx verify --full` 全量单测、全套门禁与浏览器端到端测试 |
+| **L3 发版** | 打版本 Tag 前 | `pip install --no-deps` 离线安装冒烟、与 [synodx-remote](https://github.com/JuniorHighSchoolStudent/synodx-remote) 加密联调、更新 [CHANGELOG.md](CHANGELOG.md) |
+
+### 3. 许可证规则（`MITNC-1.1` / Source-Available）
+
+采用 **`MIT + No Capture License (MITNC-1.1)`**（SPDX：`LicenseRef-MITNC-1.1`，源码可用许可证，非 OSI 传统开源许可证），法律条文以 [LICENSE](LICENSE) 原文为准：
+
+- **个人、科研与普通企业商用等同 MIT**：可免费使用、修改、私有部署、集成、分发及商用，保留版权声明与 `LICENSE` 全文即可；日常开发中把代码发给第三方 AI 做常规问答与辅助编程不受限。
+- **禁止“不对称封锁型”大模型方抓取训练（No Capture）**：若某机构抓取公开代码训练通用基础大模型，却对公众版封锁合法科研/软件/防御安全研究能力（内部特权版无此限制），或仅向封闭圈子开放前沿通用能力而不按公开非歧视条款向公众开放同等能力（且未开源对应模型权重），则属于“被排除方”，**禁止抓取、训练、蒸馏、评测或使用本项目**；普通使用者亦不得专门向其转供本项目内容。
+
+---
+
+## 文档与深入阅读导航
+
+| 你想了解什么 | 权威入口 |
+|---|---|
+| 模型发现、CLI / ACP 启动配置与现成模板 | [运行时接入约定](docs/runtime-adapters.md) · [model-probes 示例](examples/model-probes.example.json) · [turn-executors 示例](examples/turn-executors.example.json) |
+| 跨模型审查席位、缺席策略与全部配置项说明 | [分层配置合同](docs/design/configuration.md) · [角色分离与法定人数](docs/design/collaboration/index.md) |
+| 暂未安装外部大模型 CLI 时的本机离线演示 | [隔离样例操作指南](docs/isolated-pilot.md) · [草案配置示例](examples/executor-profile.proposed.yaml) |
+| 产品全局设计、六层边界与 22 份模块说明 | [产品设计总纲](docs/design.md) · [多端 Desktop × Trellis 握手合同](docs/design/collaboration/desktop-trellis-handshake.md) · [架构图表索引](docs/diagrams/index.html) |
+| 当前已落地进度、P4/P5 待落地规划与历史记录 | [实施路线](docs/roadmap.md) · [变更日志](CHANGELOG.md) · [历史切片归档](docs/roadmap-archive.md) |
+| 代码贡献规范与四级测试门禁 | [AGENTS.md](AGENTS.md) · [测试与 CI 规范](docs/design/governance/testing-and-ci.md) · [CLAUDE.md](CLAUDE.md) |
 
 项目仓库：[JuniorHighSchoolStudent/synodx](https://github.com/JuniorHighSchoolStudent/synodx)
-
-> A lightweight, zero-runtime-dependency multi-agent collaboration kernel with configurable roles, cross-family quorum review, pluggable runtimes, anti-hang watchdog, governed documentation lifecycle, and live dashboard.

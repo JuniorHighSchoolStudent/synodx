@@ -3,6 +3,11 @@
 import json
 from pathlib import Path
 
+from synodx.interfaces.cli.cli_desktop_collab_helpers import (
+    DESKTOP_SESSION_ACTIONS,
+    execute_desktop_collab_session_action,
+    register_desktop_collab_session_actions,
+)
 from synodx.orchestration.sessions.cross_session_messenger import CrossSessionError, link_sessions, list_visible_sessions, read_session_messages, register_session_thread, send_session_message, submit_start_session_intent
 from synodx.orchestration.mobile.mobile_task_executor_render import _git_text
 from synodx.telemetry.watchdog.process_tree_stop_proof import issue_bound_stop_proof
@@ -12,6 +17,8 @@ from synodx.orchestration.sessions.session_intent_consumer import IntentConsumer
 from synodx.orchestration.sessions.session_rotation_coordinator import SessionRotationError, plan_and_commit_session_rotation, reconcile_pending_rotations, recover_aborted_rotation
 from synodx.orchestration.sessions.session_thread_handoff import MAX_SUMMARY_BYTES, SessionHandoffError, plan_session_continuation
 from synodx.policy.config.skill_binding_policy import SkillBindingPolicyError
+from synodx.policy.quorum.role_handshake_policy import RoleHandshakePolicyError
+from synodx.storage.ledgers.store_role_handshakes import RoleHandshakeLedgerCorruptError, RoleHandshakeLedgerLockError
 from synodx.storage.ledgers.store_locked_json import atomic_write_json
 from synodx.storage.ledgers.store_semantic_checkpoints import ProjectSemanticStoreError, freeze_execution_anchor, list_semantic_checkpoints, read_execution_anchor, read_latest_semantic_checkpoint, record_semantic_checkpoint
 from synodx.storage.ledgers.store_session_thread_ledger import SessionThreadLedgerCorruptError, SessionThreadLedgerLockError
@@ -23,6 +30,7 @@ _CLI_ERRORS = (
     SessionThreadLedgerLockError, ProjectSemanticStoreError,
     SemanticCheckpointPolicyError, SessionRotationError,
     SessionContextSnapshotError, SkillBindingPolicyError,
+    RoleHandshakePolicyError, RoleHandshakeLedgerCorruptError, RoleHandshakeLedgerLockError,
     ValueError, OSError, json.JSONDecodeError,
 )
 
@@ -75,6 +83,7 @@ def register_session_subcommand(commands) -> None:
           (('--reconcile-pending',), {'action': 'store_true'}),
           (('--recover',), {}),
           (('--actor-role',), {'default': 'owner'}), _OUTPUT)
+    register_desktop_collab_session_actions(actions)
 
 
 def _emit(value, output: Path | None) -> None:
@@ -289,7 +298,10 @@ def execute_session_subcommand(args) -> int:
                 'start-intent': _start_intent, 'consume-intents': _consume_intents,
                 'checkpoint': _checkpoint, 'rotate': _rotate}
     try:
-        result = handlers[args.session_action](args)
+        if args.session_action in DESKTOP_SESSION_ACTIONS:
+            result = execute_desktop_collab_session_action(args)
+        else:
+            result = handlers[args.session_action](args)
     except IntentConsumerError as exc:
         _emit({'schema': ERROR_SCHEMA, 'status': 'error', 'code': exc.code,
                'status_code': exc.status_code, 'error': str(exc)},

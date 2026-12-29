@@ -5,12 +5,15 @@ import time
 import uuid
 from pathlib import Path
 
+from synodx.runtime.discovery.runtime_profiles import (
+    PERMISSION_SCOPE,
+    canonical_path,
+)
+from synodx.telemetry.resources.cleanup import FIXED_POLICY as POLICY
+
 STEPS = ('implement', 'verify', 'review_a', 'review_b', 'supervise',
          'accept', 'archive', 'backup', 'cleanup_plan', 'cleanup')
 ROLES = ('implement', 'review_a', 'review_b', 'supervise')
-POLICY = {'id': 'isolated-sample', 'revision': 1, 'retention_seconds': 0,
-          'targets': ['scratch/fixture.log'], 'scope': 'local_only'}
-PERMISSION_SCOPE = 'cli_tool_filter_not_os_sandbox'
 _INHERIT_NAMES = ('APPDATA', 'COMSPEC', 'HOME', 'HOMEDRIVE', 'HOMEPATH',
                   'LANG', 'LC_ALL', 'LOCALAPPDATA', 'PATH', 'PATHEXT',
                   'SYSTEMROOT', 'TEMP', 'TMP', 'TZ', 'USERPROFILE', 'WINDIR')
@@ -18,24 +21,6 @@ _CODEBUDDY_SET = {'CODEBUDDY_DISABLE_AUTO_MEMORY': '1',
                   'CODEBUDDY_CODE_DISABLE_AUTO_MEMORY': '1',
                   'CODEBUDDY_MEMORY_EXTRACTION_ENABLED': '0',
                   'CODEBUDDY_MEMORY_EXTRACTION_DISABLED': '1'}
-
-
-def canonical_path(path):
-    """原始 reparse 检查后以 resolve(strict=False).as_posix() 作为规范字符串。
-
-    Windows 仅接受本地盘符绝对路径，盘符统一大写，拒绝 UNC 与设备路径；
-    其余组件拼写保留 resolve 返回原样，不整体 lower/casefold。
-    """
-    from synodx.runtime.paths import _reject_reparse_chain
-    target = Path(path).absolute()
-    _reject_reparse_chain(target)
-    resolved = target.resolve(strict=False)
-    if os.name == 'nt':
-        drive = resolved.drive
-        if len(drive) != 2 or drive[1] != ':' or not drive[0].isalpha():
-            raise ValueError('only local drive-letter absolute Windows paths are supported')
-        return drive[0].upper() + ':' + resolved.as_posix()[2:]
-    return resolved.as_posix()
 
 
 def validate_profiles(profiles):

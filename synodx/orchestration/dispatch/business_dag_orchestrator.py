@@ -19,6 +19,8 @@ from synodx.orchestration.dispatch.business_dag_helpers import (
     OrchestrationError,
     _clean,
     _empty_tainted,
+    compute_heft_upward_ranks,
+    order_ready_stages_heft,
     validate_business_dag,
     ALL_EXEC_ROLES,
 )
@@ -69,7 +71,8 @@ class BusinessDagOrchestrator(BusinessDagAllocationMixin):
         with self._lock:
             pool_ids = self._pool_ids(candidates)
             raw_limits = self.pool_tracker.effective_limits(pool_ids=pool_ids, now_ts=now_ts)
-            for sid, d in self._stages.items():
+            ordered_stages, heft_ranks = order_ready_stages_heft(self._stages)
+            for sid, d in ordered_stages:
                 if d["status"] != "pending":
                     continue
                 if any(self._stages[dep]["status"] != "accepted" for dep in d["depends_on"]):
@@ -105,7 +108,9 @@ class BusinessDagOrchestrator(BusinessDagAllocationMixin):
                     deferred[sid] = "active_epoch_unrevoked" if self.fencing.active_token(sid) is not None else code
                     continue
                 try:
-                    dispatched.append(self._dispatch_stage(sid, d, alloc, raw_limits, role, routing))
+                    entry = self._dispatch_stage(sid, d, alloc, raw_limits, role, routing)
+                    entry["heft_upward_rank"] = heft_ranks[sid]["upward_rank"]
+                    dispatched.append(entry)
                 except ClaimConflictError as err:
                     deferred[sid] = err.code
                     continue
@@ -244,6 +249,11 @@ class BusinessDagOrchestrator(BusinessDagAllocationMixin):
             d["failed_attempts"] = []
             d["status"] = "pending"
             return "pending"
+
+    def critical_path_ranks(self) -> dict[str, dict]:
+        """Return current HEFT bottom-level critical-path ranks per stage."""
+        with self._lock:
+            return compute_heft_upward_ranks(self._stages)
 
     def failover_audit_quorum(self, stage_id: str, candidates: list[dict], *, now_ts: int, max_credit_multiplier: float = 0.85) -> dict:
         with self._lock:

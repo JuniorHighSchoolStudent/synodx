@@ -121,7 +121,8 @@ def _pool_row(name, config, executors, weights, limits, preferred):
 def _quota_state(pool, model_id, pool_row, evidence, live_ids, probe_ts, allow_live_probe):
     ev_ts = max((int(ev_row.get("recorded_at") or 0) for (ep, em, name), ev_row in evidence.items() if ep == pool and em == model_id and name in ("verified_readonly_invocation", "verified_isolated_write")), default=0)
     live = model_id in live_ids.get(pool, set())
-    if pool_row["enabled"] and allow_live_probe and live:
+    live_probed = allow_live_probe or probe_ts.get(pool, 0) > 0
+    if pool_row["enabled"] and live_probed and live:
         return False, "live_probe", "live_probe", max(probe_ts.get(pool, 0), ev_ts)
     if any(ep == pool and em == model_id for ep, em, _name in evidence):
         return False, "verified_evidence", "verified_evidence", ev_ts
@@ -292,7 +293,7 @@ def _sync_models_by_pool(root, existing_doc, catalog, live, stale_known, scanned
 
 def sync_project_capability_matrix(project_root, *, effective_config=None, global_config_path=None, project_config_path=None, primary_root=None, executors_path=None,
                                    state_dir=None, matrix_path=None, now_ts=None, force_probe=False, allow_live_probe=True, use_global_fallbacks=True, verify_live_config: bool | None = None,
-                                   live_digest_fn=None, scanned_models=None) -> dict:
+                                   live_digest_fn=None, scanned_models=None, scanned_probes=None) -> dict:
     """探测、执行器与证据的诚实合成器：原子写出每项目能力-权重矩阵表。"""
     stamp = int(time.time()) if now_ts is None else now_ts
     root = Path(project_root)
@@ -300,6 +301,11 @@ def sync_project_capability_matrix(project_root, *, effective_config=None, globa
     prior = load_public_prior_for_config(root, config) if config.get("public_prior_path") else None
     fallbacks = fallback_runtime_paths("model-probes.json", global_config_path=global_config_path, primary_root=primary_root, target_root=root) if use_global_fallbacks else ()
     live, stale_known, probe_ts = _probe_state(root, config, fallbacks, force_probe, allow_live_probe, stamp)
+    if isinstance(scanned_probes, dict):
+        for pool, info in scanned_probes.items():
+            if isinstance(info, dict) and info.get("status") == "ok" and (key := str(pool).strip()):
+                if (ts := _probe_timestamp(info)) > 0:
+                    probe_ts[key] = max(probe_ts.get(key, 0), ts)
     existing_doc = load_project_capability_matrix(root, state_dir=state_dir, matrix_path=matrix_path)
     cache_path = catalog_cache_path(root)
     scanned_live = _group_models([r for r in (scanned_models or ()) if isinstance(r, dict) and r.get("source") == "live_probe"])

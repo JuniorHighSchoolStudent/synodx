@@ -19,6 +19,7 @@ from synodx.telemetry.gc.runtime_lifecycle_scanner import (
     compute_entry_fingerprint,
     scan_runtime_lifecycle,
 )
+from synodx.telemetry.gc.runtime_root_layout import resolve_managed_runtime_layout
 
 from synodx.telemetry.gc.runtime_gc_executor_helpers import (
     RUNTIME_GC_INTENT_SCHEMA,
@@ -178,11 +179,13 @@ def _validate_plan(plan: Mapping, project_root: Path, expected: str | None):
         planned = None
     if planned != root:
         raise RuntimeGcExecutionError("plan_project_root_mismatch")
-    receipts = root.joinpath(*_RECEIPTS_REL)
-    try:
-        receipts.resolve().relative_to(root)
-    except ValueError:
-        raise RuntimeGcExecutionError("receipt_path_unsafe") from None
+    layout = resolve_managed_runtime_layout(root)
+    receipts = Path(layout["runtime_root"]) / "gc-receipts"
+    if layout.get("inside_project_root"):
+        try:
+            receipts.resolve().relative_to(root)
+        except ValueError:
+            raise RuntimeGcExecutionError("receipt_path_unsafe") from None
     return root, receipts
 
 
@@ -243,9 +246,8 @@ def maybe_auto_gc_on_terminal(project_root: Path, *, policy: Mapping | None = No
                 "plan": plan, "receipt": None}
     receipt = apply_runtime_gc(project_root, plan, now_ts=now_ts,
                                authorization={"authorized": True, "actor": "terminal_auto_gc"})
-    write_json_atomic(
-        Path(project_root).resolve().joinpath(
-            *_RECEIPTS_REL, f"auto-gc-{plan['plan_id']}.json"), receipt)
+    receipt_dir = Path(resolve_managed_runtime_layout(project_root)["runtime_root"]) / "gc-receipts"
+    write_json_atomic(receipt_dir / f"auto-gc-{plan['plan_id']}.json", receipt)
     return {"triggered": True, "reason": "auto_gc_applied", "plan": plan, "receipt": receipt}
 
 

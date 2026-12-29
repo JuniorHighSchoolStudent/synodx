@@ -14,7 +14,7 @@ SCHEMA_REF_MARKER = '#!synodx/json-schema-ref/1'
 DRAFT7_URI = 'http://json-schema.org/draft-07/schema#'
 GENERIC_SCHEMA = {'type': 'object'}
 _MARKER_PREFIX = '#!synodx/'
-_HEX64 = re.compile('[0-9a-f]{64}')
+from synodx.runtime.io_primitives import HEX64_LOWER_RE as _HEX64
 _BOM = b'\xef\xbb\xbf'
 
 
@@ -132,7 +132,7 @@ def _file_ref(value):
 
 
 def _read_ref(ref):
-    from synodx.telemetry.resources import resource_policy
+    from synodx.runtime import provenance_vocab as resource_policy
     try:
         data = resource_policy.read_ref(ref)
     except (OSError, TypeError, ValueError) as exc:
@@ -199,7 +199,7 @@ def require_receipt(store, receipt):
     from synodx.runtime.adapters import adapters
     from synodx.orchestration.pipeline import project_execution
     from synodx.orchestration.pipeline import project_execution_read as reader
-    from synodx.telemetry.resources import resource_policy
+    from synodx.runtime import provenance_vocab as resource_policy
     document = receipt.get('document') if isinstance(receipt, dict) else None
     if not isinstance(document, dict):
         raise ValueError('execution_receipt_unproven')

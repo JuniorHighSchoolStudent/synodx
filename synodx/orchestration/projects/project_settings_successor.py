@@ -18,9 +18,7 @@ AXIS = 'work_dispatch'
 OPERATION = contracts.SETTINGS_SUCCESSOR_OPERATION
 OBSERVATION_KEYS = contracts.SETTINGS_SUCCESSOR_OBS_KEYS
 ENVELOPE_SCHEMA = 'lifecycle-receipt-store-record/1'
-ENVELOPE_KEYS = frozenset({
-    'schema', 'record_digest', 'idempotency_key', 'request_digest',
-    'store_revision', 'document'})
+from synodx.runtime.provenance_vocab import STORE_ENVELOPE_KEYS as ENVELOPE_KEYS
 
 
 def _settings_work_ref(project_id):
@@ -175,7 +173,7 @@ def _require_frame(store, state, next_revision, document, observation,
 
 
 def _require_authority(store, authority, observation, controller_check):
-    from synodx.telemetry.resources import resource_policy
+    from synodx.runtime import provenance_vocab as resource_policy
     if canonical_absolute(store.root) != canonical_absolute(authority['root']):
         raise ConfigError('authority_root_mismatch')
     if resource_policy.controller_binding(controller_check) != authority['controller_binding']:

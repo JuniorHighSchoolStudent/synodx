@@ -12,7 +12,8 @@ from pathlib import Path
 from synodx.storage.ledgers.store_locked_json import atomic_write_bytes, canonical_digest, canonical_json, locked_file
 
 SESSION_LEDGER_SCHEMA = "session-thread-ledger/1"
-VALID_PERMISSION_SETS = frozenset(("readonly", "workspace_write", "network_write", "full_write"))
+from synodx.policy.config.skill_binding_policy import PERMISSION_RANK
+VALID_PERMISSION_SETS = frozenset(PERMISSION_RANK)
 _SESSION_TEXT_FIELDS = ("session_id", "project_id", "pool", "model", "permission_set", "revision")
 _MESSAGE_TEXT_FIELDS = ("message_id", "from_session_id", "to_session_id", "project_id",
                         "body", "status")
@@ -20,7 +21,7 @@ _MESSAGE_INT_FIELDS = ("created_at", "ttl_seconds", "hops", "expires_at")
 _INTENT_TEXT_FIELDS = ("intent_id", "requester_session_id", "project_id", "permission_set",
                        "status")
 _INTENT_INT_FIELDS = ("created_at", "expires_at", "ttl_seconds")
-_LOWER_HEX_64 = re.compile(r"^[0-9a-f]{64}$")
+from synodx.runtime.io_primitives import HEX64_LOWER_RE as _LOWER_HEX_64
 
 
 class SessionThreadLedgerCorruptError(ValueError):
@@ -73,6 +74,7 @@ def empty_session_ledger() -> dict:
         "links": [],
         "messages": [],
         "intents": [],
+        "rotation_reservations": {},
         "policy": None,
     }
 
@@ -86,7 +88,7 @@ def _session_entry(session_id: object, record: object) -> dict:
         _require_text(record.get(field), f"session_ledger_invalid_session_{field}")
     if record["session_id"] != session_id:
         raise _corrupt("session_ledger_session_id_mismatch")
-    for field in ("context_fingerprint", "skill_bindings_digest"):
+    for field in ("context_fingerprint", "skill_bindings_digest", "rotation_auth_sha256"):
         value = record.get(field)
         if value is not None and (not isinstance(value, str) or not _LOWER_HEX_64.fullmatch(value)):
             raise _corrupt(f"session_ledger_invalid_session_{field}")
@@ -96,6 +98,12 @@ def _session_entry(session_id: object, record: object) -> dict:
     if "anchor_id" in record:
         _require_text(record.get("anchor_id"),
                       "session_ledger_invalid_session_anchor_id")
+    for opt_field in ("interaction_mode", "declared_family", "superseded_by"):
+        if record.get(opt_field) is not None:
+            _require_text(record.get(opt_field), f"session_ledger_invalid_session_{opt_field}")
+    for map_field in ("pending_rotation_intent", "pending_grant_activation", "relay_packet"):
+        if record.get(map_field) is not None and not isinstance(record.get(map_field), dict):
+            raise _corrupt(f"session_ledger_invalid_session_{map_field}")
     if record.get("registered_at") is not None:
         _require_int(record["registered_at"], "session_ledger_invalid_registered_at")
     entry = dict(record)
@@ -176,6 +184,41 @@ def validate_session_ledger(payload: object) -> dict:
         if not isinstance(value, list):
             raise _corrupt(f"session_ledger_invalid_{field}")
         validated[field] = [normalize(item) for item in value]
+    reservations = payload.get("rotation_reservations", {})
+    if not isinstance(reservations, dict):
+        raise _corrupt("session_ledger_invalid_rotation_reservations")
+    clean_res: dict[str, dict] = {}
+    for rid, item in reservations.items():
+        _require_text(rid, "session_ledger_invalid_reservation_id")
+        if (not isinstance(item, dict) or item.get("next_session_id") != rid
+                or not isinstance(item.get("handoff_grant_sha256"), str)
+                or not _LOWER_HEX_64.fullmatch(item["handoff_grant_sha256"])):
+            raise _corrupt("session_ledger_invalid_reservation")
+        _require_text(item.get("from_session_id"), "session_ledger_invalid_reservation_from")
+        _require_text(item.get("project_id"), "session_ledger_invalid_reservation_project")
+        entry_res = dict(item)
+        entry_res["max_permission_set"] = _permission_name(
+            item.get("max_permission_set"), "session_ledger_invalid_reservation_perm"
+        )
+        clean_res[rid] = entry_res
+    validated["rotation_reservations"] = clean_res
+    if "archived_sessions" in payload:
+        arch_raw = payload.get("archived_sessions")
+        if not isinstance(arch_raw, dict):
+            raise _corrupt("session_ledger_invalid_archived_sessions")
+        clean_arch: dict[str, dict] = {}
+        for asid, arec in arch_raw.items():
+            _require_text(asid, "session_ledger_invalid_archived_session_id")
+            if (not isinstance(arec, dict) or arec.get("session_id") != asid
+                    or arec.get("status") != "superseded"
+                    or not isinstance(arec.get("archive_sha256"), str)
+                    or not _LOWER_HEX_64.fullmatch(arec["archive_sha256"])):
+                raise _corrupt("session_ledger_invalid_archived_session")
+            _require_text(arec.get("project_id"), "session_ledger_invalid_archived_project")
+            clean_arch[asid] = dict(arec)
+        if set(clean_arch) & set(validated["sessions"]):
+            raise _corrupt("session_ledger_archived_session_overlap")
+        validated["archived_sessions"] = clean_arch
     policy = payload.get("policy")
     if policy is not None and not isinstance(policy, dict):
         raise _corrupt("session_ledger_invalid_policy")

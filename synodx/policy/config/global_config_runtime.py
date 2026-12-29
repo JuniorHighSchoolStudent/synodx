@@ -13,14 +13,10 @@ _IDENTITY_COMMON = frozenset((
     "identity_status",
     "invocation_verified",
 ))
-_LAUNCHABLE_ARTIFACTS = frozenset((
-    "executable",
-    "entry",
-    "package",
-    "config",
-    "agent_artifact",
-))
-_ARTIFACT_KEYS = frozenset(("path", "sha256"))
+from synodx.runtime.provenance_vocab import (
+    FILE_REF_KEYS as _ARTIFACT_KEYS,
+    LAUNCHABLE_ARTIFACT_SET as _LAUNCHABLE_ARTIFACTS,
+)
 _DECLARED_CONFIG_KEYS = frozenset((
     "path",
     "sha256",

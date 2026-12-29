@@ -83,6 +83,16 @@
       "md_server_network",
       "easy-md"
     ],
+    "docs/diagrams/00-readme-hero.svg": [
+      "agent_coop",
+      "agent-coop",
+      "AGENT_COOP_",
+      "X-Coop-",
+      ".agent-coop",
+      "md-server",
+      "md_server_network",
+      "easy-md"
+    ],
     "docs/diagrams/01-architecture-overview.svg": [
       "agent_coop",
       "agent-coop",
@@ -303,6 +313,16 @@
       "md_server_network",
       "easy-md"
     ],
+    "docs/design/collaboration/desktop-trellis-handshake.md": [
+      "agent_coop",
+      "agent-coop",
+      "AGENT_COOP_",
+      "X-Coop-",
+      ".agent-coop",
+      "md-server",
+      "md_server_network",
+      "easy-md"
+    ],
     "docs/design/governance/index.md": [
       "agent_coop",
       "agent-coop",
@@ -464,6 +484,10 @@
       "未完成任何运行时验收",
       "scoped_pilot_see_roadmap"
     ],
+    "docs/design/collaboration/desktop-trellis-handshake.md": [
+      "未完成任何运行时验收",
+      "scoped_pilot_see_roadmap"
+    ],
     "docs/design/governance/index.md": [
       "未完成任何运行时验收",
       "scoped_pilot_see_roadmap"
@@ -588,7 +612,7 @@
       "max_table_cell_chars": 200
     },
     "README.md": {
-      "max_bytes": 12288,
+      "max_bytes": 28672,
       "max_line_chars": 420,
       "max_table_cell_chars": 200
     },

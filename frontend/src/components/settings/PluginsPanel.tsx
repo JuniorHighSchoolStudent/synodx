@@ -93,16 +93,16 @@ function PluginsToolbar({
 }) {
   return (
     <Card>
-      <CardContent className="flex flex-wrap items-center gap-2 px-3 py-2.5">
+      <CardContent className="flex flex-wrap items-center gap-2.5 px-3.5 py-3">
         <div className="relative min-w-[220px] flex-1">
-          <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
           <input
             type="search"
             data-testid="f2-plugin-search"
             value={query}
             onChange={(event) => onQueryChange(event.target.value)}
             placeholder="搜索插件名称、ID 或标签…"
-            className="h-7 w-full rounded-md border border-border-subtle bg-surface pl-7 pr-2 text-xs"
+            className="h-8 w-full rounded-lg border border-border-subtle bg-surface pl-8 pr-2.5 text-xs transition-colors hover:border-border-strong focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
           />
         </div>
         <div className="flex items-center gap-1 rounded-full border border-border-subtle bg-surface-muted p-0.5">
@@ -113,8 +113,10 @@ function PluginsToolbar({
               data-testid={`f2-plugin-filter-${option.id}`}
               aria-pressed={filter === option.id}
               onClick={() => onFilterChange(option.id)}
-              className={`rounded-full px-2.5 py-1 text-[11px] transition-colors ${
-                filter === option.id ? 'bg-accent text-accent-foreground' : 'text-muted hover:text-foreground'
+              className={`rounded-full border px-3 py-1 text-[11px] transition-colors ${
+                filter === option.id
+                  ? 'border-foreground/35 bg-surface-muted/80 font-medium text-foreground'
+                  : 'border-transparent text-muted hover:text-foreground'
               }`}
             >
               {option.label}
@@ -149,13 +151,17 @@ function PluginCard({
     <article
       data-testid="f2-plugin-card"
       data-plugin-id={plugin.plugin_id}
-      className="flex flex-col gap-3 rounded-lg border border-border-subtle bg-surface p-3.5 shadow-[var(--coop-shadow)]"
+      className={`flex flex-col gap-3.5 rounded-xl border p-4 transition-colors ${
+        enabled
+          ? 'border-border-subtle bg-surface shadow-[var(--synodx-shadow)]'
+          : 'border-border-subtle/80 bg-surface-muted/20'
+      }`}
     >
-      <div className="flex items-start gap-2.5">
+      <div className="flex items-start gap-3">
         <PluginIcon pluginId={plugin.plugin_id} />
         <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <h3 className="min-w-0 break-words text-sm font-semibold">{catalog.title}</h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="min-w-0 break-words text-sm font-semibold text-foreground">{catalog.title}</h3>
             <Badge variant={pluginStateVariant(plugin.state)} data-testid="f2-plugin-status">
               {pluginStateLabel(plugin.state)}
             </Badge>
@@ -164,33 +170,38 @@ function PluginCard({
         </div>
       </div>
       <p className="text-xs leading-5 text-muted">{catalog.description}</p>
-      <div className="flex flex-wrap items-center gap-1.5">
-        {catalog.tags.map((tag) => <Badge key={tag} variant="outline">{tag}</Badge>)}
-        <Badge variant="default">
-          规范 {plugin.spec_count ?? 0} 份 · 任务 {plugin.task_count ?? 0} 项
-        </Badge>
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-subtle/70 bg-surface-muted/30 px-2.5 py-1.5 text-[11px]">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {catalog.tags.map((tag) => <Badge key={tag} variant="outline">{tag}</Badge>)}
+        </div>
+        <span className="text-muted">
+          规范 <strong className="font-semibold text-foreground">{plugin.spec_count ?? 0}</strong> 份 · 任务{' '}
+          <strong className="font-semibold text-foreground">{plugin.task_count ?? 0}</strong> 项
+        </span>
       </div>
-      <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-border-subtle pt-3">
-        <Button
-          size="sm"
-          variant={enabled ? 'outline' : 'default'}
-          data-testid="f2-plugin-toggle"
-          data-plugin-id={plugin.plugin_id}
-          disabled={redacted || busy}
-          onClick={() => onToggle(plugin)}
-        >
-          {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-          {enabled ? '停用' : '启用'}
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          data-testid="f2-plugin-inspect"
-          data-plugin-id={plugin.plugin_id}
-          onClick={() => onInspect(plugin)}
-        >
-          查看规范与索引
-        </Button>
+      <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle/80 pt-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            variant={enabled ? 'outline' : 'default'}
+            data-testid="f2-plugin-toggle"
+            data-plugin-id={plugin.plugin_id}
+            disabled={redacted || busy}
+            onClick={() => onToggle(plugin)}
+          >
+            {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+            {enabled ? '停用插件' : '启用插件'}
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            data-testid="f2-plugin-inspect"
+            data-plugin-id={plugin.plugin_id}
+            onClick={() => onInspect(plugin)}
+          >
+            查看规范与索引
+          </Button>
+        </div>
         {redacted && <span className="text-[10px] text-warning">只读视图不可启停插件</span>}
       </div>
     </article>

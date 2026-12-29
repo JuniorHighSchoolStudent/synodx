@@ -2,8 +2,8 @@
 
 - **范围**：定义 SynodX 的四级验证分层（L0 本地提交 → L1 PR 增量 → L2 主线全量与浏览器 E2E → L3 发版前跨仓联调）、变更域路由规则、Git 钩子与分支保护纪律。
 - **维护责任 / 权威**：从属 [docs/design.md](../../design.md#761-关键受治文档全生命周期管理合同) 与 [AGENTS.md](../../../AGENTS.md#质量门禁)，由工程质量与 CI 维护者更新。
-- **状态**：有效（已由 `synodx/verification.py`、`synodx/interfaces/verify_change_routing.py`、`.githooks/` 与 `.github/workflows/ci.yml` 实现并实测）。
-- **来源**：`synodx/verification.py`、`synodx/interfaces/verify_change_routing.py`、`.github/workflows/ci.yml`。
+- **状态**：有效（已由 `synodx/interfaces/governance/verification.py`、`synodx/interfaces/governance/verify_change_routing.py`、`.githooks/` 与 `.github/workflows/ci.yml` 实现并实测）。
+- **来源**：`synodx/interfaces/governance/verification.py`、`synodx/interfaces/governance/verify_change_routing.py`、`.github/workflows/ci.yml`。
 
 ---
 
@@ -20,7 +20,7 @@
 
 ## 2. 变更域路由与 Fail-Closed 铁律
 
-`python -m synodx verify --changed [--base <ref>]` 由 `synodx/interfaces/verify_change_routing.py` 对变更路径执行确定性分类，在保持研发高速反馈的同时维持 `fail-closed` 安全边界：
+`python -m synodx verify --changed [--base <ref>]` 由 `synodx/interfaces/governance/verify_change_routing.py` 对变更路径执行确定性分类，在保持研发高速反馈的同时维持 `fail-closed` 安全边界：
 
 | 变更域 | 识别规则 | 实际执行路径 | `VERIFY_MODE` |
 |---|---|---|---|

@@ -13,6 +13,7 @@ import { UNKNOWN, asRecord } from '../../lib/utils';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card';
+import { FORM_CONTROL_CLASS } from '../ui/form-primitives';
 import { PairingCard, TunnelCard } from './PairingTunnelCards';
 
 export interface InterconnectPanelProps {
@@ -191,26 +192,29 @@ function OnboardCard({
   const flow = useOnboardFlow(projectId, readOnly, onProjectsChanged);
   const busy = flow.inspecting || flow.onboarding;
   return (
-    <Card data-testid="f2-project-onboard-card">
+    <Card data-testid="f2-project-onboard-card" className="flex flex-col">
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          <FolderSearch className="h-4 w-4 text-accent" />本地非侵入式项目接入
+          <FolderSearch className="h-4 w-4 text-accent" />本地项目零侵入挂载
         </CardTitle>
         <CardDescription>
-          第一步只读检测目录生态、保护路径与零侵入资格；第二步严格以 observe（观察）模式挂载，不修改目标仓库。
+          先只读检测目标仓库生态与受保护路径，再以观察模式挂载，不写入目标仓库文件。
         </CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center gap-2">
+      <CardContent className="flex flex-1 flex-col gap-3">
+        <label className="flex flex-col gap-1.5">
+          <span className="text-xs font-medium text-foreground/90">本地仓库绝对路径</span>
           <input
             type="text"
             data-testid="f2-inspect-path"
             value={flow.path}
             disabled={readOnly || busy}
-            placeholder="目标项目目录的绝对路径"
+            placeholder="例如 D:\\workspace\\my-project"
             onChange={(event) => flow.setPath(event.target.value)}
-            className="h-8 min-w-[240px] flex-1 rounded-md border border-border-subtle bg-surface px-2.5 font-mono text-xs disabled:cursor-not-allowed disabled:opacity-60"
+            className={`${FORM_CONTROL_CLASS} font-mono`}
           />
+        </label>
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             size="sm"
             variant="outline"
@@ -219,7 +223,7 @@ function OnboardCard({
             onClick={() => { void flow.handleInspect(); }}
           >
             {flow.inspecting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-            {flow.inspecting ? '检测中…' : '检测目录'}
+            {flow.inspecting ? '检测中…' : '1. 只读检测目录'}
           </Button>
           <Button
             size="sm"
@@ -229,14 +233,20 @@ function OnboardCard({
             onClick={() => { void flow.handleOnboard(); }}
           >
             {flow.onboarding ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-            {flow.onboarding ? '挂载中…' : '以观察模式挂载 (observe)'}
+            {flow.onboarding ? '挂载中…' : '2. 观察模式挂载'}
           </Button>
         </div>
         {readOnly && <p className="text-[11px] text-warning">只读视图不可检测或挂载项目。</p>}
         {flow.error && <p className="text-[11px] text-danger">{flow.error}</p>}
         {flow.conflict && <p className="text-[11px] text-danger">{flow.conflict}</p>}
         {flow.notice && <p data-testid="f2-onboard-notice" className="text-[11px] text-success">{flow.notice}</p>}
-        {flow.inspection && <InspectionPreview inspection={flow.inspection} />}
+        {flow.inspection ? (
+          <InspectionPreview inspection={flow.inspection} />
+        ) : (
+          <div className="mt-auto rounded-lg border border-dashed border-border-subtle/85 bg-surface-muted/20 px-3 py-2.5 text-[11px] leading-4.5 text-muted">
+            路径需位于已授权的全局本地根目录白名单内；检测通过后即可零侵入登记至顶部项目切换器。
+          </div>
+        )}
       </CardContent>
     </Card>
   );
@@ -246,6 +256,7 @@ function WhitelistEditor({
   label,
   items,
   disabled,
+  redacted = false,
   testId,
   placeholder,
   onChange,
@@ -253,6 +264,7 @@ function WhitelistEditor({
   label: string;
   items: string[];
   disabled: boolean;
+  redacted?: boolean;
   testId: string;
   placeholder: string;
   onChange: (items: string[]) => void;
@@ -268,7 +280,9 @@ function WhitelistEditor({
     <div className="flex flex-col gap-1.5" data-testid={testId}>
       <span className="text-[11px] text-muted">{label}</span>
       <div className="flex flex-wrap gap-1">
-        {items.length === 0 ? (
+        {redacted ? (
+          <span className="text-[10px] text-warning">已按权限脱敏（当前只读权限不可查看白名单明细）</span>
+        ) : items.length === 0 ? (
           <span className="text-[10px] text-muted">当前为空（白名单为空时将拒绝相关接入/导入）</span>
         ) : (
           items.map((item) => (
@@ -336,33 +350,37 @@ function GlobalWhitelistEditor({
   return (
     <details
       data-testid="f2-global-whitelist"
-      className="rounded-md border border-border-subtle bg-surface-muted/40 px-2.5 py-2 text-[11px]"
+      className="rounded-lg border border-border-subtle/85 bg-surface-muted/25 px-3 py-2 text-[11px]"
     >
-      <summary className="cursor-pointer select-none text-muted">
-        全局导入白名单（allowed_import_roots / allowed_remote_hosts · 全局层 owner 配置）
+      <summary className="cursor-pointer select-none font-medium text-muted hover:text-foreground">
+        {readOnly
+          ? '全局安全导入白名单（只读视图已脱敏）'
+          : `全局安全导入白名单（本地根目录 ${allowedImportRoots.length} · 远程主机 ${allowedRemoteHosts.length}）`}
       </summary>
-      <div className="mt-2.5 flex flex-col gap-3">
+      <div className="mt-2.5 flex flex-col gap-3 border-t border-border-subtle/70 pt-2.5">
         {readOnly && (
-          <p className="text-warning">只读视图不可编辑全局白名单；以下为当前生效配置。</p>
+          <p className="text-warning">只读视图已按权限脱敏全局导入白名单明细，不可查看或编辑。</p>
         )}
         <WhitelistEditor
-          label="允许导入的本地根目录（allowed_import_roots）"
+          label="允许导入的本地根目录"
           items={allowedImportRoots}
           disabled={readOnly}
+          redacted={readOnly}
           testId="f2-whitelist-roots"
           placeholder="输入绝对目录路径后添加"
           onChange={onUpdateGlobalRoots}
         />
         <WhitelistEditor
-          label="允许导入的远程主机（allowed_remote_hosts）"
+          label="允许导入的远程 Git 主机"
           items={allowedRemoteHosts}
           disabled={readOnly}
+          redacted={readOnly}
           testId="f2-whitelist-hosts"
-          placeholder="输入远程主机名（如 git.example.com）后添加"
+          placeholder="输入远程主机名（如 github.com）后添加"
           onChange={onUpdateGlobalHosts}
         />
         <p className="text-[10px] text-muted">
-          白名单修改写入全局层草稿，请在顶部保存条中预览并应用保存。
+          白名单变更会暂存至全局层草稿，请在顶部保存栏预览并应用保存。
         </p>
       </div>
     </details>
@@ -429,11 +447,11 @@ function RemoteImportFields({
   onDestNameChange: (value: string) => void;
 }) {
   const disabled = readOnly || importing;
-  const inputClass = 'h-8 w-full rounded-md border border-border-subtle bg-surface px-2.5 font-mono text-xs disabled:cursor-not-allowed disabled:opacity-60';
+  const inputClass = `${FORM_CONTROL_CLASS} font-mono`;
   return (
-    <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
-      <label className="flex flex-col gap-1 text-[11px]">
-        <span className="text-muted">仓库地址（repo_url）</span>
+    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+      <label className="flex flex-col gap-1.5 md:col-span-2" title="repo_url">
+        <span className="text-xs font-medium text-foreground/90">远程仓库地址</span>
         <input
           type="text"
           data-testid="f2-remote-repo-url"
@@ -444,8 +462,8 @@ function RemoteImportFields({
           className={inputClass}
         />
       </label>
-      <label className="flex flex-col gap-1 text-[11px]">
-        <span className="text-muted">目标父目录（dest_parent）</span>
+      <label className="flex flex-col gap-1.5" title="dest_parent">
+        <span className="text-xs font-medium text-foreground/90">本地目标父目录</span>
         <input
           type="text"
           data-testid="f2-remote-dest-parent"
@@ -456,14 +474,17 @@ function RemoteImportFields({
           className={inputClass}
         />
       </label>
-      <label className="flex flex-col gap-1 text-[11px] md:col-span-2">
-        <span className="text-muted">目标目录名（dest_name，可选）</span>
+      <label className="flex flex-col gap-1.5" title="dest_name">
+        <span className="flex items-center justify-between gap-1 text-xs font-medium text-foreground/90">
+          <span>自定义目录名</span>
+          <span className="text-[10px] font-normal text-muted">可选</span>
+        </span>
         <input
           type="text"
           data-testid="f2-remote-dest-name"
           value={destName}
           disabled={disabled}
-          placeholder="留空则从仓库地址推导"
+          placeholder="留空则从仓库地址自动推导"
           onChange={(event) => onDestNameChange(event.target.value)}
           className={inputClass}
         />
@@ -541,27 +562,29 @@ export function InterconnectPanel({
 }: InterconnectPanelProps) {
   const readOnly = redacted === true;
   return (
-    <div className="flex flex-col gap-3" data-testid="f2-interconnect-panel">
-      <OnboardCard
-        projectId={projectId}
-        readOnly={readOnly}
-        onProjectsChanged={onProjectsChanged}
-      />
-      <RemoteImportCard
-        readOnly={readOnly}
-        onProjectsChanged={onProjectsChanged}
-        allowedImportRoots={allowedImportRoots}
-        allowedRemoteHosts={allowedRemoteHosts}
-        onUpdateGlobalRoots={onUpdateGlobalRoots}
-        onUpdateGlobalHosts={onUpdateGlobalHosts}
-      />
-      <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+    <div className="flex flex-col gap-4" data-testid="f2-interconnect-panel">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+        <OnboardCard
+          projectId={projectId}
+          readOnly={readOnly}
+          onProjectsChanged={onProjectsChanged}
+        />
+        <RemoteImportCard
+          readOnly={readOnly}
+          onProjectsChanged={onProjectsChanged}
+          allowedImportRoots={allowedImportRoots}
+          allowedRemoteHosts={allowedRemoteHosts}
+          onUpdateGlobalRoots={onUpdateGlobalRoots}
+          onUpdateGlobalHosts={onUpdateGlobalHosts}
+        />
+      </div>
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
         <PairingCard redacted={readOnly} refreshToken={refreshToken} />
         <TunnelCard redacted={readOnly} refreshToken={refreshToken} />
       </div>
-      <div className="flex items-center gap-1.5 text-[10px] text-muted">
-        <Globe2 className="h-3 w-3" />
-        远程互联能力仅对显式授权的 owner/operator 生效；所有写入均经服务端权威校验与审计留痕。
+      <div className="flex items-center gap-1.5 px-1 text-[11px] text-muted">
+        <Globe2 className="h-3.5 w-3.5 shrink-0" />
+        远程互联与导入操作均受服务端双白名单、设备角色授权与审计账本保护。
       </div>
     </div>
   );

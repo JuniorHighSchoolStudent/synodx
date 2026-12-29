@@ -4,9 +4,9 @@ import json
 from pathlib import Path
 
 from synodx.orchestration.scheduler.owner_intent_gateway import submit_owner_help_request
-from synodx.orchestration.scheduler.voice_input_intake import VoiceCapabilityError, detect_local_stt_backends, list_voice_blurt_intakes, save_voice_blurt_intake, transcribe_local_audio_bytes
+from synodx.orchestration.scheduler.voice_input_intake import ALLOWED_VOICE_SOURCES as _SOURCES, VoiceCapabilityError, detect_local_stt_backends, list_voice_blurt_intakes, save_voice_blurt_intake, transcribe_local_audio_bytes
 
-_SOURCES = ('keyboard_dictation', 'browser_web_speech', 'local_stt', 'manual_transcript')
+# Voice intake sources imported from voice_input_intake.ALLOWED_VOICE_SOURCES.
 
 
 def _emit(value, output=None):

@@ -288,17 +288,8 @@ def _audit_seat_and_profile(root, args, config_view, fields, now_ts):
 
 
 def _atomic_write_file_bytes(target: Path, data: bytes) -> None:
-    target.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = target.with_name(f'.{target.name}.{uuid.uuid4().hex}.tmp')
-    try:
-        tmp_path.write_bytes(data)
-        os.replace(tmp_path, target)
-    except OSError:
-        try:
-            tmp_path.unlink()
-        except OSError:
-            pass
-        raise
+    from synodx.runtime.io_primitives import atomic_write_bytes
+    atomic_write_bytes(target, data, prefix=f'.{target.name}.')
 
 
 def _archive_lock_roots(target_paths, root=None):

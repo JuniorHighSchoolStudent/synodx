@@ -58,7 +58,7 @@
 
 ## 审查项：SOLID 与高内聚低耦合
 
-- **单一职责**：每个模块只为一个变化原因而变，明确 owner 与消费者，并唯一映射至 `synodx/arch_layer_catalog.py` 六层架构之一。
+- **单一职责**：每个模块只为一个变化原因而变，明确 owner 与消费者，并唯一映射至 `synodx/interfaces/governance/arch_layer_catalog.py` 六层架构之一。
 - **开放/封闭**：按真实扩展点声明/注册/适配，不复制已有版本另立入口。
 - **里氏替换**：适配器可替换须有合同测试支撑，运行时诚实申报能力。
 - **接口隔离**：接口按消费者最小化，不暴露消费者用不到的字段或能力。
@@ -69,7 +69,7 @@
 
 - 单函数/方法 **≤ 100 物理行**（含空行与注释；多行签名与 docstring 计入，装饰器不计；嵌套函数独立计量并计入外层）。
 - 禁止压缩行、删注释、堆砌超长单行或无语义拆分来凑数字；未超 100 行但丧失内聚性同样须重构。
-- 新增子包文件 ≤ 400 行，顶层新增文件硬上限 ≤ 800 行，既有历史大文件遵循只减不增棘轮（`synodx/code_size_and_bloat_gate.py`）。
+- 新增子包文件 ≤ 400 行，顶层新增文件硬上限 ≤ 800 行，既有历史大文件遵循只减不增棘轮（`synodx/interfaces/governance/code_size_and_bloat_gate.py`）；共享领域词汇、Hex64 原语、顶层类标识、历史向上依赖棘轮与前后端语义契约由 `synodx/interfaces/governance/semantic_ssot_gate.py` 在 `docs audit` 与 `verify` 中执行静态阻断。
 - 文档、声明式配置、锁文件与预构建静态产物不计入 Python 源码指标；前端改动须同步执行 `cd frontend && npm ci && npm run build` 保持 `synodx/dashboard_static/` 一致。
 
 ## 质量门禁
@@ -84,6 +84,7 @@
 ## 交付要求
 
 - 仅实现当前切片所需内容；对外契约或多模块变更须同步设计文档并刷新 `.synodx/doc-code-bindings.json`。
+- 跨模块架构改造、核心治理门禁或调度策略变更须优先使用产品自身能力自举开发与验收（先运行 `python -m synodx project-status --sync` 核验源池就绪度；在未提交工作区上通过 `python -m synodx dispatch --working-tree-audit --author-family <family> --write-set ...` 或 `audit-wave` 调起真实外部异族源池执行审监，委派外部写任务时使用 `--ephemeral-worktree` 隔离在途改动；仅当本机无可用外部异族源池时才允许降级为 `host_native_subagent` 0 权重顾问桥接并显式声明，严禁以 0 权重顾问替代正式法定人数）。
 - 运行与改动相称的增量或全量验证，如实报告通过项、未验证范围与阻断。
 - 保留他人的在途修改，写入前检查 Git 状态；密钥仅使用引用，不提交账户文件、私有会话、运行日志或本机路径。
 - RuntimeAdapter/ProjectAdapter/GateAdapter 插件及配置均需版本绑定；运行中 attempt 不读取可变的 latest。

@@ -3,7 +3,7 @@
 - **范围**：承接原 `docs/design.md` §8.1（统一入口/只读探索/配置推荐）、§8.2（在途节点插入与 `RunAmendment`）、§8.3（Web 控制台）、§8.4（HTTP+SSE 一致性与操作表）及 §11 判据 #21–#26/#41/#42。
 - **维护责任 / 权威**：从属 [docs/design.md](../../design.md#8-配置与命令草案) 与 [AGENTS.md](../../../AGENTS.md)，由控制台与交互层维护者更新。
 - **状态**：有效（核心本地 HTTP+SSE 控制台与 CAS 意图入口已实现；完整可视化图编排持续演进）。
-- **来源**：`dashboard_server.py`、`dashboard_scheduler_routes.py`、`dashboard_fanout_intent_routes.py`、`api_projects_routes.py`、`api_response_envelope.py`。
+- **来源**：`dashboard_server.py`、`dashboard_scheduler_routes.py`、`dashboard_fanout_intent_routes.py`、`api_{projects,trace_unified,analytics_unified}_routes.py`、`api_response_envelope.py`。
 
 ## 1. 统一 Intent 入口、只读探索与在途节点插入（§8.1 & §8.2）
 
@@ -17,7 +17,8 @@
 - **断线与重连语义**：客户端按 `event_id` 去重与 `cursor` 续订，缺事件或版本失配重拉完整快照；断连显式标 `stale`，不误判完成或空队列；关浏览器不停止后台调度，后台离线仅展示离线与启动指引。
 - **语义可见性与可访问性**：绿色仅代表该节点所需证据已满足；进行中/排队/待人工/阻断/失败/未知均配文字与图标；未应用预览、旧版本与真实运行严格区分；支持键盘导航与等价列表视图。
 - **离线零 CDN 静态 SPA 托管**：`GET /` 托管预构建离线静态 SPA（`synodx/dashboard_static/`，零外部 CDN，`dependencies = []`）；静态目录缺失时 fail-closed 返回 `503 dashboard_static_missing`。
-  - **静态资产安全托管**：`GET /assets/*` 经 `unquote`、根目录与符号链接逃逸校验及白名单 MIME 托管，仅返回 `Cache-Control: public, max-age=31536000, immutable` 与 `X-Content-Type-Options: nosniff`，越界或非法后缀统一 `404`。
+  - **静态资产安全托管**：`GET /assets/*` 经 `unquote`、根与软链逃逸校验及白名单 MIME 返回 `immutable` 缓存与 `nosniff`，越界返 `404`。
+  - **探测身份校验**：`/manifest.webmanifest` 含 `"id": "synodx-dashboard"` 与 `"short_name": "SynodX"`；`probe_coop_dashboard_api` 双校验以防误复用旧控制台。
 - **`page_route` 代理前缀与令牌守卫**：`/` 经 `page_route` 注入 `window.__SYNODX_BASE_PATH__` 前缀，并内置扫码参数（`pair_cid`/`pair_code`）自动完成配对；非回环与隧道活跃请求不注入会话令牌或 `synodx_loopback_session` Cookie。
 - **SSE 游标与无游标遥测事件区分**：带非空 `cursor_id` 的增量信封按其去重并推进续订游标；无游标的 `telemetry_updated` 不复用浏览器按 WHATWG SSE 继承的 `lastEventId` 判重或推进游标，按 `(project_id, revision)` 触发快照刷新；`resync_required` 清空旧游标并全量重同步，断连显 `stale`。
 - **统一 Chrome Tracing / Perfetto 画布（`流程与评审` 视图）**：单一画布统一可折叠阶段/泳道树（复合键 `(stage_id, lane_id)`，缺省 `__default__`）、带人类可读 `semantic_title` 的水平 Span 切片与页内 Bezier 因果流箭头，无外挂 DAG 卡片；缺失/非法 `ts_ms` 的 Span 收入无时间戳条带，不生成虚假连线或 `NaN`；任务/Span 主标题均为语义摘要，内部编码仅作次级元数据。
@@ -31,7 +32,7 @@
 - **查询身份绑定与切换失败隔离**：切换 `projectId`/`taskKey`/`runVersion`/`planId`/`planSha256` 时立即清空旧时间线、任务、计划列表与详情，重置游标与 `projection_revision` 并取消在途请求。
   展示状态以当前查询身份键（如 `${projectId}::${taskKey}::${runVersion}`、`${projectId}::${planId}::${planSha256}`）绑定，键不匹配不渲染；新请求 404/503/网络错误或漂移也清空旧数据，绝不把上一查询的画布、任务列表、计划 `approved`、回执、SHA 与版本控件泄漏到新标题下。
 - **设置中心五域互不重叠 SSOT 划分**（`设置与互联`）：
-  - `调度与审监策略`：预设速配、审监席位与短缺治理、成本均衡与严格对称 3+3 Tier SSOT v2 分级倍率矩阵。
+  - `调度与审监策略`：预设速配、审监席位与短缺治理、成本均衡、3+3 Tier SSOT v2 矩阵及字段级三层来源标记。
   - `模型源池与能力`：聚合源池启停、默认自动调用、权重、全局并发上限、`EXEC/REVIEW/SUP/ADVISORY` 角色授权、黑白名单与模型分级覆盖。
   - `插件与业务规范`：插件启用/停用 CAS 开关与只读结构化规范/任务索引抽屉。
   - `项目接入与远程互联`：本地 `observe` 只读探测接入、远程导入、Owner 全局导入白名单、扫码配对与外网隧道控制。
@@ -66,7 +67,7 @@
 ## 4. 子域路由
 
 - 状态监控、简单模式与身份脱敏：[state-and-safety.md](state-and-safety.md)
-- 扫码配对、移动端互联、语音与盲中继：[remote-access.md](remote-access.md)
+- 扫码配对、移动端互联、语音、盲中继与 `stdio` MCP 协议：[remote-access.md](remote-access.md)
 
 ## 5. 多项目权威路由与全量读取授权合同（Stage B 已实现）
 
@@ -75,4 +76,4 @@
 - **多项目与工作区出口**：`GET /api/v1/projects` 输出 `synodx-projects-list/2`（项目列表、总数、`active_project_id`），`GET /api/v1/workspace/overview` 输出 `synodx-workspace-overview/1`（统一读投影与池/队列）；`viewer` 视图 `target_root=None`、`config_path=None` 且仅暴露可见项目。
 - **`batch-import` 围栏**：`POST /api/v1/projects/batch-import` 仅 Owner 可调用（`resolve_actor(handler, "owner")`），`items` 须为 `1..20` 条（`[]` 或 `21` 返 `400 invalid_batch_import_items`），逐条经 `allowed_import_roots`/`allowed_remote_hosts` 白名单校验，首挂载 `mode != "observe"` 返 `403 initial_onboard_must_be_observe`；非 Owner 返 `403` 且零副作用。
 - **全量 GET 授权与脱敏合同**：所有新/read 路由先执行 `authorize_read(handler)`（未授权返 `401`/`403` 且无业务数据），再以 `is_viewer_role(resolve_read_actor_role(handler))` 判定脱敏；`coop_state['allowed_project_ids']` 为唯一可见性真值（不接受 query/body 覆盖），不可见项目预裁剪、显式访问返 `403 project_access_denied`。
-- **Stage-A 废弃别名矩阵（`DEPRECATED_API_MAP`）**：`/api/v1/control-center/analytics → /api/v1/analytics` 为唯一映射，旧路径保留薄只读代理与同权同脱敏，附 `Deprecation: true` 与 `X-Synodx-Deprecated: /api/v1/analytics` 响应头；`audit_deprecated_api_ui_references` 以该映射对 `dashboard_*_ui.py` 做可见软告警，Stage B 再删代理。
+- **Stage-A 废弃别名矩阵（`DEPRECATED_API_MAP`）**：`/api/v1/control-center/analytics → /api/v1/analytics` 为唯一映射，旧路径保留薄只读代理与同权同脱敏，附 `Deprecation: true` 与 `X-Synodx-Deprecated: /api/v1/analytics` 响应头；`audit_deprecated_api_ui_references` 做可见软告警，Stage B 再删代理。

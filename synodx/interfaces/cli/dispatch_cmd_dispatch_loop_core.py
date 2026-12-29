@@ -12,6 +12,8 @@ from synodx.policy.quorum.dispatch_quorum import resolve_audit_seats
 from synodx.interfaces.cli.cli_dispatch_parser import _parse_cli_write_set
 from synodx.policy.routing.user_selection_policy import normalize_cascade_routing_policy
 from synodx.orchestration.dispatch import escalation_handoff as _eh, escalation_workspace as _ew
+from synodx.orchestration.dispatch.ephemeral_worktree import open_ephemeral_worktree
+from synodx.orchestration.dispatch.working_tree_audit import reject_working_tree_output_collision
 
 from synodx.interfaces.cli.dispatch_cmd_constants import (
     _resolve_probe_budget,
@@ -164,9 +166,65 @@ def _dispatch(args) -> tuple[dict, int]:
         'reservation_id': None, 'reserved_cost': None,
         'reason': None, 'attempts': [],
     }
-    receipt, final_code = _run_attempt_steps(
-        receipt, plan, role_steps, now_ts, state)
-    return receipt, final_code
+    return _execute_dispatch_with_optional_sandbox(
+        args, root, receipt, plan, role_steps, now_ts, state, resolved_ws)
+
+
+def _execute_dispatch_with_optional_sandbox(args, root, receipt, plan,
+                                            role_steps, now_ts, state,
+                                            resolved_ws):
+    from synodx.storage.ledgers.store_role_handshakes import scheduler_write_claim_scope
+    with scheduler_write_claim_scope(root, resolved_ws) as hs_conflict:
+        if hs_conflict is not None:
+            hold = {
+                'code': hs_conflict['code'],
+                'message': hs_conflict['code'],
+                'gaps': [hs_conflict['code']],
+                'conflicting_handshake_id': hs_conflict.get('conflicting_handshake_id'),
+            }
+            return {**receipt, 'status': 'hold', 'hold': hold}, 1
+        return _execute_sandbox_or_direct(
+            args, root, receipt, plan, role_steps, now_ts, state, resolved_ws)
+
+
+def _execute_sandbox_or_direct(args, root, receipt, plan, role_steps, now_ts,
+                               state, resolved_ws):
+    if not bool(getattr(args, 'ephemeral_worktree', False)):
+        return _run_attempt_steps(receipt, plan, role_steps, now_ts, state)
+    if getattr(args, 'work_workspace', None) is not None:
+        raise DispatchProfileError('conflicting_ephemeral_worktree_flags')
+    if not resolved_ws:
+        raise DispatchProfileError('ephemeral_worktree_writeset_required')
+    reject_working_tree_output_collision(root, resolved_ws, getattr(args, 'receipt', None), getattr(args, 'output', None))
+    with open_ephemeral_worktree(root, resolved_ws) as session:
+        state['exec_root'] = session['sandbox_root']
+        receipt, final_code = _run_attempt_steps(
+            receipt, plan, role_steps, now_ts, state)
+        if final_code == 0:
+            verify_rec = receipt.get('verification')
+            if not isinstance(verify_rec, dict) or verify_rec.get('status') != 'passed':
+                v_code = ('ephemeral_worktree_verification_failed'
+                          if isinstance(verify_rec, dict)
+                          else 'ephemeral_worktree_verification_required')
+                receipt['ephemeral_worktree'] = {
+                    'ok': False, 'applied': False, 'code': v_code,
+                }
+                hold = {'code': v_code, 'message': v_code, 'gaps': [v_code]}
+                return {**receipt, 'status': 'hold', 'hold': hold}, 1
+            harvest = session['harvest']()
+            receipt['ephemeral_worktree'] = harvest
+            if not harvest['ok']:
+                hold = {
+                    'code': harvest['code'],
+                    'message': harvest['code'],
+                    'gaps': [harvest['code']],
+                }
+                return {**receipt, 'status': 'hold', 'hold': hold}, 1
+        else:
+            receipt['ephemeral_worktree'] = {
+                'ok': False, 'applied': False, 'reason': 'attempt_failed',
+            }
+        return receipt, final_code
 
 
 def _run_attempt_steps(receipt, plan, role_steps, now_ts, state):

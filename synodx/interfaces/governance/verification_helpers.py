@@ -11,6 +11,9 @@ import tempfile
 import unittest
 from pathlib import Path
 from urllib.parse import unquote
+from synodx.interfaces.governance.arch_doc_sync_auditor import (
+    audit_architecture_doc_sync,
+)
 from synodx.interfaces.governance.arch_layer_catalog import (
     all_architecture_design_refs,
     audit_architecture_catalog_and_imports,
@@ -20,6 +23,7 @@ from synodx.interfaces.governance.code_size_and_bloat_gate import (
     audit_deprecated_api_ui_references,
     audit_python_size_and_bloat,
 )
+from synodx.interfaces.governance.semantic_ssot_gate import audit_semantic_ssot
 from synodx.interfaces.governance.collaboration_doc_governance import DocGovernanceError
 from synodx.interfaces.governance.doc_hygiene_auditor import (
     audit_doc_hygiene_and_freshness,
@@ -121,6 +125,7 @@ def run_repository_doc_audit(
             'roadmap_slice_table': {'ok': True},
             'code_doc_bindings': None,
             'doc_hygiene': None,
+            'arch_doc_sync': {'ok': True},
             'code_governance_gate': {'ok': True},
         }
     policy_path = (hygiene_policy_path if hygiene_policy_path is not None
@@ -132,24 +137,39 @@ def run_repository_doc_audit(
     links = audit_links_anchors_and_assets(root, design_refs=all_architecture_design_refs())
     coverage = audit_cli_doc_coverage(root, KNOWN_CLI_SUBCOMMANDS, doc_rel_path='README.md')
     roadmap = _roadmap_audit(root)
+    bindings_raw = None
+    if bindings_path is not None and Path(bindings_path).is_file():
+        try:
+            bindings_raw = json.loads(Path(bindings_path).read_text(encoding='utf-8-sig'))
+        except (OSError, ValueError):
+            bindings_raw = None
     bindings = _bindings_audit(root, bindings_path)
+    arch_doc_sync = audit_architecture_doc_sync(
+        root,
+        bindings_manifest=bindings_raw,
+        policy_enabled=(policy is not None),
+    )
     size_bloat = audit_python_size_and_bloat(root)
+    semantic_ssot = audit_semantic_ssot(root)
     deprecated_ui = audit_deprecated_api_ui_references(
         root, deprecated_map=DEPRECATED_API_MAP)
     coord_bloat = audit_coordination_request_bloat(root)
     code_governance_gate = {
-        'ok': bool(size_bloat['ok']),
+        'ok': bool(size_bloat['ok']) and bool(semantic_ssot['ok']),
         'size_and_bloat': size_bloat,
+        'semantic_ssot': semantic_ssot,
         'deprecated_api_ui_warnings': deprecated_ui,
         'coordination_bloat_warnings': coord_bloat,
     }
     aligned = (arch['aligned'] and links['ok'] and coverage['ok'] and roadmap['ok']
                and (bindings is None or bindings['aligned'])
                and (hygiene is None or hygiene['ok'])
+               and arch_doc_sync['ok']
                and code_governance_gate['ok'])
     return {'aligned': aligned, 'architecture': arch, 'links_and_assets': links,
             'cli_doc_coverage': coverage, 'roadmap_slice_table': roadmap,
             'code_doc_bindings': bindings, 'doc_hygiene': hygiene,
+            'arch_doc_sync': arch_doc_sync,
             'code_governance_gate': code_governance_gate}
 
 
@@ -224,9 +244,16 @@ def doc_governance_checks(root):
     hygiene = audit.get('doc_hygiene')
     if hygiene is not None and not hygiene['ok']:
         failures.extend(f'Doc hygiene/freshness: {item}' for item in hygiene['violations'])
+    arch_sync = audit.get('arch_doc_sync')
+    if arch_sync is not None and not arch_sync['ok']:
+        failures.extend(f'Architecture doc sync: {item}' for item in arch_sync['violations'])
     gate = audit.get('code_governance_gate')
     if gate is not None and not gate['ok']:
-        failures.append(f"Code governance gate: {gate['size_and_bloat']}")
+        if not gate['size_and_bloat']['ok']:
+            failures.append(f"Code governance gate: {gate['size_and_bloat']}")
+        ssot = gate.get('semantic_ssot')
+        if ssot is not None and not ssot['ok']:
+            failures.extend(f'Semantic SSOT gate: {item}' for item in ssot['violations'])
     return failures
 
 
@@ -322,7 +349,11 @@ def verify(root: Path | None = None):
 
 CORE_GATE_FILES = frozenset({
     'synodx/interfaces/governance/verification.py',
+    'synodx/interfaces/governance/verification_helpers.py',
     'synodx/interfaces/governance/verify_change_routing.py',
+    'synodx/interfaces/governance/semantic_ssot_gate.py',
+    'synodx/interfaces/governance/code_size_and_bloat_gate.py',
+    'synodx/interfaces/governance/arch_doc_sync_auditor.py',
     'synodx/interfaces/cli/cli.py',
     'synodx/interfaces/governance/arch_layer_catalog.py',
     'synodx/__init__.py',

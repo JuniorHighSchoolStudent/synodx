@@ -1,6 +1,9 @@
 import * as React from 'react';
 import { isValidSpanTs, type TraceSpan, type TraceTimelineResponse } from '../../lib/traceApi';
-import { badgeLabel, badgeTone, formatDuration } from './format';
+import {
+  badgeLabel, badgeTone, cleanDisplayTitle, formatDuration, formatWallClockShort,
+  formatWaveSubtitle,
+} from './format';
 import type { PerfettoLayout, TimeAxis } from './perfettoLayout';
 import { hitTestSpan } from './perfettoRender';
 import { Badge } from '../ui/badge';
@@ -139,19 +142,34 @@ export interface CanvasTooltipProps {
 }
 
 export function CanvasTooltip({ span, x, y, width, hasMore }: CanvasTooltipProps) {
+  const wave = formatWaveSubtitle(span.subtitle);
+  const startClock = formatWallClockShort(span.ts_ms, true);
   return (
     <div
-      className="pointer-events-none absolute z-20 max-w-[280px] rounded-md border border-border-strong bg-surface px-2.5 py-1.5 text-[11px] shadow-md"
-      style={{ left: Math.min(x + 10, Math.max(0, width - 280)), top: y + 14 }}
+      className="pointer-events-none absolute z-20 max-w-[320px] rounded-lg border border-border-strong bg-surface/96 px-3 py-2 text-[11px] shadow-lg backdrop-blur-sm"
+      style={{ left: Math.min(x + 12, Math.max(0, width - 320)), top: Math.max(4, y + 14) }}
     >
-      <div className="flex items-center gap-1.5">
+      <div className="flex flex-wrap items-center gap-1.5">
         <Badge variant={badgeTone(span.status_badge)} className="px-1.5 py-0 text-[10px]">
           {badgeLabel(span.status_badge, span.status)}
         </Badge>
-        <span className="text-[10px] text-muted">{formatDuration(span.duration_ms)}</span>
+        {span.role_label && (
+          <span className="rounded bg-surface-muted px-1.5 py-0.5 text-[10px] text-muted">
+            {span.role_label}
+          </span>
+        )}
+        <span className="ml-auto font-mono text-[10px] font-medium text-foreground">
+          {formatDuration(span.duration_ms)}
+        </span>
       </div>
-      <div className="mt-1 font-medium">{span.semantic_title || '未命名 Span'}</div>
-      {hasMore && <div className="mt-0.5 text-[10px] text-muted">可点击加载更多轨迹</div>}
+      <div className="mt-1.5 font-semibold leading-4 text-foreground">
+        {cleanDisplayTitle(span.semantic_title) || span.semantic_title || '未命名 Span'}
+      </div>
+      {wave && <div className="mt-0.5 truncate text-[10px] text-accent">{wave}</div>}
+      {startClock && (
+        <div className="mt-1 font-mono text-[10px] text-muted">开始时刻：{startClock}</div>
+      )}
+      {hasMore && <div className="mt-0.5 text-[10px] text-muted">可点击顶部按钮加载更多历史轨迹</div>}
     </div>
   );
 }
@@ -165,6 +183,7 @@ export interface CanvasSurfaceProps {
   selectedSpan: TraceSpan | null;
   onSelectSpan: (span: TraceSpan | null) => void;
   onHoverChange?: (spanId: string | null) => void;
+  onCursorMove?: (cursorX: number | null) => void;
   panByMs: (deltaMs: number) => void;
   setRange?: (startMs: number, endMs: number) => void;
   zoomToSpan?: (span: TraceSpan) => void;
@@ -173,7 +192,7 @@ export interface CanvasSurfaceProps {
 
 export function CanvasSurface({
   canvasRef, width, height, layout, timeline, selectedSpan,
-  onSelectSpan, onHoverChange, panByMs, setRange, zoomToSpan, hasMore,
+  onSelectSpan, onHoverChange, onCursorMove, panByMs, setRange, zoomToSpan, hasMore,
 }: CanvasSurfaceProps) {
   const drag = useDragInteraction(layout, panByMs, setRange, onSelectSpan);
   const [hoveredId, setHoveredId] = React.useState<string | null>(null);
@@ -185,8 +204,9 @@ export function CanvasSurface({
   };
 
   const handlePointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
-    if (drag.onPointerMove(event)) return;
     const point = eventCoords(event);
+    onCursorMove?.(point.x);
+    if (drag.onPointerMove(event)) return;
     const span = hitTestSpan(layout, point.x, point.y);
     reportHover(span?.span_id ?? null);
     setTooltipPos(span ? point : null);
@@ -194,6 +214,7 @@ export function CanvasSurface({
 
   const handlePointerLeave = () => {
     reportHover(null);
+    onCursorMove?.(null);
     setTooltipPos(null);
   };
 

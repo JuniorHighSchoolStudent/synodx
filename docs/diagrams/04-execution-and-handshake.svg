@@ -20,8 +20,8 @@
   <rect width="1280" height="760" fill="#0F1219"/>
   <rect width="1280" height="760" fill="url(#grid4)"/>
 
-  <text x="40" y="54" font-family="'Segoe UI','Microsoft YaHei',system-ui,sans-serif" font-size="27" font-weight="700" fill="#E8ECF3">执行生命周期、握手状态机与单写入发布</text>
-  <text x="40" y="82" font-family="'Segoe UI','Microsoft YaHei',system-ui,sans-serif" font-size="14.5" fill="#98A2B3">进程、会话、证据分开；状态机只由 Scheduler 推进，协议事件不可覆盖</text>
+  <text x="40" y="54" font-family="'Segoe UI','Microsoft YaHei',system-ui,sans-serif" font-size="25" font-weight="700" fill="#E8ECF3">执行生命周期与跨角色握手蓝图（右侧通用 handshakes 属 Roadmap P4 规划）</text>
+  <text x="40" y="82" font-family="'Segoe UI','Microsoft YaHei',system-ui,sans-serif" font-size="14" fill="#E0A83C">状态说明：左侧任务状态与看门狗对账已落地；右侧通用 handshakes 文件握手与底部 outbox 投影属 Roadmap P4 待落地规划</text>
 
   <!-- 左：attempt 生命周期 -->
   <rect x="30" y="112" width="670" height="388" rx="14" fill="#151A24" stroke="#3A4557"/>

@@ -40,7 +40,7 @@ def _guard_authorize(state, work_ref, observation):
             raise ConfigError('recovery_duplicate_authorize')
 
 def _verify_gate(store, state, request, observation, controller_check):
-    from synodx.telemetry.resources import resource_policy
+    from synodx.runtime import provenance_vocab as resource_policy
     from synodx.orchestration.dispatch import work_dispatch
     from synodx.runtime.paths import canonical_absolute
     from synodx.storage.store.store import canonical_digest
@@ -119,7 +119,7 @@ def _history_chain(state, work_ref, attempt_id):
     return matches[0] if matches else None
 
 def _verify_frozen_outputs(chain):
-    from synodx.telemetry.resources import resource_policy
+    from synodx.runtime import provenance_vocab as resource_policy
     refs = chain['output_snapshot_refs']
     if not refs:
         raise ConfigError('recovery_output_snapshot_mismatch')
@@ -144,7 +144,7 @@ def require_permit_successor(store, state, request, observation, work_spec, mani
     from synodx.orchestration.pipeline import project_execution_read as reader
     from synodx.runtime.launch import profile_launch_compile, profile_launch_runtime
     from synodx.orchestration.pipeline import project_execution_contracts as contracts
-    from synodx.telemetry.resources import resource_policy
+    from synodx.runtime import provenance_vocab as resource_policy
     if manifest['session_id'] != chain['successor_session_id']:
         raise ConfigError('recovery_successor_session')
     if manifest['prompt_ref'] != chain['successor_prompt_ref']:
@@ -168,7 +168,7 @@ def require_permit_successor(store, state, request, observation, work_spec, mani
 def guard_typed_receipt(store, receipt):
     from synodx.runtime.adapters import adapters
     from synodx.orchestration.pipeline import project_execution
-    from synodx.telemetry.resources import resource_policy
+    from synodx.runtime import provenance_vocab as resource_policy
     document = receipt.get('document') if isinstance(receipt, dict) else None
     if not isinstance(document, dict):
         raise ConfigError('execution_receipt_unproven')

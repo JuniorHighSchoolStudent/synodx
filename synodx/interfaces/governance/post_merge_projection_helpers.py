@@ -5,7 +5,9 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shlex
 import subprocess
+import sys
 import tempfile
 from collections.abc import Mapping
 from datetime import datetime, timezone
@@ -20,6 +22,9 @@ from synodx.interfaces.governance.doc_truth_auditor import (
     has_repository_roadmap_files,
     load_repository_roadmap_items,
 )
+from synodx.interfaces.governance.live_collaboration_summary import (
+    summarize_live_multi_agent_collaboration,
+)
 
 
 DERIVED_PROJECTION_SCHEMA = 'synodx-status-projection/1'
@@ -29,6 +34,21 @@ HOOK_MARKER_BEGIN = '# >>> synodx post-merge projection hook >>>'
 
 
 HOOK_MARKER_END = '# <<< synodx post-merge projection hook <<<'
+
+
+POST_COMMIT_HOOK_MARKER_BEGIN = '# >>> synodx post-commit projection hook >>>'
+
+
+POST_COMMIT_HOOK_MARKER_END = '# <<< synodx post-commit projection hook <<<'
+
+
+MANAGED_HOOK_NAMES = ('post-merge', 'post-commit')
+
+
+_HOOK_MARKERS = {
+    'post-merge': (HOOK_MARKER_BEGIN, HOOK_MARKER_END),
+    'post-commit': (POST_COMMIT_HOOK_MARKER_BEGIN, POST_COMMIT_HOOK_MARKER_END),
+}
 
 
 USER_ORIG_DIRNAME = '.synodx-user-hooks'
@@ -204,7 +224,7 @@ def build_live_status_projection(root: Path, *, recorded_at: str | None = None) 
         'roadmap_projection': roadmap_items,
         'open_blockers': [],
         'open_blockers_status': 'unknown',
-        'multi_agent_collaboration': {'status': 'unknown', 'source': 'auto_ssot_derived'},
+        'multi_agent_collaboration': summarize_live_multi_agent_collaboration(root),
         'doc_governance': _doc_governance_projection(root),
         'requests_summary': _requests_summary(root),
     }
@@ -313,3 +333,60 @@ def _write_text_atomic(path: Path, text: str) -> None:
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)
+
+
+def _validate_hook_name(hook_name: str) -> str:
+    if hook_name not in MANAGED_HOOK_NAMES:
+        raise PostMergeProjectionHookError(
+            'invalid_hook_name', f'unsupported projection hook: {hook_name}')
+    return hook_name
+
+
+def _is_managed_hook(text: str, hook_name: str = _HOOK_BASENAME) -> bool:
+    begin, end = _HOOK_MARKERS[_validate_hook_name(hook_name)]
+    return begin in text and end in text
+
+
+def _has_managed_markers(text: str, hook_name: str = _HOOK_BASENAME) -> bool:
+    begin, end = _HOOK_MARKERS[_validate_hook_name(hook_name)]
+    return begin in text or end in text
+
+
+def _is_strictly_managed_hook(text: str, hook_name: str = _HOOK_BASENAME) -> bool:
+    begin, end = _HOOK_MARKERS[_validate_hook_name(hook_name)]
+    lines = text.splitlines()
+    b_idx = [idx for idx, line in enumerate(lines) if line == begin]
+    e_idx = [idx for idx, line in enumerate(lines) if line == end]
+    if len(b_idx) != 1 or len(e_idx) != 1 or b_idx[0] >= e_idx[0]:
+        return False
+    prefix_ok = all((idx == 0 and line == '#!/bin/sh') or not line.strip()
+                    for idx, line in enumerate(lines[:b_idx[0]]))
+    return prefix_ok and all(not line.strip() for line in lines[e_idx[0] + 1:])
+
+
+def _normalize_python_executable(python_executable: str | None) -> str:
+    return shlex.quote(str(Path(python_executable or sys.executable)).replace('\\', '/'))
+
+
+def _managed_hook_script(python_executable: str | None, *, wrapped: bool,
+                         hook_name: str = _HOOK_BASENAME) -> str:
+    name = _validate_hook_name(hook_name)
+    begin, end = _HOOK_MARKERS[name]
+    quoted = _normalize_python_executable(python_executable)
+    lines = ['#!/bin/sh', begin,
+             '# Auto-managed by synodx; edits between markers may be overwritten.']
+    if wrapped:
+        orig = f'"$HOOK_DIR/{USER_ORIG_DIRNAME}/{name}"'
+        lines.extend([
+            'HOOK_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"',
+            f'if [ -x {orig} ]; then', f'  {orig} "$@"', '  ORIG_RC=$?',
+            'else', '  ORIG_RC=0', 'fi',
+        ])
+    lines.extend([
+        'REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"',
+        f'{quoted} -B -m synodx docs hook run --root "$REPO_ROOT" --quiet || true',
+    ])
+    if wrapped:
+        lines.append('exit "$ORIG_RC"')
+    lines.extend([end, ''])
+    return '\n'.join(lines)

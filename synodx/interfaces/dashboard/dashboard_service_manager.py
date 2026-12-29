@@ -60,16 +60,8 @@ def _discard_temp(handle: int, tmp_name: str) -> None:
         pass
 
 def _atomic_write_json(path: Path, document: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    payload = (json.dumps(document, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
-    handle, tmp_name = tempfile.mkstemp(prefix=".dashboard-service-", dir=str(path.parent))
-    try:
-        os.write(handle, payload)
-        os.close(handle)
-        os.replace(tmp_name, path)
-    except BaseException:
-        _discard_temp(handle, tmp_name)
-        raise
+    from synodx.runtime.io_primitives import atomic_write_json
+    atomic_write_json(path, document, prefix=".dashboard-service-", indent=2, trailing_newline=True)
 
 def _remove_state(path: Path) -> None:
     try:

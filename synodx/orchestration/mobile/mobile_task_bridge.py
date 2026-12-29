@@ -7,6 +7,11 @@ import time
 from collections.abc import Mapping
 from contextlib import suppress
 from synodx.policy.config.layered_config_manager import LayeredConfigError, load_effective_config
+from synodx.runtime.evidence.capability_evidence_policy import (
+    CapabilityEvidencePolicyError,
+    resolve_evidence_policy,
+    with_dispatch_evidence_defaults,
+)
 from synodx.orchestration.mobile.mobile_task_executor import (
     build_turn_prompt,
     load_turn_executors,
@@ -109,6 +114,11 @@ class MobileTaskBridge(MobileTaskBridgeLifecycleMixin):
         except Exception:
             raise TaskTurnError("prompt_render_failed", status_code=500) from None
 
+    def _resolve_turn_evidence_policy(self) -> dict:
+        effective = load_effective_config(self._root, **self._config_paths)["effective"]
+        base = resolve_evidence_policy(effective)
+        return with_dispatch_evidence_defaults(base)[0]
+
     def _invoke(self, turn: dict, chosen: dict, mode: str, frozen_prompt: str | None = None) -> dict:
         options = {"cancel_event": self._cancel_event}
         try:
@@ -130,6 +140,9 @@ class MobileTaskBridge(MobileTaskBridgeLifecycleMixin):
                     "frozen_effort": str(turn.get("frozen_effort") or ""),
                     "resolved_effort": str(turn.get("frozen_effort") or "")}
         try:
+            ev_policy = self._resolve_turn_evidence_policy()
+            if accepts_kwargs or "evidence_policy" in params:
+                options["evidence_policy"] = ev_policy
             return self._executor_fn(executor, prompt, self._root, **options)
         except Exception as exc:
             return {**_bridge_error(exc), "process_spawned": False, "qualified_stop_proven": True}

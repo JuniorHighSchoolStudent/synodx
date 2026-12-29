@@ -34,6 +34,13 @@ from synodx.telemetry.gc.runtime_lifecycle_scan_collectors import (
     discover_external_worktrees,
     compute_entry_fingerprint,
 )
+from synodx.telemetry.gc.runtime_root_layout import (
+    apply_zero_intrusion_classification,
+    format_entry_rel_path,
+    is_forced_protected_zero_intrusion,
+    iter_managed_runtime_entries,
+    resolve_managed_runtime_layout,
+)
 
 from synodx.telemetry.gc import (
     runtime_lifecycle_scan_helpers as _runtime_lifecycle_scan_helpers,
@@ -45,7 +52,7 @@ from synodx.runtime.facade_bridge import install_facade_bridge
 def _build_entry(project_root: Path, path: Path, entry_id: str, request_ids: set,
                  policy: Mapping, base_ref: str, requests_readable: bool,
                  max_hash_files: int, measure: tuple[int, int] | None = None,
-                 store: bool | None = None) -> dict:
+                 store: bool | None = None, layout: Mapping | None = None) -> dict:
     """Deep entry, or a bounded fast one when `measure` is `(file_count, size_bytes)`."""
     linked = next((part for part in reversed(entry_id.split("/")) if part in request_ids), None)
     kind = ("worktree" if entry_id.startswith("worktrees/") else
@@ -63,7 +70,9 @@ def _build_entry(project_root: Path, path: Path, entry_id: str, request_ids: set
         terminal_ts = (max(mtime_ts, facts["head_commit_ts"] or 0.0)
                        if is_worktree else mtime_ts)
     body = facts["fingerprint_body"] if is_worktree else stats["content_sha256"]
-    entry = {"entry_id": entry_id, "rel_path": path.relative_to(project_root).as_posix(),
+    rel_path = (format_entry_rel_path(layout, entry_id, path)
+                if isinstance(layout, Mapping) else path.relative_to(project_root).as_posix())
+    entry = {"entry_id": entry_id, "rel_path": rel_path,
              "kind": kind, **stats, "last_modified_ts": stats["mtime_ns"] / 1e9,
              "linked_request_id": linked, "request_terminal": terminal, **facts,
              "is_symlink": path.is_symlink(), "is_worktree": is_worktree,
@@ -81,6 +90,8 @@ def _build_entry(project_root: Path, path: Path, entry_id: str, request_ids: set
     else:
         entry["lifecycle_state"], entry["state_reason"] = _classify(
             entry, policy, requests_readable)
+    if isinstance(layout, Mapping) and layout.get("mode") == "zero_intrusion":
+        apply_zero_intrusion_classification(entry, path, policy, fast_mode=(measure is not None))
     entry["target_fingerprint"] = (None if body is None else hashlib.sha256(
         f"{project_root}\x1f{entry_id}\x1f{body}".encode("utf-8")).hexdigest())
     return entry
@@ -117,10 +128,11 @@ def scan_runtime_lifecycle(project_root: Path, *, policy: Mapping | None = None,
     norm = normalize_runtime_gc_policy(policy)
     scanned_at = time.time() if now_ts is None else float(now_ts)
     request_ids, requests_readable = _request_ids(root)
+    layout = resolve_managed_runtime_layout(root)
     errors = []
     entries = [_build_entry(root, path, entry_id, request_ids, norm, base_ref,
-                            requests_readable, max_hash_files)
-               for entry_id, path in _iter_entries(root / "coordination" / ".runtime", errors)]
+                            requests_readable, max_hash_files, layout=layout)
+               for entry_id, path in iter_managed_runtime_entries(layout, errors)]
     external = discover_external_worktrees(root, base_ref=base_ref)
     if errors:
         # A complete scan that could not read every entry reports `None`, never zeros.
@@ -188,11 +200,14 @@ def _fast_scan(root: Path, norm: Mapping, budget: int):
     minimal marker whose bytes stay `None` rather than a fabricated zero.
     """
     request_ids, readable, errors = *_request_ids(root), []
+    layout = resolve_managed_runtime_layout(root)
+    is_zi = layout.get("mode") == "zero_intrusion"
     entries, remaining, skipped = [], [budget], []
     entry_cap = max(1, budget // 4) if budget >= 8 else None
     over_budget = False
-    for entry_id, path in _iter_entries(root / "coordination" / ".runtime", errors, remaining):
-        protected = entry_id.split("/")[0] in norm["protected_subdirs"]
+    for entry_id, path in iter_managed_runtime_entries(layout, errors, remaining):
+        protected = (entry_id.split("/")[0] in norm["protected_subdirs"]
+                     or (is_zi and is_forced_protected_zero_intrusion(entry_id, path)))
         local = [entry_cap + 1] if entry_cap is not None else [budget + 1]
         files, size, store, failed, capped = _measure_entry(
             path, local if protected else remaining, entry_cap)
@@ -200,7 +215,7 @@ def _fast_scan(root: Path, norm: Mapping, budget: int):
             return entries, "unknown_read_error", over_budget, skipped
         if protected and (capped or local[0] < 0):
             entry = _build_entry(root, path, entry_id, request_ids, norm, "HEAD",
-                                 readable, _MAX_HASH_FILES, measure=(0, 0), store=False)
+                                 readable, _MAX_HASH_FILES, measure=(0, 0), store=False, layout=layout)
             entry.update(lifecycle_state="protected_by_policy_or_hold",
                          state_reason="protected_subdir", size_bytes=None, file_count=None,
                          fast_scan_skipped=True)
@@ -214,7 +229,7 @@ def _fast_scan(root: Path, norm: Mapping, budget: int):
             # Per-entry cap only; keep walking siblings so resumables survive.
             over_budget = True
         entry = _build_entry(root, path, entry_id, request_ids, norm, "HEAD",
-                             readable, _MAX_HASH_FILES, measure=(files, size), store=store)
+                             readable, _MAX_HASH_FILES, measure=(files, size), store=store, layout=layout)
         if capped:
             entry["lifecycle_state"], entry["state_reason"] = (
                 ("protected_by_policy_or_hold", "protected_subdir") if protected

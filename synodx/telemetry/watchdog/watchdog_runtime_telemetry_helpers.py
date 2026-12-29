@@ -76,8 +76,7 @@ def _windows_pid_alive(pid: int) -> bool:
         kernel.CloseHandle(handle)
 
 
-class _FILETIME(ctypes.Structure):
-    _fields_ = (("dwLowDateTime", ctypes.c_ulong), ("dwHighDateTime", ctypes.c_ulong))
+from synodx.telemetry.watchdog.headless_watchdog_helpers import _FILETIME
 
 
 def _pid_create_time_ns(pid: int) -> int | None:

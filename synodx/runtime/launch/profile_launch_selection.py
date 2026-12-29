@@ -5,7 +5,7 @@ evidence_required 匹配只在 profile_launch_evidence。本模块不写 Store�
 
 from synodx.runtime.launch.profile_launch_evidence import evidence_exclusion_code, snapshot_integrity_code
 from synodx.runtime.launch.profile_launch_policy import durable_eligibility_code, validate_admitted_bundle
-from synodx.storage.store.store import canonical_digest
+from synodx.runtime.io_primitives import canonical_digest
 
 _SUBJECT_KINDS = frozenset({"work_ref", "package"})
 _TRIGGER_KINDS = frozenset({

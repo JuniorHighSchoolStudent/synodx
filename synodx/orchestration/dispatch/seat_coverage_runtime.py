@@ -357,5 +357,6 @@ def _collect_usable_evidence_impl(
             pool_concurrency_limits=pool_concurrency_limits,
             expected_fingerprints=expected_fps, conflict_keys=conflict_keys,
             change_driven=change_driven, explicit_now_ts=explicit_now_ts,
-            advisory_seats_enabled=bool((shortage_policy or {}).get('advisory_seats_enabled')))
+            advisory_seats_enabled=bool((shortage_policy or {}).get('advisory_seats_enabled')),
+            quota_evidence=quota_evidence, probe_budget=probe_budget)
     return usable, retests, probe_skipped, skipped, warnings, coverage_state

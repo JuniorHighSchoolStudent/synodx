@@ -1,5 +1,6 @@
 """Bind runtime capability parameters and track backend pool capacity."""
 
+import math
 from collections.abc import Mapping, Sequence
 from threading import RLock
 
@@ -171,8 +172,16 @@ class AdaptivePoolConcurrencyTracker:
         default_limit: int = 4,
         recovery_threshold: int = 2,
         disabled_pools: Sequence[str] = (),
+        gradient_threshold: float = 0.45,
+        min_latency_samples: int = 3,
     ):
-        if not _positive_int(default_limit) or not _positive_int(recovery_threshold):
+        if (not _positive_int(default_limit) or not _positive_int(recovery_threshold)
+                or not _positive_int(min_latency_samples)):
+            raise CapabilityParameterError("invalid_pool_concurrency")
+        if (isinstance(gradient_threshold, bool)
+                or not isinstance(gradient_threshold, (int, float))
+                or not math.isfinite(float(gradient_threshold))
+                or not 0.1 <= float(gradient_threshold) <= 0.95):
             raise CapabilityParameterError("invalid_pool_concurrency")
         if configured_limits is not None and not isinstance(configured_limits, Mapping):
             raise CapabilityParameterError("invalid_pool_concurrency")
@@ -186,6 +195,8 @@ class AdaptivePoolConcurrencyTracker:
             self._configured[pid] = limit
         self._default = default_limit
         self._threshold = recovery_threshold
+        self._grad_threshold = float(gradient_threshold)
+        self._min_lat_samples = min_latency_samples
         self._pools = {}
         self._disabled = {_pool_id(pool) for pool in (disabled_pools or ())}
         self._lock = RLock()
@@ -200,8 +211,30 @@ class AdaptivePoolConcurrencyTracker:
                 "cooldown_until": 0,
                 "hard_paused": False,
                 "administratively_disabled": pid in self._disabled,
+                "short_ewma_ms": None,
+                "long_baseline_ms": None,
+                "latency_samples": 0,
+                "last_gradient": 1.0,
             }
         return self._pools[pid]
+
+    def _update_latency_gradient(self, state: dict, duration_ms) -> bool:
+        if (isinstance(duration_ms, bool) or not isinstance(duration_ms, (int, float))
+                or not math.isfinite(float(duration_ms)) or float(duration_ms) <= 0.0):
+            raise CapabilityParameterError("invalid_pool_concurrency")
+        sample = float(duration_ms)
+        short, base = state["short_ewma_ms"], state["long_baseline_ms"]
+        if short is None or base is None:
+            state["short_ewma_ms"] = state["long_baseline_ms"] = sample
+        else:
+            state["short_ewma_ms"] = 0.5 * sample + 0.5 * short
+            alpha_base = 0.5 if sample < base else 0.1
+            state["long_baseline_ms"] = alpha_base * sample + (1.0 - alpha_base) * base
+        state["latency_samples"] += 1
+        grad = min(1.0, state["long_baseline_ms"] / max(state["short_ewma_ms"], 1e-6))
+        state["last_gradient"] = round(grad, 6)
+        return (state["latency_samples"] >= self._min_lat_samples
+                and grad < self._grad_threshold)
 
     def record_parallel_probe(self, backend_pool_id: str, verified_parallel_slots: int, *, now_ts: int) -> int:
         pid = _pool_id(backend_pool_id)
@@ -242,18 +275,73 @@ class AdaptivePoolConcurrencyTracker:
                 )
             }}
 
-    def record_success(self, backend_pool_id: str, *, now_ts: int) -> int:
+    def record_timeout(self, backend_pool_id: str, *, now_ts: int) -> dict:
         pid = _pool_id(backend_pool_id)
         _check_time(now_ts)
         with self._lock:
             state = self._state(pid)
+            state["adaptive_limit"] = max(1, state["adaptive_limit"] - 1)
+            state["clean_streak"] = 0
+            return {"backend_pool_id": pid, "adaptive_limit": state["adaptive_limit"],
+                    "ceiling": state["ceiling"], "last_gradient": state["last_gradient"]}
+
+    def record_success(self, backend_pool_id: str, *, now_ts: int,
+                       duration_ms: int | float | None = None) -> int:
+        pid = _pool_id(backend_pool_id)
+        _check_time(now_ts)
+        with self._lock:
+            state = self._state(pid)
+            congested = (self._update_latency_gradient(state, duration_ms)
+                         if duration_ms is not None else False)
             if now_ts >= state["cooldown_until"]:
                 state["hard_paused"] = False
-                state["clean_streak"] += 1
-                if state["clean_streak"] >= self._threshold and state["adaptive_limit"] < state["ceiling"]:
-                    state["adaptive_limit"] += 1
+                if congested:
+                    state["adaptive_limit"] = max(1, state["adaptive_limit"] - 1)
                     state["clean_streak"] = 0
+                else:
+                    state["clean_streak"] += 1
+                    if (state["clean_streak"] >= self._threshold
+                            and state["adaptive_limit"] < state["ceiling"]):
+                        state["adaptive_limit"] += 1
+                        state["clean_streak"] = 0
             return self.limit_for_pool(pid, now_ts=now_ts)
+
+    def export_state(self) -> dict:
+        with self._lock:
+            return {pid: dict(state) for pid, state in sorted(self._pools.items())}
+
+    def restore_state(self, snapshot: Mapping) -> None:
+        if not isinstance(snapshot, Mapping):
+            raise CapabilityParameterError("invalid_pool_concurrency")
+        staged: list[tuple[str, dict]] = []
+        for pool, raw in snapshot.items():
+            pid = _pool_id(pool)
+            if not isinstance(raw, Mapping):
+                raise CapabilityParameterError("invalid_pool_concurrency")
+            lim, cd, cnt = raw.get("adaptive_limit"), raw.get("cooldown_until", 0), raw.get("latency_samples", 0)
+            if ((lim is not None and not _positive_int(lim))
+                    or type(cd) is not int or cd < 0 or type(cnt) is not int or cnt < 0):
+                raise CapabilityParameterError("invalid_pool_concurrency")
+            ewma = {}
+            for key in ("short_ewma_ms", "long_baseline_ms"):
+                val = raw.get(key)
+                if val is not None:
+                    if (isinstance(val, bool) or not isinstance(val, (int, float))
+                            or not math.isfinite(float(val)) or float(val) <= 0.0):
+                        raise CapabilityParameterError("invalid_pool_concurrency")
+                    ewma[key] = float(val)
+            staged.append((pid, {"lim": lim, "cd": cd, "cnt": cnt, "ewma": ewma,
+                                 "paused": bool(raw.get("hard_paused") is True and cd > 0)}))
+        with self._lock:
+            for pid, patch in staged:
+                state = self._state(pid)
+                if patch["lim"] is not None:
+                    state["adaptive_limit"] = min(state["ceiling"], patch["lim"])
+                state["cooldown_until"], state["hard_paused"] = patch["cd"], patch["paused"]
+                state["latency_samples"] = patch["cnt"]
+                state.update(patch["ewma"])
+                if state["short_ewma_ms"] and state["long_baseline_ms"]:
+                    state["last_gradient"] = round(min(1.0, state["long_baseline_ms"] / max(state["short_ewma_ms"], 1e-6)), 6)
 
     def set_pool_enabled(self, backend_pool_id: str, enabled: bool) -> dict:
         pid = _pool_id(backend_pool_id)

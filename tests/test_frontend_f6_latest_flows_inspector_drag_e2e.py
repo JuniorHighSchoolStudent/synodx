@@ -442,6 +442,131 @@ class TestF6InspectorAndDragPlaywrightE2E(_SandboxServerMixin, unittest.TestCase
         self._assert_pan_and_minimap(page)
         self._assert_clean(mon)
 
+    def test_telemetry_only_project_workbench_pulse_wave_focus_and_minimap_sparkline(self) -> None:
+        # B3 check first: while formal manifest task exists, filtering formal tasks to 0 must NOT switch to waves
+        pre_page = self._new_page()
+        pre_mon = self._monitors(pre_page)
+        self._open_flow(pre_page)
+        pre_page.wait_for_selector('[data-testid="f1-task-item"]', state="visible")
+        pre_page.fill('[data-testid="f1-task-search"]', "no-such-formal-task-xyz")
+        self.assertTrue(self._wait_until(
+            pre_page, lambda: pre_page.locator('[data-testid="f1-task-item"]').count() == 0))
+        self.assertEqual(pre_page.locator('[data-testid="f7-wave-item"]').count(), 0)
+        self.assertNotIn("正式清单任务 0 项", pre_page.locator("main").inner_text())
+        self._assert_clean(pre_mon)
+
+        # Set up project B to verify cross-project switch clears zoomed wave focus (B2)
+        root_b = self.sandbox / "proj-beta"
+        cfg_b = root_b / "coordination" / "project-config.json"
+        (root_b / ".git").mkdir(parents=True, exist_ok=True)
+        _write_json(cfg_b, {"schema": "project-coop-config/1", "project_id": "proj-beta", "mode": "active"})
+        register_onboarded_project("proj-beta", root_b, cfg_b, "active", 0, registry_path=self.registry_path)
+
+        req_root = self.root_a / "coordination" / "requests"
+        if req_root.exists():
+            import shutil
+            shutil.rmtree(req_root)
+        runtime = resolve_project_runtime_dir(self.root_a)
+        now_sec = time.time()
+        base_ms = int((now_sec - 3900) * 1000)
+        lines = [
+            json.dumps({
+                "dispatch_id": "audit-wt-1", "attempt_index": 1, "pool": "pool-review",
+                "model": "gpt-6.3-astra", "role": "REVIEW-1", "ok": True,
+                "project_id": _PROJECT_A, "slice_id": "WORKING-TREE", "wp_id": "WT-1800000100",
+                "ts": now_sec - 3700, "ts_ms": base_ms + 30_000, "duration_ms": 120_000,
+            }, ensure_ascii=False),
+            json.dumps({
+                "dispatch_id": "audit-wt-cancel", "attempt_index": 1, "pool": "pool-adv",
+                "model": "carbon", "role": "ADVISORY-1", "semantic_state": "cancelled",
+                "project_id": _PROJECT_A, "slice_id": "WORKING-TREE", "wp_id": "WT-1800001800",
+                "ts": now_sec - 1800, "ts_ms": base_ms + 1_800_000, "duration_ms": None,
+            }, ensure_ascii=False),
+            json.dumps({
+                "dispatch_id": "audit-wt-2", "attempt_index": 1, "pool": "pool-sup",
+                "model": "grok-4.7", "role": "SUP-1", "ok": False, "timed_out": True,
+                "project_id": _PROJECT_A, "slice_id": "WORKING-TREE", "wp_id": "WT-1800003600",
+                "ts": now_sec - 120, "ts_ms": base_ms + 3_600_000, "duration_ms": 240_000,
+            }, ensure_ascii=False),
+        ]
+        (runtime / "dispatch-telemetry.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+        runtime_b = resolve_project_runtime_dir(root_b)
+        runtime_b.mkdir(parents=True, exist_ok=True)
+        b_start_ms = int((now_sec + 86_400) * 1000)
+        (runtime_b / "dispatch-telemetry.jsonl").write_text("\n".join([
+            json.dumps({
+                "dispatch_id": "b-1", "attempt_index": 1, "pool": "pool-b",
+                "model": "gpt-6.3-astra", "role": "REVIEW-1", "ok": True,
+                "project_id": "proj-beta", "slice_id": "WORKING-TREE", "wp_id": "WT-B1",
+                "ts": now_sec - 60, "ts_ms": b_start_ms, "duration_ms": 60_000,
+            }),
+            json.dumps({
+                "dispatch_id": "b-2", "attempt_index": 1, "pool": "pool-b",
+                "model": "grok-4.7", "role": "SUP-1", "ok": True,
+                "project_id": "proj-beta", "slice_id": "WORKING-TREE", "wp_id": "WT-B2",
+                "ts": now_sec - 30, "ts_ms": b_start_ms + 1_800_000, "duration_ms": 60_000,
+            }),
+        ]) + "\n", encoding="utf-8")
+
+        page = self._new_page()
+        mon = self._monitors(page)
+        # Seed stale trace_task/trace_run query params to ensure panorama CTA clears them (B2)
+        page.goto(
+            self.base + "/?project=" + _PROJECT_A + "&trace_task=stale-k&trace_run=stale-r",
+            wait_until="domcontentloaded",
+        )
+        pulse = page.locator('[data-testid="f7-workbench-telemetry-pulse"]')
+        pulse.wait_for(state="visible")
+        pulse_text = pulse.inner_text()
+        self.assertIn("实时遥测执行与异族审监脉冲", pulse_text)
+        self.assertIn("总计 3 Span", pulse_text)
+        self.assertIn("跨家族审监 3 席", pulse_text)
+        self.assertIn("执行派发 0 席", pulse_text)
+        page.click('[data-testid="f7-open-flow-panorama"]')
+        page.wait_for_selector('[data-testid="f1-trace-canvas"]', state="visible")
+        self.assertFalse(page.evaluate("() => window.location.search.includes('trace_task')"))
+        page.wait_for_selector('[data-testid="f7-wave-strip"]', state="visible")
+        self.assertEqual(page.locator('[data-testid="f1-task-item"]').count(), 0)
+        self.assertEqual(page.locator('[data-testid="f7-wave-item"]').count(), 3)
+        # B1 check: cancelled wave with null duration must report 已取消 & 跨度 未知 (never 运行通过 / 0ms)
+        cancel_card = page.locator('[data-testid="f7-wave-item"]').filter(has_text="WT-1800001800")
+        self.assertIn("已取消", cancel_card.inner_text())
+        self.assertIn("跨度 未知", cancel_card.inner_text())
+        self.assertNotIn("运行通过", cancel_card.inner_text())
+        self.assertGreaterEqual(page.locator('[data-testid="f6-minimap"] svg rect').count(), 3)
+        self.assertEqual(self._zoom(page), 100)
+        page.click('[data-testid="f5-focus-latest-task"]')
+        self.assertTrue(self._wait_until(page, lambda: self._zoom(page) > 100))
+        page.wait_for_selector('[data-testid="f1-span-inspector"]', state="visible")
+        # B2 check: switching to proj-beta while zoomed on a wave must reset to 100% panoramic fit
+        page.select_option('[data-testid="f0-project-switcher"]', "proj-beta")
+        self.assertTrue(self._wait_until(
+            page, lambda: page.locator('[data-testid="f7-wave-item"]').count() == 2
+            and self._zoom(page) == 100))
+        self._assert_clean(mon)
+
+        # Viewer zero-fill redaction check: missing slice_task_summary must never invent 0 audit calls
+        v_page = self._new_page()
+        v_mon = self._monitors(v_page)
+        def redact_snapshot(route) -> None:
+            resp = route.fetch()
+            body = resp.json()
+            body.pop("slice_task_summary", None)
+            body["redacted"] = True
+            body["viewer"] = True
+            body["cost_summary"] = {"total_count": 3}
+            route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
+        v_page.route("**/api/v1/snapshot*", redact_snapshot)
+        v_page.goto(self.base + "/?project=" + _PROJECT_A, wait_until="domcontentloaded")
+        v_pulse = v_page.locator('[data-testid="f7-workbench-telemetry-pulse"]')
+        v_pulse.wait_for(state="visible")
+        v_text = v_pulse.inner_text()
+        self.assertIn("总计 3 Span", v_text)
+        self.assertIn("执行派发：未知 · 跨家族审监：未知", v_text)
+        self.assertNotIn("跨家族审监 0 席", v_text)
+        self._assert_clean(v_mon)
+
 
 if __name__ == "__main__":
     unittest.main()

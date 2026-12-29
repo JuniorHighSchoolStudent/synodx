@@ -119,6 +119,8 @@ def _attach_p1_diagnostics(result, *, e_exec, e_audit, by_seat, band_payload,
             "c_adv": round(topo["c_adv"], 6),
             "c_tilde": round(topo["c_tilde"], 6),
         }
+        if isinstance(topo.get("online_calibration"), dict):
+            diag["online_calibration"] = dict(topo["online_calibration"])
     return result
 
 

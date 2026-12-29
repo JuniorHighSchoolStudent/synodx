@@ -61,7 +61,7 @@ def _empty_ledger() -> dict:
     }
 
 
-_HEX64_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+from synodx.runtime.io_primitives import HEX64_ANY_RE as _HEX64_RE
 _WRITE_GUARD = threading.RLock()
 _BUDGET_EPSILON = Decimal("1e-12")
 _EVAL_DIGEST_FIELDS = (

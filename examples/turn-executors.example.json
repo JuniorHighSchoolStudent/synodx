@@ -1,0 +1,36 @@
+{
+  "executors": [
+    {
+      "pool": "codex-pool",
+      "modes": ["ask"],
+      "declared_readonly": true,
+      "capability_boundary": {
+        "tool_access": "readonly_repo",
+        "execution_style": "interactive_tools"
+      },
+      "argv_template": [
+        "codex", "exec", "--sandbox", "read-only",
+        "-m", "{model}", "-C", "{project_root}", "-o", "{output_file}", "-"
+      ],
+      "stdin_mode": "prompt",
+      "output_mode": "output_file",
+      "timeout_sec": 360,
+      "idle_timeout_sec": 120
+    },
+    {
+      "pool": "opencode-pool",
+      "modes": ["work"],
+      "declared_readonly": false,
+      "argv_template": [
+        "opencode", "run", "-m", "{model}", "--file", "{prompt_file}"
+      ],
+      "non_interactive": {
+        "argv": ["--no-interactive"]
+      },
+      "stdin_mode": "eof",
+      "output_mode": "stdout",
+      "timeout_sec": 600,
+      "idle_timeout_sec": 180
+    }
+  ]
+}

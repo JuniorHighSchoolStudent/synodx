@@ -1,10 +1,11 @@
 export type Theme = 'light' | 'dark';
 
-const STORAGE_KEY = 'coop_theme';
+const STORAGE_KEY = 'synodx_theme';
+const LEGACY_STORAGE_KEY = 'coop_theme';
 
 export function getStoredTheme(): Theme {
   try {
-    const stored = window.localStorage.getItem(STORAGE_KEY);
+    const stored = window.localStorage.getItem(STORAGE_KEY) ?? window.localStorage.getItem(LEGACY_STORAGE_KEY);
     if (stored === 'dark' || stored === 'light') return stored;
   } catch {
     // Storage may be unavailable in restricted contexts.
@@ -25,6 +26,7 @@ export function toggleTheme(current: Theme): Theme {
   const next: Theme = current === 'dark' ? 'light' : 'dark';
   try {
     window.localStorage.setItem(STORAGE_KEY, next);
+    window.localStorage.removeItem(LEGACY_STORAGE_KEY);
   } catch {
     // Storage may be unavailable in restricted contexts.
   }

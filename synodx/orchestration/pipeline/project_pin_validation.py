@@ -8,7 +8,7 @@ from synodx.storage.store.store import canonical_digest
 REF_KEYS = frozenset({'path', 'sha256'})
 BINDING_KEYS = frozenset({'path', 'sha256', 'code_sha256'})
 PROVENANCE_KEYS = frozenset({'mode', 'claim_id', 'lease_epoch', 'manual_dispatch_record_id', 'manual_dispatch_record_digest'})
-ARTIFACTS = ('executable', 'entry', 'package', 'config', 'agent_artifact')
+from synodx.runtime.provenance_vocab import LAUNCHABLE_ARTIFACTS as ARTIFACTS
 GOAL_KEYS = frozenset({'goal_id', 'project_id', 'binding_digest', 'work_ref', 'action'})
 OBSERVATION_KEYS = frozenset({'authority_record_digest', 'goal_context', 'probe_request_digest', 'evidence_record_digest', 'observation_record_digest', 'capture_ref', 'producer_binding'})
 ISSUE_SCHEMA = 'attempt-pin-issue-request/1'
@@ -80,7 +80,7 @@ def _require_product_request(request):
         raise ValueError('dispatch_provenance_mode_inconsistent')
 
 def _read_json(ref):
-    from synodx.telemetry.resources import resource_policy
+    from synodx.runtime import provenance_vocab as resource_policy
     return _loads(resource_policy.read_ref(_file_ref(ref)))
 
 def _read_bundle(store, state, request):
@@ -179,7 +179,7 @@ def _snapshot(state, probe_row):
     return snapshot
 
 def _artifacts(bundle, identity):
-    from synodx.telemetry.resources import resource_policy
+    from synodx.runtime import provenance_vocab as resource_policy
     config = bundle['global_config']
     identities = [item for item in config.get('runtime_identities') or () if item.get('id') == identity['runtime_identity_id']]
     if len(identities) != 1 or identities[0].get('identity_status') != 'launchable':
@@ -206,7 +206,7 @@ def _build_pin(bundle, request, decision, snapshot, identity, artifacts):
     return pin
 
 def _controller_proof(store, state, request, context, authority, observation, goal_record_digest, controller_check, operation):
-    from synodx.telemetry.resources import resource_policy
+    from synodx.runtime import provenance_vocab as resource_policy
     from synodx.orchestration.pipeline import project_pin_authority
     from synodx.runtime.paths import canonical_absolute
     if not callable(controller_check):

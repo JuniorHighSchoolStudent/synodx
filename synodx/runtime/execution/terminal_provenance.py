@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 from synodx.runtime.paths import canonical_absolute
-from synodx.storage.store.store import canonical_digest
+from synodx.runtime.io_primitives import canonical_digest
 from synodx.runtime.execution.terminal_provenance_seals import AUTHOR_CATEGORIES, CAPTURE_KEYS, CODE_KEYS, FILE_REF_KEYS, HEAD_KEYS, NATIVE_SCHEMA, ORIGIN_KEYS, READ_KEYS_V1, READ_KEYS_V2, REVIEW_CATEGORIES, SEAL_NAME, SEAL_V1_KEYS, SEAL_V1_SCHEMA, SEAL_V2_EXTRA_KEYS, SEAL_V2_KEYS, SEAL_V2_SCHEMA, SNAPSHOT_KEYS, SNAPSHOT_SCHEMA, VERIFICATION_KEYS, VERIFICATION_SCHEMA, VERIFICATION_V2_EXTRA_KEYS, VERIFICATION_V2_KEYS, VERIFICATION_V2_SCHEMA, _HEX, _base_error, _checked_text, _digest, _key, _reads_error, _refs, _text, file_ref, is_digest, load_seal, required_categories, same_refs, seal_v1_error, seal_v2_error, validate_capture, validate_execution_root_ref, validate_head, validate_native_stop, validate_seal_v2, validate_snapshot
 
 def candidate_refs(snapshot):

@@ -26,10 +26,17 @@ PRIORITY_RANKS = {
     "background_gc": 3,
 }
 
+PRIORITY_CLASS_WEIGHTS = {
+    0: 8.0,
+    1: 4.0,
+    2: 2.0,
+    3: 1.0,
+}
+
 DEFAULT_PRIORITY_QUEUE_POLICY = {
     "enabled": True,
     "aging_sec": 300,
-    "max_aging_boost": 1,
+    "max_aging_boost": 2,
 }
 
 _POLICY_KEYS = frozenset(DEFAULT_PRIORITY_QUEUE_POLICY)
@@ -120,6 +127,34 @@ def _fifo_index(item: Mapping, index: int) -> float:
     return float(index)
 
 
+def _service_sec(item: Mapping, default_sec: float) -> float:
+    raw = item.get("estimated_service_sec")
+    if raw is None:
+        return max(1.0, default_sec)
+    if not _finite_number(raw) or float(raw) <= 0.0:
+        raise SchedulerPriorityQueueError("priority_queue_service_sec_invalid")
+    return max(1.0, float(raw))
+
+
+def _fairness_bonus_sec(item: Mapping) -> float:
+    raw = item.get("fairness_wait_bonus_sec")
+    if raw is None:
+        return 0.0
+    if not _finite_number(raw) or float(raw) < 0.0:
+        raise SchedulerPriorityQueueError("priority_queue_fairness_bonus_invalid")
+    return float(raw)
+
+
+def _hrrn_response_ratio(base: int, wait_sec: float, item: Mapping,
+                         policy: Mapping) -> float:
+    """Compute priority-weighted HRRN response ratio R = w_c * (1 + W_eff / S)."""
+    default_s = float(policy["aging_sec"]) if policy["aging_sec"] > 0 else 300.0
+    service = _service_sec(item, default_s)
+    eff_wait = max(0.0, wait_sec) + _fairness_bonus_sec(item)
+    weight = PRIORITY_CLASS_WEIGHTS.get(base, 2.0)
+    return weight * (1.0 + eff_wait / service)
+
+
 def _effective_rank(base: int, wait_sec: float,
                     policy: Mapping) -> tuple[int, int]:
     if base == 0:
@@ -136,7 +171,7 @@ def _effective_rank(base: int, wait_sec: float,
 
 def rank_scheduler_queue(items, *, now_ts: int | float,
                          policy: dict | None = None) -> list[dict]:
-    """Return deterministic queue order with an exact disabled fallback."""
+    """Return deterministic HRRN + monotonic-aging queue order."""
     norm = normalize_priority_queue_policy(policy)
     if norm["enabled"] is False:
         return _copy_items_unchanged(items)
@@ -150,6 +185,7 @@ def rank_scheduler_queue(items, *, now_ts: int | float,
         raise SchedulerPriorityQueueError(
             "priority_queue_items_invalid") from None
     now_value = float(now_ts)
+    aging_active = norm["aging_sec"] > 0
     decorated = []
     for index, item in enumerate(raw_items):
         if not isinstance(item, Mapping):
@@ -159,16 +195,17 @@ def rank_scheduler_queue(items, *, now_ts: int | float,
         enqueued_at = _enqueued_at(row, now_value)
         wait_sec = max(0.0, now_value - enqueued_at)
         effective, boost = _effective_rank(base, wait_sec, norm)
+        hrrn = _hrrn_response_ratio(base, wait_sec, row, norm)
+        fifo = _fifo_index(row, index)
         sort_key = (
-            effective,
-            base,
-            enqueued_at,
-            _fifo_index(row, index),
-            index,
+            (effective, -round(hrrn, 6), base, enqueued_at, fifo, index)
+            if aging_active
+            else (effective, base, enqueued_at, fifo, index)
         )
         row["effective_priority_rank"] = effective
         row["base_priority_rank"] = base
         row["aging_boost"] = boost
+        row["hrrn_response_ratio"] = round(hrrn, 6)
         decorated.append((sort_key, row))
     decorated.sort(key=lambda entry: entry[0])
     return [entry[1] for entry in decorated]

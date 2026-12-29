@@ -2,7 +2,7 @@
 
 from synodx.policy.quorum.authority_guard import ConfigError
 from synodx.policy.config.global_config_workflow import validate_workflow_delegation
-from synodx.storage.store.store import canonical_digest
+from synodx.runtime.io_primitives import canonical_digest
 
 _CONSTRAINTS = (
     ("compatibility_policy_ids", "compatibility_policies"),

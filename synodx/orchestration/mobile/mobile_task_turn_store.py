@@ -13,6 +13,8 @@ TURN_SCHEMA = "mobile-task-turn/1"
 ALLOWED_TURN_MODES = ("ask", "work")
 ACTIVE_TURN_STATES = ("queued", "awaiting_approval", "running")
 TERMINAL_TURN_STATES = frozenset({"completed", "failed", "cancelled"})
+CHECKPOINT_TERMINAL_TURN_STATES = TERMINAL_TURN_STATES | frozenset({"timed_out"})
+FAILED_TURN_STATES = frozenset({"failed", "timed_out"})
 _MUTABLE = frozenset({
     "status", "cancel_requested", "paused_deferred", "selected_pool", "selected_model",
     "reply_text", "error_code", "stderr_excerpt", "exit_code", "duration_ms",

@@ -88,6 +88,7 @@ class UnifiedSchedulerHub(UnifiedSchedulerHubPolicyMixin, SchedulerHubRotationMi
         self._owner_ct, self._platform_name, self._leases = owner_create_time_ns, platform_name, {}
         self._priority_queue_policy_override = priority_queue_policy
         self._paths, self._projects, self._held, self._busy, self._latched, self._rr = dict(config_paths or {}), {}, {}, {}, {}, 0
+        self._project_dispatches: dict[str, int] = {}
         self._lock, self._thread, self._running, self._processed = threading.RLock(), None, False, 0
         self._wake_event, self._stop_event = threading.Event(), threading.Event()
         entries = project_entries if project_entries is not None else list_registered_projects(registry_path=registry_path, primary_root=self._primary)
@@ -173,6 +174,9 @@ class UnifiedSchedulerHub(UnifiedSchedulerHubPolicyMixin, SchedulerHubRotationMi
                     launch = self._launch_disabled_order(order, state, active, limit)
             else:
                 launch = self._launch_disabled_order(order, state, active, limit)
+            for project in launch:
+                pid = project.project_id
+                self._project_dispatches[pid] = self._project_dispatches.get(pid, 0) + 1
             self._processed += 1
         for project in launch:
             self._launch(project)

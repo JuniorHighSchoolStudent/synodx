@@ -26,15 +26,16 @@ type SettingsPanelId = 'strategy' | 'pools' | 'plugins' | 'interconnect' | 'diag
 interface NavItem {
   id: SettingsPanelId;
   label: string;
+  caption: string;
   icon: React.ComponentType<{ className?: string }>;
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { id: 'strategy', label: '调度与审监策略', icon: SlidersHorizontal },
-  { id: 'pools', label: '模型源池与能力', icon: Server },
-  { id: 'plugins', label: '插件与业务规范', icon: Plug },
-  { id: 'interconnect', label: '项目接入与远程互联', icon: Link2 },
-  { id: 'diagnostics', label: '运行监控与诊断', icon: Activity },
+  { id: 'strategy', label: '调度与审监策略', caption: '预设、法定人数与分级', icon: SlidersHorizontal },
+  { id: 'pools', label: '模型源池与能力', caption: '启停、权重与模型路由', icon: Server },
+  { id: 'plugins', label: '插件与业务规范', caption: '零侵入规范与任务索引', icon: Plug },
+  { id: 'interconnect', label: '项目接入与远程互联', caption: '仓库挂载、配对与隧道', icon: Link2 },
+  { id: 'diagnostics', label: '运行监控与诊断', caption: '耗时成本与治理运维', icon: Activity },
 ];
 
 const SAVE_BAR_PANELS = new Set<SettingsPanelId>(['strategy', 'pools', 'interconnect']);
@@ -55,8 +56,11 @@ function SettingsNav({
     <nav
       data-testid="f2-settings-nav"
       aria-label="设置中心二级导航"
-      className="sticky top-[64px] flex flex-row gap-1 self-start overflow-x-auto rounded-lg border border-border-subtle bg-surface p-1.5 lg:flex-col"
+      className="sticky top-[68px] flex flex-row gap-1 self-start overflow-x-auto rounded-xl border border-border-subtle bg-surface p-1.5 shadow-[var(--synodx-shadow)] lg:flex-col"
     >
+      <div className="hidden px-2.5 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-wider text-muted lg:block">
+        配置与治理域
+      </div>
       {NAV_ITEMS.map((item) => {
         const Icon = item.icon;
         const selected = active === item.id;
@@ -68,7 +72,7 @@ function SettingsNav({
             aria-current={selected ? 'page' : undefined}
             onClick={() => onChange(item.id)}
             className={cn(
-              'relative inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-md border px-2.5 py-2 text-left text-xs transition-colors',
+              'relative flex shrink-0 items-center gap-2.5 whitespace-nowrap rounded-lg border px-2.5 py-2 text-left transition-colors',
               selected
                 ? 'border-accent/40 bg-surface-muted font-medium text-foreground'
                 : 'border-transparent text-muted hover:bg-surface-muted hover:text-foreground',
@@ -80,8 +84,13 @@ function SettingsNav({
                 className="absolute bottom-1.5 left-0 top-1.5 w-0.5 rounded-full bg-accent"
               />
             )}
-            <Icon className="h-3.5 w-3.5 shrink-0" />
-            {item.label}
+            <Icon className={cn('h-4 w-4 shrink-0', selected ? 'text-accent' : 'text-muted')} />
+            <span className="flex min-w-0 flex-col">
+              <span className="text-xs leading-4">{item.label}</span>
+              <span className="hidden truncate text-[10px] font-normal leading-3.5 text-muted lg:block">
+                {item.caption}
+              </span>
+            </span>
           </button>
         );
       })}
@@ -175,9 +184,9 @@ function SettingsWorkspace({
   return (
     <div className="flex flex-col gap-3">
       {redacted && <ViewerReadOnlyBanner />}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[200px_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[224px_minmax(0,1fr)]">
         <SettingsNav active={activePanel} onChange={setActivePanel} />
-        <div className="flex min-w-0 flex-col gap-3">
+        <div className="flex min-w-0 flex-col gap-4">
           {SAVE_BAR_PANELS.has(activePanel) && (
             <SettingsSaveBar
               pendingProjectCount={config.pendingProjectCount}

@@ -9,6 +9,7 @@ from pathlib import Path
 
 from synodx.runtime.evidence.capability_evidence_ledger import invalidate_from_outcome, launch_failure_outcome, mark_stale
 from synodx.orchestration.dispatch.dispatch_executor_profile import DispatchProfileError, effective_entry, resolve_entry_for_mode, resolve_sensitive_read_isolation, semantic_failure_patterns, snapshots_content_differ, validate_readonly_tool_access
+from synodx.orchestration.mobile.mobile_task_executor import sync_runtime_quota_exhaustion
 
 _PROBE_MARKER = 'PROBE-ARTIFACT:'
 _PROBE_REPLY = 'PROBE-OK'
@@ -130,17 +131,25 @@ def _readonly_repo_prompt(isolation: str) -> str:
 
 def _sync_project_probe_invalidation(project_root, view, outcome, policy, *,
                                      now_ts=None, item=None,
-                                     evidence_tier: str) -> None:
+                                     evidence_tier: str,
+                                     semantic_state: str | None = None) -> None:
     ts = (now_ts if type(now_ts) is int
           else (item.get('now_ts')
                 if isinstance(item, Mapping) and type(item.get('now_ts')) is int
                 else int(time.time())))
-    model_id = ((item.get('model') if isinstance(item, Mapping) else None)
-                or view.get('resolved_model') or view.get('model_id'))
-    invalidate_from_outcome(
-        project_root, pool=view.get('pool'), model=model_id,
+    pool_id = str(((item.get('pool') if isinstance(item, Mapping) else None)
+                   or view.get('pool') or '')).strip()
+    model_id = str(((item.get('model') if isinstance(item, Mapping) else None)
+                    or view.get('resolved_model') or view.get('model_id') or '')).strip()
+    inv = invalidate_from_outcome(
+        project_root, pool=pool_id or view.get('pool'), model=model_id or None,
         outcome=outcome, policy=policy, now_ts=ts,
-        evidence_tier=evidence_tier)
+        semantic_state=semantic_state, evidence_tier=evidence_tier)
+    sync_runtime_quota_exhaustion(
+        project_root, pool_id, model_id,
+        inv.get('reason') if isinstance(inv, Mapping) else None,
+        outcome if isinstance(outcome, Mapping) else None, ts,
+        semantic_state=semantic_state)
 
 
 def _readonly_repo_probe_impl(ask_view: dict, item: dict, project_root, policy, *,

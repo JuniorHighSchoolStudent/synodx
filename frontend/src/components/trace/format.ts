@@ -100,6 +100,123 @@ export function formatIdleSpan(ms?: number | null): string {
   return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`;
 }
 
+const REAL_WALL_CLOCK_MIN_MS = 946_684_800_000; // 2000-01-01T00:00:00Z
+
+export function isWallClockEpoch(ms?: number | null): ms is number {
+  return typeof ms === 'number' && Number.isFinite(ms) && ms >= REAL_WALL_CLOCK_MIN_MS;
+}
+
+export function formatElapsedTick(offsetMs: number, stepMs: number): string {
+  const clamped = Math.max(0, offsetMs);
+  if (clamped === 0) return stepMs < 1000 ? '0ms' : '+0s';
+  if (stepMs < 1000 && clamped < 1000) return `+${Math.round(clamped)}ms`;
+  if (clamped < 60_000) {
+    const sec = clamped / 1000;
+    return `+${stepMs < 10_000 && clamped < 10_000 ? sec.toFixed(1) : Math.round(sec)}s`;
+  }
+  const totalSeconds = Math.round(clamped / 1000);
+  const totalMinutes = Math.floor(totalSeconds / 60);
+  const remSeconds = totalSeconds % 60;
+  if (totalMinutes < 60) {
+    return stepMs < 60_000 && remSeconds > 0
+      ? `+${totalMinutes}m ${remSeconds}s`
+      : `+${totalMinutes}m`;
+  }
+  const hours = Math.floor(totalMinutes / 60);
+  const remMinutes = totalMinutes % 60;
+  if (hours < 48) {
+    if (stepMs < 60_000 && remSeconds > 0) {
+      return `+${hours}h ${remMinutes}m ${remSeconds}s`;
+    }
+    return remMinutes > 0 ? `+${hours}h ${remMinutes}m` : `+${hours}h`;
+  }
+  const days = Math.floor(hours / 24);
+  const remHours = hours % 24;
+  return remHours > 0 ? `+${days}d ${remHours}h` : `+${days}d`;
+}
+
+function pad2(n: number): string {
+  return n < 10 ? `0${n}` : String(n);
+}
+
+export function formatWallClockShort(ms?: number | null, includeDate = false): string {
+  if (!isWallClockEpoch(ms)) return '';
+  const d = new Date(ms);
+  const time = `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+  if (!includeDate) return time;
+  return `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
+export function formatTimelineWindowSummary(startMs?: number | null, endMs?: number | null): string {
+  if (typeof startMs !== 'number' || typeof endMs !== 'number' || !Number.isFinite(startMs) || !Number.isFinite(endMs)) {
+    return '';
+  }
+  const span = Math.max(0, endMs - startMs);
+  const humanSpan = span >= 3_600_000 ? formatIdleSpan(span) : formatDuration(span);
+  if (!isWallClockEpoch(startMs) || !isWallClockEpoch(endMs)) {
+    return `总跨度 ${humanSpan}`;
+  }
+  const d1 = new Date(startMs);
+  const d2 = new Date(endMs);
+  const sameDay = d1.getFullYear() === d2.getFullYear()
+    && d1.getMonth() === d2.getMonth()
+    && d1.getDate() === d2.getDate();
+  const startLabel = formatWallClockShort(startMs, true);
+  const endLabel = sameDay ? formatWallClockShort(endMs, false) : formatWallClockShort(endMs, true);
+  return `${startLabel} → ${endLabel}（跨度 ${humanSpan}）`;
+}
+
+const SEAT_PREFIX_RE = /^(REVIEW|SUP(?:ERVISOR|ERVISION)?|ADVISORY|EXEC|PLAN)(?:[-_]([A-Za-z0-9]+))?\s+(.+)$/i;
+
+export function conciseCanvasBarLabel(rawTitle?: string | null): string {
+  const cleaned = cleanDisplayTitle(rawTitle) || (typeof rawTitle === 'string' ? rawTitle.trim() : '');
+  if (!cleaned) return '未命名片段';
+  const match = SEAT_PREFIX_RE.exec(cleaned);
+  if (!match) return cleaned;
+  const [, roleRaw, slotRaw, restRaw] = match;
+  const rest = restRaw.trim();
+  if (!rest) return cleaned;
+  const role = roleRaw.toUpperCase();
+  const slot = slotRaw ? slotRaw.toUpperCase() : '';
+  if (role === 'PLAN') return `方案 · ${rest}`;
+  if (slot) return `#${slot} · ${rest}`;
+  return rest;
+}
+
+export function microCanvasBarLabel(rawTitle?: string | null): { medium: string; tiny: string } {
+  const cleaned = cleanDisplayTitle(rawTitle) || (typeof rawTitle === 'string' ? rawTitle.trim() : '');
+  if (!cleaned) return { medium: '', tiny: '' };
+  const match = SEAT_PREFIX_RE.exec(cleaned);
+  if (!match) {
+    return { medium: cleaned, tiny: cleaned.slice(0, 2) };
+  }
+  const [, roleRaw, slotRaw, restRaw] = match;
+  const role = roleRaw.toUpperCase();
+  const slot = slotRaw ? slotRaw.toUpperCase() : '1';
+  const modelShort = restRaw
+    .trim()
+    .replace(/^(?:openai|google|anthropic|xai|deepseek|moonshot)[/-]/i, '')
+    .replace(/-astra$|-high$|-medium$|-flash$|-pro$/i, '');
+  const prefix = role.startsWith('REV')
+    ? `R${slot}`
+    : role.startsWith('SUP')
+      ? `S${slot}`
+      : role.startsWith('ADV')
+        ? `A${slot}`
+        : role === 'PLAN'
+          ? 'PLN'
+          : slot;
+  return { medium: modelShort || prefix, tiny: prefix };
+}
+
+export function formatWaveSubtitle(subtitle?: string | null): string {
+  if (typeof subtitle !== 'string' || !subtitle.trim()) return '';
+  return subtitle
+    .trim()
+    .replace(/^WORKING-TREE\s*·\s*/i, '工作区异族审监 · ')
+    .replace(/^WT-(\d{10})$/i, (_m, sec) => `工作区批次 #${String(sec).slice(-4)}`);
+}
+
 export function cleanDisplayTitle(raw?: string | null): string {
   if (typeof raw !== 'string') return '';
   let text = raw.trim().replace(FREEZE_PREFIX_RE, '').trim();

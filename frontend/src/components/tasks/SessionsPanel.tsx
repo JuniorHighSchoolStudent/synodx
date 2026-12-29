@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { Layers } from 'lucide-react';
 import { ApiError } from '../../lib/api';
 import { asArray, asRecord, cn, displayCount, displayValue, UNKNOWN } from '../../lib/utils';
 import {
@@ -10,6 +11,7 @@ import {
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card';
+import { EmptyStateBox } from '../ui/form-primitives';
 import { SessionDetailSheet } from './SessionDetailSheet';
 
 export type BucketKey = 'all' | 'active' | 'resumable' | 'gc_candidate' | 'unknown';
@@ -240,8 +242,8 @@ function TurnsTable({
         <tbody>
           {turns.length === 0 ? (
             <tr className="border-t border-border-subtle">
-              <td colSpan={5} className="px-2 py-3 text-center text-[11px] text-muted">
-                暂无近期回合
+              <td colSpan={5} className="px-3 py-6 text-center text-xs text-muted">
+                暂无近期回合记录
               </td>
             </tr>
           ) : (
@@ -365,7 +367,12 @@ function SessionsListCard({
         {!sessionsData ? (
           <p className="text-xs text-muted">正在加载会话列表…</p>
         ) : filteredRows.length === 0 ? (
-          <p className="text-xs text-muted">当前筛选条件下暂无会话</p>
+          <EmptyStateBox
+            icon={Layers}
+            title="当前筛选条件下暂无会话"
+            hint="发起回合派发或切换上方生命周期分组后，会话上下文将在此聚合"
+            className="py-5"
+          />
         ) : (
           filteredRows.map((row, index) => (
             <SessionRow

@@ -27,9 +27,7 @@ OBSERVATION_KEYS = frozenset({
     'exit_code', 'evidence', 'verification_passed', 'superseded_by',
     'acceptance_evidence_digest'})
 DOCUMENT_KEYS = frozenset(REQUEST_KEYS - {'schema', 'idempotency_key'})
-ENVELOPE_KEYS = frozenset({
-    'schema', 'record_digest', 'idempotency_key', 'request_digest',
-    'store_revision', 'document'})
+from synodx.runtime.provenance_vocab import STORE_ENVELOPE_KEYS as ENVELOPE_KEYS
 AXES = frozenset({'process', 'delivery', 'verification', 'acceptance'})
 # PC 三轴中仅 authority/reservation 走 LC；probe 只由原 capture producer 写。
 _PROJECT_PIN_AXES = lifecycle_axes.PROJECT_PIN_AXES

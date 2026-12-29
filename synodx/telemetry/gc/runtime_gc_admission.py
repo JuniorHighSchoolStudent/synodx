@@ -19,6 +19,7 @@ from synodx.telemetry.gc.runtime_gc_admission_helpers import (
     _ARCHIVES,
     _FENCES,
     _RUNTIME_REL,
+    _runtime_base,
     _acquire_reclaim_mutex,
     _archive,
     _entry_hash,
@@ -48,28 +49,51 @@ def create_verified_runtime_archive(project_root: Path, entry_id: str, target_pa
                                     backup_dir: Path | None = None, policy: Mapping | None = None) -> dict:
     """Archive under the object fence; a backup must live outside the archive directory."""
     root = Path(project_root).resolve()
-    archive_root = Path(archive_dir).resolve() if archive_dir else root.joinpath(*_RUNTIME_REL,
-                                                                                _ARCHIVES)
+    archive_root = Path(archive_dir).resolve() if archive_dir else (_runtime_base(root) / _ARCHIVES)
     backup_root = Path(backup_dir).resolve() if backup_dir is not None else None
     if backup_root is not None and (backup_root == archive_root
                                     or archive_root in backup_root.parents):
         raise GcAdmissionError("backup_location_not_distinct")
     key = _entry_hash(entry_id)
     archive_file = archive_root / f"archive-{key}.tar"
+    from synodx.runtime.paths import reject_reparse_chain
+    from synodx.telemetry.gc.runtime_root_layout import (
+        format_entry_rel_path,
+        resolve_gc_target_path,
+        resolve_managed_runtime_layout,
+    )
+    layout = resolve_managed_runtime_layout(root)
+    raw_target = Path(target_path)
+    t_res = raw_target.resolve(strict=False)
+    rt_res = Path(layout["runtime_root"]).resolve(strict=False)
+    phys_target = raw_target
     try:
-        rel_path = Path(target_path).resolve().relative_to(root).as_posix()
+        cand_rel = t_res.relative_to(root).as_posix()
+        rel_path = cand_rel
+        if not raw_target.exists():
+            mapped = resolve_gc_target_path(layout, cand_rel)
+            if mapped is not None:
+                phys_target = mapped[0]
     except ValueError:
+        try:
+            inside_rt = t_res.relative_to(rt_res).as_posix()
+            rel_path = format_entry_rel_path(layout, inside_rt, t_res)
+        except ValueError:
+            raise GcAdmissionError("archive_target_unsupported") from None
+    try:
+        reject_reparse_chain(phys_target)
+    except (OSError, ValueError):
         raise GcAdmissionError("archive_target_unsupported") from None
     fence, token = acquire_object_fence(root, rel_path, owner_id=f"archive:{entry_id}",
                                         plan_id=f"archive-{key}", plan_digest=target_fingerprint)
     try:
-        _archive(Path(target_path), archive_file)
+        _archive(Path(phys_target), archive_file)
     finally:
         release_object_fence(fence, token)
     digest, size = _sha256(archive_file)
     if _sha256(archive_file) != (digest, size):
         raise GcAdmissionError("archive_readback_mismatch")
-    manifest, expected = _tar_manifest(archive_file), _source_manifest(Path(target_path))
+    manifest, expected = _tar_manifest(archive_file), _source_manifest(Path(phys_target))
     if manifest is None or expected is None or manifest != expected:
         archive_file.unlink(missing_ok=True)
         raise GcAdmissionError("archive_verification_failed")
@@ -103,8 +127,8 @@ def create_verified_runtime_archive(project_root: Path, entry_id: str, target_pa
 def _receipt_of(root: Path, target: Mapping, key: str, kind: str, schema: str):
     receipt = None
     for item in (target.get(f"{kind}_receipt"),
-                 root.joinpath(*_RUNTIME_REL, _ARCHIVES, f"{kind}-{key}.json"),
-                 root.joinpath(*_RUNTIME_REL, _ARCHIVES, f"{key}.{kind}.json")):
+                 _runtime_base(root) / _ARCHIVES / f"{kind}-{key}.json",
+                 _runtime_base(root) / _ARCHIVES / f"{key}.{kind}.json"):
         path = Path(item) if isinstance(item, str) and item else item
         if isinstance(path, Path) and path.is_file():
             receipt = _load(path)[1]
@@ -235,8 +259,12 @@ def _replace_lock(path: Path, payload: Mapping, token_key: str, expected) -> boo
 
 def acquire_object_fence(project_root: Path, rel_path: str, *, owner_id: str, plan_id: str,
                          plan_digest: str) -> tuple[Path, str]:
-    fence = Path(project_root).joinpath(
-        *_RUNTIME_REL, _FENCES, f"{hashlib.sha256(str(rel_path).encode()).hexdigest()}.fence")
+    norm_rel = str(rel_path).replace("\\", "/").lstrip("/")
+    rt_base = (Path(project_root).joinpath(*_RUNTIME_REL)
+               if norm_rel.startswith("coordination/.runtime/")
+               else _runtime_base(Path(project_root)))
+    fence = (rt_base / _FENCES
+             / f"{hashlib.sha256(str(rel_path).encode()).hexdigest()}.fence")
     token = secrets.token_hex(16)
     payload = {"fence_token": token, "pid": os.getpid(), "owner_id": owner_id,
                "plan_id": plan_id, "plan_digest": plan_digest, "rel_path": rel_path}

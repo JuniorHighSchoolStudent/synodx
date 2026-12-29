@@ -300,8 +300,7 @@ def _build_dispatch_plan_and_cascade(args, task_prompt, resolved_ws, trellis_con
     return plan, cascade_plan, trait
 
 
-_PRICING_RATE_KEYS = ('input_per_1m_usd', 'output_per_1m_usd',
-                      'cached_input_per_1m_usd', 'reasoning_per_1m_usd')
+from synodx.runtime.usage_vocab import PRICING_RATE_KEYS as _PRICING_RATE_KEYS
 
 
 def _candidate_pool_model(candidate):

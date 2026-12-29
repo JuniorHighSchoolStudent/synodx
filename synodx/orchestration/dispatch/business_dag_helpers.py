@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from synodx.policy.allocator.capability_discovery_allocator import ROLE_RANK
 from synodx.storage.fencing.disjoint_writeset_claims import (
@@ -61,8 +62,23 @@ def _role_constraints(spec):
     raise OrchestrationError("unknown_task_trait")
 
 
-def _build_descriptor(sid, stage, spec, stage_ids):
+def _stage_weight(spec: Mapping, min_rank: int) -> float:
+    raw = spec.get("estimated_duration_sec")
+    if raw is None:
+        raw = spec.get("stage_weight")
+    if raw is None:
+        return float(min_rank)
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        raise OrchestrationError("invalid_stage_spec_field")
+    val = float(raw)
+    if not math.isfinite(val) or val <= 0.0:
+        raise OrchestrationError("invalid_stage_spec_field")
+    return val
+
+
+def _build_descriptor(sid, stage, spec, stage_ids, decl_index: int = 0):
     exec_role, eligible, min_rank = _role_constraints(spec)
+    weight = _stage_weight(spec, min_rank)
     try:
         write_set = normalize_writeset(spec.get("write_set"))
     except ClaimConflictError as exc:
@@ -81,12 +97,61 @@ def _build_descriptor(sid, stage, spec, stage_ids):
     if not all(dep in stage_ids for dep in stage_deps):
         raise OrchestrationError("invalid_stage_contract")
     return {"id": sid, "exec_role": exec_role, "eligible_exec_roles": eligible,
-            "min_exec_rank": min_rank, "task_trait": spec.get("task_trait"),
-            "write_set": write_set,
+            "min_exec_rank": min_rank, "stage_weight": weight, "decl_index": decl_index,
+            "task_trait": spec.get("task_trait"), "write_set": write_set,
             "worktree_id": worktree_id, "input_digest": input_digest,
             "policy_digest": policy_digest, "worktree_root": worktree_root,
             "decision_gate_required": bool(spec.get("decision_gate_required", False)),
             "depends_on": stage_deps}
+
+
+def compute_heft_upward_ranks(stages: Mapping[str, Mapping]) -> dict[str, dict]:
+    """Compute HEFT bottom-level upward ranks across unaccepted DAG stages."""
+    dependents: dict[str, list[str]] = {sid: [] for sid in stages}
+    for sid, desc in stages.items():
+        if desc.get("status") == "accepted":
+            continue
+        for dep in desc.get("depends_on") or ():
+            if dep in dependents:
+                dependents[dep].append(sid)
+    memo: dict[str, float] = {}
+    visiting: set[str] = set()
+
+    def _rank_u(sid: str) -> float:
+        if sid in memo:
+            return memo[sid]
+        desc = stages[sid]
+        if desc.get("status") == "accepted" or sid in visiting:
+            return 0.0
+        visiting.add(sid)
+        weight = float(desc.get("stage_weight") or desc.get("min_exec_rank") or 1.0)
+        succ_max = max((_rank_u(ch) for ch in dependents.get(sid, ())), default=0.0)
+        visiting.discard(sid)
+        memo[sid] = round(weight + succ_max, 6)
+        return memo[sid]
+
+    return {
+        sid: {
+            "upward_rank": _rank_u(sid),
+            "out_degree": len(dependents.get(sid, ())),
+            "decl_index": int(desc.get("decl_index", idx)),
+        }
+        for idx, (sid, desc) in enumerate(stages.items())
+    }
+
+
+def order_ready_stages_heft(stages: Mapping[str, dict]) -> tuple[list[tuple[str, dict]], dict[str, dict]]:
+    """Order stages by descending HEFT critical-path rank, out-degree, then decl_index."""
+    ranks = compute_heft_upward_ranks(stages)
+    ordered = sorted(
+        stages.items(),
+        key=lambda pair: (
+            -ranks[pair[0]]["upward_rank"],
+            -ranks[pair[0]]["out_degree"],
+            ranks[pair[0]]["decl_index"],
+        ),
+    )
+    return ordered, ranks
 
 
 def validate_business_dag(workflow: dict, roles: dict, stage_runtime_specs: Mapping[str, dict]) -> dict:
@@ -101,4 +166,7 @@ def validate_business_dag(workflow: dict, roles: dict, stage_runtime_specs: Mapp
     stage_ids = {s["id"] for s in workflow["stages"]}
     if set(stage_runtime_specs.keys()) != stage_ids:
         raise OrchestrationError("missing_or_extra_stage_spec")
-    return {s["id"]: _build_descriptor(s["id"], s, stage_runtime_specs[s["id"]], stage_ids) for s in workflow["stages"]}
+    return {
+        s["id"]: _build_descriptor(s["id"], s, stage_runtime_specs[s["id"]], stage_ids, idx)
+        for idx, s in enumerate(workflow["stages"])
+    }

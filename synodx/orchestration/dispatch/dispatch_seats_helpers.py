@@ -113,7 +113,8 @@ def _usable_evidence(project_root, wanted, *, now_ts, refresh_stale, prober_part
                      ondemand_probe=True, probe_max_workers=4, pool_concurrency_limits=None,
                      expected_fingerprints=None, conflict_keys=frozenset(),
                      change_driven=True, explicit_now_ts=False,
-                     advisory_seats_enabled=False):
+                     advisory_seats_enabled=False, quota_evidence=None,
+                     probe_budget=None):
     return _sev._usable_evidence(**locals())
 
 

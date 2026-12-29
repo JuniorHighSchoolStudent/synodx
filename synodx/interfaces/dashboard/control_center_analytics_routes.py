@@ -46,10 +46,7 @@ def _observability_for_filters(root, cfg, cfg_view, filters, *,
         dispatch_slice_map=dispatch_slice_map)
 
 
-_ANALYTICS_TOKEN_KEYS = (
-    'input_tokens', 'cached_input_tokens', 'output_tokens',
-    'reasoning_tokens', 'total_tokens',
-)
+from synodx.runtime.usage_vocab import TOKEN_USAGE_KEYS as _ANALYTICS_TOKEN_KEYS
 
 
 _ALIGNED_COST_SUMMARY_KEYS = (

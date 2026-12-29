@@ -25,7 +25,7 @@ from synodx.policy.quorum.authority_guard import ConfigError
 from synodx.runtime.paths import canonical_absolute
 from synodx.orchestration.pipeline.pipeline_acceptance import select_current_adoption
 from synodx.orchestration.pipeline.pipeline_acceptance_contracts import AXIS, OPERATIONS
-from synodx.telemetry.resources.resource_policy import controller_binding
+from synodx.runtime.provenance_vocab import controller_binding
 from synodx.storage.store.store import Store, canonical_digest
 
 from synodx.orchestration.pipeline.pipeline_acceptance_authority_helpers import (

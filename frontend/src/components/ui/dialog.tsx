@@ -24,7 +24,7 @@ export const DialogContent = React.forwardRef<
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
-        'coop-dialog fixed z-50 outline-none',
+        'synodx-dialog fixed z-50 outline-none',
         placement === 'center'
           ? 'left-1/2 top-[12%] w-[min(92vw,520px)] -translate-x-1/2 rounded-xl'
           : 'inset-y-0 left-0 h-full w-[min(82vw,280px)] rounded-r-xl',

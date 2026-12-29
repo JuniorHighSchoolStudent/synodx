@@ -166,6 +166,7 @@ class UnifiedSchedulerHubPolicyMixin:
         now = time.time()
         candidates = []
         by_id = {}
+        dispatch_counts = getattr(self, "_project_dispatches", None) or {}
         for project in order:
             pid = project.project_id
             rows = state["rows"].get(pid) or []
@@ -180,12 +181,18 @@ class UnifiedSchedulerHubPolicyMixin:
                 continue
             best = ranked_turns[0]
             item = {"project_id": pid, "priority_class": best.get("priority_class")}
-            if "enqueued_at" in best:
-                item["enqueued_at"] = best["enqueued_at"]
-            if "seq" in best:
-                item["seq"] = best["seq"]
+            for field in ("enqueued_at", "seq", "estimated_service_sec"):
+                if field in best:
+                    item[field] = best[field]
             candidates.append(item)
             by_id[pid] = project
+        aging_sec = float(policy.get("aging_sec") or 0.0)
+        if aging_sec > 0.0 and len(candidates) > 1:
+            max_disp = max(int(dispatch_counts.get(c["project_id"], 0)) for c in candidates)
+            for item in candidates:
+                deficit = max(0, max_disp - int(dispatch_counts.get(item["project_id"], 0)))
+                if deficit > 0:
+                    item["fairness_wait_bonus_sec"] = min(aging_sec, deficit * aging_sec * 0.5)
         ranked = rank_scheduler_queue(candidates, now_ts=now, policy=policy)
         return [by_id[row.get("project_id")] for row in ranked
                 if row.get("project_id") in by_id]

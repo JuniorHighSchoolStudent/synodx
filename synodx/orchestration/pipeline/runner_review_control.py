@@ -222,7 +222,7 @@ def _require_approved_proposal(proposal, approved):
 def _approved_manifest_source(proposal, approved):
     """Read the real lazy Mapping constructor binding without materializing it."""
     from collections.abc import Mapping
-    from synodx.telemetry.resources.resource_policy import controller_binding
+    from synodx.runtime.provenance_vocab import controller_binding
     manifest = proposal.get('manifest')
     if not isinstance(manifest, Mapping) or isinstance(manifest, dict):
         raise _r().Hold('partial_construction_unproven')

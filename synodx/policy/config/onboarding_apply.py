@@ -10,7 +10,7 @@ from pathlib import Path
 from synodx.policy.config import onboarding_binding as binding
 from synodx.policy.quorum.authority_guard import ConfigError
 from synodx.runtime.paths import canonical_absolute, write_json
-from synodx.telemetry.resources.resource_policy import controller_binding
+from synodx.runtime.provenance_vocab import controller_binding
 from synodx.storage.store.store import Store, canonical_digest
 
 INTENT_NAME = 'c1-bootstrap-intent.json'

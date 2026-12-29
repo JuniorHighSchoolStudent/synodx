@@ -126,10 +126,15 @@ def resolve_local_pricing_context(
     )
     inline_table = _slice_effective_pricing_table(effective) if isinstance(effective, Mapping) else None
     allowed_roots = (effective.get("allowed_import_roots") or ()) if isinstance(effective, Mapping) else ()
+    effective_catalog_path = (
+        _optional_str(effective.get("pricing_catalog_path"))
+        if catalog_path is None and isinstance(effective, Mapping)
+        else catalog_path
+    )
     catalog_table, catalog_status, catalog_error = _load_local_pricing_catalog(
         root,
         global_dir=global_dir,
-        catalog_path=catalog_path,
+        catalog_path=effective_catalog_path,
         allowed_import_roots=allowed_roots,
     )
     merged, merge_cat_failed, merge_cat_err = _merge_validated_pricing_sources(

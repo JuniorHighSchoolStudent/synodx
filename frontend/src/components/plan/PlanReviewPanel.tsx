@@ -1,11 +1,12 @@
 import * as React from 'react';
-import { AlertTriangle, Loader2, Search } from 'lucide-react';
+import { AlertTriangle, FileCheck2, Loader2, Search } from 'lucide-react';
 import {
   fetchPlanReviewDetail, fetchPlanReviews,
   type PlanListItem, type PlanReviewDetailResponse, type PlanReviewsResponse,
 } from '../../lib/planReviewApi';
 import { UNKNOWN } from '../../lib/utils';
 import { Badge } from '../ui/badge';
+import { EmptyStateBox } from '../ui/form-primitives';
 import { planStateLabel, planStateTone } from '../trace/format';
 import {
   BlindIsolationBanner, DetailStatusFlags, isBlindR1Isolated,
@@ -215,15 +216,15 @@ function PlanListPanel({
   const groups = groupPlanEntries(visibleEntries);
   const hiddenCount = hidden.size;
   return (
-    <div className="flex flex-col gap-2 rounded-lg border border-border-subtle bg-surface-muted/40 p-3" data-testid="f1-plan-list">
+    <div className="flex flex-col gap-2.5 rounded-xl border border-border-subtle bg-surface p-3.5 shadow-[var(--synodx-shadow)]" data-testid="f1-plan-list">
       <div className="relative">
-        <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
+        <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
         <input
           type="search"
           value={q}
           onChange={(event) => onQChange(event.target.value)}
-          placeholder="搜索计划 ID"
-          className="h-7 w-full rounded-md border border-border-subtle bg-surface pl-7 pr-2 text-xs"
+          placeholder="搜索方案计划 ID…"
+          className="h-8 w-full rounded-lg border border-border-subtle bg-surface pl-8 pr-2.5 text-xs transition-colors hover:border-border-strong focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
         />
       </div>
       <button
@@ -231,25 +232,28 @@ function PlanListPanel({
         data-testid="f4-plan-show-superseded"
         aria-pressed={showSuperseded}
         disabled={hiddenCount === 0}
-        className={`inline-flex items-center justify-center rounded-md border px-2 py-1 text-[11px] transition-colors disabled:opacity-60 ${
+        className={`inline-flex h-7 items-center justify-center rounded-lg border px-2.5 text-[11px] transition-colors disabled:opacity-50 ${
           showSuperseded
             ? 'border-accent/40 bg-accent/10 font-medium text-foreground'
-            : 'border-border-subtle bg-surface text-muted hover:border-border-strong hover:text-foreground'
+            : 'border-border-subtle bg-surface-muted/40 text-muted hover:border-border-strong hover:text-foreground'
         }`}
         onClick={onToggleSuperseded}
       >
         {showSuperseded ? `隐藏历史替代版本（${hiddenCount}）` : `显示历史替代版本（${hiddenCount}）`}
       </button>
       {data?.complete_scan === false && (
-        <div className="rounded border border-warning/30 bg-warning/10 px-2 py-1 text-[10px] text-warning">
+        <div className="rounded-lg border border-warning/30 bg-warning/10 px-2.5 py-1.5 text-[10px] text-warning">
           账本扫描未完成 · 冲突 {data.conflicting_plan_count ?? UNKNOWN} 项
         </div>
       )}
       {error && <div className="text-[11px] text-danger">{error}</div>}
       {plans.length === 0 && !loading ? (
-        <div className="rounded-md border border-dashed border-border-subtle bg-surface px-3 py-6 text-center text-xs text-muted">
-          当前项目暂无方案交叉评审记录
-        </div>
+        <EmptyStateBox
+          icon={FileCheck2}
+          title="当前项目暂无方案交叉评审记录"
+          hint="发起双轮盲审方案交叉评审后，各席位结论与批准回执将在此归档"
+          className="py-8"
+        />
       ) : (
         <div className="flex max-h-[540px] flex-col gap-1.5 overflow-y-auto pr-0.5">
           {groups.map((group) => (
@@ -324,9 +328,14 @@ export function PlanReviewPanel({ projectId, refreshToken }: PlanReviewPanelProp
         onToggleSuperseded={() => setShowSuperseded((value) => !value)}
         onSelect={(item) => { setSelectedPlanId(item.plan_id ?? null); setPlanSha256(undefined); }}
       />
-      <div className="flex flex-col gap-2.5 rounded-lg border border-border-subtle bg-surface p-3" data-testid="f1-plan-detail">
+      <div className="flex flex-col gap-2.5 rounded-xl border border-border-subtle bg-surface p-4 shadow-[var(--synodx-shadow)]" data-testid="f1-plan-detail">
         {!activePlanId ? (
-          <p className="py-6 text-center text-xs text-muted">当前项目暂无方案交叉评审记录</p>
+          <EmptyStateBox
+            icon={FileCheck2}
+            title="当前项目暂无方案交叉评审记录"
+            hint="在左侧选择一份计划记录，即可检视 R1 盲审隔离态、R2 交叉收敛意见及签发回执摘要"
+            className="min-h-[220px] flex-1"
+          />
         ) : (
           <>
             <div className="flex flex-wrap items-center justify-between gap-2">

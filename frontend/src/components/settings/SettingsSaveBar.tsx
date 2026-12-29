@@ -213,43 +213,51 @@ function WriteScopeSwitcher({
   disabled: boolean;
   onTargetScopeChange: (scope: ConfigScope) => void;
 }) {
-  const buttonClass = (active: boolean) => `rounded px-2 py-0.5 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
-    active ? 'bg-accent text-accent-foreground shadow-sm' : 'text-muted hover:bg-surface hover:text-foreground'
+  const buttonClass = (active: boolean) => `rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+    active ? 'bg-surface text-foreground shadow-sm ring-1 ring-border-subtle' : 'text-muted hover:text-foreground'
   }`;
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <div
-        data-testid="f2-write-scope-switcher"
-        role="group"
-        aria-label="共享字段写入目标层"
-        className="inline-flex items-center gap-0.5 rounded-md border border-border-subtle bg-surface-muted p-0.5"
-      >
-        <button
-          type="button"
-          data-testid="f2-write-scope-project"
-          aria-pressed={targetScope === 'project'}
-          disabled={disabled}
-          onClick={() => onTargetScopeChange('project')}
-          className={buttonClass(targetScope === 'project')}
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center gap-2.5">
+        <span className="text-[11px] font-medium text-muted">配置写入目标</span>
+        <div
+          data-testid="f2-write-scope-switcher"
+          role="group"
+          aria-label="共享字段写入目标层"
+          className="inline-flex items-center gap-0.5 rounded-lg border border-border-subtle bg-surface-muted/80 p-0.5"
         >
-          写入项目层
-        </button>
-        <button
-          type="button"
-          data-testid="f2-write-scope-global"
-          aria-pressed={targetScope === 'global'}
-          disabled={disabled}
-          onClick={() => onTargetScopeChange('global')}
-          className={buttonClass(targetScope === 'global')}
-        >
-          写入全局层
-        </button>
+          <button
+            type="button"
+            data-testid="f2-write-scope-project"
+            aria-pressed={targetScope === 'project'}
+            disabled={disabled}
+            onClick={() => onTargetScopeChange('project')}
+            className={buttonClass(targetScope === 'project')}
+          >
+            写入项目层
+          </button>
+          <button
+            type="button"
+            data-testid="f2-write-scope-global"
+            aria-pressed={targetScope === 'global'}
+            disabled={disabled}
+            onClick={() => onTargetScopeChange('global')}
+            className={buttonClass(targetScope === 'global')}
+          >
+            写入全局层
+          </button>
+        </div>
+        {targetScope === 'global' ? (
+          <span data-testid="f2-write-scope-global-hint" className="text-[11px] text-accent">
+            共享字段写入全局默认层，未单设覆盖的项目将自动继承
+          </span>
+        ) : (
+          <span className="text-[11px] text-muted">
+            修改仅作用于当前项目覆盖层，不影响其他项目默认策略
+          </span>
+        )}
       </div>
-      {targetScope === 'global' && (
-        <span data-testid="f2-write-scope-global-hint" className="text-[11px] text-muted">
-          共享字段写入全局默认层
-        </span>
-      )}
+      <span className="hidden text-[10px] text-muted sm:inline">CAS 乐观锁保护 · 变更需预览或应用后落盘</span>
     </div>
   );
 }
@@ -269,9 +277,12 @@ function SaveBarControls(props: SettingsSaveBarProps & { dirty: boolean; busy: b
     onDiscard,
   } = props;
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle/80 pt-2">
       <div className="flex flex-wrap items-center gap-2 text-[11px]">
-        <span className="font-medium">未保存配置</span>
+        <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+          <span className={`h-1.5 w-1.5 rounded-full ${dirty ? 'bg-warning' : 'bg-success'}`} />
+          {dirty ? '待保存草稿' : '配置同步状态'}
+        </span>
         <Badge variant={pendingProjectCount > 0 ? 'accent' : 'outline'}>项目层 {pendingProjectCount} 项</Badge>
         <Badge variant={pendingGlobalCount > 0 ? 'accent' : 'outline'}>全局层 {pendingGlobalCount} 项</Badge>
         {saveStatus && (
@@ -281,6 +292,15 @@ function SaveBarControls(props: SettingsSaveBarProps & { dirty: boolean; busy: b
         )}
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
+        <Button
+          size="sm"
+          variant="ghost"
+          data-testid="f2-config-discard"
+          disabled={readOnly || busy || !dirty}
+          onClick={onDiscard}
+        >
+          放弃修改
+        </Button>
         <Button
           size="sm"
           variant="outline"
@@ -299,15 +319,6 @@ function SaveBarControls(props: SettingsSaveBarProps & { dirty: boolean; busy: b
         >
           {isApplying ? '保存中…' : '应用保存'}
         </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          data-testid="f2-config-discard"
-          disabled={readOnly || busy}
-          onClick={onDiscard}
-        >
-          放弃修改
-        </Button>
       </div>
     </div>
   );
@@ -324,8 +335,12 @@ export function SettingsSaveBar(props: SettingsSaveBarProps) {
   return (
     <div
       data-testid={active ? 'f2-save-bar' : 'f2-write-scope-bar'}
-      className={`sticky top-[60px] z-20 flex flex-col gap-2 rounded-lg border bg-surface/95 px-3 py-2 backdrop-blur ${
-        active ? 'border-border-strong shadow-[var(--coop-shadow)]' : 'border-border-subtle'
+      className={`sticky top-[64px] z-20 flex flex-col gap-2 rounded-xl border px-3.5 py-2.5 backdrop-blur-md transition-all ${
+        dirty
+          ? 'border-accent/45 bg-surface/95 shadow-[var(--synodx-shadow-md)] ring-1 ring-accent/15'
+          : active
+            ? 'border-border-strong bg-surface/95 shadow-[var(--synodx-shadow)]'
+            : 'border-border-subtle/80 bg-surface-muted/45'
       }`}
     >
       <WriteScopeSwitcher

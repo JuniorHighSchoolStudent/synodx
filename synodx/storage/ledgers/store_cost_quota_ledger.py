@@ -205,13 +205,7 @@ def _summarize_pool(pool: str, policy_entry: dict | None,
     }
 
 
-_STATUS_RANK_VALUE = {
-    "unknown": 1,
-    "ok": 2,
-    "low": 3,
-    "exhausted": 4,
-    "hard_exhausted": 5,
-}
+from synodx.runtime.usage_vocab import QUOTA_STATUS_RANK as _STATUS_RANK_VALUE
 
 
 def read_quota_ledger_summary(

@@ -13,7 +13,7 @@ import copy
 from synodx.orchestration.pipeline import project_pin_authority as _authority
 from synodx.policy.quorum.authority_guard import ConfigError
 from synodx.runtime.paths import canonical_absolute
-from synodx.telemetry.resources.resource_policy import controller_binding
+from synodx.runtime.provenance_vocab import controller_binding
 from synodx.storage.store.store import Store, canonical_digest
 
 __all__ = ['ProjectPinGate', 'controller_for', 'current_gate']

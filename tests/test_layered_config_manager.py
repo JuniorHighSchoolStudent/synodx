@@ -844,7 +844,7 @@ class LayeredConfigManagerTests(unittest.TestCase):
                 "quorum_shortage_min_reviewers": 1,
                 "quorum_shortage_min_supervisors": 1,
                 "degraded_audit_fallback_tiers": ["tier_s2"],
-                "advisory_seats_enabled": False,
+                "advisory_seats_enabled": True,
                 "advisory_seat_count": 1,
                 "shortage_advisory_allowed": False,
             },

@@ -31,7 +31,7 @@ CORE_PREFIXES = (
     "plan-frozen-", "governed-doc-code-bindings-",
     "product-collab-design-arch-roadmap-projection-", "audit-",
 )
-_HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
+from synodx.runtime.io_primitives import HEX64_LOWER_RE as _HEX64_RE
 
 
 class RequestArchiveCompressionError(ValueError):
@@ -42,12 +42,7 @@ class RequestArchiveCompressionError(ValueError):
         super().__init__(message if message is not None else code)
 
 
-def _sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with Path(path).open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+from synodx.runtime.io_primitives import sha256_file as _sha256_file
 
 
 def _is_within(path: Path, root: Path) -> bool:

@@ -57,12 +57,12 @@ def _loads(data):
 
 
 def _read_json(ref):
-    from synodx.telemetry.resources import resource_policy
+    from synodx.runtime import provenance_vocab as resource_policy
     return _loads(resource_policy.read_ref(contracts._ref(ref)))
 
 
 def _read_verified(ref):
-    from synodx.telemetry.resources import resource_policy
+    from synodx.runtime import provenance_vocab as resource_policy
     resource_policy.read_ref(contracts._ref(ref))
 
 

@@ -37,10 +37,8 @@ _ERRORS = (DispatchPromptError, DispatchProfileError, LayeredConfigError,
            ProjectSemanticStoreError, OSError, ValueError)
 
 
-_P1_POLICY_KEYS = (
-    'cost_tolerance_ratio', 'cost_tolerance_abs',
-    'advisory_paid_cost_cap_ratio', 'deficit_decay_half_life_sec',
-    'deficit_clamp_max',
+from synodx.policy.allocator.allocator_shortage_policy import (
+    P1_OBJECTIVE_POLICY_KEYS as _P1_POLICY_KEYS,
 )
 
 

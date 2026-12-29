@@ -48,6 +48,7 @@ from synodx.interfaces.cli.dispatch_cmd_audit_post_gate import (
     _audit_finish_receipt,
     _audit_handle_model_mismatch,
     _audit_readonly_post_gate,
+    _audit_working_tree_post_drift_gate,
 )
 
 
@@ -188,8 +189,9 @@ def _resolve_audit_attempt_context(root, args, config_view, effective, base_fiel
             err.code = 'packaged_context_overflow_needs_reroute'
             err.packaged_context_overflow = True
             raise err
+        auto_prealloc = bool(getattr(args, '_auto_preallocated_pool', False))
         can_reroute = (
-            (overflow or unsup) and tier_mode == 'auto'
+            (overflow or unsup) and (tier_mode == 'auto' or auto_prealloc)
             and seat_req.get('requested_context_mode') == 'auto'
             and seat_req.get('required_tool_access') != 'readonly_repo'
             and overflow_budget.try_consume()
@@ -204,9 +206,11 @@ def _resolve_audit_attempt_context(root, args, config_view, effective, base_fiel
         }
         rerouted = True
         fields = dict(base_fields)
+        if auto_prealloc:
+            fields['pool'] = None
         fields['_seat_req'] = dict(seat_req)
         fields['_author_ctx'] = author_ctx
-        fields['_tier_mode'] = tier_mode
+        fields['_tier_mode'] = 'auto' if auto_prealloc else tier_mode
         sel_pool, sel_model, degraded = _select_audit_seat_auto(
             root, args, config_view, fields, seat_req, author_ctx, now_ts,
             exclude_profiles=exclude_profiles)
@@ -245,13 +249,16 @@ def _audit_after_run(args, root, fields, telemetry, prompt_sha, outcome,
     timed_out = _audit_timed_out(outcome_map)
     cancelled = (outcome_map.get('cancelled') is True
                  or outcome_map.get('error_code') == 'cancelled_by_user')
-    gate_block = _audit_readonly_post_gate(
-        args, root, fields, telemetry, prompt_sha, outcome_map,
+    gate_kw = dict(
         profile=profile, exit_code=exit_code, duration_ms=duration_ms,
         timed_out=timed_out, credit_source=credit_source,
         prompt_info=prompt_info, materials=materials, invoked_at=invoked_at,
         evidence_policy=evidence_policy, dispatch_policy=dispatch_policy,
         policy_meta=policy_meta, ttl_seconds=ttl_seconds, ttl_source=ttl_source)
+    gate_block = (
+        _audit_readonly_post_gate(args, root, fields, telemetry, prompt_sha, outcome_map, **gate_kw)
+        or _audit_working_tree_post_drift_gate(args, root, fields, telemetry, prompt_sha, outcome_map, **gate_kw)
+    )
     if gate_block is not None:
         return gate_block
     observed_raw = outcome_map.get('observed_model_id')

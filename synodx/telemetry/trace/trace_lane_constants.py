@@ -5,6 +5,9 @@ from __future__ import annotations
 import copy
 import re
 from collections.abc import Mapping
+from synodx.policy.plan_review.plan_review_policy_primitives import (
+    SEALED_STATES as _SEALED_PLAN_STATES,
+)
 from synodx.policy.trace.trace_timeline_contract import sanitize_scheduling_reason_code
 from synodx.policy.trace.trace_unified_helpers import _seconds_to_ms, _text, _valid_ms
 
@@ -114,9 +117,7 @@ _PLUGIN_DIAG_KEY = {
 }
 
 
-_SEALED_PLAN_STATES = frozenset({
-    "r2_cross", "approved", "changes_requested", "superseded", "gc_archived",
-})
+# Sealed plan states imported from plan_review_policy_primitives SSOT above.
 
 
 _MOBILE_STATUS = {

@@ -10,7 +10,7 @@ from synodx.orchestration.pipeline import project_execution_read as reader
 from synodx.orchestration.dispatch import work_dispatch as dispatch
 from synodx.orchestration.pipeline import pipeline_acceptance_contracts as policy_contracts
 from synodx.runtime.execution import terminal_provenance as provenance
-from synodx.telemetry.resources import resource_policy
+from synodx.runtime import provenance_vocab as resource_policy
 from synodx.policy.quorum.authority_guard import ConfigError
 from synodx.storage.store.store import Store, canonical_digest
 

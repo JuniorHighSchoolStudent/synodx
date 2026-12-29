@@ -138,7 +138,7 @@ def _later_release_witness(state, native, claim, *, checked_lifecycle_rows=None)
     from synodx.storage.store import store_lifecycle
     from synodx.orchestration.pipeline import project_execution_read as read
     from synodx.runtime.execution import execution_capture
-    from synodx.telemetry.resources import resource_policy
+    from synodx.runtime import provenance_vocab as resource_policy
     try:
         rows = store_lifecycle._lifecycle_rows(state, checked_lifecycle_rows)
         releases = [r for r in rows if read.document(r)['axis'] == 'project_execution'

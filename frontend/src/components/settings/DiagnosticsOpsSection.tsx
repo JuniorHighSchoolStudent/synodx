@@ -19,6 +19,7 @@ import { describeApiError } from '../../lib/settingsApi';
 import { UNKNOWN, displayCount } from '../../lib/utils';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
+import { FORM_CONTROL_CLASS } from '../ui/form-primitives';
 
 export interface DiagnosticsOpsSectionProps {
   projectId?: string;
@@ -274,6 +275,24 @@ function DocsAuditSection({ projectId, readOnly }: { projectId?: string; readOnl
   );
 }
 
+function resolveBootstrapActiveTrialText(
+  summary: BootstrapStatusResponse['bootstrap_eval'] extends infer E
+    ? E extends { summary?: infer S } ? S : undefined
+    : undefined,
+  evalPayload: BootstrapStatusResponse['bootstrap_eval'],
+): string {
+  if (summary) {
+    return `${summary.active_trial_id ?? '无'}${summary.active_trial?.status ? `（${summary.active_trial.status}）` : ''}`;
+  }
+  const raw = typeof evalPayload?.active_trial_status === 'string' ? evalPayload.active_trial_status.trim() : '';
+  if (!raw || raw === 'unknown') return UNKNOWN;
+  if (raw === 'none') return '无';
+  const used = evalPayload?.active_trial_samples_used;
+  const max = evalPayload?.active_trial_max_samples;
+  const progress = typeof used === 'number' && typeof max === 'number' ? ` · 样本 ${used}/${max}` : '';
+  return `状态：${raw}${progress}`;
+}
+
 function BootstrapSummaryView({
   status,
   loading,
@@ -291,9 +310,21 @@ function BootstrapSummaryView({
   }
   const evalPayload = status?.bootstrap_eval;
   const summary = evalPayload?.summary;
-  const lessonCounts = summary?.lesson_counts ?? summary?.lessons_by_state ?? {};
+  const lessonCounts = summary?.lesson_counts ?? summary?.lessons_by_state ?? evalPayload?.lesson_counts ?? {};
   const lessonEntries = Object.entries(lessonCounts);
+  const derivedLessonTotal = typeof summary?.lesson_total === 'number'
+    ? summary.lesson_total
+    : (lessonEntries.length > 0 && lessonEntries.every(([, count]) => typeof count === 'number' && Number.isFinite(count))
+      ? lessonEntries.reduce((acc, [, count]) => acc + Number(count), 0)
+      : undefined);
+  const obsCount = summary?.observation_count ?? summary?.total_observations ?? evalPayload?.observation_count;
+  const holdoutCount = summary?.holdout_eval_count ?? evalPayload?.holdout_eval_count;
   const hubJob = evalPayload?.hub_job;
+  const hubJobText = hubJob
+    ? `${hubJob.should_run ? '待运行' : '无待处理'} · ${hubJob.reason ?? UNKNOWN}`
+    : typeof evalPayload?.has_pending_evidence === 'boolean'
+      ? (evalPayload.has_pending_evidence ? '待运行（存在待评估证据）' : '无待处理')
+      : UNKNOWN;
   return (
     <div
       data-testid="f2-bootstrap-summary"
@@ -304,12 +335,12 @@ function BootstrapSummaryView({
       )}
       <div className="flex flex-col gap-0.5">
         <span className="text-muted">观测记录数</span>
-        <span>{displayCount(summary?.observation_count ?? summary?.total_observations)}</span>
+        <span>{displayCount(obsCount)}</span>
       </div>
       <div className="flex flex-col gap-0.5">
         <span className="text-muted">经验条目与评估</span>
         <span>
-          条目 {displayCount(summary?.lesson_total)} · 留出评估 {displayCount(summary?.holdout_eval_count)} 次 · 通过率 {formatRatio(summary?.holdout_pass_rate)}
+          条目 {displayCount(derivedLessonTotal)} · 留出评估 {displayCount(holdoutCount)} 次 · 通过率 {formatRatio(summary?.holdout_pass_rate)}
         </span>
       </div>
       <div className="flex flex-col gap-0.5">
@@ -326,16 +357,11 @@ function BootstrapSummaryView({
       </div>
       <div className="flex flex-col gap-0.5">
         <span className="text-muted">活动 L2 试用</span>
-        <span>
-          {summary?.active_trial_id ?? '无'}
-          {summary?.active_trial?.status ? `（${summary.active_trial.status}）` : ''}
-        </span>
+        <span>{resolveBootstrapActiveTrialText(summary, evalPayload)}</span>
       </div>
       <div className="flex flex-col gap-0.5 md:col-span-2">
         <span className="text-muted">经验评估作业（hub_job）</span>
-        <span>
-          {hubJob ? `${hubJob.should_run ? '待运行' : '无待处理'} · ${hubJob.reason ?? UNKNOWN}` : UNKNOWN}
-        </span>
+        <span>{hubJobText}</span>
       </div>
     </div>
   );
@@ -394,9 +420,9 @@ function BootstrapRollbackControls({
 }) {
   const disabled = readOnly || busy !== null;
   return (
-    <div className="flex flex-wrap items-end gap-2">
-      <label className="flex flex-col gap-1 text-[11px]">
-        <span className="text-muted">试用 ID（trial_id）</span>
+    <div className="flex flex-wrap items-end gap-2.5 border-t border-border-subtle/70 pt-2.5">
+      <label className="flex flex-col gap-1" title="trial_id">
+        <span className="text-[11px] font-medium text-foreground/85">目标试用编号</span>
         <input
           type="text"
           data-testid="f2-bootstrap-trial-id"
@@ -404,11 +430,11 @@ function BootstrapRollbackControls({
           disabled={disabled}
           placeholder="trial-…"
           onChange={(event) => onTrialIdChange(event.target.value)}
-          className="h-7 min-w-[180px] rounded-md border border-border-subtle bg-surface px-2 font-mono text-xs disabled:cursor-not-allowed disabled:opacity-60"
+          className={`${FORM_CONTROL_CLASS} min-w-[160px] font-mono`}
         />
       </label>
-      <label className="flex min-w-[220px] flex-1 flex-col gap-1 text-[11px]">
-        <span className="text-muted">回退原因（reason）</span>
+      <label className="flex min-w-[200px] flex-1 flex-col gap-1" title="reason">
+        <span className="text-[11px] font-medium text-foreground/85">回退原因说明</span>
         <input
           type="text"
           data-testid="f2-bootstrap-reason"
@@ -416,7 +442,7 @@ function BootstrapRollbackControls({
           disabled={disabled}
           placeholder="输入回退原因"
           onChange={(event) => onReasonChange(event.target.value)}
-          className="h-7 w-full rounded-md border border-border-subtle bg-surface px-2 text-xs disabled:cursor-not-allowed disabled:opacity-60"
+          className={FORM_CONTROL_CLASS}
         />
       </label>
       <Button
@@ -642,15 +668,15 @@ export function DiagnosticsOpsSection({
   return (
     <details
       data-testid="f2-ops-section"
-      className="rounded-lg border border-border-subtle bg-surface"
+      className="overflow-hidden rounded-xl border border-border-subtle bg-surface shadow-[var(--synodx-shadow)]"
     >
       <summary
         data-testid="f2-ops-toggle"
-        className="cursor-pointer select-none px-3 py-2.5 text-xs font-semibold"
+        className="cursor-pointer select-none bg-surface-muted/30 px-4 py-3 text-xs font-semibold text-foreground transition-colors hover:bg-surface-muted/60"
       >
-        运维与治理工具（运行态 GC / 文档与治理审计 / 自举经验评估 L2 / 成本报告明细）
+        运维与治理工具箱（运行态 GC · 文档与治理审计 · 自举经验评估 L2 · 分层成本报告）
       </summary>
-      <div className="flex flex-col gap-3 border-t border-border-subtle p-3">
+      <div className="grid grid-cols-1 gap-3.5 border-t border-border-subtle p-3.5 xl:grid-cols-2">
         <GcSection projectId={projectId} readOnly={readOnly} />
         <DocsAuditSection projectId={projectId} readOnly={readOnly} />
         <BootstrapStatusPanel

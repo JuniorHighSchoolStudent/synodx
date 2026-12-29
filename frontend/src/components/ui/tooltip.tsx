@@ -15,7 +15,7 @@ export const TooltipContent = React.forwardRef<
       ref={ref}
       sideOffset={sideOffset}
       className={cn(
-        'coop-dialog z-50 rounded-md px-2 py-1 text-[11px] whitespace-nowrap shadow-md',
+        'synodx-dialog z-50 rounded-md px-2 py-1 text-[11px] whitespace-nowrap shadow-md',
         className,
       )}
       {...props}

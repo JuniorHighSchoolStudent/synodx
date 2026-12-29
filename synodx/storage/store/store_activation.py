@@ -17,7 +17,7 @@ RELEASE_EVENT_KEYS = frozenset({
 RELEASE_EVENT_STATUS_PREPARED = 'prepared'
 RELEASE_EVENT_STATUSES = frozenset({'prepared', 'active', 'retired'})
 _UTC_STAMP = re.compile(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$')
-_HEX_DIGEST = re.compile(r'^[0-9a-f]{64}$')
+from synodx.runtime.io_primitives import HEX64_LOWER_RE as _HEX_DIGEST
 
 
 def _exact_mapping(value, required):

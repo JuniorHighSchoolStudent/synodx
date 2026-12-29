@@ -141,7 +141,7 @@ def _capture_contract(value):
 
 def _verify_stdout(capture, contract):
     from synodx.runtime.execution import output_schema
-    from synodx.telemetry.resources import resource_policy
+    from synodx.runtime import provenance_vocab as resource_policy
     raw = resource_policy.read_ref(capture['stdout_ref'])
     if hashlib.sha256(raw).hexdigest() != capture['stdout_sha256']:
         raise ConfigError('verification_stdout_hash')

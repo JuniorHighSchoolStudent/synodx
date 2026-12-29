@@ -39,9 +39,10 @@ from synodx.telemetry.watchdog.scheduler_executor_inspector import summarize_sch
 DASHBOARD_SNAPSHOT_SCHEMA = "synodx-dashboard-snapshot/1"
 
 
-_PROXY_HEADERS = (
-    'X-Forwarded-For', 'X-Real-IP', 'X-Forwarded-Proto', 'X-Forwarded-Host',
-    'Forwarded', 'CF-Connecting-IP',
+from synodx.policy.lifecycle.device_pairing_policy import (
+    PROXY_HEADERS as _PROXY_HEADERS,
+    extract_request_host as _request_host,
+    is_direct_loopback_request as _is_direct_loopback,
 )
 
 
@@ -248,21 +249,6 @@ def build_gc_health_projection(lifecycle_summary: dict | None) -> dict:
         'deep_scan_skipped': bool(health.get('deep_scan_skipped', False)),
         'resumable_items': resumable_items,
     }
-
-
-def _request_host(raw: str) -> str:
-    if raw.startswith('['):
-        end = raw.find(']')
-        return raw[:end + 1] if end > 0 else raw
-    return raw.split(':', 1)[0] if raw.count(':') == 1 else raw
-
-
-def _is_direct_loopback(handler) -> bool:
-    peer = is_loopback_host(handler.client_address[0])
-    raw = (handler.headers.get('Host') or '').strip()
-    host_ok = not raw or is_loopback_host(_request_host(raw))
-    proxied = any(handler.headers.get(name) for name in _PROXY_HEADERS)
-    return bool(peer and host_ok and not proxied)
 
 
 def _cookie_value(handler, name: str) -> str | None:

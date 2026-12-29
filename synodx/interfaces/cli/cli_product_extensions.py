@@ -6,7 +6,9 @@ from synodx.interfaces.dashboard.dashboard_server import make_dashboard_server, 
 from synodx.interfaces.dashboard.dashboard_service_manager import get_dashboard_service_status, start_dashboard_service, stop_dashboard_service
 from synodx.interfaces.dashboard.dashboard_snapshot_service import build_dashboard_snapshot
 from synodx.policy.lifecycle.device_pairing_policy import default_device_ledger_path
-from synodx.policy.config.layered_config_manager import LayeredConfigError, apply_config_patch, load_effective_config, preview_config_patch
+from synodx.policy.config.config_impact_analysis import build_config_impact_analysis
+from synodx.policy.config.layered_config_manager import LayeredConfigError, apply_config_patch, attach_preview_allocation, load_effective_config, preview_config_patch
+from synodx.storage.analytics.dispatch_analytics import load_dispatch_telemetry, resolve_local_pricing_context, resolve_telemetry_project_id
 from synodx.interfaces.remote.mcp_stdio_server import serve_mcp_stdio
 from synodx.interfaces.remote.mobile_quick_connect import build_quick_connect_bundle
 from synodx.orchestration.projects.project_external_onboarder import ExternalOnboardingError, inspect_external_project, onboard_external_project
@@ -47,6 +49,8 @@ def _register_config(commands):
         sub = actions.add_parser(name)
         _add_project_paths(sub, output=True)
         _add_patch_args(sub)
+        if name == 'preview':
+            sub.add_argument('--impact', action='store_true')
 
 
 def _register_onboard(commands):
@@ -143,9 +147,26 @@ def _config_payload(args):
         return load_effective_config(root, **paths)
     patch = _patch_document(args)
     if args.config_action == 'preview':
-        return preview_config_patch(
-            root, patch, target_scope=args.scope,
-            candidates=_candidate_rows(args.candidates), **paths)
+        cands = _candidate_rows(args.candidates)
+        preview = preview_config_patch(
+            root, patch, target_scope=args.scope, candidates=cands, **paths)
+        if getattr(args, 'impact', False):
+            current = load_effective_config(root, **paths)
+            base_alloc = (attach_preview_allocation(
+                {'selection_policy': current['selection_policy'],
+                 'next_effective': current['effective']}, cands).get('allocation_preview')
+                if cands is not None else None)
+            pricing_ctx = resolve_local_pricing_context(
+                root, effective=preview['next_effective'], **paths)
+            records, _corrupt = load_dispatch_telemetry(
+                root, window_days=30, project_id=resolve_telemetry_project_id(root))
+            preview['impact_analysis'] = build_config_impact_analysis(
+                current['effective'], preview['next_effective'],
+                base_allocation=base_alloc,
+                next_allocation=preview.get('allocation_preview'),
+                candidates=cands, telemetry_records=records,
+                pricing_context=pricing_ctx)
+        return preview
     if args.config_action == 'set':
         return apply_config_patch(
             root, patch, target_scope=args.scope, expected_sha256=args.expected_sha256,

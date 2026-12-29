@@ -3,7 +3,7 @@
 - **范围**：承接原 `docs/design.md` §8.4 本地监听安全、跨设备扫码配对、30 天持久化会话吊销、3 层本地优先语音输入、公网 HTTPS 隧道与可选零知识 E2EE 盲中继合同。
 - **维护责任 / 权威**：从属 [docs/design.md](../../design.md#8-配置与命令草案) 与 [AGENTS.md](../../../AGENTS.md)，由移动端与传输安全维护者更新。
 - **状态**：有效（已实现并经跨家族与 E2E 验证）。
-- **来源**：`synodx/mobile_quick_connect.py`、`synodx/e2ee_blind_relay.py`、`synodx/public_tunnel_manager.py`。
+- **来源**：`synodx/interfaces/remote/{mobile_quick_connect,e2ee_blind_relay,public_tunnel_manager,mcp_stdio_server,mcp_orchestration_tools,mcp_handshake_tools}.py`、`synodx/interfaces/api/api_mobile_feed_routes.py`、`synodx/storage/ledgers/event_stream_cursor.py`。
 
 ## 1. 本地默认绑定与扫码配对鉴权
 
@@ -27,5 +27,13 @@
 ## 3. 公网接入、Remote Control Protocol v1 与可选零知识 E2EE 盲中继（`relay`）
 
 - **直连与隧道通道**：默认优先局域网 / 私有 Tailnet HTTPS（`tailscale_serve`，仅限私有 Tailnet 访问，与公网 `tailscale_funnel` 明确区分）/ 公网 HTTPS 隧道或自有服务器子路径反代（前端全路径兼容 `window.__SYNODX_BASE_PATH__` 子路径前缀），不建设多租户公有云平台。
-- **移动端聚合读投影与脱敏事件摘要**：面向独立远程套件（如 `synodx-remote`）暴露 `GET /api/v1/mobile/feed?project=<id>`（`schema: "synodx-mobile-feed/1"`，严格复用 `authorize_read`、`allowed_project_ids` 与 `viewer` 白名单脱敏），并在 `EventCursorBuffer` 的 4 类关键事件（`help_request_opened`、`turn_awaiting_approval`、`execution_failed`、`wave_completed`）中附带仅含 7 个白名单字段的脱敏 `notify_summary`（严禁夹带源码、Diff、本机路径或密钥）。
+- **移动端聚合读投影与脱敏事件摘要**：由 `api_mobile_feed_routes.py` 面向独立远程套件（如 `synodx-remote`）暴露 `GET /api/v1/mobile/feed?project=<id>`（`schema: "synodx-mobile-feed/1"`，严格复用 `authorize_read`、`allowed_project_ids` 与 `viewer` 白名单脱敏），并在 `event_stream_cursor.py`（`EventCursorBuffer`）的 4 类关键事件（`help_request_opened`、`turn_awaiting_approval`、`execution_failed`、`wave_completed`）中附带仅含 7 个白名单字段的脱敏 `notify_summary`（严禁夹带源码、Diff、本机路径或密钥）。
 - **可选零知识盲中继（`relay`）**：按需启用可选 `[mobile-crypto]` 自托管端到端加密盲中继，中继节点仅转发密文信封，不持有明文密钥或项目状态权威。
+
+## 4. 标准 `stdio` MCP 宿主协同协议与工具契约（`mcp`）
+
+`synodx/interfaces/remote/{mcp_stdio_server,mcp_orchestration_tools,mcp_handshake_tools}.py` 基于 JSON-RPC 2.0（兼容行帧与 `Content-Length` 帧）暴露 **17** 个标准 `stdio` MCP 工具，与控制台共享同一状态权威；所有项目态工具均支持显式传入 `project_root` 或已注册 `project_id` 定位目标仓库（执行 Windows Junction / Symlink 重解析点阻断），并在编排/验证/握手期间经 fail-closed `strict_silence_stdout_and_fd1` 隔离 `sys.stdout` 与 OS `fd 1` 防止子进程输出污染 JSON-RPC 帧：
+
+- **状态、源池与配置**：`coop_status_snapshot`（池门禁与可选文档审计快照）、`coop_pool_gate`（评估或覆写源池启停策略）、`coop_config_get` / `coop_config_preview` / `coop_config_apply`（三层配置读取、补丁预览与 CAS 写回）；
+- **项目接入与自举编排**：`coop_onboard_project`（外部仓库检查或默认 `observe` 只读挂载）、`coop_docs_audit`（运行受治仓库架构/文档审计）、`coop_self_host_status`（实时查询并可选同步源池就绪度、欠费与冷却状态）、`coop_review_working_tree`（针对未提交 `write_set` 运行跨家族法定人数审监，支持传入 `trellis_task` 与 `wp_id` 绑定规范）、`coop_verify_changed`（执行 AST 影响域增量单测与治理门禁）；
+- **会话防腐、Trellis 进度与显式握手**（详参 [desktop-trellis-handshake.md](../collaboration/desktop-trellis-handshake.md)）：`coop_session_register`（零命令行登记会话模式与单次接力授权）、`coop_session_rotate`（原子淘汰超限会话并产出 `<=4096B` 接力包）、`coop_session_preflight`（开新窗前执行四维活动会话与写锁防冲突预检）、`coop_trellis_status`（只读投影工作包 DAG 进度）、`coop_handshake_offer`、`coop_handshake_inbox`、`coop_handshake_transition`。

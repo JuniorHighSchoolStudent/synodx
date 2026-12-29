@@ -11,10 +11,10 @@ proof/consumer 范围逐字沿前驱。
 """
 
 import copy
-from synodx.telemetry.resources import resource_policy
+from synodx.runtime import provenance_vocab as resource_policy
 from synodx.policy.quorum.authority_guard import ConfigError
 from synodx.runtime.paths import canonical_absolute
-from synodx.storage.store.store import canonical_digest
+from synodx.runtime.io_primitives import canonical_digest
 
 from synodx.policy.quorum.goal_authorization_checks import (
     AXIS,

@@ -51,7 +51,7 @@ def _payload(proof):
     """原 opaque capture 真实正文：字节/闭集/摘要/生产者/custody root+permit 全校验。"""
     from pathlib import Path
     from synodx.orchestration.pipeline import project_execution_contracts as contracts
-    from synodx.telemetry.resources import resource_policy
+    from synodx.runtime import provenance_vocab as resource_policy
     try:
         payload = json.loads(resource_policy.read_ref(contracts._ref(proof['capture_ref'])))
     except (TypeError, ValueError) as exc:
@@ -128,7 +128,7 @@ def _reviews(proof):
 def _runtime_sources(anchor, active, memo):
     """本次调用内遍历准确 runtime 继承图；所有 component 字节复核，循环拒绝。"""
     from synodx.orchestration.pipeline import project_execution_contracts as contracts
-    from synodx.telemetry.resources import resource_policy
+    from synodx.runtime import provenance_vocab as resource_policy
     from synodx.orchestration.pipeline import project_execution_read as reader
     from synodx.runtime.paths import canonical_absolute
     anchor = contracts._ref(anchor)
@@ -166,7 +166,7 @@ def _effective_producer(runtime, producer, sources):
     from pathlib import Path
     from synodx.runtime.paths import canonical_absolute
     from synodx.orchestration.pipeline import project_execution_contracts as contracts
-    from synodx.telemetry.resources import resource_policy
+    from synodx.runtime import provenance_vocab as resource_policy
     roots = runtime.get('package_paths')
     if not isinstance(roots, list) or not roots:
         raise ConfigError('verification_prestart_runtime_paths')
@@ -288,7 +288,7 @@ def _successor(proof, old_spec, old_manifest):
     from synodx.orchestration.pipeline import project_execution_contracts as contracts
     from synodx.orchestration.pipeline import project_execution_custody as custody
     from synodx.orchestration.pipeline import project_execution_read as reader
-    from synodx.telemetry.resources import resource_policy
+    from synodx.runtime import provenance_vocab as resource_policy
     from synodx.orchestration.pipeline import pipeline_acceptance_contracts as policies
     successor = reader.validated(proof['successor_work_spec_ref'],
                                  contracts.validate_work_spec, 'work_spec_invalid')

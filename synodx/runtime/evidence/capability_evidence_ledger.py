@@ -62,6 +62,8 @@ from synodx.runtime.evidence.evidence_invalidation import (
     _sanitize_stderr_for_matching,
     _stderr_pattern_matched,
     is_hard_global_fault_reason,
+    is_quota_or_billing_fault_reason,
+    detect_quota_or_billing_fault,
     _matches_failure,
     _is_hard_global_fault,
     _is_transient_capacity_outcome,

@@ -3,7 +3,7 @@
 - **范围**：承接原 `docs/design.md` §8.5（工作流推荐、协同设计与多方评审）、`plan-review` 编码前置跨家族门禁合同与 §11 判据 #31、#32、#33、#34。
 - **维护责任 / 权威**：从属 [docs/design.md](../../design.md#85-工作流推荐协同设计与多方评审) 与 [AGENTS.md](../../../AGENTS.md)，由协作评审层维护者更新。
 - **状态**：有效（`plan-review` 引擎与门禁已实现；通用 `workflow-design` 自动化推荐模板持续演进）。
-- **来源**：`synodx/plan_cross_review_engine.py`、`synodx/plan_cross_review_policy.py`、`synodx/store_plan_cross_review.py`。
+- **来源**：`synodx/orchestration/plan_review/plan_cross_review_engine.py`、`synodx/policy/plan_review/plan_cross_review_policy.py`、`synodx/storage/ledgers/store_plan_cross_review.py`。
 
 ## 1. 编码前置方案交叉评审引擎（`plan-review`，`implemented`）
 
@@ -18,7 +18,7 @@ freeze (semantic-anchor/1) → start-r1 → Blind R1 (独立盲审) → seal-r1
 - **治理策略摘要绑定**：冻结计划正文须以独立元数据行声明纯 64 位 `effective_policy_digest`（匹配 `compute_effective_governance_policy_digest()`），严禁行尾附注导致 `plan_policy_digest_mismatch`。
 - **独立性与防多数覆盖**：`tainted_families`（起草/协调家族）排除出正式席，仅可经 `submit-advisory` 走 0 票权独立通道（`advisory_submissions`）；存在任一未闭合 Blocker/Major 时严禁以多数票覆盖必需席位。
 - **机械门禁校验**：`plan-review check-gate` 与 `dispatch_governance_gate.py` 校验 `plan-approval-receipt/1`、`plan_sha256`、`base_commit` 与策略摘要；缺失报 `blocked_by_plan_review`，策略不可读一律 fail-closed 报 `governance_policy_unverifiable`。
-- **物理子包分工**：`plan_cross_review_engine.py` 拆出 3 个 L4 `orchestration/plan_review_{primitives,roster_and_receipt,gate_checker}.py`，`plan_cross_review_policy.py` 拆出 5 个 L2 `policy/plan_review_{policy_primitives,submissions,r2_submissions,convergence,visibility_and_seats}.py`，源模块保留完整兼容门面与状态机契约。
+- **物理子包分工**：`plan_cross_review_engine.py` 拆出 3 个 L4 `synodx/orchestration/plan_review/plan_review_{primitives,roster_and_receipt,gate_checker}.py`，`plan_cross_review_policy.py` 拆出 5 个 L2 `synodx/policy/plan_review/plan_review_{policy_primitives,submissions,r2_submissions,convergence,visibility_and_seats}.py`，源模块保留完整兼容门面与状态机契约。
 
 ## 2. 工作流推荐、业务解耦与多方发布条件（§8.5）
 

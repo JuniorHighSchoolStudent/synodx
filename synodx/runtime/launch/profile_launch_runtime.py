@@ -8,7 +8,7 @@
 import copy
 import json
 import os
-from synodx.telemetry.resources import resource_policy
+from synodx.runtime import provenance_vocab as resource_policy
 from synodx.orchestration.pipeline import project_execution_contracts as contracts
 from synodx.policy.quorum.authority_guard import ConfigError
 from synodx.runtime.launch.profile_launch import compile_launch

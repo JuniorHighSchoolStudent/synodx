@@ -5,7 +5,7 @@ import hashlib
 import subprocess
 import sys
 from pathlib import Path
-from synodx.telemetry.resources import resource_policy
+from synodx.runtime import provenance_vocab as resource_policy
 from synodx.orchestration.pipeline import (
     project_execution_contracts as contracts,
     project_execution_read as reader,

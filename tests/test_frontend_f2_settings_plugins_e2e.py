@@ -905,12 +905,44 @@ class FrontendF2SettingsPluginsE2ETests(unittest.TestCase, _SandboxServerMixin):
                 page.locator(f'[data-testid="{test_id}"]').is_disabled(),
                 f"{test_id} should be disabled for viewer")
 
+    def _assert_viewer_redacted_summaries(self, page) -> None:
+        self._open_panel(page, "f2-nav-interconnect")
+        whitelist = page.locator('[data-testid="f2-global-whitelist"]')
+        whitelist.locator("summary").click()
+        wl_text = whitelist.inner_text()
+        self.assertIn("只读视图已脱敏", wl_text)
+        self.assertNotIn("本地根目录 0", wl_text)
+        self.assertNotIn("当前为空", wl_text)
+        self._open_panel(page, "f2-nav-diagnostics")
+        page.click('[data-testid="f2-ops-toggle"]')
+        bs = page.locator('[data-testid="f2-bootstrap-summary"]')
+        bs.wait_for(state="visible")
+        page.wait_for_function(
+            "() => (document.querySelector('[data-testid=\"f2-bootstrap-summary\"]')"
+            "?.textContent || '').includes('无待处理')")
+        bs_text = bs.inner_text()
+        self.assertIn("条目 0", bs_text)
+        self.assertIn("observation 0", bs_text)
+        page.click('[data-testid="f0-nav-workbench"]')
+        pools_kpi = page.locator('[data-testid="f3-kpi-pools"]')
+        pools_kpi.wait_for(state="visible")
+        page.wait_for_function(
+            "() => (document.querySelector('[data-testid=\"f3-kpi-pools\"]')"
+            "?.textContent || '').includes('1 / 1')")
+        self.assertIn("1 / 1", pools_kpi.inner_text())
+
     def test_project_switch_clears_unsaved_drafts_and_viewer_readonly_isolation(self) -> None:
+        _write_json(self.global_path, {
+            "schema": "user-global-config/1",
+            "allowed_import_roots": [str(self.sandbox)],
+            "allowed_remote_hosts": ["git.example.com"],
+        })
         _write_json(self.cfg_b, {
             "schema": "project-coop-config/1",
             "project_id": _PROJECT_B,
             "mode": "active",
             "quorum_min_reviewers": 3,
+            "pool_gates": {_POOL_ID: True},
         })
         _ctx, page = self._new_page()
         mon = self._monitors(page)
@@ -919,8 +951,9 @@ class FrontendF2SettingsPluginsE2ETests(unittest.TestCase, _SandboxServerMixin):
         self._assert_clean(mon)
         v_ctx, v_page = self._new_page()
         v_mon = self._monitors(v_page)
-        self._open_settings(v_page, role="viewer")
+        self._open_settings(v_page, role="viewer", project=_PROJECT_B)
         self._exercise_viewer_panels(v_page)
+        self._assert_viewer_redacted_summaries(v_page)
         self.assertEqual(self._requests_for(v_mon, "/api/v1/devices"), [])
         forbidden = [
             item for item in v_mon["responses"]

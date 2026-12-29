@@ -26,7 +26,7 @@ MAX_HANDOFF_FAILED_FINGERPRINTS = 5
 MAX_HANDOFF_FINGERPRINT_CHARS = 64
 
 
-_HEX64 = re.compile(r"^[0-9a-fA-F]{64}$")
+from synodx.runtime.io_primitives import HEX64_ANY_RE as _HEX64
 
 
 _HEX40 = re.compile(r"^[0-9a-fA-F]{40}$")

@@ -16,7 +16,7 @@ from pathlib import Path
 from synodx.policy.lifecycle.bootstrap_eval_policy import BootstrapPolicyError, evaluate_holdout_promotion
 from synodx.storage.ledgers.store_bootstrap_lessons import check_and_record_holdout_eval, read_bootstrap_ledger
 
-_HEX64_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+from synodx.runtime.io_primitives import HEX64_ANY_RE as _HEX64_RE
 
 
 def _read_bytes(path, code: str) -> bytes:

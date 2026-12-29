@@ -110,10 +110,7 @@ def _collect_roster_drift_alerts(records: list) -> list[dict]:
     return alerts
 
 
-_TOKEN_TOTAL_KEYS = (
-    'input_tokens', 'cached_input_tokens', 'output_tokens',
-    'reasoning_tokens', 'total_tokens',
-)
+from synodx.runtime.usage_vocab import TOKEN_USAGE_KEYS as _TOKEN_TOTAL_KEYS
 
 
 def _telemetry_matches(record, since_ts, slice_id, source_kind,

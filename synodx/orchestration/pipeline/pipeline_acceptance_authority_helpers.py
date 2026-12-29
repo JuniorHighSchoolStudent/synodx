@@ -12,7 +12,7 @@ from synodx.orchestration.pipeline.pipeline_acceptance_contracts import (
     AUTHORITY_SCHEMA,
     validate_observation,
 )
-from synodx.telemetry.resources.resource_policy import read_ref
+from synodx.runtime.provenance_vocab import read_ref
 from synodx.storage.store.store import canonical_digest
 
 

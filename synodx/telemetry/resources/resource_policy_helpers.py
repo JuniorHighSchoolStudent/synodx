@@ -5,8 +5,9 @@ import json
 import re
 import datetime
 from pathlib import Path
+from synodx.runtime.io_primitives import HEX64_LOWER_RE, canonical_digest
 from synodx.runtime.paths import canonical_absolute
-from synodx.storage.store.store import canonical_digest
+from synodx.runtime.provenance_vocab import read_ref
 
 
 FIELDS = frozenset(('schema policy_id revision common_git_dir allowed_parent archive_root '
@@ -30,17 +31,7 @@ _QUALIFICATION_KEYS = frozenset(('schema covers_policy_digest archive_authority_
 _OBJECT_KEYS = frozenset(('resource_id object_digest manifest_ref').split())
 
 
-def read_ref(ref):
-    if not isinstance(ref, dict) or set(ref) != {'path', 'sha256'}:
-        raise ValueError('resource evidence reference invalid')
-    if (not isinstance(ref['path'], str) or not Path(ref['path']).is_absolute()
-            or not isinstance(ref['sha256'], str) or not re.fullmatch('[0-9a-f]{64}', ref['sha256'])):
-        raise ValueError('resource evidence absolute path/SHA256 required')
-    path = canonical_absolute(ref['path'])
-    data = Path(path).read_bytes()
-    if hashlib.sha256(data).hexdigest() != ref['sha256']:
-        raise ValueError('resource evidence digest drift')
-    return data
+# ``read_ref`` is canonically defined in synodx.runtime.provenance_vocab (Layer 1).
 
 
 def policy(state):

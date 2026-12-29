@@ -47,7 +47,7 @@ class _SingleCallVerificationMemo:
 
     def validate_composition(self, store, state, source_use_ref, runner_callable):
         from synodx.orchestration.pipeline import project_prestart_evidence as composition
-        from synodx.telemetry.resources import resource_policy
+        from synodx.runtime import provenance_vocab as resource_policy
         rb = resource_policy.controller_binding(runner_callable)
         key = (canonical_absolute(store.root),
                json.dumps((state.get('config') or {}).get('goal_authority_ref'), sort_keys=True),
@@ -109,7 +109,7 @@ def _historical_pair(store, state, row, predecessor, memo=None):
     from synodx.orchestration.pipeline import project_execution_read as reader, runner
     from synodx.orchestration.dispatch import work_dispatch
     from synodx.orchestration.pipeline import project_prestart_evidence as composition
-    from synodx.telemetry.resources import resource_policy
+    from synodx.runtime import provenance_vocab as resource_policy
     from synodx.storage.store.store import canonical_digest
     owner = _owner()
     request = owner._request(row)
@@ -149,7 +149,7 @@ def _historical_pair(store, state, row, predecessor, memo=None):
 
 
 def _member(source, binding):
-    from synodx.telemetry.resources import resource_policy
+    from synodx.runtime import provenance_vocab as resource_policy
     matches = [ref for ref in source.get('source_refs') or []
                if canonical_absolute(ref['path']) == canonical_absolute(binding['path'])
                and ref['sha256'] == binding['sha256']]
@@ -163,7 +163,7 @@ def _running_context(store, state, row, source_use_ref, predecessor, memo=None):
     from synodx.orchestration.pipeline import runner, project_execution
     from synodx.policy.quorum import goal_authorization
     from synodx.orchestration.pipeline import project_prestart_evidence as composition
-    from synodx.telemetry.resources import resource_policy
+    from synodx.runtime import provenance_vocab as resource_policy
     owner = _owner()
     if source_use_ref is None or not isinstance(predecessor, ModuleType):
         raise ConfigError('prepared_review_cold_binding_required')
@@ -200,7 +200,7 @@ def _running_context(store, state, row, source_use_ref, predecessor, memo=None):
 
 
 def _attach_running(drive, row, source_use_ref, predecessor):
-    from synodx.telemetry.resources import resource_policy
+    from synodx.runtime import provenance_vocab as resource_policy
     owner = _owner()
     store = drive.store
     state = store.read()
@@ -225,7 +225,7 @@ def _attach_running(drive, row, source_use_ref, predecessor):
 
 
 def resume_context(store, state, work_ref, *, runner_callable):
-    from synodx.telemetry.resources import resource_policy
+    from synodx.runtime import provenance_vocab as resource_policy
     from synodx.orchestration.pipeline import runner
     owner = _owner()
     memo = _SingleCallVerificationMemo()
@@ -248,7 +248,7 @@ def resume_context(store, state, work_ref, *, runner_callable):
 
 def attach_prepared_handler(runner, consume_record_digest, *, source_use_ref=None, predecessor=None):
     from synodx.orchestration.pipeline import project_execution_contracts as contracts
-    from synodx.telemetry.resources import resource_policy
+    from synodx.runtime import provenance_vocab as resource_policy
     from synodx.orchestration.dispatch import work_dispatch
     owner = _owner()
     store = runner.store

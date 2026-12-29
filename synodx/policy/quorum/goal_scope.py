@@ -14,7 +14,7 @@ import copy
 from pathlib import Path
 
 from synodx.policy.quorum.authority_guard import ConfigError
-from synodx.storage.store.store import canonical_digest
+from synodx.runtime.io_primitives import canonical_digest
 
 AXIS = 'goal_authorization'
 REQUEST_SCHEMA = 'goal-authorization-request/1'

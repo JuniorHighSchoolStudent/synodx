@@ -137,7 +137,7 @@ def _require_no_held(state):
 def _verify_current_snapshot(store, state, policy):
     from synodx.orchestration.pipeline import pipeline_runtime, project_execution_read as reader
     from synodx.orchestration.pipeline import project_execution_contracts as contracts
-    from synodx.telemetry.resources import resource_policy
+    from synodx.runtime import provenance_vocab as resource_policy
     from synodx.runtime.execution import terminal_provenance as provenance
     terminal = pipeline_runtime._author_terminal(state, policy)
     document = terminal.get('document') or {}

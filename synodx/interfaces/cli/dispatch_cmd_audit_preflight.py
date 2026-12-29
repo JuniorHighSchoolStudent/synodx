@@ -22,6 +22,9 @@ from synodx.policy.config.model_selection_config_helper import (
     parse_role_binding_target,
 )
 
+from synodx.orchestration.dispatch.working_tree_audit import (
+    compute_working_tree_anchor,
+)
 from synodx.interfaces.cli.dispatch_cmd_package_select import (
     _DEFAULT_DEGRADED_FALLBACK_TIERS,
     _normalized_degraded_fallback_tiers,
@@ -295,6 +298,14 @@ def _enforce_audit_readonly_preflight(root: Path, args, fields: dict, profile: d
     fields['_audit_excludes'] = excludes
     if before_snap.get('is_git') is not True or before_snap.get('ok') is not True:
         raise ValueError('readonly_snapshot_unavailable')
+    if fields.get('working_tree') is True:
+        wt_anchor = fields.get('working_tree_anchor') or {}
+        if before_snap.get('head_sha') != wt_anchor.get('head_commit'):
+            raise ValueError('audit_code_anchor_mismatch')
+        live_anchor = compute_working_tree_anchor(root, wt_anchor.get('write_set'))
+        if live_anchor['code_anchor'] != fields['code_anchor']:
+            raise ValueError('audit_code_anchor_mismatch')
+        return
     if before_snap.get('head_sha') != fields['code_anchor']:
         raise ValueError('audit_code_anchor_mismatch')
     entries = before_snap.get('entries') or {}

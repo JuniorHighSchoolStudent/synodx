@@ -6,7 +6,7 @@
 from datetime import datetime
 
 from synodx.policy.quorum.authority_guard import ConfigError
-from synodx.storage.store.store import canonical_digest
+from synodx.runtime.io_primitives import canonical_digest
 
 ROLE_SPEC_KEYS = frozenset((
     "schema",

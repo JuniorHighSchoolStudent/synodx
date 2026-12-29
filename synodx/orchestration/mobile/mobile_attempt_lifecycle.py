@@ -174,8 +174,9 @@ def _finalize_turn_telemetry(bridge, turn_id: str, saved: Mapping) -> None:
         return
 
 
-_CHECKPOINT_TERMINAL_STATES = frozenset(
-    {"completed", "failed", "cancelled", "timed_out"})
+from synodx.orchestration.mobile.mobile_task_turn_store import (
+    CHECKPOINT_TERMINAL_TURN_STATES as _CHECKPOINT_TERMINAL_STATES,
+)
 
 
 def _record_turn_checkpoint_safe(bridge, saved_turn) -> None:

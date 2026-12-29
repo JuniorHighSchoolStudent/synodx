@@ -16,6 +16,7 @@ import {
 import { asRecord } from '../../lib/utils';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
+import { SwitchControl } from '../ui/form-primitives';
 import type { UseSettingsConfigResult } from './useSettingsConfig';
 
 export interface PoolCardProps {
@@ -30,10 +31,10 @@ export interface PoolCardProps {
 type RoleGroupKey = 'EXEC' | 'REVIEW' | 'SUP' | 'ADVISORY';
 
 const ROLE_GROUPS: Array<{ key: RoleGroupKey; label: string }> = [
-  { key: 'EXEC', label: 'EXEC 执行' },
-  { key: 'REVIEW', label: 'REVIEW 评审' },
-  { key: 'SUP', label: 'SUP 监督' },
-  { key: 'ADVISORY', label: 'ADVISORY 顾问' },
+  { key: 'EXEC', label: '开发执行' },
+  { key: 'REVIEW', label: '内容评审' },
+  { key: 'SUP', label: '独立监督' },
+  { key: 'ADVISORY', label: '顾问辅助' },
 ];
 
 const ALL_COARSE_ROLES = ['EXEC', 'REVIEW', 'SUP', 'ADVISORY'];
@@ -183,12 +184,12 @@ function InlineNumberInput({
       disabled={disabled}
       onChange={(event) => handleChange(event.target.value)}
       onBlur={resetText}
-      className="h-7 w-20 rounded-md border border-border-subtle bg-surface px-2 text-xs text-foreground disabled:cursor-not-allowed disabled:opacity-60"
+      className="h-7 w-16 rounded-md border border-border-subtle bg-surface px-2 text-center font-mono text-xs text-foreground transition-colors hover:border-border-strong focus:border-accent focus:outline-none disabled:cursor-not-allowed disabled:opacity-55"
     />
   );
 }
 
-function PoolToggleLabel({
+function PoolSwitchPill({
   label,
   checked,
   disabled,
@@ -202,16 +203,15 @@ function PoolToggleLabel({
   onChange: (checked: boolean) => void;
 }) {
   return (
-    <label className="inline-flex items-center gap-1.5 whitespace-nowrap text-[11px]">
-      <input
-        type="checkbox"
-        data-testid={testId}
+    <label className="inline-flex cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg border border-border-subtle/80 bg-surface-muted/35 px-2.5 py-1 text-[11px] font-medium text-foreground/90">
+      <span>{label}</span>
+      <SwitchControl
+        size="sm"
         checked={checked}
         disabled={disabled}
-        onChange={(event) => onChange(event.target.checked)}
-        className="h-3.5 w-3.5 accent-accent disabled:cursor-not-allowed"
+        testId={testId}
+        onChange={onChange}
       />
-      {label}
     </label>
   );
 }
@@ -224,6 +224,8 @@ function PoolCardHeader({
   disabled,
   gateEnabled,
   autoCall,
+  activeModelCount,
+  totalModelCount,
 }: {
   poolId: string;
   poolInfo?: DiscoveryPool;
@@ -232,6 +234,8 @@ function PoolCardHeader({
   disabled: boolean;
   gateEnabled: boolean;
   autoCall: boolean;
+  activeModelCount: number;
+  totalModelCount: number;
 }) {
   const available = poolInfo?.available !== false;
   const rawWeights = asRecord(config.effective.pool_usage_weights);
@@ -249,39 +253,55 @@ function PoolCardHeader({
     config.updateMapEntry('pool_concurrency_limits', poolId, value === null ? null : Math.trunc(value));
   };
   const probeVariant = probe?.status === 'ok' ? 'outline' : 'warning';
+  const dotClass = !available
+    ? 'bg-danger'
+    : gateEnabled
+      ? 'bg-success'
+      : 'bg-muted/60';
   return (
-    <header className="flex flex-col gap-2.5 border-b border-border-subtle px-3 py-2.5">
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-        <h3 className="font-mono text-xs font-semibold" data-testid="f2-pool-id">{poolId}</h3>
-        <Badge variant={available ? 'success' : 'danger'} className="shrink-0 whitespace-nowrap">
-          {available ? '运行时可用' : '运行时不可用'}
-        </Badge>
+    <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle/80 px-4 py-2.5">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <span className={`h-2 w-2 shrink-0 rounded-full ${dotClass}`} aria-hidden="true" />
+        <h3 className="font-mono text-xs font-semibold text-foreground" data-testid="f2-pool-id">
+          {poolId}
+        </h3>
         <Badge variant={gateEnabled ? 'success' : 'outline'} className="shrink-0 whitespace-nowrap">
           {gateEnabled ? '已启用' : '已禁用'}
+        </Badge>
+        {!available && (
+          <Badge variant="danger" className="shrink-0 whitespace-nowrap">运行时不可用</Badge>
+        )}
+        <Badge variant="default" className="shrink-0 whitespace-nowrap">
+          启用 {activeModelCount} / {totalModelCount} 模型
         </Badge>
         {probe && (
           <Badge variant={probeVariant} className="shrink-0 whitespace-nowrap">
             {probeBadgeText(probe)}
           </Badge>
         )}
-        <span className="text-[10px] text-muted">运行时：{runtimeName}</span>
+        {runtimeName !== poolId && (
+          <span className="text-[10px] text-muted">运行时：{runtimeName}</span>
+        )}
       </div>
-      <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
-        <PoolToggleLabel
+      <div className="flex flex-wrap items-center gap-2">
+        <PoolSwitchPill
           label="启用源池"
           checked={gateEnabled}
           disabled={disabled}
           testId="f2-pool-gate-toggle"
           onChange={setGate}
         />
-        <PoolToggleLabel
-          label="默认自动调用"
+        <PoolSwitchPill
+          label="自动调用"
           checked={autoCall}
           disabled={disabled || config.isPoolControlGlobalLocked(poolId)}
           testId="f2-pool-auto-call"
           onChange={(checked) => config.updatePoolControl(poolId, { default_auto_call: checked })}
         />
-        <label className="inline-flex items-center gap-1.5 whitespace-nowrap text-[11px]">
+        <label
+          title="pool_usage_weights"
+          className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-border-subtle/80 bg-surface-muted/25 px-2 py-0.5 text-[11px]"
+        >
           <span className="text-muted">权重</span>
           <InlineNumberInput
             testId="f2-pool-weight"
@@ -292,15 +312,18 @@ function PoolCardHeader({
             onChange={setWeight}
           />
         </label>
-        <label className="inline-flex items-center gap-1.5 whitespace-nowrap text-[11px]">
-          <span className="text-muted">并发上限（全局层）</span>
+        <label
+          title="pool_concurrency_limits（全局层）"
+          className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-border-subtle/80 bg-surface-muted/25 px-2 py-0.5 text-[11px]"
+        >
+          <span className="text-muted">全局并发</span>
           <InlineNumberInput
             testId="f2-pool-concurrency"
             value={concurrency}
             allowEmpty
             min={0}
             step={1}
-            placeholder="未限制"
+            placeholder="不限"
             disabled={disabled}
             onChange={setConcurrency}
           />
@@ -338,24 +361,36 @@ function PoolRolePills({
     config.updateMapEntry('pool_allowed_roles', poolId, nextRules.length > 0 ? nextRules : null);
   };
   return (
-    <div className="flex flex-wrap items-center gap-2" data-testid={`f2-pool-roles-${poolId}`}>
-      <span className="text-[11px] text-muted">允许角色</span>
-      {ROLE_GROUPS.map((group) => (
-        <label
-          key={group.key}
-          className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-border-subtle bg-surface-muted px-2 py-0.5 text-[11px]"
-        >
-          <input
-            type="checkbox"
-            data-testid={`f2-pool-role-${group.key}`}
-            checked={roleMatchesGroup(current, group.key)}
-            disabled={disabled}
-            onChange={(event) => toggle(group.key, event.target.checked)}
-            className="h-3 w-3 accent-accent disabled:cursor-not-allowed"
-          />
-          {group.label}
-        </label>
-      ))}
+    <div className="flex flex-wrap items-center gap-1.5" data-testid={`f2-pool-roles-${poolId}`}>
+      <span className="mr-0.5 text-[11px] font-medium text-muted">允许职责</span>
+      {ROLE_GROUPS.map((group) => {
+        const active = roleMatchesGroup(current, group.key);
+        return (
+          <label
+            key={group.key}
+            title={group.key}
+            className={`relative inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] transition-colors focus-within:ring-2 focus-within:ring-accent/35 ${
+              active
+                ? 'border-accent/40 bg-accent/10 font-medium text-accent'
+                : 'border-border-subtle bg-surface text-muted hover:text-foreground'
+            } ${disabled ? 'cursor-not-allowed opacity-55' : ''}`}
+          >
+            <input
+              type="checkbox"
+              data-testid={`f2-pool-role-${group.key}`}
+              checked={active}
+              disabled={disabled}
+              onChange={(event) => toggle(group.key, event.target.checked)}
+              className="peer absolute inset-0 z-10 m-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
+            />
+            <span
+              aria-hidden="true"
+              className={`h-1.5 w-1.5 rounded-full ${active ? 'bg-accent' : 'bg-border-strong'}`}
+            />
+            {group.label}
+          </label>
+        );
+      })}
     </div>
   );
 }
@@ -451,13 +486,13 @@ function PoolAdvancedRules({
   disabled: boolean;
 }) {
   return (
-    <details className="rounded-md border border-border-subtle bg-surface-muted/40 px-2.5 py-1.5 text-[11px]">
-      <summary className="cursor-pointer select-none text-muted">
-        黑白名单高级规则（已禁用 {controls.denied_models.length} / 允许 {controls.allowed_models.length}）
+    <details className="rounded-lg border border-border-subtle/80 bg-surface-muted/25 px-3 py-1.5 text-[11px]">
+      <summary className="cursor-pointer select-none font-medium text-muted hover:text-foreground">
+        模型黑白名单规则（禁用 {controls.denied_models.length} · 白名单 {controls.allowed_models.length}）
       </summary>
-      <div className="mt-2 grid grid-cols-1 gap-2.5 md:grid-cols-2">
+      <div className="mt-2.5 grid grid-cols-1 gap-3 border-t border-border-subtle/70 pt-2.5 md:grid-cols-2">
         <ModelListEditor
-          label="显式禁用模型（denied_models）"
+          label="显式禁用模型"
           items={controls.denied_models}
           onChange={(denied) => updatePoolControl(poolId, { denied_models: denied })}
           disabled={disabled}
@@ -465,7 +500,7 @@ function PoolAdvancedRules({
           placeholder="输入模型 ID 后添加禁用"
         />
         <ModelListEditor
-          label="仅允许白名单（allowed_models）"
+          label="仅允许白名单模型"
           items={controls.allowed_models}
           onChange={(allowed) => updatePoolControl(poolId, { allowed_models: allowed })}
           disabled={disabled}
@@ -496,49 +531,58 @@ function ModelRow({
   const source = typeof model.model_source === 'string' ? model.model_source : '';
   const sourceLabel = modelSourceLabel(source);
   const detected = normalizeTierV2(model.capability_tier);
-  const sourceVariant = source === 'custom' ? 'warning' : source === 'official' ? 'default' : 'outline';
   return (
     <div
-      className="flex flex-col gap-1.5 rounded-md border border-border-subtle bg-surface px-2.5 py-2"
+      className="flex flex-wrap items-center justify-between gap-2 bg-surface px-3 py-1.5 sm:flex-nowrap"
       data-testid="f2-model-row"
       data-model-key={modelKey}
     >
-      <div className="flex items-center gap-1.5">
+      <div className="flex min-w-0 flex-1 items-center gap-1.5">
         <span
-          className="min-w-0 flex-1 truncate font-mono text-[11px] font-medium"
-          title={model.label && model.label !== modelId ? `${modelId}（${model.label}）` : modelId}
+          aria-hidden="true"
+          className={`h-1.5 w-1.5 shrink-0 rounded-full ${model.available === false ? 'bg-danger' : 'bg-success/80'}`}
+        />
+        <span
+          className="min-w-0 truncate font-mono text-[11px] font-medium text-foreground"
+          title={model.label && model.label !== modelId ? `${modelId}（${model.label} · ${sourceLabel}）` : `${modelId}（${sourceLabel}）`}
         >
           {modelId || '未知模型'}
         </span>
-        <Badge variant="outline" className="shrink-0 whitespace-nowrap text-[10px]">{family}</Badge>
-        <Badge variant={sourceVariant} className="shrink-0 whitespace-nowrap text-[10px]">{sourceLabel}</Badge>
+        <span className="shrink-0 rounded bg-surface-muted px-1.5 py-0.5 font-mono text-[10px] text-muted">
+          {family}
+        </span>
+        {source === 'custom' && (
+          <Badge variant="warning" className="shrink-0 whitespace-nowrap text-[9px]">{sourceLabel}</Badge>
+        )}
         {model.available === false && (
-          <Badge variant="danger" className="shrink-0 whitespace-nowrap text-[10px]">不可用</Badge>
+          <Badge variant="danger" className="shrink-0 whitespace-nowrap text-[9px]">不可用</Badge>
         )}
       </div>
-      <label className="flex items-center gap-1.5 text-[10px] text-muted">
-        <span>分级</span>
-        <select
-          data-testid="f2-model-tier-select"
-          data-model-key={modelKey}
-          value={currentTier}
-          disabled={disabled}
-          onChange={(event) => config.updateModelTierOverride(modelKey, event.target.value as CanonicalTier | '')}
-          className="h-7 min-w-0 flex-1 rounded-md border border-border-subtle bg-surface px-2 text-[11px] text-foreground disabled:cursor-not-allowed disabled:opacity-60"
-        >
-          <option value="">自动（{detected ? TIER_META[detected].label : '沿用探测档'}）</option>
-          <optgroup label="审监系列（Audit）">
-            {CANONICAL_AUDIT_TIERS.map((tier) => (
-              <option key={tier} value={tier}>{TIER_META[tier].label}</option>
-            ))}
-          </optgroup>
-          <optgroup label="执行系列（Execution）">
-            {CANONICAL_EXEC_TIERS.map((tier) => (
-              <option key={tier} value={tier}>{TIER_META[tier].label}</option>
-            ))}
-          </optgroup>
-        </select>
-      </label>
+      <select
+        aria-label={`${modelId || '模型'} 分级`}
+        data-testid="f2-model-tier-select"
+        data-model-key={modelKey}
+        value={currentTier}
+        disabled={disabled}
+        onChange={(event) => config.updateModelTierOverride(modelKey, event.target.value as CanonicalTier | '')}
+        className={`h-7 w-[196px] shrink-0 rounded-md border px-2 text-[11px] transition-colors disabled:cursor-not-allowed disabled:opacity-55 ${
+          currentTier
+            ? 'border-accent/45 bg-accent/[0.06] font-medium text-foreground'
+            : 'border-border-subtle bg-surface-muted/35 text-muted hover:border-border-strong hover:text-foreground'
+        }`}
+      >
+        <option value="">自动 · {detected ? `${TIER_META[detected].code} ${TIER_META[detected].title}` : '探测档'}</option>
+        <optgroup label="审监系列（Audit）">
+          {CANONICAL_AUDIT_TIERS.map((tier) => (
+            <option key={tier} value={tier}>{TIER_META[tier].label}</option>
+          ))}
+        </optgroup>
+        <optgroup label="执行系列（Execution）">
+          {CANONICAL_EXEC_TIERS.map((tier) => (
+            <option key={tier} value={tier}>{TIER_META[tier].label}</option>
+          ))}
+        </optgroup>
+      </select>
     </div>
   );
 }
@@ -562,39 +606,41 @@ function PoolModelsGrid({
 }) {
   if (models.length === 0 && inactiveModels.length === 0) {
     return (
-      <p className="rounded-md border border-dashed border-border-subtle px-2.5 py-3 text-[11px] text-muted">
-        未发现可用模型，可点击「重新探测源池能力」刷新。
+      <p className="rounded-lg border border-dashed border-border-subtle bg-surface-muted/15 px-3 py-2.5 text-[11px] text-muted">
+        未发现可用模型，可点击右上角「重新探测源池能力」刷新目录。
       </p>
     );
   }
   return (
     <div className="flex flex-col gap-2">
       {models.length > 0 ? (
-        <div className="grid grid-cols-1 gap-1.5 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-px overflow-hidden rounded-lg border border-border-subtle/85 bg-border-subtle/70 xl:grid-cols-2">
           {models.map((model) => (
             <ModelRow key={model.model_id ?? ''} poolId={poolId} model={model} config={config} disabled={disabled} />
           ))}
+          {models.length % 2 === 1 && <div aria-hidden="true" className="hidden bg-surface xl:block" />}
         </div>
       ) : (
-        <p className="text-[11px] text-muted">当前源池没有启用的可用模型。</p>
+        <p className="text-[11px] text-muted">当前源池没有处于启用态的可用模型。</p>
       )}
       {inactiveModels.length > 0 && (
         <div className="flex flex-col gap-1.5">
           <button
             type="button"
             data-testid="f2-pool-inactive-toggle"
-            className="self-start text-[11px] text-muted underline-offset-2 hover:text-foreground hover:underline"
+            className="inline-flex items-center gap-1 self-start rounded-md px-1.5 py-0.5 text-[11px] font-medium text-muted transition-colors hover:bg-surface-muted hover:text-foreground"
             onClick={onToggleInactive}
           >
             {showInactive
-              ? `收起已停用/不可用模型 (${inactiveModels.length})`
-              : `展开已停用/不可用模型 (${inactiveModels.length})`}
+              ? `▾ 收起已停用 / 过滤模型 (${inactiveModels.length})`
+              : `▸ 展开已停用 / 过滤模型 (${inactiveModels.length})`}
           </button>
           {showInactive && (
-            <div className="grid grid-cols-1 gap-1.5 md:grid-cols-2">
+            <div className="grid grid-cols-1 gap-px overflow-hidden rounded-lg border border-border-subtle/80 bg-border-subtle/60 opacity-85 xl:grid-cols-2">
               {inactiveModels.map((model) => (
                 <ModelRow key={model.model_id ?? ''} poolId={poolId} model={model} config={config} disabled={disabled} />
               ))}
+              {inactiveModels.length % 2 === 1 && <div aria-hidden="true" className="hidden bg-surface xl:block" />}
             </div>
           )}
         </div>
@@ -618,8 +664,10 @@ export function PoolCard({ poolId, poolInfo, probe, models, config, readOnly }: 
     <article
       data-testid="f2-pool-card"
       data-pool={poolId}
-      className={`flex flex-col rounded-lg border bg-surface ${
-        gateEnabled ? 'border-border-subtle' : 'border-border-subtle opacity-90'
+      className={`flex flex-col overflow-hidden rounded-xl border transition-colors ${
+        gateEnabled
+          ? 'border-border-subtle bg-surface shadow-[var(--synodx-shadow)]'
+          : 'border-border-subtle/75 bg-surface-muted/25 opacity-85'
       }`}
     >
       <PoolCardHeader
@@ -630,23 +678,29 @@ export function PoolCard({ poolId, poolInfo, probe, models, config, readOnly }: 
         disabled={disabled}
         gateEnabled={gateEnabled}
         autoCall={scopedControl.default_auto_call}
+        activeModelCount={activeModels.length}
+        totalModelCount={sorted.length}
       />
-      <div className="flex flex-col gap-2.5 px-3 py-2.5">
+      <div className="flex flex-col gap-2.5 px-4 py-3">
         {controlLocked && (
           <p
             data-testid="f2-pool-control-global-lock"
-            className="rounded-md border border-warning/40 bg-warning/10 px-2.5 py-1.5 text-[11px] text-warning"
+            className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-1.5 text-[11px] text-warning"
           >
             该源池同时存在全局与项目层模型控制（global+project），为防跨层泄漏或覆盖全局原名单，请切回「写入项目层」编辑。
           </p>
         )}
-        <PoolRolePills poolId={poolId} config={config} disabled={disabled} />
-        <PoolAdvancedRules
-          poolId={poolId}
-          controls={scopedControl}
-          updatePoolControl={config.updatePoolControl}
-          disabled={controlDisabled}
-        />
+        <div className="flex flex-col gap-2 lg:flex-row lg:items-start lg:justify-between">
+          <PoolRolePills poolId={poolId} config={config} disabled={disabled} />
+          <div className="min-w-[260px]">
+            <PoolAdvancedRules
+              poolId={poolId}
+              controls={scopedControl}
+              updatePoolControl={config.updatePoolControl}
+              disabled={controlDisabled}
+            />
+          </div>
+        </div>
         <PoolModelsGrid
           poolId={poolId}
           models={activeModels}

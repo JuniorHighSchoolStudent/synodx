@@ -14,10 +14,7 @@ from synodx.orchestration.mobile.mobile_task_failover import selected_model as _
 from synodx.runtime.discovery.runtime_usage_extractor import USAGE_SCHEMA
 from synodx.storage.ledgers.store_cost_quota_ledger import load_cost_quota_policy_file
 
-_TOKEN_SUM_FIELDS = (
-    "input_tokens", "cached_input_tokens", "output_tokens",
-    "reasoning_tokens", "total_tokens",
-)
+from synodx.runtime.usage_vocab import TOKEN_USAGE_KEYS as _TOKEN_SUM_FIELDS
 
 
 def _valid_number(value) -> bool:

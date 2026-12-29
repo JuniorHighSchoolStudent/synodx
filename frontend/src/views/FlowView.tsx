@@ -5,7 +5,9 @@ import type { TraceSelection } from '../lib/routes';
 import type { TraceSpan, TraceTimelineResponse, TraceTaskItem } from '../lib/traceApi';
 import { UNKNOWN } from '../lib/utils';
 import { PlanReviewPanel } from '../components/plan/PlanReviewPanel';
-import { PerfettoTimelineCanvas } from '../components/trace/PerfettoTimelineCanvas';
+import {
+  PerfettoTimelineCanvas, type RangeFocusRequest,
+} from '../components/trace/PerfettoTimelineCanvas';
 import { SpanInspectorDrawer } from '../components/trace/SpanInspectorDrawer';
 import { TaskSelectorPanel } from '../components/trace/TaskSelectorPanel';
 import { Button } from '../components/ui/button';
@@ -195,6 +197,9 @@ interface FlowTraceContentProps {
   collapsedStages: Set<string>;
   selectedSpan: TraceSpan | null;
   focusRequest: FocusRequest | null;
+  rangeFocus: RangeFocusRequest | null;
+  onConsumeRangeFocus: () => void;
+  onFocusTimeRange: (startMs: number, endMs: number, leadSpan?: TraceSpan | null, resetFit?: boolean) => void;
   onSelectTask: (task: TraceTaskItem) => void;
   onSelectProjectScope: () => void;
   onToggleStage: (stageKey: string) => void;
@@ -206,24 +211,26 @@ interface FlowTraceContentProps {
 
 function FlowTraceContent({
   projectId, selection, timeline, loading, error, redacted, refreshToken,
-  collapsedStages, selectedSpan, focusRequest,
+  collapsedStages, selectedSpan, focusRequest, rangeFocus, onConsumeRangeFocus, onFocusTimeRange,
   onSelectTask, onSelectProjectScope, onToggleStage, onSelectSpan, onJumpToSpan,
   onOpenTask, onConsumeFocusRequest,
 }: FlowTraceContentProps) {
   const hasMore = Boolean(timeline?.pagination?.has_more && timeline?.pagination?.next_cursor);
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-3.5">
       <TaskSelectorPanel
         projectId={projectId}
         selection={selection}
+        timeline={timeline}
         onSelectTask={onSelectTask}
         onSelectProjectScope={onSelectProjectScope}
+        onFocusTimeRange={onFocusTimeRange}
         refreshToken={refreshToken}
       />
       {timeline === null && error ? (
         <div
           role="alert"
-          className="rounded-lg border border-danger/30 bg-danger/10 px-4 py-10 text-center text-xs text-danger"
+          className="rounded-xl border border-danger/30 bg-danger/10 px-4 py-10 text-center text-xs text-danger"
         >
           {error}
         </div>
@@ -234,6 +241,8 @@ function FlowTraceContent({
           onSelectSpan={onSelectSpan}
           focusRequest={focusRequest}
           onConsumeFocusRequest={onConsumeFocusRequest}
+          rangeFocusRequest={rangeFocus}
+          onConsumeRangeFocus={onConsumeRangeFocus}
           collapsedStages={collapsedStages}
           onToggleStage={onToggleStage}
           hasMore={hasMore}
@@ -250,7 +259,7 @@ function FlowTraceContent({
           ) : null}
         />
       ) : (
-        <div className="rounded-lg border border-dashed border-border-subtle px-4 py-10 text-center text-xs text-muted">
+        <div className="rounded-xl border border-dashed border-border-subtle bg-surface px-4 py-10 text-center text-xs text-muted">
           {loading ? '正在加载统一时间线…' : '当前筛选范围暂无执行轨迹'}
         </div>
       )}
@@ -306,6 +315,8 @@ export function FlowView({
 }: FlowViewProps) {
   const [tab, setTab] = React.useState<'trace' | 'plan'>('trace');
   const [planRefreshToken, setPlanRefreshToken] = React.useState(0);
+  const [rangeFocus, setRangeFocus] = React.useState<RangeFocusRequest | null>(null);
+  const rangeSeqRef = React.useRef(0);
   const flow = useFlowSelection(activeProjectId);
   const { timeline, loading, error: timelineError, driftNotice, loadMore, reload } = useTraceTimeline(
     activeProjectId, flow.selection, refreshToken,
@@ -315,6 +326,32 @@ export function FlowView({
   const selectedSpan = useSelectedSpan(
     timeline, loading, flow.selectedSpanId, flow.setSelectedSpan,
   );
+
+  const projectKey = activeProjectId ?? '';
+  const clearRangeFocus = React.useCallback(() => setRangeFocus(null), []);
+
+  React.useEffect(() => {
+    setRangeFocus(null);
+  }, [projectKey, flow.selection.taskKey, flow.selection.runVersion]);
+
+  const handleFocusTimeRange = React.useCallback(
+    (startMs: number, endMs: number, leadSpan?: TraceSpan | null, resetFit = false) => {
+      rangeSeqRef.current += 1;
+      setRangeFocus({
+        projectKey,
+        startMs,
+        endMs,
+        leadSpan,
+        resetFit,
+        seq: rangeSeqRef.current,
+      });
+    },
+    [projectKey],
+  );
+
+  const activeRangeFocus = rangeFocus && rangeFocus.projectKey === projectKey
+    ? rangeFocus
+    : null;
 
   const handleRefresh = () => {
     reload();
@@ -330,6 +367,7 @@ export function FlowView({
       snapshot={snapshot}
       isLoading={isLoading}
       error={error}
+      wide
     >
       <FlowViewToolbar
         activeTab={tab}
@@ -357,6 +395,9 @@ export function FlowView({
           collapsedStages={flow.collapsedStages}
           selectedSpan={selectedSpan}
           focusRequest={flow.focusRequest}
+          rangeFocus={activeRangeFocus}
+          onConsumeRangeFocus={clearRangeFocus}
+          onFocusTimeRange={handleFocusTimeRange}
           onSelectTask={flow.selectTask}
           onSelectProjectScope={flow.selectProjectScope}
           onToggleStage={flow.toggleStage}

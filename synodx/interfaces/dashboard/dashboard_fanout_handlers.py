@@ -63,10 +63,9 @@ _CONSUME_ONE_KEYS = frozenset({
 })
 
 
-_FANOUT_CONFIRMATIONS = frozenset({
-    "awaiting_confirmation", "confirmed", "expired", "cancelled",
-    "aborted_drift_compensated", "aborted_drift_partial_running",
-})
+from synodx.orchestration.scheduler.project_fanout_service import (
+    FANOUT_RESULT_CONFIRMATIONS as _FANOUT_CONFIRMATIONS,
+)
 
 
 _FANOUT_ITEM_STATUSES = frozenset({

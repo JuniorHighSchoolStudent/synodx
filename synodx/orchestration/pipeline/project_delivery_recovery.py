@@ -62,7 +62,7 @@ def _consume(store, state, next_revision, request, observation, controller_check
 def _verify_chain(store, state, request, observation):
     from synodx.runtime.adapters import adapters
     from synodx.orchestration.pipeline import project_execution, project_execution_read as reader, project_execution_contracts as contracts
-    from synodx.telemetry.resources import resource_policy
+    from synodx.runtime import provenance_vocab as resource_policy
     from synodx.orchestration.dispatch import work_dispatch
     spec = reader.validated(observation['work_spec_ref'], contracts.validate_work_spec, 'work_spec_invalid')
     if spec['work_ref'] != request['work_ref'] or spec['execution_kind'] != 'model':
@@ -93,7 +93,7 @@ def _verify_chain(store, state, request, observation):
 
 def _verify_stopped(store, state, spec, observation, claim):
     from synodx.orchestration.pipeline import project_execution_custody as custody, project_execution_read as reader, reconciliation, project_execution_contracts as contracts
-    from synodx.telemetry.resources import resource_policy
+    from synodx.runtime import provenance_vocab as resource_policy
     stop = reader.execution_op(state, observation['stop_record_digest'], 'stop')
     stopped = reader.document(stop)['observation']
     if stopped.get('permit_record_digest') != observation['permit_record_digest'] or stopped.get('start_record_digest') != observation['start_record_digest'] or stopped.get('claim_id') != observation['claim_id'] or stopped.get('epoch') != observation['epoch']:
@@ -137,7 +137,7 @@ def _format_final(store, observation, raw):
 
 def _verify_outputs(spec, stopped, observation):
     from synodx.orchestration.pipeline import project_execution_custody as custody
-    from synodx.telemetry.resources import resource_policy
+    from synodx.runtime import provenance_vocab as resource_policy
     declared = observation['output_snapshot_refs']
     actual = stopped['execution_snapshot']['artifact_refs']
     if not actual or declared != actual:

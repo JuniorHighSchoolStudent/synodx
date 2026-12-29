@@ -7,6 +7,12 @@ from collections.abc import Mapping
 
 from synodx.runtime.evidence.capability_evidence_tiers import AUDIT_RANK
 from synodx.policy.routing.cost_quota_policy import VALID_COST_BALANCE_MODES
+from synodx.policy.routing.online_calibration_policy import (
+    evaluate_online_calibration,
+    lookup_arm_calibration,
+    normalize_online_calibration_policy,
+    smooth_ucb_discount,
+)
 from synodx.policy.allocator.allocator_catalog import _AllocatorHooks, _P1_CAP_EPS, _p1_inherited_formal_cost, _p1_number, _required_advisory
 from synodx.policy.allocator.allocator_pool_prep import _validate_allocation_request
 from synodx.policy.allocator.allocator_search import _extend_state
@@ -62,6 +68,9 @@ def _p1_unified_active(params):
         return True
     if (cfg.get("prior_exec_deficits") is not None
             or cfg.get("prior_audit_deficits") is not None):
+        return True
+    cal_pol = cfg.get("online_calibration_policy")
+    if isinstance(cal_pol, Mapping) and cal_pol.get("enabled") is True:
         return True
     return any(cfg.get(key) is not None and cfg.get(key) != default
                for key, default in P1_OBJECTIVE_DEFAULTS.items())
@@ -196,9 +205,92 @@ def _p1_topology_advisory_impl(candidates, selected, tainted, formal_families, f
         formal_expected_cost=formal_cost)
 
 
+def _online_calibration_context(fwd):
+    raw_pol = fwd.get("online_calibration_policy")
+    if not isinstance(raw_pol, Mapping) or raw_pol.get("enabled") is not True:
+        return None, None
+    cal_pol = normalize_online_calibration_policy(raw_pol)
+    records = fwd.get("recent_records") or ()
+    now_ts = int(fwd.get("now_ts", 1000))
+    return evaluate_online_calibration(records, now_ts=now_ts, policy=cal_pol), cal_pol
+
+
+def _apply_online_calibration(row, selected, exec_count, cal_payload, cal_pol, fwd):
+    if cal_payload is None:
+        return row
+    task_trait = fwd.get("task_trait")
+    role_priors = cal_payload.get("role_priors") or {}
+    prior_exec = float(role_priors.get("exec", 0.5))
+    seats, audit_seats, bonuses, post_probs, backoff_hits = [], [], [], [], []
+    exec_overhead = 0.0
+    for cand in selected[:exec_count]:
+        pool = cand.get("backend_pool_id") or ""
+        model = cand.get("model_id") or ""
+        arm = lookup_arm_calibration(
+            cal_payload, role_kind="exec", pool=pool, model=model, task_trait=task_trait)
+        if arm is not None:
+            p_post = arm["posterior_pass_rate"]
+            post_probs.append(p_post)
+            bonuses.append(arm["ucb_bonus"])
+            is_backoff = bool(arm["timeout_backoff_active"])
+            if is_backoff:
+                backoff_hits.append(f"{pool}:{model}")
+            lat = float(arm["p90_latency_sec"] or 0.0)
+            lam = cal_pol["lambda_t_timeout"] if is_backoff else cal_pol["lambda_t_normal"]
+            exec_overhead += lam * lat + (1.0 - p_post) * cal_pol["c_escalate_usd"]
+            seats.append({
+                "pool": pool, "model": model, "n_eff": arm["n_eff"],
+                "posterior_pass_rate": p_post, "ucb_bonus": arm["ucb_bonus"],
+                "timeout_backoff_active": is_backoff,
+            })
+        else:
+            cold_bonus = round(cal_pol["max_ucb_bonus"] * 0.5, 6)
+            post_probs.append(prior_exec)
+            bonuses.append(cold_bonus)
+            exec_overhead += (1.0 - prior_exec) * cal_pol["c_escalate_usd"]
+            seats.append({
+                "pool": pool, "model": model, "n_eff": 0.0,
+                "posterior_pass_rate": None, "ucb_bonus": cold_bonus,
+                "timeout_backoff_active": False,
+            })
+    for cand in selected[exec_count:]:
+        pool = cand.get("backend_pool_id") or ""
+        model = cand.get("model_id") or ""
+        arm = lookup_arm_calibration(
+            cal_payload, role_kind="audit", pool=pool, model=model, task_trait=task_trait)
+        if arm is not None:
+            is_backoff = bool(arm["timeout_backoff_active"])
+            if is_backoff:
+                backoff_hits.append(f"{pool}:{model}")
+            audit_seats.append({
+                "pool": pool, "model": model, "n_eff": arm["n_eff"],
+                "posterior_pass_rate": arm["posterior_pass_rate"],
+                "timeout_backoff_active": is_backoff,
+            })
+    adj_row = dict(row)
+    if post_probs:
+        denom = max(math.prod(post_probs), cal_pol["p_min"])
+        adj_row["c_formal"] = (adj_row["formal_cost"] + exec_overhead) / denom
+        adj_row["c_adv"] = adj_row["adv_cost"] / denom
+    total_bonus = min(cal_pol["max_ucb_bonus"], math.fsum(bonuses))
+    backoff_penalty = 0.25 * len(backoff_hits)
+    base_tilde = adj_row["c_formal"] + adj_row["c_adv"]
+    adj_row["c_tilde"] = smooth_ucb_discount(base_tilde, total_bonus) + backoff_penalty
+    adj_row["online_calibration"] = {
+        "enabled": True,
+        "ucb_bonus_applied": round(total_bonus, 6),
+        "backoff_penalty_applied": round(backoff_penalty, 6),
+        "timeout_backoff_seats": backoff_hits,
+        "exec_seats": seats,
+        "audit_seats": audit_seats,
+    }
+    return adj_row
+
+
 def _p1_topology_rows_impl(topologies, candidates, exec_count, tainted,
                       formal_families, fwd, params, *, hooks: _AllocatorHooks):
     """Build full-topology cost rows, eliminating advisory-cap violations."""
+    cal_payload, cal_pol = _online_calibration_context(fwd)
     rows = []
     for selected in topologies:
         formal_cost = _p1_inherited_formal_cost(selected, exec_count, fwd)
@@ -216,5 +308,6 @@ def _p1_topology_rows_impl(topologies, candidates, exec_count, tainted,
         row = _topology_row_impl(selected, exec_count, advisory,
                             params["advisory_paid_cost_cap_ratio"], p_exec, formal_cost)
         if row is not None:
-            rows.append(row)
+            rows.append(_apply_online_calibration(
+                row, selected, exec_count, cal_payload, cal_pol, fwd))
     return rows

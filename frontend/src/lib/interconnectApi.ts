@@ -477,6 +477,15 @@ export interface BootstrapEvalPayload {
   summary?: BootstrapSummary;
   hub_job?: BootstrapHubJob;
   lessons?: Array<Record<string, unknown>>;
+  observation_count?: number;
+  lesson_counts?: Record<string, number>;
+  holdout_eval_count?: number;
+  promoted_eval_count?: number;
+  has_pending_evidence?: boolean;
+  active_trial_status?: string;
+  active_trial_samples_used?: number | null;
+  active_trial_max_samples?: number | null;
+  redacted?: boolean;
   [key: string]: unknown;
 }
 

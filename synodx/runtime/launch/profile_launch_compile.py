@@ -5,7 +5,7 @@ from synodx.runtime.launch.profile_launch_contracts import OVERRIDE_KEYS, root_s
 from synodx.runtime.launch.profile_launch_roots import workspace_allowed
 from synodx.runtime.launch.profile_launch_pin import ARTIFACT_NAMES, CANDIDATE_KEYS, artifact_names_code, open_attempt_pin, pin_shape_code, pin_value_code
 from synodx.runtime.launch.profile_launch_policy import candidate_admissible, resolve_assignment, validate_admitted_bundle
-from synodx.storage.store.store import canonical_digest
+from synodx.runtime.io_primitives import canonical_digest
 
 _SCHEMA_BUNDLE = "admitted-binding-bundle/1"
 _SCHEMA_ROOT = "execution-root-ref/1"

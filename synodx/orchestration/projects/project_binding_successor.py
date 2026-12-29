@@ -224,7 +224,7 @@ def _subject(state, authority, observation, request):
 
 
 def _invoke(controller_check, authority, observation, subject, admitted):
-    from synodx.telemetry.resources import resource_policy
+    from synodx.runtime import provenance_vocab as resource_policy
     if not callable(controller_check):
         raise ConfigError('binding_successor_unapproved')
     try:

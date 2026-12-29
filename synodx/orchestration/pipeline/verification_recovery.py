@@ -102,13 +102,13 @@ def _verify_chain(store, state, request, observation):
 
 
 def _current_archive_binding():
-    from synodx.telemetry.resources import resource_policy
+    from synodx.runtime import provenance_vocab as resource_policy
     return resource_policy.controller_binding(materialize_result)
 
 
 def _verify_gate(store, state, request, observation, controller_check):
     """当前 effect 门：历史授权结构 + 当次 revision/controller + 当次归档函数绑定。"""
-    from synodx.telemetry.resources import resource_policy
+    from synodx.runtime import provenance_vocab as resource_policy
     from synodx.orchestration.dispatch import work_dispatch
     from synodx.runtime.paths import canonical_absolute
     if not callable(controller_check):

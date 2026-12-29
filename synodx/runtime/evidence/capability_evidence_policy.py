@@ -9,7 +9,7 @@ _KNOWN_FIELDS = frozenset({
     'ttl_seconds', 'refresh_sec', 'failure_invalidation',
     'family_keep_per_tier', 'enforce_exec_le_audit',
     'passive_renewal', 'change_driven_reprobe',
-    'stale_half_open_cooldown_sec',
+    'stale_half_open_cooldown_sec', 'quota_half_open_cooldown_sec',
 })
 _EVIDENCE_SOURCES = frozenset({'fresh', 'cached'})
 _FAILURE_INVALIDATION_KEYS = frozenset({
@@ -23,6 +23,7 @@ _FAILURE_INVALIDATION_BOOL_KEYS = (
 
 DEFAULT_DISPATCH_EVIDENCE_TTL_SECONDS = 604800
 DEFAULT_STALE_HALF_OPEN_COOLDOWN_SEC = 300
+DEFAULT_QUOTA_HALF_OPEN_COOLDOWN_SEC = 3600
 DEFAULT_DISPATCH_FAILURE_INVALIDATION = {
     'error_codes': (
         'executor_launch_failed',
@@ -31,9 +32,15 @@ DEFAULT_DISPATCH_FAILURE_INVALIDATION = {
         'empty_reply',
     ),
     'stderr_patterns': (
-        '401', '403', 'unauthorized', 'invalid api key', 'invalid_api_key',
+        '401', '402', '403', 'unauthorized', 'payment required',
+        'payment_required', 'invalid api key', 'invalid_api_key',
         'authentication failed', 'not logged in', 'model not found',
         'model_not_found', 'quota exceeded', 'insufficient_quota',
+        'credit balance is too low', 'insufficient balance',
+        'insufficient_balance', 'insufficient credits',
+        'insufficient_credits', 'out of credits', 'out_of_credits',
+        'billing hard limit', 'billing_hard_limit_reached',
+        'account in arrears', 'account_in_arrears', 'billing_past_due',
         'rate limit', 'rate_limit', 'account suspended',
     ),
     'case_insensitive': True,
@@ -52,7 +59,7 @@ class _EvidencePolicy(dict):
     """Resolved policy dict; an absent stale cooldown reads as ``None``."""
 
     def __missing__(self, key):
-        if key == 'stale_half_open_cooldown_sec':
+        if key in ('stale_half_open_cooldown_sec', 'quota_half_open_cooldown_sec'):
             return None
         raise KeyError(key)
 
@@ -142,10 +149,11 @@ def resolve_evidence_policy(source: Mapping | None) -> dict:
     policy['family_keep_per_tier'] = _positive_int(keep) if keep is not None else None
     for key in ('enforce_exec_le_audit', 'passive_renewal', 'change_driven_reprobe'):
         policy[key] = _optional_bool(raw, key)
-    if 'stale_half_open_cooldown_sec' in raw:
-        cooldown = raw.get('stale_half_open_cooldown_sec')
-        policy['stale_half_open_cooldown_sec'] = (
-            _positive_int(cooldown) if cooldown is not None else None)
+    for key in ('stale_half_open_cooldown_sec', 'quota_half_open_cooldown_sec'):
+        if key in raw:
+            cooldown = raw.get(key)
+            policy[key] = (
+                _positive_int(cooldown) if cooldown is not None else None)
     return policy
 
 
@@ -156,6 +164,15 @@ def stale_half_open_cooldown_sec(policy: Mapping | None) -> int:
     if type(value) is int and value > 0:
         return value
     return DEFAULT_STALE_HALF_OPEN_COOLDOWN_SEC
+
+
+def quota_half_open_cooldown_sec(policy: Mapping | None) -> int:
+    """Return configured quota/billing half-open cooldown or the default (3600s)."""
+    value = (policy.get('quota_half_open_cooldown_sec')
+             if isinstance(policy, Mapping) else None)
+    if type(value) is int and value > 0:
+        return value
+    return DEFAULT_QUOTA_HALF_OPEN_COOLDOWN_SEC
 
 
 def ttl_for_tier(policy: Mapping, evidence_tier: str) -> int | None:

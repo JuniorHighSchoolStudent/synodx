@@ -4,7 +4,7 @@ import copy
 from synodx.runtime.adapters import adapters
 from synodx.policy.quorum.authority_guard import ConfigError
 from synodx.runtime.launch.profile_launch import compile_launch
-from synodx.storage.store.store import canonical_digest
+from synodx.runtime.io_primitives import canonical_digest
 
 
 _HEX = frozenset('0123456789abcdef')
@@ -16,7 +16,7 @@ _PRODUCER_KEYS = frozenset({'path', 'sha256', 'code_sha256'})
 _HOST_KEYS = frozenset({'path', 'sha256'})
 
 
-_ARTIFACT_NAMES = ('executable', 'entry', 'package', 'config', 'agent_artifact')
+from synodx.runtime.provenance_vocab import LAUNCHABLE_ARTIFACTS as _ARTIFACT_NAMES
 
 
 _IDENTITY_ARTIFACTS = ('executable', 'entry')

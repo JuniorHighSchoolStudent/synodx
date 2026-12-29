@@ -42,10 +42,11 @@ VERIFICATION_V2_KEYS = frozenset(
     set(VERIFICATION_KEYS) | set(VERIFICATION_V2_EXTRA_KEYS))
 CODE_KEYS = frozenset({'path', 'sha256', 'code_sha256'})
 HEAD_KEYS = frozenset({'commit', 'tree'})
-FILE_REF_KEYS = frozenset({'path', 'sha256'})
-AUTHOR_CATEGORIES = frozenset({'candidate_source', 'input_bundle'})
-REVIEW_CATEGORIES = frozenset({
-    'candidate_source', 'input_bundle', 'delivery', 'verification'})
+from synodx.runtime.provenance_vocab import (
+    AUTHOR_CATEGORY_SET as AUTHOR_CATEGORIES,
+    FILE_REF_KEYS,
+    REVIEW_CATEGORY_SET as REVIEW_CATEGORIES,
+)
 ORIGIN_KEYS = frozenset({
     'subject_sha256', 'head_identity', 'input_digest', 'candidate_refs'})
 _HEX = frozenset('0123456789abcdef')

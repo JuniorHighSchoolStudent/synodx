@@ -23,6 +23,7 @@ export function useFlowSelection(activeProjectId?: string) {
     if (prevProjectRef.current !== activeProjectId) {
       prevProjectRef.current = activeProjectId;
       setSelection({});
+      setCollapsedStages(new Set());
       setSelectedSpanId(null);
       setFocusRequest(null);
     }

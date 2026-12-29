@@ -7,6 +7,17 @@ import hashlib
 import json
 import re
 
+from synodx.policy.allocator.allocator_shortage_policy import (
+    VALID_QUORUM_SHORTAGE_STRATEGIES as _QUORUM_SHORTAGE_STRATEGIES,
+)
+from synodx.policy.lifecycle.bootstrap_eval_metrics import (
+    LESSON_STATES as _LESSON_STATES,
+)
+from synodx.runtime.usage_vocab import (
+    QUOTA_EXHAUSTED_STATUSES as _QUOTA_EXHAUSTED_STATUSES,
+    QUOTA_VIEWER_STATUSES as _QUOTA_STATUSES,
+)
+
 
 _SAFE_ALERT_PREFIXES = frozenset({
     "pool_blocked", "quota_exhausted", "watchdog_timeout",
@@ -90,12 +101,10 @@ _WATCHED_EXEC_RUNS_VIEWER_FIELDS = (
 )
 
 
-_QUOTA_STATUSES = frozenset({"ok", "low", "exhausted", "unknown"})
+# Derived from synodx.runtime.usage_vocab.QUOTA_VIEWER_STATUSES (imported above).
 
 
-_LESSON_STATES = (
-    "observation", "draft", "verified", "active", "retired", "superseded",
-)
+# Derived from synodx.policy.lifecycle.bootstrap_eval_metrics.LESSON_STATES (imported above).
 
 
 _TRIAL_STATUSES = frozenset({
@@ -107,9 +116,7 @@ _TRIAL_STATUSES = frozenset({
 _COST_COVERAGE_STATUSES = frozenset({"unknown", "known"})
 
 
-_QUORUM_SHORTAGE_STRATEGIES = frozenset({
-    "strict_hold", "advisory_plus_1r1s", "advisory_plus_2r1s_degraded",
-})
+# Derived from synodx.policy.allocator.allocator_shortage_policy.VALID_QUORUM_SHORTAGE_STRATEGIES.
 
 
 _PLAN_CROSS_REVIEW_MODES = frozenset({"on_disagreement", "always"})

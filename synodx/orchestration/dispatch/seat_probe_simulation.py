@@ -91,7 +91,10 @@ def _sim_candidate(item, ctx, valid_row=None, *, deps: SeatProbeDeps | None = No
     if not isinstance(quota, Mapping) or type(quota.get('quota_exhausted')) is not bool:
         return None
     effective = dict(quota)
-    if ctx['hard_quota'].get((item['pool'], item['model'])) is True:
+    matrix_persisted = quota.get('quota_origin') == 'matrix_persisted'
+    if valid_row is None and (matrix_persisted or quota.get('quota_exhausted') is False):
+        effective['quota_exhausted'] = False
+    elif ctx['hard_quota'].get((item['pool'], item['model'])) is True:
         effective['quota_exhausted'] = True
     if effective.get('quota_exhausted') is not False:
         return None

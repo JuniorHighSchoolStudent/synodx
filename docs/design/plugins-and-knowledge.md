@@ -2,8 +2,8 @@
 
 - **范围**：承接原 `docs/design.md` §9（插件边界与小型化约束）、§9.1（知识积累、复用、受控改进与可选轻量判断节点）及 §11 判据 #27–#30、#35、#36、#52–#54。
 - **维护责任 / 权威**：从属 [docs/design.md](../design.md#1-决策摘要) 与 [AGENTS.md](../../AGENTS.md)，由扩展与知识层维护者更新。
-- **状态**：有效（外部仓库挂载、只读导入源适配器与软插件边界已实现；完整知识评测与轻量判断节点持续演进）。
-- **来源**：`synodx/project_external_onboarder.py`、`synodx/import_source_adapter.py`。
+- **状态**：部分落地（第 1 节外部仓库零侵入挂载、只读导入源适配器与软插件边界已实现；第 2–3 节项目内 `knowledge/` 经验库自动检索注入、对照评测晋级闭环与轻量判断节点标为 `planned`，归属 Roadmap P5；当前 `v0.1.0` 先行提供遥测统计与离线 Pareto/影子回放）。
+- **来源**：`synodx/orchestration/projects/project_external_onboarder.py`、`synodx/runtime/adapters/import_source_adapter.py`。
 
 ## 1. 三类扩展接口、小型化边界与外部接入
 

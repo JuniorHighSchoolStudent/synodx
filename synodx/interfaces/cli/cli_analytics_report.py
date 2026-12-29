@@ -1,8 +1,17 @@
 """Layer 6: analytics 参数校验、切片映射与报表/汇总子命令。"""
 
+import json
 import sys
 
-from synodx.storage.analytics.dispatch_analytics import build_execution_cost_report, build_pareto_calibration_report, build_shadow_replay_report, format_analytics_text, format_execution_cost_report_markdown, format_pareto_markdown, format_shadow_replay_markdown, resolve_telemetry_project_id, summarize_dispatch_analytics
+from synodx.storage.analytics.dispatch_analytics import (
+    build_execution_cost_report, build_full_candidate_replay_report,
+    build_pareto_calibration_report, build_scheduler_v2_calibration_report,
+    build_shadow_replay_report, format_analytics_text,
+    format_execution_cost_report_markdown, format_full_candidate_replay_markdown,
+    format_online_calibration_markdown, format_pareto_markdown,
+    format_shadow_replay_markdown, format_tolerance_band_calibration_markdown,
+    resolve_telemetry_project_id, summarize_dispatch_analytics,
+)
 from synodx.interfaces.cli.cli_analytics_bootstrap import _analytics_bootstrap_ingest, _analytics_bootstrap_summary, _analytics_eval_holdout, _analytics_l2_rollback, _analytics_l2_trial, _analytics_lessons
 from synodx.interfaces.cli.cli_json_and_parsers import _emit_json
 
@@ -66,11 +75,14 @@ def _analytics_report(args):
 
 def _analytics_mode_conflict(args):
     if not (getattr(args, 'pareto', False)
-            or getattr(args, 'shadow_replay', False)):
+            or getattr(args, 'shadow_replay', False)
+            or getattr(args, 'full_replay', False)
+            or getattr(args, 'calibrate', False)):
         return None
     active = sum(1 for name in (
-        'report', 'pareto', 'shadow_replay', 'bootstrap_summary',
-        'lessons', 'bootstrap_ingest') if getattr(args, name, False))
+        'report', 'pareto', 'shadow_replay', 'full_replay', 'calibrate',
+        'bootstrap_summary', 'lessons', 'bootstrap_ingest')
+        if getattr(args, name, False))
     active += sum(1 for name in (
         'eval_holdout', 'l2_trial', 'l2_rollback')
         if getattr(args, name, None) is not None)
@@ -128,6 +140,51 @@ def _analytics_shadow_replay(args):
     return 0
 
 
+def _load_optional_candidates(args):
+    path = getattr(args, 'candidates', None)
+    if path is None:
+        return None
+    raw = json.loads(path.read_text(encoding='utf-8-sig'))
+    if isinstance(raw, dict):
+        raw = raw.get('candidates', [])
+    if not isinstance(raw, list):
+        raise ValueError('candidates_invalid')
+    return raw
+
+
+def _format_calibration_bundle_markdown(payload):
+    parts = [
+        f"# Scheduler v2 Calibration ({payload.get('schema')})", "",
+        f"- pricing_catalog_status: {payload.get('pricing_catalog_status')}",
+        f"- corrupt_record_count: {payload.get('corrupt_record_count')}", "",
+        format_online_calibration_markdown(payload.get('online_calibration') or {}),
+        format_tolerance_band_calibration_markdown(
+            payload.get('tolerance_band_calibration') or {}),
+    ]
+    return "\n".join(parts)
+
+
+def _analytics_full_replay(args):
+    report = build_full_candidate_replay_report(
+        args.project_root, candidates=_load_optional_candidates(args),
+        since_ts=args.since_ts, slice_id=args.slice_id,
+        window_days=args.days, project_id=_analytics_project_id(args),
+        dispatch_slice_map=_analytics_slice_map(args))
+    _emit_analytics_payload(args, report, format_full_candidate_replay_markdown)
+    return 0
+
+
+def _analytics_calibrate(args):
+    report = build_scheduler_v2_calibration_report(
+        args.project_root, candidates=_load_optional_candidates(args),
+        since_ts=args.since_ts, slice_id=args.slice_id,
+        window_days=args.days, project_id=_analytics_project_id(args),
+        dispatch_slice_map=_analytics_slice_map(args),
+        now_ts=getattr(args, 'now_ts', None))
+    _emit_analytics_payload(args, report, _format_calibration_bundle_markdown)
+    return 0
+
+
 def _analytics(args):
     error_code = _analytics_validate_args(args)
     if error_code:
@@ -139,6 +196,10 @@ def _analytics(args):
         return _analytics_pareto(args)
     if getattr(args, 'shadow_replay', False):
         return _analytics_shadow_replay(args)
+    if getattr(args, 'full_replay', False):
+        return _analytics_full_replay(args)
+    if getattr(args, 'calibrate', False):
+        return _analytics_calibrate(args)
     if getattr(args, 'report', False):
         return _analytics_report(args)
     if getattr(args, 'bootstrap_summary', False):

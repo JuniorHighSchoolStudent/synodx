@@ -13,10 +13,7 @@ from collections.abc import Mapping
 from synodx.policy.lifecycle.bootstrap_eval_policy import BootstrapPolicyError
 from synodx.policy.routing.cost_quota_policy import resolve_model_pricing
 
-_PRICING_KEYS = (
-    "input_per_1m_usd", "output_per_1m_usd",
-    "cached_input_per_1m_usd", "reasoning_per_1m_usd",
-)
+from synodx.runtime.usage_vocab import PRICING_RATE_KEYS as _PRICING_KEYS
 
 
 def _policy_views(source):

@@ -54,18 +54,8 @@ def register_import_subcommand(commands) -> None:
 
 
 def _atomic_write(output: Path, text: str) -> None:
-    target = Path(output)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    handle, tmp_name = tempfile.mkstemp(prefix='.import-cli-', dir=str(target.parent))
-    try:
-        with os.fdopen(handle, 'w', encoding='utf-8') as stream:
-            stream.write(text)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(tmp_name, target)
-    except BaseException:
-        os.unlink(tmp_name)
-        raise
+    from synodx.runtime.io_primitives import atomic_write_text
+    atomic_write_text(output, text, prefix='.import-cli-')
 
 
 def _emit(value, output: Path | None) -> None:

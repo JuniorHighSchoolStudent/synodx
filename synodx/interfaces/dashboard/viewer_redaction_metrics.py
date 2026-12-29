@@ -10,6 +10,7 @@ from synodx.interfaces.dashboard.viewer_redaction_primitives import (
     _LESSON_STATES,
     _PLAN_CROSS_REVIEW_MODES,
     _QUORUM_SHORTAGE_STRATEGIES,
+    _QUOTA_EXHAUSTED_STATUSES,
     _QUOTA_STATUSES,
     _TRIAL_STATUSES,
     _safe_int,
@@ -31,7 +32,7 @@ def redact_pool_quotas_for_viewer(quotas: dict | None) -> dict:
                 statuses.append("unknown")
                 continue
             raw_status = str(row.get("status") or "unknown").strip().lower()
-            if raw_status == "hard_exhausted" or row.get("quota_exhausted") is True:
+            if raw_status in _QUOTA_EXHAUSTED_STATUSES or row.get("quota_exhausted") is True:
                 exhausted_count += 1
                 statuses.append("exhausted")
             elif raw_status == "low" or row.get("quota_low") is True:
@@ -57,7 +58,9 @@ def redact_pool_quotas_for_viewer(quotas: dict | None) -> dict:
         low_count = _safe_int(data.get("low_count"))
         exhausted_count = _safe_int(data.get("exhausted_count"))
         status = str(data.get("status") or "unknown").strip().lower()
-        if status not in _QUOTA_STATUSES:
+        if status in _QUOTA_EXHAUSTED_STATUSES:
+            status = "exhausted"
+        elif status not in _QUOTA_STATUSES:
             status = "unknown"
         if pool_count <= 0 and not data.get("redacted"):
             status, low_count, exhausted_count = "unknown", 0, 0

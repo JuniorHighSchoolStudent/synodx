@@ -23,8 +23,7 @@ POLICY_MODE = 'linear-review-gated/1'
 AUTHORITY_SCHEMA = 'pipeline-acceptance-authority/1'
 REVIEW_POLICY_SCHEMA = 'stage-review-policy-pin/1'
 VERIFICATION_SCHEMA = 'pipeline-verification-result/1'
-REQUIRED_READ_CATEGORIES = (
-    'candidate_source', 'input_bundle', 'delivery', 'verification')
+from synodx.runtime.provenance_vocab import REVIEW_CATEGORIES as REQUIRED_READ_CATEGORIES
 OPERATIONS = ('adopt', 'revoke', 'accept')
 POLICY_KEYS = frozenset({
     'schema', 'mode', 'policy_id', 'revision', 'project_id', 'binding_digest',

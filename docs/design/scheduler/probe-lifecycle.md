@@ -3,7 +3,7 @@
 - **范围**：定义跨用户分层能力证据账本、7 天默认证据 TTL、24h 分片目录缓存、配置指纹失效、作用域冷却与指数退避/隔离区（quarantine）、单飞半开恢复探测、无效后台探针消除及持久化角色域欠额。
 - **维护责任 / 权威**：从属 [docs/design.md](../../design.md#7-调度与恢复合同) 与 [AGENTS.md](../../../AGENTS.md)，由探测与证据层维护者更新。
 - **状态**：有效（分层证据、作用域冷却退避与隔离区、单飞半开恢复、统一硬故障前置门禁与跨进程单飞软 `stale` 半开恢复、分片目录缓存、审监入口默认禁同步后台探针与欠额持久化均已实现）。
-- **来源**：`synodx/capability_evidence_ledger.py`、`synodx/capability_evidence_policy.py`、`synodx/dispatch_probe.py`、`synodx/capability_evidence_catalog_cache.py`、`synodx/store_project_capability_matrix.py`、`synodx/orchestration/seat_coverage_probes.py`、`synodx/orchestration/seat_probe_cooldown.py`、`synodx/dispatch_seats.py`。
+- **来源**：`synodx/runtime/evidence/capability_evidence_{ledger,policy,catalog_cache}.py`、`synodx/storage/ledgers/store_project_capability_matrix.py`、`synodx/orchestration/dispatch/{dispatch_probe,dispatch_seats,seat_coverage_probes,seat_probe_cooldown}.py`。
 
 ## 1. 分层能力证据与现行周期（`implemented`）
 
@@ -15,10 +15,10 @@
 | 实调即续期 | 经语义校验的真实成功调用自动续期 | 瞬态容量/限流/超时免作废；`observed_model_id` 失配或执行器指纹变更（`config_changed`）按档 fail-closed 失效 |
 | 局部失败冷却 | 作用域冷却键 `(pool, model, evidence_tier, fingerprint)` + 指数退避与隔离区 | 冷却期内跳过故障候选并在诊断中显式可见；证据读写互不污染 |
 
-- **统一硬故障分类与显式内容拒答豁免**：
-  - `capability_evidence_ledger.py` 将认证/配额/缺失模型/启动失败/权限违规等全局硬故障统一收口至单一分类器 `is_hard_global_fault_reason()`（兼容剥离 `failure:` / `probe_violation:` 前缀，并识别 HTTP 401/403 等状态码），`_is_hard_global_fault()`、`_find_hard_structured_match()` 与 `_find_hard_stderr_match()` 共同消费该判定；
-  - `invalidate_from_outcome()` 在作废豁免判定**之前**优先识别硬故障并触发全层 `stale`（`target_tier=None`，覆盖读写证据档）；非硬故障仅作废命中档位；
-  - `_sanitize_stderr_for_matching()` 在匹配前剥离心跳行、带行号源码转储行与纯引号字面量行（原始 `stderr` / `stderr_excerpt` 保持原样），由 `_find_hard_stderr_match()` 与 `_matches_failure()` 双路径共同消费，消除源码文本回显误触发全局硬认证失效；
+- **统一硬故障分类、欠费矩阵熔断与显式内容拒答豁免**：
+  - `capability_evidence_ledger.py` 将认证/欠费配额/缺失模型/启动失败/权限违规等全局硬故障统一收口至单一分类器 `is_hard_global_fault_reason()`（兼容剥离 `failure:` / `probe_violation:` 前缀，识别 HTTP `401`/`402`/`403` 及余额不足、信用耗尽、账单硬上限等欠费信号），并提供 `is_quota_or_billing_fault_reason()` 与 `detect_quota_or_billing_fault()` 区分可外部充值恢复的欠费/配额耗尽故障与永久认证/结构性硬故障（瞬态可重试 HTTP `429` `capacity_exhausted` 豁免硬欠费判定）；
+  - `invalidate_from_outcome()` 在作废豁免判定**之前**优先识别硬故障并触发全层 `stale`（`target_tier=None`，同时作废读写双档证据）；`mobile_task_executor.py` 在命中欠费/配额耗尽时同步将已初始化的项目能力矩阵标记为 `quota_exhausted=True`（`source="runtime_failure"`），使 CLI 派发、审监波次故障转移、移动端/多项目枢纽与控制台即时熔断该池模型，无可用替代时干净进入 `HOLD` / `awaiting_owner` 而绝不静默降级；
+  - `_sanitize_stderr_for_matching()` 在匹配前剥离心跳行、带行号源码转储行与纯引号字面量行（原始 `stderr` / `stderr_excerpt` 保持原样），由 `_find_hard_stderr_match()` 与 `_matches_failure()` 双路径共同消费，消除源码文本回显误触发全局硬失效；
   - 非硬故障的显式内容拒答 `error_code == 'stop_refusal'` 免于单次作废写/读能力证据（独立于 ACP `retryable=False`）；`empty_reply` 与 `observed_model_mismatch` 保持既有行为。
 
 - **入口行为诚实声明**：审监单席自动选路（`_select_audit_seat_auto`）与 `audit-wave` 均默认 `eager_background_probe=False`，执行入口默认 `probe_budget_per_dispatch=4`（非 0），常规路径不触发同步后台覆盖探针；仅当显式 `--probe-all-pools`、`--refresh-stale` 或显式正 `--probe-budget` 时才进入 eager 后台覆盖探针，并按活跃角色、档位、`tool_access` 与 `pool_model_controls` 严格过滤。半开恢复路径仍可在预算内执行每次派发至多 1 次单飞探测，因此不宣称所有显式请求恒为 0 探测。
@@ -26,7 +26,7 @@
 
 - **低层探针 TTL**：`probe_one` / `probe_items` 默认保持低层 fail-closed `ttl_for_tier` 语义（`use_dispatch_default_ttl=False`，未配置维持 `expires_at=None` / `evidence_ttl_unknown`）；显式传入 `use_dispatch_default_ttl=True` 时经 `resolve_effective_dispatch_ttl` 回落 `604800s`。
 - **`-m synodx` 探针环境隔离**：对经严格解释器选项解析确认的 `-m synodx` 探针，`_run()` 在副本上弹出已解析 `mode_overrides`，在 `validate_executor_env` / `validate_blocked_env_keys` 严格校验通过后前置包根 `PYTHONPATH` 与默认 `PYTHONDONTWRITEBYTECODE=1`（显式 `env=None`、非法值及重复折叠键原样退回 fail-closed，指纹保持不变）。
-- **探针辅助子包分工**：`synodx/dispatch_probe.py` 将 pythonpath、只读仓与回环写入探针辅助函数委托给 `synodx/orchestration/probe_{pythonpath,readonly_repo,write_loopback}.py`。
+- **探针辅助子包分工**：`synodx/orchestration/dispatch/dispatch_probe.py` 将 pythonpath、只读仓与回环写入探针辅助函数委托给 `synodx/orchestration/dispatch/probe_{pythonpath,readonly_repo,write_loopback}.py`。
 
 ## 2. 探测治理、作用域退避隔离与分片目录缓存（`implemented`）
 
@@ -38,12 +38,13 @@
   - 冷却键细化为 `(pool, model, evidence_tier, fingerprint)`（持久化编码 `pool:model|tier|fp`），查询层向下兼容旧 `(pool, model)` 键，读/写证据按档隔离互不交叉污染；
   - `probe_failed` 支持指数退避 `300 → 900 → 3600 → 21600 → 86400s`；权限违规（`readonly_probe_workspace_mutated`）与硬认证/不支持错误（`exit_3`、`auth_failed`、`model_unsupported`）进入 `quarantined` 隔离区，隔离期 `cooldown_until=None` 且半开探测为 0，仅当 `executor_fingerprint` / 凭证指纹变更或显式 `--refresh-stale` 时清零解除；
   - 执行路径对退避到期且非隔离的合格执行池提供单飞半开恢复探测：以规范化项目根、池、模型、证据档与指纹为内存互斥键，每次派发至多 1 次，并在 `finally` 释放认领。
-- **全路径统一硬故障/隔离前置门禁（按来源独立判定）**：
+- **全路径统一硬故障/隔离前置门禁（按来源独立判定，区分永久硬故障与欠费冷却解锁）**：
   - `_plan_coverage_probes()` 在进入 P1 必需探测、后台半开与 eager P2/P3 分流之前统一执行 `_filter_hard_fault_and_quarantined_eligible()` 准入过滤：显式 `--refresh-stale` 最高优先级放行；其余场景（含 `--probe-budget` 与 `--probe-all-pools`）均不绕过，任一阻断即全路径 0 探测；
-  - 门禁按来源独立判定：`cooldown_blocked` 当当前期望指纹命中 `quarantined` 隔离区；`evidence_blocked` 当合并后的本地/全局证据行含硬故障且 `executor_fingerprint` 非空时，仅当 `evidence_fingerprint_changed`（双方指纹均非空且不一致）才允许解锁，证据行缺失有效指纹时仅允许以 `cooldown_status == 'fingerprint_changed'` 补充解锁。
-- **软 `stale` 冷却半开恢复与跨进程 `claim_id` 单飞租约**：
-  - `capability_evidence_policy.py` 支持可选正整数配置 `stale_half_open_cooldown_sec`（默认 `300s`，非法值 fail-closed）；
-  - 当常规替代池已满足拓扑且处于默认懒探测姿态（`eager_background_probe=False`）时，允许对冷却到期的软 `stale` 执行候选在普通执行与 `package_mode`（`purpose='work'`）下执行单飞半开恢复；派发级上限 `half_open_used <= 1`，`purpose='plan'` 与纯审监禁止触发；按真实成本与 `free_first_weighted` 优先零成本候选（未知成本不视为零成本），跳过已熔断及非法/未来时间戳候选；
+  - 门禁按来源独立判定：`cooldown_blocked` 当当前期望指纹命中 `quarantined` 隔离区；对认证/模型缺失等非欠费硬故障，当 `executor_fingerprint` 非空时仅在 `evidence_fingerprint_changed` 变更后才允许解锁；对云端充值或账期重置即可恢复的欠费/配额故障（`is_quota_or_billing_fault_reason`），无需本地 `executor_fingerprint` 变更，在度过 `quota_half_open_cooldown_sec`（默认 `3600s`）且无活跃 `probe_failed` 退避后自动放行重探。
+- **软 `stale` 与欠费冷却单飞半开恢复、跨进程 `claim_id` 租约及矩阵配额原子解锁**：
+  - `capability_evidence_policy.py` 支持可选正整数配置 `stale_half_open_cooldown_sec`（默认 `300s`）与 `quota_half_open_cooldown_sec`（默认 `3600s`，非法值均 fail-closed）；
+  - 当常规替代池已满足拓扑且处于默认懒探测姿态（`eager_background_probe=False`）时，允许对冷却到期的软 `stale`（`>= 300s`）或欠费 `stale`（`>= 3600s`）执行候选在普通执行与 `package_mode`（`purpose='work'`）下执行单飞半开恢复（派发级上限 `half_open_used <= 1`，`purpose='plan'` 与纯审监禁止触发，按真实成本与 `free_first_weighted` 优先零成本候选）；
+  - 当单飞半开探针、`--refresh-stale`、`--sync-matrix`、真实调用或控制台主动重扫（`POST /api/v1/discover/scan`，`probed_at > quota_updated_at`）验证通过时，按单调水位原子清除项目能力矩阵 `quota_exhausted=False` 并恢复可派发态；
   - `store_project_capability_matrix.py` 在 `project-capability-matrix/1` 中持久化受文件锁保护且按 `claim_id` 校验所有权的跨进程 `half_open_leases`（在 `_validate` 中显式保留，并于其他矩阵变更时原样保留）；并发冲突时 `try_claim_stale_half_open()` 直接返回 `None` 防止次级探针风暴，保留期内过期租约可被重新认领，`release_stale_half_open()` 仅在 `claim_id` 匹配时释放，调用方在 `finally` 中无常释放内存互斥键与跨进程租约。
 - **按池分片目录缓存与单席 TTL 贯通（`W-4`、`R1-06`）**：
   - 目录缓存升级为 `catalog-probe-cache/2`，结构为 `pools: {<pool>: {spec_sha256, cached_at_epoch, result}}` 并保留顶层汇总 `cached_at_epoch` 供矩阵读者消费；每池按自身规格摘要校验，单池规格变更或跳过仅使该池缓存失效，其余健康池继续命中且命中不刷新 `cached_at_epoch`；保留跨仓全局缓存 `~/.synodx/model-probes-cache.json` 复用，旧整包 v1 缓存可读并在下次保存时自动迁移；

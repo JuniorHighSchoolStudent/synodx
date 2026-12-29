@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { RefreshCw, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, Inbox, Layers, MessageSquareMore, RefreshCw, ShieldCheck } from 'lucide-react';
 import type { DashboardSnapshot } from '../lib/api';
 import { cn, UNKNOWN } from '../lib/utils';
 import {
@@ -341,6 +341,7 @@ function TasksSummaryStrip({
           label="待处理动作"
           value={pending.known ? String(pending.totalPending) : UNKNOWN}
           hint="求助 + 审批 + 工作树隔离"
+          icon={<Inbox className="h-3.5 w-3.5" />}
         />
       </div>
       <div data-testid="f3-tasks-kpi-help">
@@ -348,6 +349,7 @@ function TasksSummaryStrip({
           label="待答复求助"
           value={pending.known ? String(pending.openHelpCount) : UNKNOWN}
           hint="与侧栏徽标同源"
+          icon={<MessageSquareMore className="h-3.5 w-3.5" />}
         />
       </div>
       <div data-testid="f3-tasks-kpi-approvals">
@@ -355,10 +357,16 @@ function TasksSummaryStrip({
           label="待审批回合"
           value={pending.known ? String(pending.pendingApprovalCount) : UNKNOWN}
           hint="调度器待审批队列"
+          icon={<CheckCircle2 className="h-3.5 w-3.5" />}
         />
       </div>
       <div data-testid="f3-tasks-kpi-sessions">
-        <KpiCard label="会话总数" value={sessionTotal} hint="会话生命周期投影" />
+        <KpiCard
+          label="会话总数"
+          value={sessionTotal}
+          hint="会话生命周期投影"
+          icon={<Layers className="h-3.5 w-3.5" />}
+        />
       </div>
     </section>
   );
@@ -366,10 +374,10 @@ function TasksSummaryStrip({
 
 function taskTabClass(active: boolean): string {
   return cn(
-    'relative rounded-md',
+    'rounded-md border px-3 py-1 text-xs font-medium transition-colors',
     active
-      ? 'border-accent/40 bg-surface-muted font-medium text-foreground'
-      : 'border-transparent bg-transparent text-muted hover:bg-surface-muted hover:text-foreground',
+      ? 'border-accent/40 bg-accent/10 text-foreground'
+      : 'border-transparent text-muted hover:bg-surface-muted hover:text-foreground',
   );
 }
 
@@ -386,33 +394,29 @@ function TasksToolbar({
   const sessionsActive = activeTab === 'sessions';
   return (
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <div className="flex items-center gap-1.5" role="tablist" aria-label="任务视图切换">
-        <Button
+      <div
+        className="inline-flex rounded-lg border border-border-subtle bg-surface p-0.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
+        role="tablist"
+        aria-label="任务视图切换"
+      >
+        <button
+          type="button"
           data-testid="f3-tab-inbox"
-          size="sm"
-          variant="outline"
           aria-pressed={inboxActive}
           className={taskTabClass(inboxActive)}
           onClick={() => onTabChange('inbox')}
         >
-          {inboxActive && (
-            <span aria-hidden="true" className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-accent" />
-          )}
           待办与审批
-        </Button>
-        <Button
+        </button>
+        <button
+          type="button"
           data-testid="f3-tab-sessions"
-          size="sm"
-          variant="outline"
           aria-pressed={sessionsActive}
           className={taskTabClass(sessionsActive)}
           onClick={() => onTabChange('sessions')}
         >
-          {sessionsActive && (
-            <span aria-hidden="true" className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-accent" />
-          )}
           会话与回合
-        </Button>
+        </button>
       </div>
       <Button data-testid="f3-tasks-refresh" size="sm" variant="outline" onClick={onRefresh}>
         <RefreshCw className="h-3.5 w-3.5" />刷新

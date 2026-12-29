@@ -21,6 +21,9 @@ ADVISORY_ROLE_PREFIX = "ADVISORY-"
 VALID_QUORUM_SHORTAGE_STRATEGIES = frozenset({
     "strict_hold", "advisory_plus_1r1s", "advisory_plus_2r1s_degraded",
 })
+ADVISORY_SHORTAGE_STRATEGIES = frozenset({
+    "advisory_plus_1r1s", "advisory_plus_2r1s_degraded",
+})
 
 # P1 unified objective defaults (versioned public policy contract 1.0).
 P1_OBJECTIVE_DEFAULTS = {
@@ -30,6 +33,7 @@ P1_OBJECTIVE_DEFAULTS = {
     "deficit_decay_half_life_sec": 86400.0,
     "deficit_clamp_max": 2.0,
 }
+P1_OBJECTIVE_POLICY_KEYS = tuple(P1_OBJECTIVE_DEFAULTS)
 _P1_OBJECTIVE_KEYS = tuple(P1_OBJECTIVE_DEFAULTS) + (
     "prior_exec_deficits", "prior_audit_deficits", "explicit_cost_balance_mode",
 )

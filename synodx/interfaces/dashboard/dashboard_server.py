@@ -137,7 +137,11 @@ def probe_coop_dashboard_api(port: int, timeout_sec: float = 0.4) -> bool:
         url = f'http://127.0.0.1:{int(port)}/manifest.webmanifest'
         with urllib.request.urlopen(url, timeout=timeout_sec) as resp:
             data = json.loads(resp.read().decode('utf-8')) if resp.status == 200 else None
-        return isinstance(data, dict) and data.get('short_name') == 'CoopSync'
+        return (
+            isinstance(data, dict)
+            and data.get('short_name') == 'SynodX'
+            and data.get('id') == 'synodx-dashboard'
+        )
     except (OSError, ValueError):
         return False
 

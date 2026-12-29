@@ -2,12 +2,12 @@
 
 - **范围**：承接原 `docs/design.md` §7.7（角色握手与交接）、§7.8（暂停、继续、长程轮换与断续开发）、§11.1（会话线程续接与跨会话消息）、§11.4 第 4 条（`start-intent` 三阶段消费）、单项意图消费及 §11 判据 #18、#37、#38、#39、#40、#46。
 - **维护责任 / 权威**：从属 [docs/design.md](../../design.md#77-角色握手与交接) 与 [AGENTS.md](../../../AGENTS.md)，由会话与交接层维护者更新。
-- **状态**：有效（会话账本、消息总线、轮换交接与意图消费已实现；终态会话超窗自动折入历史标为 `planned`）。
-- **来源**：`synodx/session_thread_handoff.py`、`synodx/cross_session_messenger.py`、`synodx/session_intent_consumer.py`。
+- **状态**：有效（显式跨角色握手账本 `role-handshake/1`、会话线程账本、跨会话消息总线、轮换交接与 `start-intent` 消费均已落地；L4 终态会话超窗自动折入历史标为 `planned`）。
+- **来源**：`synodx/orchestration/sessions/session_thread_handoff.py`、`synodx/orchestration/sessions/cross_session_messenger.py`、`synodx/orchestration/sessions/session_intent_consumer.py`、`synodx/orchestration/sessions/desktop_handshake_service.py`。
 
 ## 1. 显式角色握手与暂停/断续开发（§7.7 & §7.8）
 
-- **握手状态机**：`offered → acknowledged → accepted | changes_requested | rejected`；`offered / acknowledged → cancelled | expired`。`ack` 不是评审通过，超时/失联不生成 `accepted`；重复请求按 `idempotency_key` 幂等复用，同 key 异载拒绝；响应通过 `expected_revision` CAS 更新；返工保留前轮完整握手原件。
+- **握手状态机（`implemented`，完整子合同见 [desktop-trellis-handshake.md](desktop-trellis-handshake.md)）**：`offered → acknowledged ↔ input_required → delivered → accepted | changes_requested | rejected`（可写握手须先 `delivered` 再经独立异族回执三方快照核验进入 `accepted`）；到期优先转 `expired`，`ack`/`delivered` 均不视作通过，强制 `idempotency_key` 幂等、`expected_revision` CAS 与返工原件保留。
 - **暂停与启动边界串行仲裁**：暂停仅禁止新派发，在途 attempt 继续至安全点，依次投影「暂停请求中 → 已暂停派发，仍有 N 项执行 → 已静止」。项目暂停优先于 run 继续请求；已认领未启动 claim 在启动边界复核暂停态；无法证明旧 writer 已停止时阻断续作，禁止 `git reset`/`clean`。
 - **可解释断续开发**：仅引用既有运行库、协议事件与项目证据投影，不另建断点库；原生会话恢复必须是 adapter 已验证能力，否则显式标为「新会话接续」并绑定旧交付/恢复包。
 
@@ -24,7 +24,7 @@
 - **批量三阶段受控消费（`implemented`）**：`session consume-intents`（`session_intent_consumer.py`，返回 `session-intent-consume/1`）强制要求活跃 `UnifiedSchedulerHub`（缺失返 `503 scheduler_hub_unavailable` 且零账本改写），按三阶段无嵌套锁校验 `INTENT_ALLOWED_PERMISSIONS`（`readonly`/`workspace_write`/`network_write`）、目标项目实时 `revision` 与 `observe` 只读门禁。
 - **入队与拒收状态机**：`observe` 下写意图拒 `project_observe_only`、只读意图校验只读执行器；通过后经 `create_idempotent_turn` 入队（写意图进入 `awaiting_approval`，只读意图进入 `queued` 并触发 `hub.wake_project`，全程 `process_spawned=False`）；拒收项单次标记 `status="rejected"` + `decision_reason` 零死循环重试。
 - **单项意图消费（`implemented`）**：`POST /api/v1/scheduler/intents/consume-one` 在解析业务参数前先校验 `owner`，仅接受项目、请求会话、意图 ID 与意图摘要，严禁隐式转调批量消费。
-- **L4 终态会话与意图自动退场（`planned`）**：终态（`completed`/`cancelled`/`superseded`）会话与已消费/过期意图在超过保留窗口后自动折入历史视图（保留原件与锚点血缘，不消失未闭合阻断），归属后继状态管理强化切片。
+- **L4 终态会话与握手分层紧凑退场（`implemented`）**：`ledger_retention_compactor.py`（`gc compact-ledgers`）在单向锁序下求传递闭包不动点，经 `gc-archives/compacted-collaboration-archive.json` 原子写与 SHA-256 读回核验后裁剪超期 `superseded` 会话与终态已释放握手单，并在原账本保留 `archived_sessions`/`archived_handshakes` 墓碑与幂等重放/返工引用血缘；已消费/过期 `start-intent` 自动折入仍标为 `planned`。
 
 ## 4. 本域可否决验收判据（原 §11 #18、#37、#38、#39、#40、#46）
 

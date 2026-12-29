@@ -106,9 +106,9 @@ _S5_FIELDS = (
 )
 
 
-_TOKEN_FIELDS = (
-    "input_tokens", "cached_input_tokens", "output_tokens", "reasoning_tokens",
-)
+from synodx.runtime.usage_vocab import TOKEN_USAGE_KEYS as _ALL_TOKEN_USAGE_KEYS
+
+_TOKEN_FIELDS = tuple(key for key in _ALL_TOKEN_USAGE_KEYS if key != "total_tokens")
 
 
 _VIEWER_SPAN_FIELDS = (

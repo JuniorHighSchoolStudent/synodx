@@ -43,8 +43,7 @@ def _req_attr(req: Any, name: str, default: Any = None) -> Any:
     return getattr(req, name, default)
 
 
-def _sha256_file(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+from synodx.runtime.io_primitives import sha256_file as _sha256_file
 
 
 def _has_preset_pool_or_model(req: Any) -> bool:

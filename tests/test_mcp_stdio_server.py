@@ -11,6 +11,10 @@ ROOT = Path(__file__).resolve().parents[1]
 TOOL_NAMES = (
     "coop_status_snapshot", "coop_pool_gate", "coop_config_get", "coop_config_preview",
     "coop_config_apply", "coop_onboard_project", "coop_docs_audit",
+    "coop_self_host_status", "coop_review_working_tree", "coop_verify_changed",
+    "coop_session_register", "coop_session_rotate", "coop_session_preflight",
+    "coop_trellis_status", "coop_handshake_offer", "coop_handshake_inbox",
+    "coop_handshake_transition",
 )
 
 
@@ -175,3 +179,46 @@ class SessionTests(unittest.TestCase):
             {"jsonrpc": "2.0", "method": "notifications/initialized"}, project_root=ROOT,
         )
         self.assertIsNone(note)
+
+    def test_dynamic_project_root_and_project_id_routing(self):
+        import tempfile
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmp:
+            alt_root = Path(tmp).resolve()
+            resp = handle_mcp_request(
+                {"jsonrpc": "2.0", "id": 21, "method": "tools/call",
+                 "params": {"name": "coop_config_get",
+                            "arguments": {"project_root": str(alt_root)}}},
+                project_root=ROOT,
+            )
+            self.assertFalse(resp["result"]["isError"])
+            self.assertEqual(
+                Path(resp["result"]["structuredContent"]["project_root"]).resolve(),
+                alt_root,
+            )
+
+            with mock.patch(
+                "synodx.orchestration.projects.onboarded_project_registry.resolve_registered_project",
+                return_value={"project_id": "ext-proj", "target_root": str(alt_root), "config_path": ""},
+            ):
+                by_id = handle_mcp_request(
+                    {"jsonrpc": "2.0", "id": 22, "method": "tools/call",
+                     "params": {"name": "coop_config_get",
+                                "arguments": {"project_id": "ext-proj"}}},
+                    project_root=ROOT,
+                )
+                self.assertFalse(by_id["result"]["isError"])
+                self.assertEqual(
+                    Path(by_id["result"]["structuredContent"]["project_root"]).resolve(),
+                    alt_root,
+                )
+
+            bad_root = handle_mcp_request(
+                {"jsonrpc": "2.0", "id": 23, "method": "tools/call",
+                 "params": {"name": "coop_config_get",
+                            "arguments": {"project_root": str(alt_root / "missing")}}},
+                project_root=ROOT,
+            )
+            self.assertTrue(bad_root["result"]["isError"])
+            self.assertIn("invalid_project_root", bad_root["result"]["content"][0]["text"])

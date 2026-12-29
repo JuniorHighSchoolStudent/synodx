@@ -16,6 +16,11 @@ from synodx.telemetry.gc.runtime_gc_admission import (
     write_json_atomic,
 )
 from synodx.telemetry.gc.runtime_lifecycle_scanner import scan_runtime_lifecycle
+from synodx.telemetry.gc.runtime_root_layout import (
+    is_forced_protected_zero_intrusion,
+    resolve_gc_target_path,
+    resolve_managed_runtime_layout,
+)
 
 
 RUNTIME_GC_PLAN_SCHEMA = "runtime-gc-plan/1"
@@ -139,20 +144,34 @@ def _nested_link(directory: Path) -> bool:
 
 
 def _safe_target(root: Path, target: Mapping, protected: set) -> Path | None:
-    rel = Path(str(target.get("rel_path", "")))
-    if rel.is_absolute() or not rel.parts or any(part in ("", ".", "..") for part in rel.parts):
+    rel_raw = str(target.get("rel_path", ""))
+    rel = Path(rel_raw)
+    layout = resolve_managed_runtime_layout(root)
+    resolved = resolve_gc_target_path(layout, rel_raw)
+    if resolved is None:
         return None
-    path = root / rel
-    try:
-        inside = path.relative_to(root / "coordination" / ".runtime")
-    except ValueError:
-        return None
+    path, inside = resolved
     if not inside.parts or inside.parts[0] in protected or inside.parts[0] == "gc-receipts":
         return None
-    current = root
-    for part in ("coordination", ".runtime", *inside.parts):
-        if _is_reparse_or_link(current := current / part):
+    if any(p.endswith((".lock", ".lease", ".reclaim")) for p in inside.parts):
+        return None
+    if layout.get("mode") == "zero_intrusion" and is_forced_protected_zero_intrusion(
+        inside.as_posix(), path
+    ):
+        return None
+    if layout.get("inside_project_root"):
+        current = root
+        for part in rel.parts:
+            if _is_reparse_or_link(current := current / part):
+                return None
+    else:
+        runtime_root = Path(layout["runtime_root"])
+        if _is_reparse_or_link(runtime_root):
             return None
+        current = runtime_root
+        for part in inside.parts:
+            if _is_reparse_or_link(current := current / part):
+                return None
     return path
 
 

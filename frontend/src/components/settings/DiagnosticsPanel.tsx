@@ -191,22 +191,36 @@ function DiagKpiCard({
   value,
   caption,
   badges,
+  ratio,
+  barTone = 'bg-accent',
 }: {
   testId: string;
   title: string;
   value: string;
   caption: React.ReactNode;
   badges?: React.ReactNode;
+  ratio?: number | null;
+  barTone?: string;
 }) {
+  const validRatio = typeof ratio === 'number' && Number.isFinite(ratio)
+    ? Math.max(0, Math.min(100, ratio * 100))
+    : null;
   return (
     <div
       data-testid={testId}
-      className="flex flex-col gap-1.5 rounded-lg border border-border-subtle bg-surface p-3 shadow-[var(--coop-shadow)]"
+      className="flex flex-col gap-2 rounded-xl border border-border-subtle bg-surface p-3.5 shadow-[var(--synodx-shadow)]"
     >
-      <span className="text-[11px] text-muted">{title}</span>
-      <span className="break-words text-xl font-semibold leading-7">{value}</span>
-      {badges && <div className="flex flex-wrap gap-1">{badges}</div>}
-      <div className="text-[11px] leading-5 text-muted">{caption}</div>
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11px] font-medium text-muted">{title}</span>
+        {badges && <div className="flex flex-wrap gap-1">{badges}</div>}
+      </div>
+      <span className="break-words text-xl font-semibold leading-7 tracking-tight text-foreground">{value}</span>
+      {validRatio !== null && (
+        <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-muted" aria-hidden="true">
+          <div className={`h-full rounded-full ${barTone}`} style={{ width: `${Math.max(validRatio, validRatio > 0 ? 4 : 0)}%` }} />
+        </div>
+      )}
+      <div className="mt-auto text-[11px] leading-4.5 text-muted">{caption}</div>
     </div>
   );
 }
@@ -217,18 +231,29 @@ function DiagKpiGrid({ data }: { data: UnifiedAnalyticsData }) {
   const endToEnd = data.stage_latency?.end_to_end;
   const cost = data.cost_and_tokens;
   const tokenRatio = cost?.token_coverage_ratio ?? cost?.total_tokens_coverage_ratio ?? null;
+  const callSuccessRatio = (
+    typeof summary?.succeeded === 'number'
+    && typeof summary?.failed === 'number'
+    && summary.succeeded + summary.failed > 0
+  )
+    ? summary.succeeded / (summary.succeeded + summary.failed)
+    : null;
   return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
       <DiagKpiCard
         testId="f2-diag-kpi-tasks"
         title="任务数与执行状态"
         value={`${formatCount(summary?.task_total)} 项任务`}
+        ratio={callSuccessRatio}
+        barTone="bg-success"
         caption={`执行成功 ${formatCount(summary?.succeeded)} 次 · 失败 ${formatCount(summary?.failed)} 次 · 进行中 ${formatCount(summary?.in_progress)} 次 · 已取消 ${formatCount(summary?.cancelled)} 次 · 模型调用 ${formatCount(summary?.model_call_count)} 次`}
       />
       <DiagKpiCard
         testId="f2-diag-kpi-quality"
         title="首次通过率与审监阻断率"
         value={`首次通过 ${formatRatio(efficiency?.first_pass_rate)}`}
+        ratio={efficiency?.first_pass_rate ?? null}
+        barTone="bg-accent"
         caption={`审监阻断率 ${formatRatio(efficiency?.audit_block_rate)} · 平均返修轮次 ${formatRounds(efficiency?.avg_rework_rounds)}`}
       />
       <DiagKpiCard
@@ -242,6 +267,8 @@ function DiagKpiGrid({ data }: { data: UnifiedAnalyticsData }) {
         title="已知成本与 Token 覆盖率"
         value={formatKnownCost(cost)}
         badges={costCoverageBadges(cost)}
+        ratio={tokenRatio}
+        barTone="bg-warning"
         caption={`Token 覆盖率 ${formatRatio(tokenRatio)} · 已知 Token ${formatCount(cost?.known_total_tokens_subtotal)} · 模型调用数 ${formatCount(cost?.model_call_count)} 次`}
       />
     </div>
@@ -251,33 +278,56 @@ function DiagKpiGrid({ data }: { data: UnifiedAnalyticsData }) {
 function StageLatencyTable({ latency }: { latency?: StageLatency }) {
   const byStage = latency?.by_stage ?? {};
   const hasSamples = STAGE_ROWS.some((row) => (byStage[row.key]?.sample_count ?? 0) > 0);
+  const maxP95 = Math.max(
+    1,
+    ...STAGE_ROWS.map((row) => {
+      const val = byStage[row.key]?.p95_ms;
+      return typeof val === 'number' && Number.isFinite(val) && val > 0 ? val : 0;
+    }),
+  );
   return (
-    <section data-testid="f2-diag-stage-table" className="flex flex-col gap-2 rounded-lg border border-border-subtle bg-surface p-3">
-      <h4 className="text-xs font-semibold">阶段耗时分布</h4>
+    <section data-testid="f2-diag-stage-table" className="flex flex-col gap-2.5 rounded-xl border border-border-subtle bg-surface p-3.5 shadow-[var(--synodx-shadow)]">
+      <div className="flex items-center justify-between gap-2">
+        <h4 className="text-xs font-semibold text-foreground">阶段耗时分布</h4>
+        <span className="text-[10px] text-muted">按 P95 峰值相对比例着色</span>
+      </div>
       {!hasSamples ? (
         <p className="text-[11px] text-muted">暂无阶段耗时样本。</p>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-left text-[11px]">
             <thead>
-              <tr className="text-[10px] text-muted">
-                <th className="px-1.5 py-1 font-medium">阶段</th>
-                <th className="px-1.5 py-1 font-medium">样本</th>
-                <th className="px-1.5 py-1 font-medium">P50</th>
-                <th className="px-1.5 py-1 font-medium">P95</th>
-                <th className="px-1.5 py-1 font-medium">平均</th>
+              <tr className="border-b border-border-subtle text-[10px] text-muted">
+                <th className="px-2 py-1.5 font-medium">阶段</th>
+                <th className="px-2 py-1.5 font-medium">样本</th>
+                <th className="px-2 py-1.5 font-medium">P50</th>
+                <th className="px-2 py-1.5 font-medium">P95 峰值分布</th>
+                <th className="px-2 py-1.5 text-right font-medium">平均</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="divide-y divide-border-subtle/70">
               {STAGE_ROWS.map((row) => {
                 const bucket: LatencyBucket = byStage[row.key] ?? {};
+                const p95 = typeof bucket.p95_ms === 'number' && Number.isFinite(bucket.p95_ms) && bucket.p95_ms > 0
+                  ? bucket.p95_ms
+                  : null;
+                const widthPct = p95 !== null ? Math.max(6, Math.round((p95 / maxP95) * 100)) : 0;
                 return (
-                  <tr key={row.key} data-testid={`f2-diag-stage-row-${row.key}`} className="border-t border-border-subtle">
-                    <td className="px-1.5 py-1.5">{row.label}</td>
-                    <td className="px-1.5 py-1.5">{formatCount(bucket.sample_count)}</td>
-                    <td className="px-1.5 py-1.5">{formatDurationMs(bucket.p50_ms)}</td>
-                    <td className="px-1.5 py-1.5">{formatDurationMs(bucket.p95_ms)}</td>
-                    <td className="px-1.5 py-1.5">{formatDurationMs(bucket.avg_ms)}</td>
+                  <tr key={row.key} data-testid={`f2-diag-stage-row-${row.key}`}>
+                    <td className="px-2 py-2 font-medium text-foreground">{row.label}</td>
+                    <td className="px-2 py-2 font-mono text-muted">{formatCount(bucket.sample_count)}</td>
+                    <td className="px-2 py-2 font-mono">{formatDurationMs(bucket.p50_ms)}</td>
+                    <td className="min-w-[140px] px-2 py-2">
+                      <div className="flex items-center gap-2">
+                        <span className="w-12 shrink-0 font-mono">{formatDurationMs(bucket.p95_ms)}</span>
+                        {p95 !== null && (
+                          <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-muted" aria-hidden="true">
+                            <span className="block h-full rounded-full bg-accent/70" style={{ width: `${widthPct}%` }} />
+                          </span>
+                        )}
+                      </div>
+                    </td>
+                    <td className="px-2 py-2 text-right font-mono text-muted">{formatDurationMs(bucket.avg_ms)}</td>
                   </tr>
                 );
               })}
@@ -291,32 +341,58 @@ function StageLatencyTable({ latency }: { latency?: StageLatency }) {
 
 function PoolTable({ rows }: { rows: AnalyticsPoolRow[] }) {
   return (
-    <section data-testid="f2-diag-pool-table" className="flex flex-col gap-2 rounded-lg border border-border-subtle bg-surface p-3">
-      <h4 className="text-xs font-semibold">源池表现</h4>
+    <section data-testid="f2-diag-pool-table" className="flex flex-col gap-2.5 rounded-xl border border-border-subtle bg-surface p-3.5 shadow-[var(--synodx-shadow)]">
+      <div className="flex items-center justify-between gap-2">
+        <h4 className="text-xs font-semibold text-foreground">源池运行表现</h4>
+        <span className="text-[10px] text-muted">调用吞吐与健康率</span>
+      </div>
       {rows.length === 0 ? (
         <p className="text-[11px] text-muted">暂无源池调用数据。</p>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[420px] text-left text-[11px]">
             <thead>
-              <tr className="text-[10px] text-muted">
-                <th className="px-1.5 py-1 font-medium">源池</th>
-                <th className="px-1.5 py-1 font-medium">执行次数</th>
-                <th className="px-1.5 py-1 font-medium">成功</th>
-                <th className="px-1.5 py-1 font-medium">失败</th>
-                <th className="px-1.5 py-1 font-medium">成功率</th>
+              <tr className="border-b border-border-subtle text-[10px] text-muted">
+                <th className="px-2 py-1.5 font-medium">源池</th>
+                <th className="px-2 py-1.5 font-medium">执行次数</th>
+                <th className="px-2 py-1.5 font-medium">成功</th>
+                <th className="px-2 py-1.5 font-medium">失败</th>
+                <th className="px-2 py-1.5 font-medium">成功率</th>
               </tr>
             </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr key={row.pool_id ?? ''} className="border-t border-border-subtle">
-                  <td className="px-1.5 py-1.5 font-mono">{row.pool_id ?? UNKNOWN}</td>
-                  <td className="px-1.5 py-1.5">{formatCount(row.call_count)}</td>
-                  <td className="px-1.5 py-1.5">{formatCount(row.succeeded_count)}</td>
-                  <td className="px-1.5 py-1.5">{formatCount(row.failed_count)}</td>
-                  <td className="px-1.5 py-1.5">{formatRatio(row.success_rate)}</td>
-                </tr>
-              ))}
+            <tbody className="divide-y divide-border-subtle/70">
+              {rows.map((row) => {
+                const rate = typeof row.success_rate === 'number' && Number.isFinite(row.success_rate)
+                  ? Math.max(0, Math.min(100, row.success_rate * 100))
+                  : null;
+                const barTone = rate === null
+                  ? 'bg-muted'
+                  : rate >= 90
+                    ? 'bg-success'
+                    : rate >= 70
+                      ? 'bg-warning'
+                      : 'bg-danger';
+                return (
+                  <tr key={row.pool_id ?? ''}>
+                    <td className="px-2 py-2 font-mono font-medium text-foreground">{row.pool_id ?? UNKNOWN}</td>
+                    <td className="px-2 py-2 font-mono">{formatCount(row.call_count)}</td>
+                    <td className="px-2 py-2 font-mono text-success">{formatCount(row.succeeded_count)}</td>
+                    <td className={`px-2 py-2 font-mono ${(row.failed_count ?? 0) > 0 ? 'text-danger' : 'text-muted'}`}>
+                      {formatCount(row.failed_count)}
+                    </td>
+                    <td className="min-w-[126px] px-2 py-2">
+                      <div className="flex items-center gap-2">
+                        <span className="w-11 shrink-0 font-mono">{formatRatio(row.success_rate)}</span>
+                        {rate !== null && (
+                          <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-muted" aria-hidden="true">
+                            <span className={`block h-full rounded-full ${barTone}`} style={{ width: `${Math.max(rate, rate > 0 ? 4 : 0)}%` }} />
+                          </span>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

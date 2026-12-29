@@ -9,7 +9,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from synodx.interfaces.dashboard.dashboard_ui_assets import build_pwa_manifest, build_pwa_service_worker_js
-from synodx.policy.lifecycle.device_pairing_policy import DevicePairingError, complete_device_pairing, create_pairing_challenge, default_device_ledger_path, is_loopback_host, list_paired_devices, revoke_paired_device, verify_device_access
+from synodx.policy.lifecycle.device_pairing_policy import DevicePairingError, PROXY_HEADERS as _PROXY_HEADERS, complete_device_pairing, create_pairing_challenge, default_device_ledger_path, extract_request_host as _request_host, is_direct_loopback_request, is_loopback_host, list_paired_devices, revoke_paired_device, verify_device_access
 from synodx.orchestration.scheduler.owner_intent_gateway import OwnerIntentError, apply_owner_intent, get_action_inbox, submit_owner_help_request
 from synodx.interfaces.remote.mobile_quick_connect import build_android_scan_url, resolve_pairing_endpoint
 from synodx.interfaces.remote.qr_matrix_svg import render_qr_svg
@@ -21,19 +21,7 @@ from synodx.interfaces.remote.public_tunnel_manager import PublicTunnelError
 from synodx.telemetry.watchdog.watchdog_runtime_telemetry import read_dev_execution_telemetry
 
 _INTENT_ROLES = {'resolve_help_request': 'owner', 'set_dispatch_control': 'operator'}
-_PROXY_HEADERS = ('X-Forwarded-For', 'X-Real-IP', 'X-Forwarded-Proto', 'X-Forwarded-Host', 'Forwarded', 'CF-Connecting-IP')
 
-def _request_host(raw):
-    if raw.startswith('['):
-        end = raw.find(']')
-        return raw[:end + 1] if end > 0 else raw
-    return raw.split(':', 1)[0] if raw.count(':') == 1 else raw
-def is_direct_loopback_request(handler) -> bool:
-    peer = is_loopback_host(handler.client_address[0])
-    raw = (handler.headers.get('Host') or '').strip()
-    host_ok = not raw or is_loopback_host(_request_host(raw))
-    proxied = any(handler.headers.get(name) for name in _PROXY_HEADERS)
-    return bool(peer and host_ok and not proxied)
 def is_tunnel_active(handler) -> bool:
     mgr = handler.server.coop_state.get('tunnel_manager')
     return bool(mgr is not None and mgr.status().get('active'))
@@ -151,11 +139,21 @@ def get_manifest(handler, _query, selector):
 def get_worker(handler, _query, _selector):
     handler._send(200, build_pwa_service_worker_js().encode('utf-8'), 'application/javascript; charset=utf-8')
 
+def _is_viewer_read(handler) -> bool:
+    pairing_on = bool(handler.server.coop_state.get('enable_device_pairing')) or is_tunnel_active(handler)
+    if not pairing_on and is_direct_loopback_request(handler):
+        return False
+    try:
+        return resolve_actor(handler, 'viewer').get('role') == 'viewer'
+    except (AuthDenied, DevicePairingError):
+        return True
+
 def get_inbox(handler, _query, selector):
     if not authorize_read(handler):
         return
+    viewer = _is_viewer_read(handler)
     root, _entry, _cfg, _opts = handler._resolve_target(selector)
-    handler._send(200, get_action_inbox(root, active_task_count=_task_count(root)))
+    handler._send(200, get_action_inbox(root, active_task_count=_task_count(root), viewer_redacted=viewer))
 
 def get_devices(handler, _query, _selector):
     resolve_actor(handler, 'owner')

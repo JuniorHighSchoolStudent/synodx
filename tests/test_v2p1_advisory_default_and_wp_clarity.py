@@ -164,19 +164,19 @@ def _build_formal_only_wave_state(root: Path, project_fields: dict) -> dict:
 
 
 class AdvisoryDefaultTruthTableTests(unittest.TestCase):
-    def test_default_constant_is_false(self):
-        self.assertIs(DEFAULT_ADVISORY_SEATS_ENABLED, False)
-        self.assertIs(lcm.DEFAULT_ADVISORY_SEATS_ENABLED, False)
+    def test_default_constant_is_true(self):
+        self.assertIs(DEFAULT_ADVISORY_SEATS_ENABLED, True)
+        self.assertIs(lcm.DEFAULT_ADVISORY_SEATS_ENABLED, True)
 
     def test_truth_table_rows_1_to_6_config_digest_and_real_allocators(self):
         rows = [
             # (name, project_fields, exp_enabled, exp_explicit_present, exp_shortage_allowed,
             #  exp_normal_adv, exp_shortage_ok)
-            ("row1_default", {}, False, False, False, False, False),
+            ("row1_default", {}, True, False, False, True, False),
             ("row2_explicit_true_strict", {"advisory_seats_enabled": True}, True, False, False, True, False),
             ("row3_explicit_false_strict", {"advisory_seats_enabled": False}, False, False, False, False, False),
             ("row4_implicit_shortage", {"audit_quorum_shortage_strategy": "advisory_plus_1r1s"},
-             False, True, True, False, True),
+             True, False, True, True, True),
             ("row5_explicit_false_shortage", {
                 "audit_quorum_shortage_strategy": "advisory_plus_1r1s",
                 "advisory_seats_enabled": False,
@@ -381,11 +381,11 @@ class AdvisoryDefaultTruthTableTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             state = _build_formal_only_wave_state(
                 Path(tmp), {"audit_quorum_shortage_strategy": "advisory_plus_1r1s"})
-            # Row 3 normal path: zero advisory fan-out on formal-only requests.
-            self.assertEqual(state["expected_advisory_roles"], [])
-            self.assertEqual(state["remaining_advisory_roles"], [])
+            # Default advisory enabled auto-synthesizes ADVISORY-1 upfront.
+            self.assertEqual(state["expected_advisory_roles"], ["ADVISORY-1"])
+            self.assertEqual(state["remaining_advisory_roles"], ["ADVISORY-1"])
             self.assertEqual(set(state["spec"]["requests"]),
-                             {"REVIEW-1", "REVIEW-2", "SUP-1"})
+                             {"REVIEW-1", "REVIEW-2", "SUP-1", "ADVISORY-1"})
 
             hooks = dataclasses.replace(
                 daw._wave_hooks(),
@@ -426,11 +426,11 @@ class AdvisoryDefaultTruthTableTests(unittest.TestCase):
                         "advisory_seat_count": 2,
                     },
                 )
-                # Row 3 zero normal fan-out preserved for formal-only initial requests.
-                self.assertEqual(state["expected_advisory_roles"], [])
-                self.assertEqual(state["remaining_advisory_roles"], [])
+                # Default advisory enabled synthesizes configured advisory seats upfront.
+                self.assertEqual(state["expected_advisory_roles"], ["ADVISORY-1", "ADVISORY-2"])
+                self.assertEqual(state["remaining_advisory_roles"], ["ADVISORY-1", "ADVISORY-2"])
                 self.assertEqual(set(state["spec"]["requests"]),
-                                 {"REVIEW-1", "REVIEW-2", "SUP-1"})
+                                 {"REVIEW-1", "REVIEW-2", "SUP-1", "ADVISORY-1", "ADVISORY-2"})
 
                 hooks = dataclasses.replace(
                     daw._wave_hooks(),
@@ -474,14 +474,14 @@ class AdvisoryDefaultTruthTableTests(unittest.TestCase):
 
     def test_row5_and_strict_hold_waves_refuse_shortage_synthesis(self):
         cases = [
-            {"audit_quorum_shortage_strategy": "advisory_plus_1r1s",
-             "advisory_seats_enabled": False},
-            {"audit_quorum_shortage_strategy": "strict_hold"},
+            ({"audit_quorum_shortage_strategy": "advisory_plus_1r1s",
+              "advisory_seats_enabled": False}, []),
+            ({"audit_quorum_shortage_strategy": "strict_hold"}, ["ADVISORY-1"]),
         ]
-        for fields in cases:
+        for fields, exp_initial_adv in cases:
             with self.subTest(fields=fields), tempfile.TemporaryDirectory() as tmp:
                 state = _build_formal_only_wave_state(Path(tmp), fields)
-                self.assertEqual(state["expected_advisory_roles"], [])
+                self.assertEqual(state["expected_advisory_roles"], exp_initial_adv)
                 hooks = dataclasses.replace(
                     daw._wave_hooks(),
                     select_for_state=lambda *_a, **_kw: _shortage_selection_payload(),
@@ -489,9 +489,8 @@ class AdvisoryDefaultTruthTableTests(unittest.TestCase):
                 self.assertFalse(_try_activate_shortage_impl(
                     state, state["remaining_roles"], set(), hooks=hooks))
                 self.assertIs(state["shortage_triggered"], False)
-                self.assertNotIn("ADVISORY-1", state["spec"]["requests"])
-                self.assertEqual(state["remaining_advisory_roles"], [])
-                self.assertEqual(state["expected_advisory_roles"], [])
+                self.assertEqual(state["remaining_advisory_roles"], exp_initial_adv)
+                self.assertEqual(state["expected_advisory_roles"], exp_initial_adv)
 
 
 class WpClarityDiagnosticsTests(unittest.TestCase):

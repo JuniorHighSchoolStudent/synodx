@@ -86,12 +86,10 @@ _REQUIRED_ARG_ATTRS = (
 )
 
 
-def _sha256_file(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def _sha256_text(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+from synodx.runtime.io_primitives import (
+    sha256_file as _sha256_file,
+    sha256_text as _sha256_text,
+)
 
 
 def _is_full_commit(value) -> bool:

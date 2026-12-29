@@ -7,7 +7,7 @@ import copy
 import json
 from synodx.policy.config import onboarding_binding as binding
 from synodx.policy.quorum.authority_guard import ConfigError
-from synodx.telemetry.resources.resource_policy import controller_binding
+from synodx.runtime.provenance_vocab import controller_binding
 from synodx.storage.store.store import canonical_digest
 from synodx.storage.store.store_transactions import classify_managed_write
 

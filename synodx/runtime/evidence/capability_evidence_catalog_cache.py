@@ -14,6 +14,10 @@ import time
 from pathlib import Path
 
 from synodx.runtime.evidence.capability_evidence_tiers import CURRENT_TIER_TAXONOMY_VERSION, normalize_capability_tier, resolve_item_taxonomy_version
+from synodx.runtime.io_primitives import (
+    acquire_file_lock as _acquire_file_lock,
+    release_file_lock as _release_file_lock,
+)
 from synodx.runtime.paths import resolve_git_common_dir, resolve_project_runtime_dir, write_json
 
 SCHEMA = 'model-probes-cache/1'
@@ -21,28 +25,6 @@ SCHEMA_V2 = 'catalog-probe-cache/2'
 
 _LOCKS_GUARD = threading.Lock()
 _PROCESS_LOCKS: dict[str, threading.RLock] = {}
-
-
-def _acquire_file_lock(handle) -> None:
-    if os.name == 'nt':
-        import msvcrt
-        handle.seek(0)
-        msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
-        return
-    import fcntl
-    fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-
-
-def _release_file_lock(handle) -> None:
-    if os.name == 'nt':
-        import msvcrt
-        handle.seek(0)
-        with contextlib.suppress(OSError):
-            msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
-        return
-    import fcntl
-    with contextlib.suppress(OSError):
-        fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
 @contextlib.contextmanager

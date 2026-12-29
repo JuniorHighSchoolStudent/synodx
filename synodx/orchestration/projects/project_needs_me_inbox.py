@@ -152,15 +152,82 @@ def _help_cards(help_requests: list[dict]) -> list[dict]:
     return cards
 
 
+def _handshake_bucket(rec: dict) -> str:
+    state = (_text(rec.get("state")) or "").lower()
+    occ = (_text(rec.get("claim_occupancy")) or "").lower()
+    if occ == "fenced_stop_unproven" or state in ("input_required", "delivered"):
+        return "needs_me"
+    if state == "acknowledged":
+        return "running"
+    if state == "offered":
+        return "queued"
+    return "done"
+
+
+def _handshake_cards(handshakes: list[dict]) -> list[dict]:
+    cards = []
+    for rec in handshakes:
+        if not isinstance(rec, dict):
+            continue
+        bucket = _handshake_bucket(rec)
+        receiver = rec.get("bound_receiver") if isinstance(rec.get("bound_receiver"), dict) else {}
+        view = {
+            "project_root": rec.get("project_root"),
+            "status": f"{rec.get('state')}:{rec.get('claim_occupancy')}"
+            if rec.get("claim_occupancy") == "fenced_stop_unproven"
+            else rec.get("state"),
+            "selected_model": receiver.get("model"),
+            "assistant_role": rec.get("to_role"),
+            "pause_reason": rec.get("pending_question_id"),
+            "updated_at": (rec.get("delivery") or {}).get("delivered_at")
+            or rec.get("acknowledged_at") or rec.get("created_at"),
+        }
+        card = _card("handshake", bucket, view, record_id=_record_id(rec, ("handshake_id", "id")))
+        card["handshake_kind"] = _text(rec.get("kind"))
+        card["target_interaction_mode"] = _text(rec.get("target_interaction_mode"))
+        card["claim_occupancy"] = _text(rec.get("claim_occupancy"))
+        cards.append(card)
+    return cards
+
+
+def _relay_reservation_cards(reservations: list[dict]) -> list[dict]:
+    cards = []
+    for res in reservations:
+        if not isinstance(res, dict) or res.get("consumed") is True:
+            continue
+        view = {
+            "project_root": res.get("project_root"),
+            "status": "awaiting_fresh_session_register",
+            "assistant_role": res.get("from_session_id"),
+            "updated_at": res.get("created_at"),
+        }
+        cards.append(
+            _card(
+                "session_relay_reservation",
+                "needs_me",
+                view,
+                record_id=_record_id(res, ("next_session_id", "id")),
+            )
+        )
+    return cards
+
+
 def build_needs_me_inbox(
     turns: list[dict],
     *,
     help_requests: list[dict] = (),
     approvals: list[dict] = (),
+    handshakes: list[dict] = (),
+    relay_reservations: list[dict] = (),
     now_ts: float | None = None,
 ) -> dict:
     """按 needs_me → running → queued → done 严格优先排序的单一收件箱。"""
-    items = _approval_cards(list(approvals)) + _help_cards(list(help_requests))
+    items = (
+        _approval_cards(list(approvals))
+        + _help_cards(list(help_requests))
+        + _handshake_cards(list(handshakes))
+        + _relay_reservation_cards(list(relay_reservations))
+    )
     for turn in turns:
         items.append(
             _card("turn", _turn_bucket(turn), turn, record_id=_record_id(turn, ("turn_id", "id")))

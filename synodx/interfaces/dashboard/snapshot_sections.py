@@ -9,10 +9,15 @@ from synodx.telemetry.bootstrap.bootstrap_optimization_engine import (
     build_hub_bootstrap_job_descriptor,
 )
 from synodx.interfaces.dashboard.dashboard_simple_mode import build_simple_mode_projection
+from synodx.interfaces.governance.live_collaboration_summary import (
+    summarize_live_multi_agent_collaboration,
+)
 from synodx.storage.analytics.dispatch_analytics import (
+    load_dispatch_telemetry,
     resolve_local_pricing_context,
     summarize_dispatch_analytics,
 )
+from synodx.policy.config.config_impact_analysis import build_config_impact_analysis
 from synodx.orchestration.projects.project_capability_matrix import (
     load_exhausted_models,
     sync_project_capability_matrix,
@@ -179,6 +184,11 @@ def build_dashboard_snapshot(project_root: Path, *, global_config_path: Path | N
                 'pools': _pools(root, view['effective'], document=matrix_doc, corrupt=matrix_corrupt),
                 'candidates': _candidates(candidates_path)}
     snapshot.update(_projection(root, status_projection_path))
+    cur_collab = snapshot.get('multi_agent_collaboration')
+    if not isinstance(cur_collab, dict) or not cur_collab or cur_collab.get('source') == 'auto_ssot_derived':
+        live_collab = summarize_live_multi_agent_collaboration(root)
+        if live_collab.get('status') != 'unknown' or not cur_collab:
+            snapshot['multi_agent_collaboration'] = live_collab
     if run_doc_audit and (root / 'docs' / 'roadmap.md').is_file():
         from synodx.interfaces.governance.verification import run_repository_doc_audit
         snapshot['doc_audit'] = run_repository_doc_audit(root)
@@ -236,6 +246,44 @@ def _attach_alignment_preview(result, root: Path, effective, audit_roles, models
     return result
 
 
+def _base_effective_from_preview(preview: dict) -> dict:
+    """Reconstruct base effective config from a single-snapshot preview without re-reading disk."""
+    base_eff = dict(preview['next_effective'])
+    for item in preview.get('changed_fields') or ():
+        if isinstance(item, dict) and 'field' in item and 'old_value' in item:
+            if item['old_value'] is None and item['field'] == 'advisory_seats_explicit':
+                base_eff.pop('advisory_seats_explicit', None)
+            else:
+                base_eff[item['field']] = item['old_value']
+    return base_eff
+
+
+def _attach_impact_preview(result, root: Path, *, base_effective, next_effective,
+                           base_allocation=None, next_allocation=None,
+                           candidates=None, global_config_path=None,
+                           project_config_path=None):
+    try:
+        pricing_ctx = resolve_local_pricing_context(
+            root, effective=next_effective,
+            global_config_path=global_config_path,
+            project_config_path=project_config_path)
+    except Exception:
+        pricing_ctx = None
+    try:
+        pid = str(next_effective.get('project_id') or '').strip() or None
+        records, _corrupt = load_dispatch_telemetry(
+            root, window_days=30, project_id=pid)
+    except Exception:
+        records = ()
+    prior, _err = _load_public_prior_once(root, next_effective)
+    result['impact_analysis'] = build_config_impact_analysis(
+        base_effective, next_effective,
+        base_allocation=base_allocation, next_allocation=next_allocation,
+        candidates=candidates, telemetry_records=records,
+        pricing_context=pricing_ctx, public_prior=prior)
+    return result
+
+
 def preview_dashboard_config(project_root, patch, *, target_scope='project',
                              global_config_path=None, project_config_path=None,
                              candidates_path=None):
@@ -244,7 +292,15 @@ def preview_dashboard_config(project_root, patch, *, target_scope='project',
     kw = {'target_scope': target_scope, 'global_config_path': global_config_path, 'project_config_path': project_config_path}
     base = _manager().preview_config_patch(root, patch, **kw)
     next_effective = base['next_effective']
+    base_effective = _base_effective_from_preview(base)
     audit_roles = preview_audit_roles(next_effective)
+    def _finish(payload, *, base_alloc=None, cand_models=None):
+        payload = _attach_alignment_preview(payload, root, next_effective, audit_roles, cand_models)
+        return _attach_impact_preview(
+            payload, root, base_effective=base_effective, next_effective=next_effective,
+            base_allocation=base_alloc, next_allocation=payload.get('allocation_preview'),
+            candidates=cand_models, global_config_path=global_config_path,
+            project_config_path=project_config_path)
     if candidates_path is not None:
         cands = _candidates(candidates_path)
     else:
@@ -253,16 +309,14 @@ def preview_dashboard_config(project_root, patch, *, target_scope='project',
                 root, next_effective, global_config_path=global_config_path)
         except ProjectCapabilityMatrixError as err:
             base['allocation_preview'] = _preview_hold(err)
-            return _attach_alignment_preview(base, root, next_effective, audit_roles)
+            return _finish(base)
     try:
         exhausted = load_exhausted_models(root)
     except ProjectCapabilityMatrixError as err:
         base['allocation_preview'] = _preview_hold(err)
-        return _attach_alignment_preview(base, root, next_effective, audit_roles)
-    if candidates_path is not None and cands is None:
-        return _attach_alignment_preview(base, root, next_effective, audit_roles)
+        return _finish(base)
     if cands is None:
-        return _attach_alignment_preview(base, root, next_effective, audit_roles)
+        return _finish(base)
     if candidates_path is not None:
         for row in cands:
             if ((row.get('backend_pool_id'), row.get('model_id')) in exhausted
@@ -272,16 +326,19 @@ def preview_dashboard_config(project_root, patch, *, target_scope='project',
     else:
         catalog = getattr(cands, 'catalog_candidates', None)
     models = catalog if catalog else list(cands)
+    base_stub = {'selection_policy': _manager()._selection_policy(base_effective), 'next_effective': base_effective}
+    base_alloc = _manager().attach_preview_allocation(
+        base_stub, cands, audit_roles=preview_audit_roles(base_effective),
+        catalog_candidates=catalog).get('allocation_preview')
     res = _manager().attach_preview_allocation(
         base, cands, audit_roles=audit_roles, catalog_candidates=catalog)
-    res = _attach_alignment_preview(res, root, next_effective, audit_roles, models)
     if (not (res.get('allocation_preview') or {}).get('ok')
             and (fb := getattr(cands, 'fallback_candidates', None))):
         alt = _manager().attach_preview_allocation(
             dict(base), fb, audit_roles=audit_roles, catalog_candidates=catalog)
         if (alt.get('allocation_preview') or {}).get('ok'):
-            return _attach_alignment_preview(alt, root, next_effective, audit_roles, models)
-    return res
+            return _finish(alt, base_alloc=base_alloc, cand_models=models)
+    return _finish(res, base_alloc=base_alloc, cand_models=models)
 
 
 def _sync_matrix_on_apply(project_root, applied, global_config_path, project_config_path,

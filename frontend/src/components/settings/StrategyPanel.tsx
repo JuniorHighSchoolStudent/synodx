@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Loader2 } from 'lucide-react';
+import { Eye, Loader2, Scale, ShieldCheck, Sparkles } from 'lucide-react';
 import { ApiError } from '../../lib/api';
 import {
   applyPreset,
@@ -224,6 +224,24 @@ function usePresetFlow(
   return { state, selectPreset, close, setConfirmGovernance, setAcknowledgeInfeasible, apply };
 }
 
+function PresetIcon({ presetId, active }: { presetId: string; active: boolean }) {
+  const tone = active
+    ? 'border-accent/30 bg-accent/12 text-accent'
+    : 'border-border-subtle bg-surface-muted text-muted';
+  const Icon = presetId === 'observe_audit'
+    ? Eye
+    : presetId === 'strict_governance'
+      ? ShieldCheck
+      : presetId.startsWith('balanced')
+        ? Scale
+        : Sparkles;
+  return (
+    <span className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border ${tone}`}>
+      <Icon className="h-3.5 w-3.5" />
+    </span>
+  );
+}
+
 function PresetCard({
   preset,
   active,
@@ -246,15 +264,20 @@ function PresetCard({
       disabled={readOnly}
       title={presetId || undefined}
       onClick={() => onSelect(presetId)}
-      className={`flex flex-col rounded-md border px-2.5 py-2 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
-        active ? 'border-accent/40 bg-surface-muted' : 'border-border-subtle bg-surface hover:bg-surface-muted/60'
+      className={`group flex flex-col gap-2 rounded-xl border p-3.5 text-left transition-all disabled:cursor-not-allowed disabled:opacity-60 ${
+        active
+          ? 'border-accent/45 bg-accent/[0.06] shadow-xs ring-1 ring-accent/15'
+          : 'border-border-subtle bg-surface hover:border-border-strong hover:bg-surface-muted/40'
       }`}
     >
-      <span className="flex items-center justify-between gap-1.5">
-        <span className="text-xs font-medium">{label}</span>
-        {active && <Badge variant="accent" className="text-[10px]">当前</Badge>}
+      <span className="flex items-center justify-between gap-2">
+        <span className="flex min-w-0 items-center gap-2">
+          <PresetIcon presetId={presetId} active={active} />
+          <span className="truncate text-xs font-semibold text-foreground">{label}</span>
+        </span>
+        {active && <Badge variant="accent" className="text-[10px]">当前生效</Badge>}
       </span>
-      <span className="mt-1 block text-[10px] leading-4 text-muted">{preset.summary || ''}</span>
+      <span className="block text-[11px] leading-4.5 text-muted">{preset.summary || ''}</span>
     </button>
   );
 }

@@ -218,7 +218,7 @@ def _trace_manifest_unique_run(
 _HEX40_RE = re.compile(r"^[0-9a-fA-F]{40}$")
 
 
-_HEX64_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+from synodx.runtime.io_primitives import HEX64_ANY_RE as _HEX64_RE
 
 
 _RESULT_MD_MERGED_FALSE_RE = re.compile(

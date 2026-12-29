@@ -4,9 +4,7 @@ from __future__ import annotations
 
 import json
 import os
-import shlex
 import stat
-import sys
 import tempfile
 from collections.abc import Mapping
 from pathlib import Path
@@ -16,11 +14,21 @@ from synodx.storage.ledgers.store_locked_json import atomic_write_json
 from synodx.interfaces.governance.post_merge_projection_helpers import (
     HOOK_MARKER_BEGIN,
     HOOK_MARKER_END,
+    MANAGED_HOOK_NAMES,
+    POST_COMMIT_HOOK_MARKER_BEGIN,
+    POST_COMMIT_HOOK_MARKER_END,
     PostMergeProjectionHookError,
     USER_ORIG_DIRNAME,
     USER_ORIG_SUFFIX,
     _HOOK_BASENAME,
+    _HOOK_MARKERS,
     _git_output,
+    _has_managed_markers,
+    _is_managed_hook,
+    _is_strictly_managed_hook,
+    _managed_hook_script,
+    _normalize_python_executable,
+    _validate_hook_name,
     _write_text_atomic,
     build_live_status_projection,
     default_derived_projection_dir,
@@ -70,77 +78,22 @@ def _resolve_git_hooks_dir(root: Path) -> Path:
     return path
 
 
-def _hook_paths(root: Path) -> tuple[Path, Path]:
+def _hook_paths(root: Path, hook_name: str = _HOOK_BASENAME) -> tuple[Path, Path]:
+    name = _validate_hook_name(hook_name)
     hooks_dir = _resolve_git_hooks_dir(root)
-    backup_path = hooks_dir / USER_ORIG_DIRNAME / _HOOK_BASENAME
-    return hooks_dir / _HOOK_BASENAME, backup_path
+    backup_path = hooks_dir / USER_ORIG_DIRNAME / name
+    return hooks_dir / name, backup_path
 
 
-def _legacy_backup_path(hook_path: Path) -> Path:
-    return hook_path.parent / (_HOOK_BASENAME + USER_ORIG_SUFFIX)
+def _legacy_backup_path(hook_path: Path, hook_name: str | None = None) -> Path:
+    name = hook_path.name if hook_name is None else _validate_hook_name(hook_name)
+    return hook_path.parent / (name + USER_ORIG_SUFFIX)
 
 
 def _reject_hook_paths(hook_path: Path, backup_path: Path) -> None:
     for path in (hook_path, backup_path.parent, backup_path,
                  _legacy_backup_path(hook_path)):
         paths.reject_reparse_chain(path)
-
-
-def _is_managed_hook(text: str) -> bool:
-    return HOOK_MARKER_BEGIN in text and HOOK_MARKER_END in text
-
-
-def _has_managed_markers(text: str) -> bool:
-    return HOOK_MARKER_BEGIN in text or HOOK_MARKER_END in text
-
-
-def _is_strictly_managed_hook(text: str) -> bool:
-    lines = text.splitlines()
-    begin_indices = [
-        idx for idx, line in enumerate(lines) if line == HOOK_MARKER_BEGIN]
-    end_indices = [
-        idx for idx, line in enumerate(lines) if line == HOOK_MARKER_END]
-    if len(begin_indices) != 1 or len(end_indices) != 1:
-        return False
-    begin_idx, end_idx = begin_indices[0], end_indices[0]
-    if begin_idx >= end_idx:
-        return False
-    for idx, line in enumerate(lines[:begin_idx]):
-        if idx == 0 and line == '#!/bin/sh':
-            continue
-        if line.strip():
-            return False
-    return all(not line.strip() for line in lines[end_idx + 1:])
-
-
-def _normalize_python_executable(python_executable: str | None) -> str:
-    exe = python_executable or sys.executable
-    return shlex.quote(str(Path(exe)).replace('\\', '/'))
-
-
-def _managed_hook_script(python_executable: str | None, *, wrapped: bool) -> str:
-    quoted = _normalize_python_executable(python_executable)
-    lines = ['#!/bin/sh', HOOK_MARKER_BEGIN,
-             '# Auto-managed by synodx; edits between markers may be overwritten.']
-    if wrapped:
-        orig = f'"$HOOK_DIR/{USER_ORIG_DIRNAME}/{_HOOK_BASENAME}"'
-        lines.extend([
-            'HOOK_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"',
-            f'if [ -x {orig} ]; then',
-            f'  {orig} "$@"',
-            '  ORIG_RC=$?',
-            'else',
-            '  ORIG_RC=0',
-            'fi',
-        ])
-    lines.extend([
-        'REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"',
-        f'{quoted} -B -m synodx docs hook run --root "$REPO_ROOT" --quiet || true',
-    ])
-    if wrapped:
-        lines.append('exit "$ORIG_RC"')
-    lines.extend([HOOK_MARKER_END, ''])
-    return '\n'.join(lines)
 
 
 def _chmod_executable(path: Path) -> None:
@@ -201,34 +154,36 @@ def _publish_managed_wrapper(hook_path: Path, backup_path: Path, tmp_path: Path,
         raise
 
 
-def install_post_merge_hook(root: Path, *, python_executable: str | None = None) -> dict:
+def install_projection_hook(root: Path, *, hook_name: str = _HOOK_BASENAME,
+                            python_executable: str | None = None) -> dict:
+    name = _validate_hook_name(hook_name)
     root = Path(root)
-    hook_path, backup_path = _hook_paths(root)
+    hook_path, backup_path = _hook_paths(root, name)
     _reject_hook_paths(hook_path, backup_path)
-    legacy_path = _legacy_backup_path(hook_path)
+    legacy_path = _legacy_backup_path(hook_path, name)
     existing = hook_path.read_bytes() if hook_path.exists() else None
     text = existing.decode('utf-8-sig', 'replace') if existing is not None else ''
-    strict = existing is not None and _is_strictly_managed_hook(text)
-    has_markers = _has_managed_markers(text)
+    strict = existing is not None and _is_strictly_managed_hook(text, name)
+    has_markers = _has_managed_markers(text, name)
     has_backup = backup_path.exists()
     if existing is None and has_backup:
         raise PostMergeProjectionHookError(
             'existing_hook_backup_conflict',
-            'post-merge backup exists but the managed post-merge hook is missing')
+            f'{name} backup exists but the managed {name} hook is missing')
     if legacy_path.exists() and not strict:
         raise PostMergeProjectionHookError(
             'existing_hook_backup_conflict',
-            'legacy post-merge backup exists alongside an unmanaged post-merge hook')
+            f'legacy {name} backup exists alongside an unmanaged {name} hook')
     if existing is not None and not strict and (has_markers or has_backup):
         raise PostMergeProjectionHookError(
             'hook_externally_modified_conflict',
-            'post-merge hook was modified outside the managed marker block')
+            f'{name} hook was modified outside the managed marker block')
     wrap_existing = existing is not None and not strict
     wrapped = has_backup or wrap_existing
     hooks_dir = hook_path.parent
     hooks_dir.mkdir(parents=True, exist_ok=True)
     tmp_path = _stage_managed_wrapper(
-        hooks_dir, _managed_hook_script(python_executable, wrapped=wrapped))
+        hooks_dir, _managed_hook_script(python_executable, wrapped=wrapped, hook_name=name))
     try:
         _publish_managed_wrapper(
             hook_path, backup_path, tmp_path, wrap_existing=wrap_existing)
@@ -240,24 +195,39 @@ def install_post_merge_hook(root: Path, *, python_executable: str | None = None)
                 pass
     _chmod_executable(hook_path)
     return {
-        'status': 'installed', 'changed': True, 'hook_path': str(hook_path),
-        'managed_block_installed': True, 'user_hook_backed_up': backup_path.exists(),
-        'backup_path': str(backup_path),
+        'status': 'installed', 'changed': True, 'hook_name': name,
+        'hook_path': str(hook_path), 'managed_block_installed': True,
+        'user_hook_backed_up': backup_path.exists(), 'backup_path': str(backup_path),
     }
 
 
-def uninstall_post_merge_hook(root: Path) -> dict:
+def install_post_merge_hook(root: Path, *, python_executable: str | None = None) -> dict:
+    return install_projection_hook(root, hook_name='post-merge', python_executable=python_executable)
+
+
+def install_post_commit_hook(root: Path, *, python_executable: str | None = None) -> dict:
+    return install_projection_hook(root, hook_name='post-commit', python_executable=python_executable)
+
+
+def install_all_projection_hooks(root: Path, *, python_executable: str | None = None) -> dict:
+    hooks = {name: install_projection_hook(root, hook_name=name, python_executable=python_executable)
+             for name in MANAGED_HOOK_NAMES}
+    return {'status': 'installed', 'changed': True, 'hooks': hooks}
+
+
+def uninstall_projection_hook(root: Path, *, hook_name: str = _HOOK_BASENAME) -> dict:
+    name = _validate_hook_name(hook_name)
     root = Path(root)
-    hook_path, backup_path = _hook_paths(root)
+    hook_path, backup_path = _hook_paths(root, name)
     _reject_hook_paths(hook_path, backup_path)
-    legacy_path = _legacy_backup_path(hook_path)
+    legacy_path = _legacy_backup_path(hook_path, name)
     hook_exists, backup_exists = hook_path.exists(), backup_path.exists()
     text = (hook_path.read_text(encoding='utf-8-sig', errors='replace')
             if hook_exists else '')
-    strict = hook_exists and _is_strictly_managed_hook(text)
-    has_markers = _has_managed_markers(text)
+    strict = hook_exists and _is_strictly_managed_hook(text, name)
+    has_markers = _has_managed_markers(text, name)
     base = {
-        'hook_path': str(hook_path), 'backup_path': str(backup_path),
+        'hook_name': name, 'hook_path': str(hook_path), 'backup_path': str(backup_path),
         'managed_block_installed': strict, 'user_hook_backed_up': backup_exists,
     }
     if hook_exists and not strict:
@@ -268,12 +238,12 @@ def uninstall_post_merge_hook(root: Path) -> dict:
         if legacy_path.exists():
             raise PostMergeProjectionHookError(
                 'existing_hook_backup_conflict',
-                'legacy post-merge backup exists alongside an unmanaged post-merge hook')
+                f'legacy {name} backup exists alongside an unmanaged {name} hook')
         return {**base, 'status': 'noop', 'changed': False, 'restored_user_hook': False}
     if legacy_path.exists() and not strict:
         raise PostMergeProjectionHookError(
             'existing_hook_backup_conflict',
-            'legacy post-merge backup exists alongside an unmanaged post-merge hook')
+            f'legacy {name} backup exists alongside an unmanaged {name} hook')
     if (strict or not hook_exists) and backup_exists:
         os.replace(backup_path, hook_path)
         _remove_empty_dir(backup_path.parent)
@@ -287,11 +257,36 @@ def uninstall_post_merge_hook(root: Path) -> dict:
     return {**base, 'status': 'noop', 'changed': False, 'restored_user_hook': False}
 
 
+def uninstall_post_merge_hook(root: Path) -> dict:
+    return uninstall_projection_hook(root, hook_name='post-merge')
+
+
+def uninstall_post_commit_hook(root: Path) -> dict:
+    return uninstall_projection_hook(root, hook_name='post-commit')
+
+
+def uninstall_all_projection_hooks(root: Path) -> dict:
+    hooks = {name: uninstall_projection_hook(root, hook_name=name)
+             for name in MANAGED_HOOK_NAMES}
+    changed = any(item.get('changed') for item in hooks.values())
+    return {'status': 'uninstalled' if changed else 'noop', 'changed': changed, 'hooks': hooks}
+
+
+def _single_hook_status(root: Path, hook_name: str) -> dict:
+    hook_path, backup_path = _hook_paths(root, hook_name)
+    managed = hook_path.is_file() and _is_managed_hook(
+        hook_path.read_text(encoding='utf-8-sig', errors='replace'), hook_name)
+    return {
+        'hook_name': hook_name, 'hook_path': str(hook_path),
+        'hook_exists': hook_path.is_file(), 'managed_block_installed': managed,
+        'user_hook_backed_up': backup_path.exists(),
+    }
+
+
 def get_post_merge_hook_status(root: Path) -> dict:
     root = Path(root)
-    hook_path, backup_path = _hook_paths(root)
-    managed = hook_path.is_file() and _is_managed_hook(
-        hook_path.read_text(encoding='utf-8-sig', errors='replace'))
+    hooks = {name: _single_hook_status(root, name) for name in MANAGED_HOOK_NAMES}
+    pm = hooks['post-merge']
     json_path, md_path = default_derived_projection_paths(root)
     verification, recorded_at, head = None, None, None
     if json_path.is_file():
@@ -305,8 +300,10 @@ def get_post_merge_hook_status(root: Path) -> dict:
             git_info = data.get('git') if isinstance(data.get('git'), Mapping) else {}
             head = git_info.get('head')
     return {
-        'hook_path': str(hook_path), 'hook_exists': hook_path.is_file(),
-        'managed_block_installed': managed, 'user_hook_backed_up': backup_path.exists(),
+        'hook_path': pm['hook_path'], 'hook_exists': pm['hook_exists'],
+        'managed_block_installed': pm['managed_block_installed'],
+        'user_hook_backed_up': pm['user_hook_backed_up'],
+        'post_commit': hooks['post-commit'], 'hooks': hooks,
         'worktree_key': worktree_identity(root)['worktree_key'],
         'projection_json_path': str(json_path), 'projection_json_exists': json_path.is_file(),
         'projection_md_path': str(md_path), 'projection_md_exists': md_path.is_file(),

@@ -243,7 +243,7 @@ def apply_registration(store, state, next_revision, request, controller_check):
         from synodx.orchestration.projects import project_settings_successor
         return project_settings_successor.apply_successor(
             store, state, next_revision, request, controller_check)
-    from synodx.telemetry.resources import resource_policy
+    from synodx.runtime import provenance_vocab as resource_policy
     authority = owner._load_authority(observation['authority_ref'])
     if canonical_absolute(store.root) != canonical_absolute(authority['root']):
         raise ConfigError('authority_root_mismatch')

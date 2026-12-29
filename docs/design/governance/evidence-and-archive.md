@@ -3,7 +3,7 @@
 - **范围**：承接原 `docs/design.md` §5.2（关键交流、finding 链、证据分层、保留策略、归档与删除分离）、状态管理四层自动退出与分层清理体系，以及 §11 判据 #55–#62。
 - **维护责任 / 权威**：从属 [docs/design.md](../../design.md#52-交流与归档合同) 与 [AGENTS.md](../../../AGENTS.md)，由治理与状态生命周期维护者更新。
 - **状态**：有效（手工压缩、运行时 GC 底座、合入投影钩子与 `plan_coordination_lifecycle_exit` 五重终态正向证明已实现；自动删除执行仍为 `planned`）。
-- **来源**：`synodx/request_archive_compressor.py`、`synodx/runtime_gc_executor.py`、`synodx/runtime_gc_policy.py`、`synodx/post_merge_projection_hook.py`、`synodx/coordination_exit_orchestrator.py`、`synodx/code_size_and_bloat_gate.py`、`synodx/verification.py`。
+- **来源**：`request_archive_compressor.py`、`runtime_gc_executor.py`、`runtime_root_layout.py`、`ledger_retention_compactor.py`、`ephemeral_worktree_lease.py`、`runtime_gc_policy.py`、`post_merge_projection_hook.py`、`coordination_exit_orchestrator.py`、`code_size_and_bloat_gate.py`、`verification.py`。
 
 ## 1. 关键交流留存与 `finding_id` 闭环（§5.2.1 & §5.2.2）
 
@@ -24,10 +24,11 @@
 |---|---|---|---|
 | **L1 活跃视图与活文档** | 精确路径禁词/陈旧短语/必检词、`doc_sha256` 绑定校验与 Markdown 体积/行宽/表宽护栏（不含 `.html`） | 历史流水统一进 `CHANGELOG.md` 与 `result.md`，禁止回灌活文档与图集页脚 | 通用历史流水语义识别与自动迁出、跨视图统一终态自动退出引擎（状态管理强化切片） |
 | **L2 历史归档与压缩** | `gc compress-requests`（`request_archive_compressor.py` 手工规划/应用/校验/恢复、`archive-hold` 保护）、双表路线图联合校验 | 切片合入后沉淀至 `CHANGELOG.md` 与 `roadmap-archive.md` | 切片合入终态自动产出 `roadmap → roadmap-archive` 迁出提案；超 `keep_recent` 窗口自动触发请求压缩计划（状态管理强化切片） |
-| **L3 运行态与临时存储** | `runtime_gc_policy.py`（默认关闭 `auto_gc_disabled`）、`runtime_gc_executor.py`、派发 `_maybe_auto_gc()`、Dashboard 300s 周期清扫及 `post_merge_projection_hook.py` | 启用自动 GC 前须由项目策略显式配置保留期与保护目录 | 统一合入/终态自动退出编排器、孤儿 `derived-status/worktrees/<key>/` 投影清理与未配置 fail-closed 编排约束（状态管理强化切片） |
-| **L4 调度与会话记忆态** | 24h 目录缓存 TTL（`runtime_model_probe.py:372-476`）、7 天默认证据 TTL 与实调续期、失败池记录与 300s 局部模型冷却（`dispatch_seats.py:1828-1840`） | 控制台/CLI 可观测并人工清理冷却或续接会话 | 探测统一 TTL 淘汰与 `W-1..W-4` 指数退避/隔离区、池用量欠额时间衰减 `gamma^(dt)`（调度 P0+P1 切片）；终态会话与已消费意图超窗折入历史视图（状态管理强化切片） |
+| **L3 运行态与临时存储** | `runtime_gc_policy.py`、`runtime_root_layout.py` 双布局纳管、`ephemeral_worktree_lease.py`（`gc prune-ephemeral`）、`runtime_gc_executor.py`、300s 周期清扫及 `post_merge_projection_hook.py` | 启用自动 GC 前须由项目策略显式配置保留期与保护目录 | 统一合入/终态自动退出编排器与孤儿 `derived-status/worktrees/<key>/` 投影清理 |
+| **L4 调度与会话记忆态** | 24h 探测目录缓存 TTL、7 天证据 TTL、失败池作用域冷却（`seat_probe_cooldown.py`）、`ledger_retention_compactor.py`（`gc compact-ledgers` 双账本不动点墓碑紧凑） | 控制台/CLI 可观测并执行受控紧凑或清理续接会话 | 探测统一 TTL 淘汰与 `W-1..W-4` 指数退避/隔离区、池用量欠额时间衰减 `gamma^(dt)` |
 
-- **L3 基线源码调用点实证**：`runtime_gc_policy.py:24-28`（双开关默认 `False`）、`runtime_gc_executor.py:426-441`（自动规划/执行/回执）、`dispatch_command.py:3999-4001`（成功派发触发 `_maybe_auto_gc()`）、`dashboard_server.py:304-347`（默认 300s 周期清扫，已由 `test_runtime_gc_auto_loop.py` 覆盖）。
+- **L3 基线源码调用点实证**：`synodx/policy/lifecycle/runtime_gc_policy.py`（双开关默认 `False`）、`synodx/telemetry/gc/runtime_gc_executor.py`（自动规划/执行/回执）、`synodx/interfaces/cli/dispatch_cmd_entrypoint.py`（成功派发触发 `_maybe_auto_gc()`）、`synodx/interfaces/dashboard/dashboard_service_manager.py`（默认 300s 周期清扫，已由 `tests/test_runtime_gc_auto_loop.py` 覆盖）。
+- **零侵入 `.git/synodx` 双布局保护与沙箱/账本紧凑细则**：`runtime_root_layout.py` 兼容 `coordination/.runtime` 并纳管 `<git-common-dir>/synodx`，强制保护全部持久账本与 `*.lock` inode；`ephemeral_worktree_lease.py` 以全生命周期 OS `.lease` 与覆盖层基线清单保护在途或未回写崩溃沙箱（仅回收零增量崩溃或已回写孤儿）；`ledger_retention_compactor.py` 按血缘不动点将超龄退役条目迁入 `compacted-collaboration-archive.json`，在原账本保留 `archived_sessions`/`archived_handshakes` 永久墓碑与 `idempotency_index`。
 
 ## 4. 本域可否决验收判据（原 §11 #55–#62）
 
@@ -58,13 +59,13 @@
 ## 6. 物理六层 AST 门禁与规范双锁退场合同
 
 ### 6.1 物理子包与 AST 单向依赖门禁
-- **物理六层**：`arch_layer_catalog.PHYSICAL_LAYER_PACKAGES = {"runtime": 1, "policy": 2, "storage": 3, "orchestration": 4, "telemetry": 5, "interfaces": 6}`；`synodx/runtime.py` 完整保留且不建 `runtime/` 子包，剩余五层以物理子包承载，模块身份以完整限定名（FQN）唯一确定。
+- **物理六层**：`arch_layer_catalog.PHYSICAL_LAYER_PACKAGES = {"runtime": 1, "policy": 2, "storage": 3, "orchestration": 4, "telemetry": 5, "interfaces": 6}`；全部六层均以物理子包承载（含 `synodx/runtime/{acp,adapters,discovery,evidence,execution,launch}`，包根仅保留 `synodx/{__init__,__main__}.py`），模块身份以完整限定名（FQN）唯一确定。
 - **`duplicate_module_identity`**：同包内同时存在 `<name>.py` 与 `<name>/__init__.py` 时直接判定 `aligned: false`。
 - **完整限定名 AST 单向门禁**：递归扫描 `synodx/*.py` 与 `synodx/<subpkg>/**/*.py`（跳过 `dashboard_static`、`__pycache__`）；未知子包记 `unmapped_modules`；完整解析绝对导入、`level >= 1` 相对导入与 `ImportFrom` 别名（含局部/条件导入），阻断子包模块向上导入（`upward_layer_import`，含平铺→子包与混合循环）、子包 `rank_src < 6` 导入 `OUTER_INTERFACE_MODULES`（`core_imports_outer_interface`）。
-- **递归规模门禁**：`code_size_and_bloat_gate.audit_python_size_and_bloat` 递归扫描 `synodx/**/*.py`，按规范化相对路径匹配基线豁免，物理子包下强制 `<= 400L`、单函数 `<= 100L`；`synodx/verification.py` 从 `synodx.policy.api_deprecation_registry` 消费 `DEPRECATED_API_MAP` 单一事实，不再另立硬编码字典。
-- **物理子包领域扩展**：L2 `policy/` 扩展承接配置校验/对齐与分配器配额/统计/诊断（5 个子模块）；L4 `orchestration/` 扩展承接派发计划绑定校验、语义标题解析、升级工作区快照与交接（4 个子模块）。
+- **递归规模门禁**：`code_size_and_bloat_gate.audit_python_size_and_bloat` 递归扫描 `synodx/**/*.py`，按规范化相对路径匹配基线豁免，物理子包下强制 `<= 400L`、单函数 `<= 100L`；`synodx/interfaces/governance/verification_helpers.py` 从 `synodx/policy/lifecycle/api_deprecation_registry.py` 消费 `DEPRECATED_API_MAP` 单一事实，不再另立硬编码字典。
+- **物理子包领域扩展**：L2 `synodx/policy/` 扩展承接配置校验/对齐与分配器配额/统计/诊断；L4 `synodx/orchestration/` 扩展承接派发计划绑定校验、语义标题解析、升级工作区快照与交接。
 - **纯后端存量棘轮**：纯后端上帝文件按切片拆解后，随 `code_size_and_bloat_gate.LEGACY_LINE_CAPS` 精确物理行数向下棘轮锁紧防回弹，仍受只减不增硬门禁约束。
-- **L5 `telemetry/` 领域扩展**：承接归档压缩拆解（`archive_{compressor_primitives,markup_link_scanner,protection_rules,tar_io,restore_engine}.py`）与 Bootstrap 自举优化拆解（`bootstrap_{observation_collectors,holdout_evaluator,cost_upper_bound}.py`），锁 1 临界区与对外契约保持不变。
+- **L5 `synodx/telemetry/` 领域扩展**：承接归档压缩拆解（`synodx/telemetry/gc/archive_{compressor_primitives,markup_link_scanner,protection_rules,tar_io,restore_engine}.py`）与 Bootstrap 自举优化拆解（`synodx/telemetry/bootstrap/bootstrap_{observation_collectors,holdout_evaluator,cost_upper_bound}.py`），锁 1 临界区与对外契约保持不变。
 
 ### 6.2 规范双锁与 `gc coordination-exit {plan, apply}` 合同
 - **锁 1（生产者共同持有）**：`request_archive_compressor.request_archive_compression_lock(root)` 对应

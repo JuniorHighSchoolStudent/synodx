@@ -80,12 +80,7 @@ def is_link_or_reparse(path):
     return os.path.islink(path) or bool(getattr(os.lstat(path), "st_file_attributes", 0) & 0x400)
 
 
-def sha256_file(path):
-    digest = hashlib.sha256()
-    with open(path, "rb") as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
+from synodx.runtime.io_primitives import sha256_file
 
 
 def _directory_snapshot(root):

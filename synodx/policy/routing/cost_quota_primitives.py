@@ -11,6 +11,7 @@ from collections.abc import Mapping
 # Layer 1 tier taxonomy SSOT; relative import keeps this pure-policy module's
 # static import graph stdlib-only while binding the canonical version/sets/normalizers.
 from synodx.runtime.evidence import capability_evidence_tiers as _tier_ssot
+from synodx.runtime.usage_vocab import PRICING_RATE_KEY_SET, QUOTA_STATUS_RANK
 
 ALL_TIERS = _tier_ssot.ALL_TIERS
 CURRENT_TIER_TAXONOMY_VERSION = _tier_ssot.CURRENT_TIER_TAXONOMY_VERSION
@@ -41,12 +42,7 @@ _CATALOG_META_KEYS = frozenset((
     "catalog_sha256", "resolved_path",
 ))
 
-_PRICING_KEYS = frozenset((
-    "input_per_1m_usd",
-    "cached_input_per_1m_usd",
-    "output_per_1m_usd",
-    "reasoning_per_1m_usd",
-))
+_PRICING_KEYS = PRICING_RATE_KEY_SET
 _POOL_POLICY_KEYS = frozenset((
     "period_limit",
     "period_unit",
@@ -54,13 +50,7 @@ _POOL_POLICY_KEYS = frozenset((
     "account_id",
 ))
 _VALID_PERIOD_UNITS = frozenset(("requests", "credits", "usd", "tokens"))
-_STATUS_RANK = {
-    "unknown": 1,
-    "ok": 2,
-    "low": 3,
-    "exhausted": 4,
-    "hard_exhausted": 5,
-}
+_STATUS_RANK = QUOTA_STATUS_RANK
 
 
 class CostQuotaPolicyError(ValueError):

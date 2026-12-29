@@ -6,8 +6,14 @@ from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from synodx.runtime.evidence.capability_evidence_ledger import mark_stale, record_evidence
+from synodx.runtime.evidence.capability_evidence_ledger import detect_quota_or_billing_fault, mark_stale, record_evidence
 from synodx.runtime.evidence.capability_evidence_policy import resolve_effective_dispatch_ttl, ttl_for_tier
+from synodx.storage.ledgers.store_project_capability_matrix import (
+    ProjectCapabilityMatrixError,
+    load_project_known_quota,
+    mark_project_model_quota,
+    resolve_project_matrix_path,
+)
 from synodx.orchestration.dispatch.dispatch_executor_profile import DispatchProfileError, capture_git_workspace_snapshot, compute_executor_fingerprint, effective_entry, evaluate_semantic_state, match_executor_profile, non_interactive_capability, resolve_entry_for_mode, semantic_failure_patterns, validate_executor_model_identity, validate_readonly_tool_access, validate_work_approval_mode
 from synodx.orchestration.mobile.mobile_task_executor import run_declarative_executor
 from synodx.orchestration.dispatch import probe_pythonpath, probe_readonly_repo, probe_write_loopback
@@ -131,6 +137,22 @@ def _semantic_failure(outcome: dict, patterns) -> str | None:
     state = evaluate_semantic_state(outcome, patterns)
     return None if state == 'ok' else state
 
+def _clear_matrix_quota_on_probe_ok(project_root, pool: str, model: str,
+                                    now_ts: int) -> None:
+    try:
+        root = Path(project_root)
+        if not resolve_project_matrix_path(root).is_file():
+            return
+        known = load_project_known_quota(root)
+        if (known.get((pool, model)) or {}).get('quota_exhausted') is not True:
+            return
+        mark_project_model_quota(
+            root, pool, model, quota_exhausted=False,
+            source='live_probe', now_ts=now_ts)
+    except (ProjectCapabilityMatrixError, OSError, ValueError, TypeError):
+        return
+
+
 def probe_one(item, *, executors, project_root, evidence_policy=None,
               ttl_seconds=None, use_dispatch_default_ttl: bool = False) -> dict:
     """Probe one ``(pool, model, evidence_tier)`` and record fresh evidence.
@@ -189,8 +211,29 @@ def probe_one(item, *, executors, project_root, evidence_policy=None,
     if result['ok']:
         semantic = _semantic_failure(outcome, semantic_failure_patterns(entry))
         if semantic is not None:
+            _sync_project_probe_invalidation(
+                project_root, entry, outcome, evidence_policy,
+                now_ts=item.get('evidence_now_ts'), item=item,
+                evidence_tier=item['evidence_tier'],
+                semantic_state='semantic_error')
             return {'ok': False, 'failure_reason': semantic,
                     'observed_model_id': observed.strip() if observed else None}
+    elif (isinstance(outcome, Mapping) and outcome
+          and result.get('failure_reason') not in (
+              'readonly_probe_workspace_mutated', 'readonly_sensitive_read_leaked')):
+        sem_mode = 'ask' if item.get('evidence_tier') == 'verified_readonly_invocation' else 'work'
+        mode_view = resolve_entry_for_mode(entry, sem_mode) or entry
+        sem_err = ('semantic_error'
+                   if (result.get('failure_reason') == 'semantic_failure'
+                       or (outcome.get('ok') is True
+                           and (_semantic_failure(outcome, semantic_failure_patterns(mode_view)) is not None
+                                or detect_quota_or_billing_fault(outcome, 'semantic_error') is not None)))
+                   else None)
+        _sync_project_probe_invalidation(
+            project_root, mode_view, outcome, evidence_policy,
+            now_ts=item.get('evidence_now_ts'), item=item,
+            evidence_tier=item['evidence_tier'],
+            semantic_state=sem_err)
     if result['ok']:
         ttl = _ttl_seconds(ttl_seconds, evidence_policy, item['evidence_tier'],
                            use_dispatch_default=use_dispatch_default_ttl)
@@ -203,6 +246,8 @@ def probe_one(item, *, executors, project_root, evidence_policy=None,
                 evidence_origin='probe',
                 verified_tool_access=result.get('tool_access'),
                 verified_sensitive_read_isolation=result.get('sensitive_read_isolation'))
+            _clear_matrix_quota_on_probe_ok(
+                project_root, item['pool'], item['model'], item['now_ts'])
     return result
 
 def _probe_row(item, *, executors, project_root, evidence_policy, ttl_seconds,

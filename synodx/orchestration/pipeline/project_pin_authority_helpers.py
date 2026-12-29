@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from synodx.policy.quorum.authority_guard import ConfigError
 from synodx.runtime.paths import canonical_absolute
-from synodx.telemetry.resources.resource_policy import read_ref
+from synodx.runtime.provenance_vocab import read_ref
 
 
 __all__ = ['AXIS', 'REQUEST_SCHEMA', 'authorize_receipt', 'current_authority',

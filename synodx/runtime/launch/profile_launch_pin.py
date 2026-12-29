@@ -25,7 +25,7 @@ PROVENANCE_KEYS = frozenset((
     "mode", "claim_id", "lease_epoch",
     "manual_dispatch_record_id", "manual_dispatch_record_digest",
 ))
-ARTIFACT_NAMES = ("executable", "entry", "package", "config", "agent_artifact")
+from synodx.runtime.provenance_vocab import LAUNCHABLE_ARTIFACTS as ARTIFACT_NAMES
 _EVIDENCE = frozenset(("manual_bootstrap", "product_select_candidate"))
 _CHAIN = (
     ("config_digest", "global_config_digest"),

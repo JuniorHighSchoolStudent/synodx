@@ -254,6 +254,8 @@ def _advisory_policy_kwargs(effective) -> dict:
 
 
 def _explicit_positive_probe_budget(args) -> bool:
+    if getattr(args, '_internal_wave_probe_budget', False):
+        return False
     try:
         budget, provided = _parse_probe_budget(
             getattr(args, 'probe_budget', None))

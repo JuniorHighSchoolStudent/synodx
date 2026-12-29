@@ -33,8 +33,9 @@ def _node_check(source: str) -> None:
 class MobilePwaAssetTests(unittest.TestCase):
     def test_manifest_names_icons_and_standalone_display(self):
         manifest = build_pwa_manifest("sample-repo")
-        self.assertEqual(manifest["name"], "sample-repo · Coop Mobile")
-        self.assertEqual(manifest["short_name"], "CoopSync")
+        self.assertEqual(manifest["id"], "synodx-dashboard")
+        self.assertEqual(manifest["name"], "sample-repo · SynodX")
+        self.assertEqual(manifest["short_name"], "SynodX")
         self.assertEqual(manifest["start_url"], "/")
         self.assertEqual(manifest["display"], "standalone")
         self.assertEqual(manifest["background_color"], "#0b1020")
@@ -45,7 +46,7 @@ class MobilePwaAssetTests(unittest.TestCase):
         self.assertEqual(icon["type"], "image/svg+xml")
         self.assertIn("%3Csvg", icon["src"])
         default = build_pwa_manifest()
-        self.assertEqual(default["name"], "synodx · Coop Mobile")
+        self.assertEqual(default["name"], "synodx · SynodX")
 
     def test_service_worker_keeps_api_and_events_network_only(self):
         script = build_pwa_service_worker_js()

@@ -293,9 +293,13 @@ def _dispatch_root(args) -> Path:
 
 def _config_view_for_args(root, args) -> dict:
     policy_path = getattr(args, 'policy', None)
+    global_path = getattr(args, 'global_config_path', None)
+    kwargs = {}
+    if global_path is not None:
+        kwargs['global_config_path'] = Path(global_path)
     if policy_path is not None:
-        return load_effective_config(root, project_config_path=Path(policy_path))
-    return load_effective_config(root)
+        kwargs['project_config_path'] = Path(policy_path)
+    return load_effective_config(root, **kwargs)
 
 
 def _plan_draft_context(args) -> dict:

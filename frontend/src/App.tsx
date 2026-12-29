@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { ApiError, fetchProjects, fetchSnapshot, type DashboardSnapshot, type RegisteredProject } from './lib/api';
-import { readInitialProjectFromUrl, syncProjectToUrl } from './lib/routes';
+import { readInitialProjectFromUrl, syncProjectToUrl, syncTraceSelectionToUrl } from './lib/routes';
 import { connectCoopEventStream, type SseStatus } from './lib/sse';
 import { applyTheme, getStoredTheme, toggleTheme, type Theme } from './lib/theme';
 import { cn } from './lib/utils';
@@ -191,6 +191,7 @@ interface ActiveViewContentProps {
   onConsumeFlowTarget: () => void;
   onOpenTasks: (tab: TasksInitialTab) => void;
   onOpenFlowTask: (taskKey: string, runVersion: string) => void;
+  onOpenFlowPanorama: () => void;
   tasksInitialTab: TasksInitialTab;
 }
 
@@ -207,6 +208,7 @@ function ActiveViewContent({
   onConsumeFlowTarget,
   onOpenTasks,
   onOpenFlowTask,
+  onOpenFlowPanorama,
   tasksInitialTab,
 }: ActiveViewContentProps) {
   if (activeView === 'workbench') {
@@ -220,6 +222,7 @@ function ActiveViewContent({
         onRefresh={onRefresh}
         onOpenTasks={onOpenTasks}
         onOpenFlowTask={onOpenFlowTask}
+        onOpenFlowPanorama={onOpenFlowPanorama}
       />
     );
   }
@@ -267,6 +270,7 @@ interface WorkbenchNavigation {
   tasksInitialTab: TasksInitialTab;
   handleOpenTasks: (tab: TasksInitialTab) => void;
   handleOpenFlowTask: (taskKey: string, runVersion: string) => void;
+  handleOpenFlowPanorama: () => void;
   handleConsumeFlowTarget: () => void;
   resetNavigation: () => void;
 }
@@ -295,12 +299,18 @@ function useWorkbenchNavigation(
     setPendingFlowTarget({ taskKey, runVersion });
     setActiveView('flow');
   }, [setActiveView]);
+  const handleOpenFlowPanorama = React.useCallback(() => {
+    setPendingFlowTarget(null);
+    syncTraceSelectionToUrl({});
+    setActiveView('flow');
+  }, [setActiveView]);
   const handleConsumeFlowTarget = React.useCallback(() => setPendingFlowTarget(null), []);
   return {
     pendingFlowTarget,
     tasksInitialTab,
     handleOpenTasks,
     handleOpenFlowTask,
+    handleOpenFlowPanorama,
     handleConsumeFlowTarget,
     resetNavigation,
   };
@@ -377,6 +387,7 @@ export default function App() {
             onConsumeFlowTarget={navigation.handleConsumeFlowTarget}
             onOpenTasks={navigation.handleOpenTasks}
             onOpenFlowTask={navigation.handleOpenFlowTask}
+            onOpenFlowPanorama={navigation.handleOpenFlowPanorama}
             tasksInitialTab={navigation.tasksInitialTab}
           />
         </main>

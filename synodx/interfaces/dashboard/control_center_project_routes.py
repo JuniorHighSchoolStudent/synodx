@@ -110,6 +110,8 @@ def _sync_scan_matrix(root, state, cfg, cfg_view, result, latest_view=None):
     bucket, key = _cache_bucket(state, root, cfg_view)
     bucket[key] = result
     kw.update({"scanned_models": result.get("models")} if "scanned_models" in params else {})
+    if "scanned_probes" in params:
+        kw["scanned_probes"] = result.get("probes")
     try:
         doc = sync_project_capability_matrix(root, effective_config=cfg_view, global_config_path=cfg.get('global_config_path'), project_config_path=cfg.get('project_config_path'), primary_root=state.get('root'), allow_live_probe=False, **kw)
     except Exception as sync_err:

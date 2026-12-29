@@ -8,6 +8,7 @@ from synodx.orchestration.dispatch.dispatch_executor_profile import (
     capture_git_workspace_snapshot,
     snapshots_content_differ,
 )
+from synodx.orchestration.dispatch.working_tree_audit import compute_working_tree_anchor
 from synodx.storage.ledgers.store_project_capability_matrix import encode_model_key
 
 from synodx.interfaces.cli.dispatch_cmd_constants import _RECEIPT_SCHEMA
@@ -71,6 +72,37 @@ def _audit_readonly_gate_receipt(args, fields, telemetry, prompt_sha, exit_code,
     if isinstance(materials, list) and materials:
         receipt['materials'] = list(materials)
     return receipt
+
+
+def _audit_working_tree_post_drift_gate(args, root, fields, telemetry, prompt_sha,
+                                        outcome_map, *, profile, exit_code, duration_ms,
+                                        timed_out, credit_source, prompt_info, materials,
+                                        invoked_at, evidence_policy, dispatch_policy,
+                                        policy_meta, ttl_seconds, ttl_source):
+    wt_anchor = fields.get('working_tree_anchor')
+    if fields.get('working_tree') is not True or not isinstance(wt_anchor, Mapping):
+        return None
+    try:
+        after_wt = compute_working_tree_anchor(root, wt_anchor.get('write_set') or ())
+        drifted = after_wt.get('working_tree_sha256') != wt_anchor.get('working_tree_sha256')
+    except ValueError:
+        drifted = True
+    if not drifted:
+        return None
+    raw_policy, _dp, _ttl, _src, _inv_at, _comp_at = _audit_evidence_context(
+        args, evidence_policy, dispatch_policy, ttl_seconds, ttl_source, invoked_at)
+    ttl_block = _audit_ttl_block(args, raw_policy, policy_meta)
+    _audit_emit_telemetry(
+        args, root, fields, ok=False, semantic_state='working_tree_drifted',
+        error_code='audit_code_anchor_mismatch', timed_out=timed_out,
+        duration_ms=duration_ms, audit_verdict=None, credit_source=credit_source, **telemetry)
+    receipt = _audit_readonly_gate_receipt(
+        args, fields, telemetry, prompt_sha, exit_code,
+        'working_tree_drifted', 'audit_code_anchor_mismatch',
+        outcome_map=outcome_map, profile=profile, prompt_info=prompt_info,
+        materials=materials, renewal={'renewed': False, 'reason': 'working_tree_drifted'},
+        invalidation=None, ttl_block=ttl_block)
+    return receipt, 2
 
 
 def _audit_readonly_post_gate(args, root, fields, telemetry, prompt_sha,

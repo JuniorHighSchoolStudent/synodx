@@ -200,10 +200,7 @@ def _mobile_status(value: object) -> str:
     return _MOBILE_STATUS.get(text or "", "unknown")
 
 
-_MOBILE_TOKEN_FIELDS = (
-    "input_tokens", "cached_input_tokens", "output_tokens",
-    "reasoning_tokens", "total_tokens",
-)
+from synodx.runtime.usage_vocab import TOKEN_USAGE_KEYS as _MOBILE_TOKEN_FIELDS
 
 
 def _mobile_attempt_entries(payload: Mapping) -> list[tuple[int, Mapping]]:

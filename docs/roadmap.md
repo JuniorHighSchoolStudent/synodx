@@ -4,11 +4,20 @@
 
 ## 当前交付
 
-- **当前主线基线（`v0.1.0` 公开发布基线）**：代码树涵盖六层 **707** 个 `synodx/*.py` 模块（含子包共 **520** 个受管模块，`38/87/61/145/61/128`）与 **31** 个统一 CLI 子命令。完整公开变更由 [CHANGELOG.md](../CHANGELOG.md) 维护，派生实时状态由 `python -m synodx docs hook run / sync-status` 投影至 `.git/synodx/derived-status/`。
+- **当前主线基线（`v0.1.0` 公开发布基线）**：代码树涵盖六层 **738** 个 `synodx/*.py` 模块与 **31** 个统一 CLI 子命令。完整公开变更由 [CHANGELOG.md](../CHANGELOG.md) 维护，派生实时状态由 `python -m synodx docs hook run / sync-status` 投影至 `.git/synodx/derived-status/`。
 - **近期主线交付**：
+  - **零侵入运行态生命周期、未归档空闲会话防冲突预检与显式握手状态统一收口**：打通四维活动会话与写锁防冲突预检（`desktop-session-preflight/1`、`coop_session_preflight` 与 `synodx session desktop-* / handshake-*` 双通道对等入口，强制 `archived=False` + `RUN_STATE_IDLE` 串行续接与活跃 `native_session_id` 唯一绑定）、`.git/synodx/` 零侵入运行态扫描与强制账本/锁 inode 保护、全生命周期 OS 租约与覆盖层基线核验的孤儿 `synodx-ephemeral-wt-*` 回收、带永久墓碑索引的传递闭包双账本紧凑归档（`gc compact-ledgers`）及收件箱/Dashboard `multi_agent_collaboration` 实时投影。
+  - **多 Agent Desktop × Trellis × MCP 显式握手协同、桌面长程防腐接力与架构文档防漂移门禁**：经跨家族方案双审收敛，落地 `.git/synodx/handshakes/ledger.json` 显式握手账本（`role-handshake/1` 三方快照异族回执核验、同锁双向写集互斥与未证停围栏）、桌面会话硬寿命防腐熔断与崩溃安全两阶段续接包（`desktop-session-relay-packet/1`）、只读 Trellis 图纸进度投影、`stdio` MCP 17 工具协同面（`coop_session_{register,rotate,preflight}`、`coop_trellis_status`、`coop_handshake_*`）与 `arch_doc_sync_auditor.py` 防漂移门禁。
+  - **欠费熔断退出、充值免指纹重发现与自举开发（Dogfooding）闭环**：补齐 HTTP `402` 及余额/信用耗尽信号统一分类、运行时自动写回项目能力矩阵 `quota_exhausted=True`、`quota_half_open_cooldown_sec`（默认 `3600s`）免本地指纹变更单飞半开重探与多入口单调水位原子解锁；并落地零参 `project-status [--sync]`、未提交工作区跨家族法定人数审监 `dispatch --working-tree-audit`、脏工作区隔离沙箱 `dispatch --ephemeral-worktree` 与 MCP 编排工具。
+  - **调度器 v2 Phase 3 与 HarnessTax（`arXiv:2612.05657`）实证先验优化**：落地优先级队列 HRRN 连续单调老化与 Hub 跨项目公平欠额补偿、业务 DAG 的 HEFT 底部向上秩关键路径优先波次调度、源池 Gradient2 延迟梯度主动拥塞退避与跨进程快照、在线校准零成本自由臂平滑正值 UCB 与审监超时退避联动、缓存 `0.10×` 折算与同模型跨源池配对 `paired_harness_tax_ratio`，以及 24 MiB 请求字节逃生阀/锯齿压缩预警、验证交接非对称头尾截断与只读审监 `stop_refusal` 故障转移。
+  - **调度器 v2 Phase 2 与产品内建切片收口自动化**：补齐 Layer 2 分层贝叶斯时间衰减/确定性 UCB 在线闭环校准（`online-calibration/1`）及可选分配器接线、全量候选快照重放与容忍带校准（`full-candidate-replay/1`、`tolerance-band-calibration/1`）、配置中心前置影响分析（`config-impact-analysis/1`）、本地 `pricing-catalog/1` 配置透传与成本补全，以及 `docs hook install --post-commit/--all` 和原子化 `docs refresh-bindings` / `docs closeout` 收口命令。
   - **Remote Control Protocol v1 最小增量与提交 CI 回归体系**：补齐 `GET /api/v1/mobile/feed`（`synodx-mobile-feed/1`）、`EventCursorBuffer` 四类关键事件白名单脱敏 `notify_summary`、`public_tunnel_manager` 私有 Tailnet HTTPS 通道 `tailscale_serve`，并升级六层子包递归增量测试与 `.github/workflows/ci.yml` 分层提交回归。
   - **调度探测生命周期加固与 HarnessTax / Pareto Phase 1**：统一硬故障与每源隔离前置门禁、`stop_refusal` 免标 `stale`、跨进程单飞半开恢复、Layer 2 Pareto/HarnessTax/影子回放与 `analytics` CLI、默认关闭常规 `ADVISORY-1` 扇出及只读清晰度诊断。
-- **后续排期主线**：① 调度器 v2 Phase 2（在线闭环校准、全量候选快照重放、配置中心前置影响分析与本地 `pricing-catalog/1` 启用）；② Stage 2 长程自动检查点、主动会话轮换与前端续传闭环；③ 与独立远程仓 [synodx-remote](https://github.com/JuniorHighSchoolStudent/synodx-remote) 的多宿主机与双向审批演进。
+- **后续排期主线**：
+  1. **长程会话与延迟梯度联调**：Stage 2 长程自动检查点、主动会话轮换前端续传闭环，以及跨进程持久化延迟梯度并发账本默认联调与离线容忍带回写工作流；
+  2. **声明式团队编排与第三方适配器 SDK（P4 规划）**：在现有分层 JSON 配置与 `.git/synodx/handshakes/ledger.json` MCP 握手底座上，演进声明式 `team.yaml` 角色拓扑、常驻定时触发守护器与标准第三方 `RuntimeAdapter / ProjectAdapter / GateAdapter` 插件 SDK；
+  3. **经验与知识积累受控改进闭环（P5 规划）**：在现有遥测统计与离线 Pareto/影子回放基础上，落地项目内 `knowledge/` 经验条目（Observation → Lesson → Improvement）检索复用、冻结评测集对照验证与有界试用激活/回滚闭环；
+  4. **远程多宿主机协同**：与独立远程仓 [synodx-remote](https://github.com/JuniorHighSchoolStudent/synodx-remote) 的多宿主机与双向审批演进。
 - 前 36 条历史切片 DAG 见 [历史切片归档](roadmap-archive.md)。
 
 ## 当前开发团队与多源动态协作约束
@@ -52,5 +61,5 @@
 | P1 只读纵向贯通 | 项目快照、跨用户环境发现、锁安全状态投影、关键文档自举真值审计与轻量只读 Web | `AC-ONB-INSPECT`、`AC-PROD-RECORD`、`AC-PROD-DOC-LIFECYCLE` | 同 revision 状态投影、代码与文档/图集双向对账及证据导航 |
 | P2 有界执行 | 源池启停门禁与开启、模型选择与频度权重、审监能力下限与异族分配、看门狗与异族审监 | `AC-PROD-MONITOR`、`AC-PROD-PIPELINE` | 隔离工作树交付、停用池零误调、进程树回收与缺证据阻断 |
 | P3 持久协作 | 跨协调者 epoch 围栏、Win32 NTFS WAL 恢复、冷恢复单次校验复用与多池并行 DAG | `AC-PROD-RESUME`、`AC-PROD-MULTIPOOL-DAG` | 崩溃不重复派发；不相交写集并行零越界；断续开发可恢复 |
-| P4 插件与通用流程设计 | 多角色推荐与多方评审、完整通用适配器插件、离线评测与[长程“回头看”完整度治理](design/governance/long-horizon-lookback.md)（未实现草案） | 待后续切片 | 两类不同项目使用同一通用模板；评审、域级回看与发布版本可追溯 |
-| P5 可选受控优化 | 有预算的试用、效果对照、激活与撤回 | 待后续切片 | 无实证改善不晋级；不扩大权限 |
+| P4 插件与通用协同协议 | 声明式 `team.yaml`、常驻定时触发守护器、完整第三方适配器插件 SDK、离线评测与[长程“回头看”完整度治理](design/governance/long-horizon-lookback.md)（未实现草案） | 待后续切片（`planned`） | 两类不同项目使用同一通用模板；握手、评审、域级回看与发布版本可追溯 |
+| P5 经验知识闭环与受控优化 | 项目内 `knowledge/` 经验沉淀与检索注入、冻结评测集对照、有预算试用、激活与撤回 | 待后续切片（`planned`） | 无实证改善不晋级；不扩大权限 |

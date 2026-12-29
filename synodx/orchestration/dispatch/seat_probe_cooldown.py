@@ -6,15 +6,12 @@ import time
 from collections.abc import Mapping
 from pathlib import Path
 
-from synodx.runtime.evidence.capability_evidence_ledger import evidence_fingerprint_changed, is_hard_global_fault_reason, read_merged_evidence_rows
-from synodx.runtime.evidence.capability_evidence_policy import stale_half_open_cooldown_sec
-from synodx.storage.ledgers.store_project_capability_matrix import ProjectCapabilityMatrixError, clear_project_model_cooldown, load_project_capability_matrix, record_project_model_cooldown, release_stale_half_open, try_claim_stale_half_open
+from synodx.runtime.evidence.capability_evidence_ledger import evidence_fingerprint_changed, is_hard_global_fault_reason, is_quota_or_billing_fault_reason, read_merged_evidence_rows
+from synodx.runtime.evidence.capability_evidence_policy import quota_half_open_cooldown_sec, stale_half_open_cooldown_sec
+from synodx.storage.ledgers.store_project_capability_matrix import ProjectCapabilityMatrixError, clear_project_model_cooldown, load_project_capability_matrix, mark_project_model_quota, record_project_model_cooldown, release_stale_half_open, resolve_project_matrix_path, try_claim_stale_half_open
 from synodx.orchestration.dispatch.seat_selection_diagnostics import SeatProbeDeps, _pool_pressure_key, _probe_candidate_order, _require_deps
 
-_QUARANTINE_FAILURES = frozenset({
-    'readonly_probe_workspace_mutated', 'exit_3', 'auth_failed',
-    'model_unsupported',
-})
+_QUARANTINE_FAILURES = frozenset({'readonly_probe_workspace_mutated', 'exit_3', 'auth_failed', 'model_unsupported'})
 _HALF_OPEN_LOCK = threading.Lock()
 _HALF_OPEN_INFLIGHT = set()
 
@@ -55,29 +52,52 @@ def _load_matrix_readonly(project_root) -> dict:
         return {}
 
 
+def _is_caller_forced_exhausted(ctx, item) -> bool:
+    quota = (ctx.get('quota_evidence') or {}).get((item['pool'], item['model']))
+    return (isinstance(quota, Mapping) and quota.get('quota_exhausted') is True
+            and quota.get('quota_origin') != 'matrix_persisted')
+
+
+def _quota_fault_cooldown_elapsed(row, now_ts: int, quota_cooldown_sec: int) -> bool:
+    if not (isinstance(row, Mapping)
+            and is_quota_or_billing_fault_reason(row.get('failure_reason'))):
+        return False
+    stale_ts = row.get('stale_marked_at')
+    if stale_ts is None:
+        stale_ts = row.get('recorded_at')
+    if type(stale_ts) is not int or stale_ts <= 0 or stale_ts > now_ts:
+        return False
+    return (now_ts - stale_ts) >= quota_cooldown_sec
+
+
 def _filter_hard_fault_and_quarantined_eligible(
         ctx, eligible, deps: SeatProbeDeps | None = None) -> dict:
     """Unified pre-filter gate blocking quarantined or hard-faulted candidates."""
+    eligible = {k: v for k, v in eligible.items()
+                if not _is_caller_forced_exhausted(ctx, v)}
     if ctx.get('refresh_stale') is True:
         return dict(eligible)
     d = _require_deps(deps)
     matrix_doc = _load_matrix_readonly(ctx['project_root'])
     merged_rows = read_merged_evidence_rows(ctx['project_root'])
+    quota_cooldown_sec = quota_half_open_cooldown_sec(ctx.get('evidence_policy'))
     filtered = {}
     for key, item in eligible.items():
         expected_fp = d.extract_fingerprint_str_fn(ctx.get('expected_fps'), key)
-        cooldown_history = _find_probe_failure_row(
-            matrix_doc, item, expected_fp, ctx['now_ts'])
-        cooldown_status = (cooldown_history[0]
-                           if cooldown_history is not None else None)
+        cooldown_history = _find_probe_failure_row(matrix_doc, item, expected_fp, ctx['now_ts'])
+        cooldown_status = cooldown_history[0] if cooldown_history is not None else None
         row = merged_rows.get(key)
         cooldown_blocked = cooldown_status == 'quarantined'
-        has_hard_fault = (isinstance(row, Mapping)
-                          and is_hard_global_fault_reason(row.get('failure_reason')))
-        row_fp = (str(row.get('executor_fingerprint') or '').strip()
-                  if isinstance(row, Mapping) else '')
-        if not has_hard_fault:
+        reason_str = row.get('failure_reason') if isinstance(row, Mapping) else None
+        has_hard_fault = is_hard_global_fault_reason(reason_str)
+        is_quota_fault = is_quota_or_billing_fault_reason(reason_str)
+        quota_unlocked = (cooldown_status != 'active'
+                          and _quota_fault_cooldown_elapsed(row, ctx['now_ts'], quota_cooldown_sec))
+        row_fp = str(row.get('executor_fingerprint') or '').strip() if isinstance(row, Mapping) else ''
+        if not has_hard_fault or quota_unlocked:
             evidence_blocked = False
+        elif is_quota_fault:
+            evidence_blocked = True
         elif row_fp:
             evidence_blocked = not evidence_fingerprint_changed(row, expected_fp)
         else:
@@ -111,7 +131,9 @@ def _half_open_cost_rank(ctx, item, d: SeatProbeDeps) -> int:
 
 def _half_open_candidate_claim_fp(
         ctx, key, item, document, merged_rows, reasons, cooldown_sec,
-        d: SeatProbeDeps) -> str | None:
+        d: SeatProbeDeps, *, quota_cooldown_sec: int | None = None) -> str | None:
+    if _is_caller_forced_exhausted(ctx, item):
+        return None
     expected_fp = d.extract_fingerprint_str_fn(ctx.get('expected_fps'), key)
     now_ts = ctx['now_ts']
     history = _find_probe_failure_row(document, item, expected_fp, now_ts)
@@ -119,19 +141,26 @@ def _half_open_candidate_claim_fp(
     if cooldown_status in ('active', 'quarantined'):
         return None
     row = merged_rows.get(key)
-    current_soft_stale = (
+    is_same_fp_stale = (
         reasons.get(key) == 'stale'
         and isinstance(row, Mapping)
-        and not is_hard_global_fault_reason(row.get('failure_reason'))
         and not evidence_fingerprint_changed(row, expected_fp)
     )
-    if current_soft_stale:
+    is_hard = (is_same_fp_stale
+               and is_hard_global_fault_reason(row.get('failure_reason')))
+    is_quota = (is_hard
+                and is_quota_or_billing_fault_reason(row.get('failure_reason')))
+    if is_same_fp_stale and (not is_hard or is_quota):
+        req_cooldown = (
+            quota_half_open_cooldown_sec(ctx.get('evidence_policy'))
+            if quota_cooldown_sec is None else quota_cooldown_sec
+        ) if is_quota else cooldown_sec
         stale_ts = row.get('stale_marked_at')
         if stale_ts is None:
             stale_ts = row.get('recorded_at')
         if type(stale_ts) is not int or stale_ts <= 0 or stale_ts > now_ts:
             return None
-        if now_ts - stale_ts < cooldown_sec:
+        if now_ts - stale_ts < req_cooldown:
             return None
         row_fp = str(row.get('executor_fingerprint') or '').strip() or None
         return expected_fp or row_fp or '*'
@@ -141,6 +170,58 @@ def _half_open_candidate_claim_fp(
                 or (claim_row.get('fingerprint') if isinstance(claim_row, Mapping) else None)
                 or '*')
     return None
+
+
+def _acquire_half_open_lease(ctx, item, claim_fp: str, lease_sec: int):
+    norm_root = os.path.normcase(str(Path(ctx['project_root']).resolve()))
+    claim_key = (norm_root, item['pool'], item['model'],
+                 item.get('evidence_tier'), str(claim_fp))
+    with _HALF_OPEN_LOCK:
+        if claim_key in _HALF_OPEN_INFLIGHT:
+            return None
+        _HALF_OPEN_INFLIGHT.add(claim_key)
+    lease_now = (int(ctx['now_ts']) if ctx.get('explicit_now_ts')
+                 else max(int(time.time()), int(ctx['now_ts'])))
+    fp_arg = None if claim_fp == '*' else str(claim_fp)
+    try:
+        claim_id = try_claim_stale_half_open(
+            ctx['project_root'], pool=item['pool'], model_id=item['model'],
+            evidence_tier=item.get('evidence_tier'), fingerprint=fp_arg,
+            now_ts=lease_now, lease_sec=max(lease_sec, 300))
+    except (ProjectCapabilityMatrixError, OSError, ValueError):
+        claim_id = None
+    if claim_id is None:
+        with _HALF_OPEN_LOCK:
+            _HALF_OPEN_INFLIGHT.discard(claim_key)
+        return None
+    return claim_key, {
+        'project_root': ctx['project_root'], 'pool': item['pool'],
+        'model_id': item['model'], 'evidence_tier': item.get('evidence_tier'),
+        'fingerprint': fp_arg, 'claim_id': claim_id,
+    }
+
+
+def claim_p1_quota_half_open_if_needed(
+        ctx, key, item, reasons, *, deps: SeatProbeDeps | None = None) -> bool:
+    """Enforce unified single-flight half-open cap and lease on P1 stale probes."""
+    if ctx.get('refresh_stale') is True or reasons.get(key) != 'stale':
+        return True
+    if int(ctx['budget_state'].get('half_open_used', 0)) >= 1:
+        return False
+    row = read_merged_evidence_rows(ctx['project_root']).get(key)
+    d = _require_deps(deps)
+    exp_fp = d.extract_fingerprint_str_fn(ctx.get('expected_fps'), key)
+    row_fp = (str(row.get('executor_fingerprint') or '').strip() or None
+              if isinstance(row, Mapping) else None)
+    is_quota = (isinstance(row, Mapping)
+                and is_quota_or_billing_fault_reason(row.get('failure_reason')))
+    lease_sec = (quota_half_open_cooldown_sec(ctx.get('evidence_policy')) if is_quota
+                 else stale_half_open_cooldown_sec(ctx.get('evidence_policy')))
+    claim = _acquire_half_open_lease(ctx, item, exp_fp or row_fp or '*', lease_sec)
+    if claim is None:
+        return False
+    ctx.setdefault('half_open_claims', []).append(claim)
+    return True
 
 
 def _claim_half_open_probe(ctx, eligible, planned_keys, reasons, *, deps: SeatProbeDeps | None = None):
@@ -172,12 +253,14 @@ def _claim_half_open_probe_with_broken(
     document = _load_matrix_readonly(ctx['project_root'])
     merged_rows = read_merged_evidence_rows(ctx['project_root'])
     cooldown_sec = stale_half_open_cooldown_sec(ctx.get('evidence_policy'))
+    quota_cooldown_sec = quota_half_open_cooldown_sec(ctx.get('evidence_policy'))
     qualified = []
     for key, item in exec_items.items():
         if (item.get('pool'), item.get('model')) in broken:
             continue
         claim_fp = _half_open_candidate_claim_fp(
-            ctx, key, item, document, merged_rows, reasons, cooldown_sec, d)
+            ctx, key, item, document, merged_rows, reasons, cooldown_sec, d,
+            quota_cooldown_sec=quota_cooldown_sec)
         if claim_fp is not None:
             qualified.append((key, item, claim_fp))
     if not qualified:
@@ -188,34 +271,10 @@ def _claim_half_open_probe_with_broken(
                            ctx['prior_exec'], ctx['prior_audit']),
         _probe_candidate_order(entry[1]), entry[0]))
     key, item, claim_fp = qualified[0]
-    norm_root = os.path.normcase(str(Path(ctx['project_root']).resolve()))
-    claim_key = (norm_root, item['pool'], item['model'],
-                 item.get('evidence_tier'), str(claim_fp))
-    with _HALF_OPEN_LOCK:
-        if claim_key in _HALF_OPEN_INFLIGHT:
-            return None
-        _HALF_OPEN_INFLIGHT.add(claim_key)
-    lease_now = (int(ctx['now_ts']) if ctx.get('explicit_now_ts')
-                 else max(int(time.time()), int(ctx['now_ts'])))
-    lease_sec = max(cooldown_sec, 300)
-    fp_arg = None if claim_fp == '*' else str(claim_fp)
-    try:
-        claim_id = try_claim_stale_half_open(
-            ctx['project_root'], pool=item['pool'], model_id=item['model'],
-            evidence_tier=item.get('evidence_tier'), fingerprint=fp_arg,
-            now_ts=lease_now, lease_sec=lease_sec)
-    except (ProjectCapabilityMatrixError, OSError, ValueError):
-        claim_id = None
-    if claim_id is None:
-        with _HALF_OPEN_LOCK:
-            _HALF_OPEN_INFLIGHT.discard(claim_key)
+    claim = _acquire_half_open_lease(ctx, item, claim_fp, cooldown_sec)
+    if claim is None:
         return None
-    lease_meta = {
-        'project_root': ctx['project_root'], 'pool': item['pool'],
-        'model_id': item['model'], 'evidence_tier': item.get('evidence_tier'),
-        'fingerprint': fp_arg, 'claim_id': claim_id,
-    }
-    return key, item, reasons.get(key), (claim_key, lease_meta)
+    return key, item, reasons.get(key), claim
 
 
 def _release_half_open_claims(ctx):
@@ -298,6 +357,27 @@ def _clear_probe_cooldown(ctx, item, warnings, warning_map, key, *, deps: SeatPr
         warning_map.setdefault(key, []).append(entry)
 
 
+def _clear_recovered_quota(ctx, item, warnings, warning_map, key) -> None:
+    ident = (item['pool'], item['model'])
+    hard_quota = ctx.get('hard_quota')
+    if not (isinstance(hard_quota, Mapping) and hard_quota.get(ident) is True):
+        return
+    try:
+        root = Path(ctx['project_root'])
+        if not resolve_project_matrix_path(root).is_file():
+            return
+        row = mark_project_model_quota(
+            root, item['pool'], item['model'], quota_exhausted=False,
+            source='live_probe', now_ts=ctx['now_ts'])
+        if isinstance(hard_quota, dict) and row.get('quota_exhausted') is False:
+            hard_quota.pop(ident, None)
+    except (ProjectCapabilityMatrixError, OSError, ValueError) as error:
+        entry = {'code': 'quota_clear_failed', 'pool': item['pool'],
+                 'model_id': item['model'], 'error': str(error)[:200]}
+        warnings.append(entry)
+        warning_map.setdefault(key, []).append(entry)
+
+
 def _apply_probe_side_effects(planned, probes, ctx, warnings, *, deps: SeatProbeDeps | None = None) -> dict:
     d = _require_deps(deps)
     warning_map = {}
@@ -311,6 +391,7 @@ def _apply_probe_side_effects(planned, probes, ctx, warnings, *, deps: SeatProbe
         ctx['budget_state']['probed_keys'].add(key)
         if probe.get('ok') is True:
             _clear_probe_cooldown(ctx, item, warnings, warning_map, key, deps=d)
+            _clear_recovered_quota(ctx, item, warnings, warning_map, key)
         else:
             _probe_failure_cooldown(ctx, item, probe, warnings, warning_map, key, deps=d)
     return warning_map

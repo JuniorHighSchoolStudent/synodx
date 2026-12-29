@@ -12,16 +12,14 @@ from collections.abc import Mapping, Sequence
 PARETO_SCHEMA = "pareto-calibration/1"
 SHADOW_REPLAY_SCHEMA = "shadow-replay/1"
 SHADOW_REPLAY_METHOD = "historical_observation_walk_forward_simulation"
-SHADOW_REPLAY_DISCLAIMER = (
-    "counterfactual_estimate_not_measured_savings_terminal_attempt_only"
-)
+SHADOW_REPLAY_DISCLAIMER = "counterfactual_estimate_not_measured_savings_terminal_attempt_only"
+_CACHE_READ_DISCOUNT, _EQUIV_PASS_MARGIN = 0.10, 0.10
 _ARM_FIELDS = (
     "role_kind", "pool", "model", "task_trait", "record_count", "weight_sum",
     "effective_pass_rate", "pass_rate_verified_weight_share", "timeout_rate",
     "p50_latency_sec", "p90_latency_sec", "mean_in_out_ratio", "harness_tax_factor",
     "harness_tax_source", "token_ratio_sample_count", "mean_observed_cost_usd",
-    "adjusted_cost_usd", "cost_known", "cost_sample_count", "eff_lambda",
-    "expected_total_cost_j",
+    "adjusted_cost_usd", "cost_known", "cost_sample_count", "eff_lambda", "expected_total_cost_j",
 )
 def _finite_number(value) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -79,16 +77,11 @@ def _weighted_quantile(weighted_values, q: float) -> float | None:
 def _pass_value(record: Mapping) -> tuple[float | None, bool]:
     verification = record.get("verification_ok")
     if verification is not None:
-        if verification is True or verification is False:
-            return float(verification), True
-        return None, False
+        return (float(verification), True) if type(verification) is bool else (None, False)
     ok = record.get("ok")
-    if ok is True or ok is False:
-        return float(ok), False
-    return None, False
+    return (float(ok), False) if type(ok) is bool else (None, False)
 def _timeout_value(record: Mapping) -> float:
-    return 1.0 if (record.get("timed_out") is True
-                   or record.get("fault_kind") == "timeout") else 0.0
+    return 1.0 if (record.get("timed_out") is True or record.get("fault_kind") == "timeout") else 0.0
 def _latency_sample(record: Mapping) -> float | None:
     raw = record.get("duration_ms")
     if isinstance(raw, bool) or not isinstance(raw, (int, float)):
@@ -100,9 +93,19 @@ def _token_ratio_sample(record: Mapping) -> float | None:
         return None
     inputs, outputs = usage.get("input_tokens"), usage.get("output_tokens")
     if (isinstance(inputs, bool) or not isinstance(inputs, int)
-            or isinstance(outputs, bool) or not isinstance(outputs, int)):
+            or isinstance(outputs, bool) or not isinstance(outputs, int)
+            or inputs < 0 or outputs <= 0):
         return None
-    return inputs / outputs if inputs >= 0 and outputs > 0 else None
+    cached = usage.get("cached_input_tokens")
+    eff_in = float(inputs)
+    if not isinstance(cached, bool) and isinstance(cached, int) and cached > 0:
+        inc = usage.get("input_includes_cached")
+        if inc is True:
+            used_cache = min(inputs, cached)
+            eff_in = max(0, inputs - used_cache) + _CACHE_READ_DISCOUNT * used_cache
+        elif inc is False and usage.get("input_includes_cached_known") is True:
+            eff_in = inputs + _CACHE_READ_DISCOUNT * cached
+    return eff_in / outputs
 def _cost_sample(record: Mapping) -> tuple[float, str] | None:
     estimate = record.get("cost_estimate")
     if not isinstance(estimate, Mapping):
@@ -172,21 +175,16 @@ def _build_arm(key, entries, params) -> dict:
               mean_cost, adjusted_cost, cost_known, cost_count, eff_lambda, expected_j)
     return dict(zip(_ARM_FIELDS, values))
 def _incomparable_reason(arm: Mapping) -> str | None:
-    if (not arm["cost_known"] or arm["adjusted_cost_usd"] is None
-            or arm["mean_observed_cost_usd"] is None):
+    if not arm["cost_known"] or arm["adjusted_cost_usd"] is None or arm["mean_observed_cost_usd"] is None:
         return "unknown_cost"
-    if (arm["expected_total_cost_j"] is None or arm["p90_latency_sec"] is None
-            or arm["effective_pass_rate"] is None):
+    if arm["expected_total_cost_j"] is None or arm["p90_latency_sec"] is None or arm["effective_pass_rate"] is None:
         return "missing_metrics"
     return None
 def _pareto_key(arm: Mapping) -> tuple:
-    return (arm["expected_total_cost_j"], arm["p90_latency_sec"],
-            -arm["effective_pass_rate"], arm["pool"], arm["model"])
+    return (arm["expected_total_cost_j"], arm["p90_latency_sec"], -arm["effective_pass_rate"], arm["pool"], arm["model"])
 def _dominates(first: Mapping, second: Mapping) -> bool:
-    a = (first["expected_total_cost_j"], first["p90_latency_sec"],
-         -first["effective_pass_rate"])
-    b = (second["expected_total_cost_j"], second["p90_latency_sec"],
-         -second["effective_pass_rate"])
+    a = (first["expected_total_cost_j"], first["p90_latency_sec"], -first["effective_pass_rate"])
+    b = (second["expected_total_cost_j"], second["p90_latency_sec"], -second["effective_pass_rate"])
     return a[0] <= b[0] and a[1] <= b[1] and a[2] <= b[2] and a != b
 def _classify_arms(arms: Sequence[Mapping]) -> tuple[list, list, list]:
     frontier, dominated, incomparable, buckets = [], [], [], {}
@@ -198,19 +196,43 @@ def _classify_arms(arms: Sequence[Mapping]) -> tuple[list, list, list]:
             buckets.setdefault((arm["role_kind"], arm["task_trait"]), []).append(arm)
     for bucket_arms in buckets.values():
         for arm in bucket_arms:
-            dominators = sorted((other for other in bucket_arms
-                                 if other is not arm and _dominates(other, arm)),
-                                key=_pareto_key)
+            dominators = sorted((o for o in bucket_arms if o is not arm and _dominates(o, arm)), key=_pareto_key)
             if not dominators:
                 frontier.append(dict(arm))
             else:
-                dominated.append({**arm, "dominated_by": [
-                    {"pool": o["pool"], "model": o["model"]} for o in dominators]})
+                dominated.append({**arm, "dominated_by": [{"pool": o["pool"], "model": o["model"]} for o in dominators]})
     frontier.sort(key=_pareto_key)
     dominated.sort(key=_pareto_key)
-    incomparable.sort(key=lambda arm: (arm["role_kind"], arm["task_trait"],
-                                       arm["pool"], arm["model"]))
+    incomparable.sort(key=lambda a: (a["role_kind"], a["task_trait"], a["pool"], a["model"]))
     return frontier, dominated, incomparable
+def _annotate_cross_harness_tax(arms: list[dict]) -> list[dict]:
+    """Compute paired same-model cross-pool HarnessTax ratios (arXiv:2612.05657)."""
+    by_model: dict[tuple[str, str, str], list[dict]] = {}
+    for arm in arms:
+        arm["paired_harness_tax_ratio"] = None
+        cost, rate = arm["mean_observed_cost_usd"], arm["effective_pass_rate"]
+        if arm["cost_known"] and cost is not None and cost > 0.0 and rate is not None:
+            by_model.setdefault((arm["role_kind"], arm["task_trait"], arm["model"]), []).append(arm)
+    comparisons: list[dict] = []
+    for (role_kind, trait, model), group in sorted(by_model.items()):
+        if len({a["pool"] for a in group}) < 2:
+            continue
+        for arm in group:
+            equiv = [o for o in group if abs(o["effective_pass_rate"] - arm["effective_pass_rate"]) <= _EQUIV_PASS_MARGIN + 1e-9]
+            if len({o["pool"] for o in equiv}) < 2:
+                continue
+            cheapest = min(equiv, key=lambda o: (o["mean_observed_cost_usd"], o["pool"]))
+            ratio = round(arm["mean_observed_cost_usd"] / cheapest["mean_observed_cost_usd"], 6)
+            arm["paired_harness_tax_ratio"] = ratio
+            if cheapest["pool"] != arm["pool"] and ratio > 1.0:
+                comparisons.append({
+                    "role_kind": role_kind, "task_trait": trait, "model": model,
+                    "pricier_pool": arm["pool"], "cheaper_pool": cheapest["pool"],
+                    "harness_tax_ratio": ratio,
+                    "pass_rate_gap": round(arm["effective_pass_rate"] - cheapest["effective_pass_rate"], 6),
+                })
+    comparisons.sort(key=lambda c: (-c["harness_tax_ratio"], c["model"], c["pricier_pool"]))
+    return comparisons
 def _evaluate_normalized(normalized, now_ts, params) -> dict:
     groups, half_life = {}, params["half_life_sec"]
     for stamp, record in normalized:
@@ -223,6 +245,7 @@ def _evaluate_normalized(normalized, now_ts, params) -> dict:
                                    if _incomparable_reason(arm) is None
                                    else (1, 0.0, 0.0, 0.0, arm["pool"], arm["model"],
                                          arm["role_kind"], arm["task_trait"])))
+    cross_harness = _annotate_cross_harness_tax(arms)
     frontier, dominated, incomparable = _classify_arms(arms)
     best = {}
     for arm in frontier:
@@ -237,7 +260,8 @@ def _evaluate_normalized(normalized, now_ts, params) -> dict:
     return {"schema": PARETO_SCHEMA, "read_only": True, "now_ts": now_ts,
             "parameters": dict(params), "arm_count": len(arms), "arms": arms,
             "frontier": frontier, "dominated_arms": dominated,
-            "incomparable_arms": incomparable, "advisory_recommendations": recs}
+            "incomparable_arms": incomparable, "cross_harness_comparisons": cross_harness,
+            "advisory_recommendations": recs}
 def evaluate_pareto_calibration(
     records: Sequence[Mapping] | None, *, now_ts: int,
     half_life_sec: float = 259200.0, c_escalate_usd: float = 0.05,
@@ -299,13 +323,9 @@ def _replay_one_decision(decision: dict, normalized, params) -> dict:
     }
 def _summarize_replay(rows: Sequence[dict]) -> dict:
     replayed = [row for row in rows if row["replayed"]]
-    def pairs(base, sim):
-        return [(row[base], row[sim]) for row in replayed
-                if row[base] is not None and row[sim] is not None]
-    def total(items, index):
-        return math.fsum(pair[index] for pair in items) if items else None
-    def mean(items, index):
-        return total(items, index) / len(items) if items else None
+    pairs = lambda b, s: [(r[b], r[s]) for r in replayed if r[b] is not None and r[s] is not None]
+    total = lambda items, idx: math.fsum(p[idx] for p in items) if items else None
+    mean = lambda items, idx: total(items, idx) / len(items) if items else None
     cost = pairs("baseline_cost_usd", "simulated_cost_usd")
     passed = pairs("baseline_pass_rate", "simulated_pass_rate")
     timeout = pairs("baseline_timeout_rate", "simulated_timeout_rate")
@@ -315,13 +335,9 @@ def _summarize_replay(rows: Sequence[dict]) -> dict:
         "unreplayable_decisions": total_rows - count,
         "unknown_cost_decisions": sum(r["baseline_cost_usd"] is None for r in replayed),
         "coverage_ratio": count / total_rows if total_rows else None,
-        "cost_paired": {"paired_count": len(cost), "baseline_cost_usd": total(cost, 0),
-                        "simulated_cost_usd": total(cost, 1)},
-        "pass_paired": {"paired_count": len(passed), "baseline_pass_rate": mean(passed, 0),
-                        "simulated_pass_rate": mean(passed, 1)},
-        "timeout_paired": {"paired_count": len(timeout),
-                           "baseline_timeout_rate": mean(timeout, 0),
-                           "simulated_timeout_rate": mean(timeout, 1)},
+        "cost_paired": {"paired_count": len(cost), "baseline_cost_usd": total(cost, 0), "simulated_cost_usd": total(cost, 1)},
+        "pass_paired": {"paired_count": len(passed), "baseline_pass_rate": mean(passed, 0), "simulated_pass_rate": mean(passed, 1)},
+        "timeout_paired": {"paired_count": len(timeout), "baseline_timeout_rate": mean(timeout, 0), "simulated_timeout_rate": mean(timeout, 1)},
     }
 def evaluate_shadow_replay(
     records: Sequence[Mapping] | None, *,
@@ -346,49 +362,38 @@ def _format_value(value) -> str:
         return "-"
     if isinstance(value, bool):
         return "true" if value else "false"
-    if isinstance(value, float):
-        return f"{value:.6g}"
-    return str(value).replace("|", "\\|").replace("\n", " ").strip()
+    return f"{value:.6g}" if isinstance(value, float) else str(value).replace("|", "\\|").replace("\n", " ").strip()
 def format_pareto_markdown(payload: Mapping) -> str:
     """Render a read-only Pareto calibration payload as Markdown."""
     lines = [f"# Pareto Calibration ({payload.get('schema')})", "",
-             f"- now_ts: {payload.get('now_ts')}",
-             f"- arms: {payload.get('arm_count')}",
+             f"- now_ts: {payload.get('now_ts')}", f"- arms: {payload.get('arm_count')}",
              f"- frontier: {len(payload.get('frontier') or [])}"]
     for title, key in (("Arms", "arms"), ("Pareto Frontier", "frontier"),
-                       ("Dominated Arms", "dominated_arms"),
-                       ("Incomparable Arms", "incomparable_arms")):
+                       ("Dominated Arms", "dominated_arms"), ("Incomparable Arms", "incomparable_arms")):
         lines.extend(["", f"## {title}"])
         for arm in payload.get(key) or []:
             lines.append(
-                f"- {arm.get('role_kind')}/{arm.get('task_trait')} "
-                f"{arm.get('pool')}/{arm.get('model')}: "
-                f"pass={_format_value(arm.get('effective_pass_rate'))} "
-                f"p90={_format_value(arm.get('p90_latency_sec'))} "
-                f"J={_format_value(arm.get('expected_total_cost_j'))} "
-                f"cost={_format_value(arm.get('mean_observed_cost_usd'))} "
-                f"h_tax={_format_value(arm.get('harness_tax_factor'))}"
-                f"({arm.get('harness_tax_source')}) "
-                f"reason={arm.get('reason') or '-'}")
+                f"- {arm.get('role_kind')}/{arm.get('task_trait')} {arm.get('pool')}/{arm.get('model')}: "
+                f"pass={_format_value(arm.get('effective_pass_rate'))} p90={_format_value(arm.get('p90_latency_sec'))} "
+                f"J={_format_value(arm.get('expected_total_cost_j'))} cost={_format_value(arm.get('mean_observed_cost_usd'))} "
+                f"h_tax={_format_value(arm.get('harness_tax_factor'))}({arm.get('harness_tax_source')}) "
+                f"paired_tax={_format_value(arm.get('paired_harness_tax_ratio'))} reason={arm.get('reason') or '-'}")
     lines.extend(["", "## Advisory Recommendations"])
     for item in payload.get("advisory_recommendations") or []:
-        lines.append(f"- {item.get('role_kind')}/{item.get('task_trait')} "
-                     f"{item.get('pool')}/{item.get('model')}: "
+        lines.append(f"- {item.get('role_kind')}/{item.get('task_trait')} {item.get('pool')}/{item.get('model')}: "
                      f"J={_format_value(item.get('expected_total_cost_j'))}")
     return "\n".join(lines) + "\n"
 def format_shadow_replay_markdown(payload: Mapping) -> str:
     """Render a read-only walk-forward shadow replay payload as Markdown."""
     lines = [f"# Shadow Replay ({payload.get('schema')})", "",
-             f"- method: {payload.get('method')}",
-             f"- disclaimer: {payload.get('disclaimer')}"]
+             f"- method: {payload.get('method')}", f"- disclaimer: {payload.get('disclaimer')}"]
     for key in ("total_decisions", "replayed_decisions", "unreplayable_decisions",
                 "unknown_cost_decisions", "coverage_ratio"):
         lines.append(f"- {key}: {_format_value(payload.get(key))}")
     lines.extend(["", "## Paired Statistics"])
     for key in ("cost_paired", "pass_paired", "timeout_paired"):
         block = payload.get(key) or {}
-        lines.append(f"- {key}: " + ", ".join(
-            f"{name}={_format_value(value)}" for name, value in block.items()))
+        lines.append(f"- {key}: " + ", ".join(f"{n}={_format_value(v)}" for n, v in block.items()))
     return "\n".join(lines) + "\n"
 
 format_pareto_report_markdown = format_pareto_markdown

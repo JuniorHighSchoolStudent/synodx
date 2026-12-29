@@ -16,12 +16,15 @@ AUTHORITY_AXIS = 'project_pin_authority'
 RESERVATION_AXIS = 'project_pin_reservation'
 PIN_SCHEMA = 'attempt-pin/2'
 ISSUE_SCHEMA = 'attempt-pin-issue-request/1'
-OBSERVATION_KEYS = frozenset({'authority_record_digest', 'goal_context', 'probe_request_digest', 'evidence_record_digest', 'observation_record_digest', 'capture_ref', 'producer_binding'})
-_REF_KEYS = frozenset({'path', 'sha256'})
-_BINDING_KEYS = frozenset({'path', 'sha256', 'code_sha256'})
-_PROVENANCE_KEYS = frozenset({'mode', 'claim_id', 'lease_epoch', 'manual_dispatch_record_id', 'manual_dispatch_record_digest'})
-_ARTIFACTS = ('executable', 'entry', 'package', 'config', 'agent_artifact')
-_GOAL_KEYS = frozenset({'goal_id', 'project_id', 'binding_digest', 'work_ref', 'action'})
+from synodx.runtime.provenance_vocab import (
+    FILE_BINDING_KEYS as _BINDING_KEYS,
+    FILE_REF_KEYS as _REF_KEYS,
+)
+
+OBSERVATION_KEYS = _validation.OBSERVATION_KEYS
+_PROVENANCE_KEYS = _validation.PROVENANCE_KEYS
+_ARTIFACTS = _validation.ARTIFACTS
+_GOAL_KEYS = _validation.GOAL_KEYS
 _STAMP = '%Y-%m-%dT%H:%M:%SZ'
 
 _file_ref = _validation._file_ref
@@ -78,7 +81,7 @@ def _delivery(proc, actual, work_ref):
     return {'path': canonical_absolute(str(seal_path)), 'sha256': hashlib.sha256(data).hexdigest()}
 
 def _producer_binding():
-    from synodx.telemetry.resources import resource_policy
+    from synodx.runtime import provenance_vocab as resource_policy
     return resource_policy.controller_binding(record_original_probe)
 
 def _probe_request(goal_context, authority_row, probe_request, capture_ref, evidence, observed):

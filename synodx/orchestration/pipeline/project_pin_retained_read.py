@@ -41,7 +41,7 @@ def _require_unexpired(recorded_at, expires_at, now):
 def _verify_capture(value):
     """核原 seal 字节、stdout 摘要与 work_ref；owned JSON 无此 seal 必失败。"""
     from synodx.runtime.execution import runtime
-    from synodx.telemetry.resources.resource_policy import read_ref
+    from synodx.runtime.provenance_vocab import read_ref
     ref = _file_ref(value['capture_ref'])
     data = read_ref(ref)
     if hashlib.sha256(data).hexdigest() != ref['sha256']:

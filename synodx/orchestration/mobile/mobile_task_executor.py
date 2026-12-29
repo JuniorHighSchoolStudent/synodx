@@ -3,8 +3,19 @@ from __future__ import annotations
 import tempfile, threading, time
 from collections.abc import Mapping
 from pathlib import Path
-from synodx.runtime.evidence.capability_evidence_ledger import invalidate_from_outcome, launch_failure_outcome, mark_stale
-from synodx.orchestration.dispatch.dispatch_executor_profile import DispatchProfileError, effective_entry, expand_policy_flag_argv, resolve_entry_for_mode, validate_host_hook_isolation, validate_mode_overrides, validate_readonly_tool_access, validate_work_approval_mode
+from synodx.runtime.evidence.capability_evidence_ledger import (
+    detect_quota_or_billing_fault,
+    invalidate_from_outcome,
+    is_quota_or_billing_fault_reason,
+    launch_failure_outcome,
+    mark_stale,
+)
+from synodx.storage.ledgers.store_project_capability_matrix import (
+    ProjectCapabilityMatrixError,
+    mark_project_model_quota,
+    resolve_project_matrix_path,
+)
+from synodx.orchestration.dispatch.dispatch_executor_profile import DispatchProfileError, effective_entry, evaluate_semantic_state, expand_policy_flag_argv, resolve_entry_for_mode, semantic_failure_patterns, validate_host_hook_isolation, validate_mode_overrides, validate_readonly_tool_access, validate_work_approval_mode
 from synodx.telemetry.watchdog.headless_subprocess_watchdog import terminate_process_tree
 from synodx.telemetry.watchdog.mobile_task_executor_process import _arm_telemetry, _finish_telemetry, _liveness_mode, _spawn, _stop_tree as _process_stop_tree, _wait_reason, launch_executor_process
 from synodx.orchestration.mobile.mobile_task_executor_render import _expand_argv, build_turn_prompt, check_env_policy_conflicts, expand_executor_blocked_env_keys, expand_executor_env
@@ -23,21 +34,59 @@ def _launch(executor, argv, project_root, prompt_text, cancel_event, started, ti
         attempt_launch_record=attempt_launch_record,
         spawn_fn=_spawn, wait_fn=_wait_reason, stop_tree_fn=_stop_tree,
         arm_fn=_arm_telemetry, finish_fn=_finish_telemetry)
+def sync_runtime_quota_exhaustion(project_root, pool_id: str, model_id: str,
+                                  reason: str | None, outcome: Mapping | None,
+                                  now_ts: int, *, semantic_state: str | None = None) -> None:
+    """Best-effort seal project matrix hard-quota state on billing/quota exhaustion."""
+    if not pool_id or not model_id:
+        return
+    if pool_id.lower() == "unknown" or model_id.lower() == "unknown":
+        return
+    matched = (is_quota_or_billing_fault_reason(reason)
+               or detect_quota_or_billing_fault(outcome, semantic_state) is not None)
+    if not matched:
+        return
+    try:
+        root = Path(project_root)
+        if not resolve_project_matrix_path(root).is_file():
+            return
+        mark_project_model_quota(
+            root, pool_id, model_id, quota_exhausted=True,
+            source="runtime_failure", now_ts=now_ts)
+    except (ProjectCapabilityMatrixError, OSError, ValueError, TypeError):
+        return
+
+
+_sync_runtime_quota_exhaustion = sync_runtime_quota_exhaustion
+
+
 def _invalidate_evidence(evidence_policy, executor: dict, outcome: dict, project_root,
                          now_ts=None, *, invalidation_tier: str | None = None) -> dict | None:
     """Failure-driven stale marking, hook errors never change executor semantics."""
     ts = int(time.time()) if now_ts is None else int(now_ts)
+    pool_id = str(executor.get("pool") or "").strip()
+    expected_model = str(executor.get("resolved_model") or executor.get("model_id") or "").strip()
+    sem_state = None
+    if isinstance(outcome, Mapping) and outcome.get("ok") is True:
+        try:
+            if evaluate_semantic_state(outcome, semantic_failure_patterns(executor)) == "semantic_error":
+                sem_state = "semantic_error"
+        except DispatchProfileError:
+            sem_state = None
     inv = invalidate_from_outcome(
         project_root, pool=executor.get("pool"),
         model=executor.get("resolved_model") or executor.get("model_id"),
         outcome=outcome, policy=evidence_policy, now_ts=ts,
-        evidence_tier=invalidation_tier)
+        semantic_state=sem_state, evidence_tier=invalidation_tier)
+    if isinstance(evidence_policy, Mapping):
+        _sync_runtime_quota_exhaustion(
+            project_root, pool_id, expected_model,
+            inv.get("reason") if isinstance(inv, Mapping) else None,
+            outcome, ts, semantic_state=sem_state)
     if inv is not None:
         return inv
     if not (isinstance(evidence_policy, Mapping) and isinstance(outcome, Mapping)):
         return None
-    pool_id = str(executor.get("pool") or "").strip()
-    expected_model = str(executor.get("resolved_model") or executor.get("model_id") or "").strip()
     observed = str(outcome.get("observed_model_id") or "").strip()
     if (pool_id and expected_model and observed
             and pool_id.lower() != "unknown"

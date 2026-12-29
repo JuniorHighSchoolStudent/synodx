@@ -9,14 +9,7 @@ _BOUND_IDENTITY_FIELDS = ("attempt_id", "session_id", "owner_pid", "create_time_
 _INSPECTOR_KEYS = ("alive_fn", "create_time_fn", "descendants_fn", "terminate_pid_fn", "grace_sec")
 class ProcessSnapshotError(RuntimeError):
     pass
-class _PROCESSENTRY32W(ctypes.Structure):
-    _fields_ = [
-        ("dwSize", ctypes.c_ulong), ("cntUsage", ctypes.c_ulong),
-        ("th32ProcessID", ctypes.c_ulong), ("th32DefaultHeapID", ctypes.c_void_p),
-        ("th32ModuleID", ctypes.c_ulong), ("cntThreads", ctypes.c_ulong),
-        ("th32ParentProcessID", ctypes.c_ulong), ("pcPriClassBase", ctypes.c_long),
-        ("dwFlags", ctypes.c_ulong), ("szExeFile", ctypes.c_wchar * 260),
-    ]
+from synodx.telemetry.watchdog.headless_watchdog_helpers import _PROCESSENTRY32W
 def _win_snapshot_pairs(strict: bool = False) -> list:
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel.CreateToolhelp32Snapshot.restype = ctypes.c_void_p

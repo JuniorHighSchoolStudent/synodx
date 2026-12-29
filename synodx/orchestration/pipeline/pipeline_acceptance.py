@@ -8,8 +8,7 @@ from synodx.orchestration.pipeline.pipeline_acceptance_contracts import AXIS, VE
 EVALUATION_SCHEMA = 'pipeline-acceptance-evaluation/1'
 __all__ = ['evaluate', 'require_successor', 'select_current_adoption',
            'validate_observation', 'validate_policy']
-AUTHOR_CATEGORIES = ('candidate_source', 'input_bundle')
-REVIEW_CATEGORIES = ('candidate_source', 'input_bundle', 'delivery', 'verification')
+from synodx.runtime.provenance_vocab import AUTHOR_CATEGORIES, REVIEW_CATEGORIES
 _IDENTITY_FIELDS = ('work_ref', 'actor_id', 'session_id', 'attempt_id', 'execution_receipt_digest')
 _MIRROR_FIELDS = ('stdout_sha256', 'reviewer_final_sha256')
 _STOP_OPERATIONS = ('stop', 'reconcile')

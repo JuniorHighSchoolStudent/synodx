@@ -2,7 +2,7 @@
 
 - **范围**：定义 `RuntimeAdapter`、`ExecutionProfile`、跨用户客观能力发现、ACP/结构化 CLI 传输、无头子进程防挂起看门狗与声明式执行器接入合同。
 - **维护责任 / 权威**：从属 [docs/design.md](design.md) 与 [AGENTS.md](../AGENTS.md)；隔离样例与各切片验收/合入状态以 [实施路线](roadmap.md) 及 [CHANGELOG.md](../CHANGELOG.md) 为准。
-- **状态**：完整接入设计合同（已合入主线的有界组件覆盖六层 **707** 个模块与 **31** 个统一 CLI 子命令；完整通用插件适配器持续演进）。
+- **状态**：完整接入设计合同（已合入主线的有界组件覆盖六层 **738** 个模块与 **31** 个统一 CLI 子命令；完整通用插件适配器持续演进）。
 - **来源**：[docs/design.md](design.md#41-角色完全可配置)、[docs/design/configuration.md](design/configuration.md)、[docs/design/scheduler/probe-lifecycle.md](design/scheduler/probe-lifecycle.md)。
 
 ## 1. 分离的配置维度
@@ -49,7 +49,7 @@
 
 以下组件已合入本地主线 `main`（精确交付与验证证据见 [实施路线](roadmap.md) 与 [CHANGELOG.md](../CHANGELOG.md)）：
 
-- **跨用户环境发现与三级配置回退**：`resolve_runtime_executable` 支持裁剪 `PATH` 与额外 shim 目录；`discover_user_environment` 采集分层证据并将异常配置归入 `quarantined_profiles`；`runtime_model_probe.py` 支持项目级 → `~/.synodx/model-probes.json` → 主项目缓存三级只读回退与 24h 目录缓存。
+- **跨用户环境发现与三级配置回退**：`runtime_environment_discovery.py` 的 `resolve_runtime_executable` 支持裁剪 `PATH` 与额外 shim 目录，`discover_user_environment` 采集分层证据并将异常配置归入 `quarantined_profiles`；`runtime_model_probe.py` 支持项目级 → `~/.synodx/model-probes.json` → 主项目缓存三级只读回退与 24h 目录缓存。
 - **声明式执行器档案与能力边界（`dispatch_executor_profile.py`）**：支持项目级 `.git/synodx/turn-executors.json` → `~/.synodx/turn-executors.json` 回退；`load_turn_executors` 强制校验 `declared_readonly` 为布尔值（`observe` 只读项目拒绝未声明执行器）；`ask`/`work` 能力边界诚实区分 `tool_access`、`execution_style` 与 `sensitive_read_isolation`（详参 [audit-capability-routing.md](design/scheduler/audit-capability-routing.md)）。
 - **ACP v1 与只读补丁桥接（`acp-exec` / `patch-apply-exec`）**：`acp_exec_bridge.py` 提供品牌中立 ACP v1 JSON-RPC over stdio 探测、流式执行、权限仲裁、精确 `observed_model_id` 与结构化 Token 用量提取（`runtime_usage_extractor.py`）；`patch-apply-exec` 承接只读模型的结构化补丁受控落地。
 - **无头子进程隔离与双计时器看门狗（`watched-exec`）**：`process_env_policy.py` 与 `headless_subprocess_watchdog.py` 统一裁剪宿主阻断环境变量与钩子回流、强制闭合 `stdin` EOF、以落盘文件 `os.fstat` 字节增长驱动双计时器防挂起、校验 `protected_paths` SHA-256 防篡改，并在超时/取消时递归清理后代进程树产出 `qualified_stop_proven`（详参 [lease-and-recovery.md](design/scheduler/lease-and-recovery.md)）。

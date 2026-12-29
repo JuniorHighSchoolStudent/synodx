@@ -240,18 +240,21 @@ export class CoopEventStream {
 
 export function connectCoopEventStream(options: CoopEventStreamOptions): CoopEventStream {
   const stream = new CoopEventStream(options);
-  Object.defineProperty(window, '__coopSseState', {
+  const descriptor: PropertyDescriptor = {
     configurable: true,
     enumerable: true,
     get: () => stream.getState(),
     set: () => undefined,
-  });
+  };
+  Object.defineProperty(window, '__synodxSseState', descriptor);
+  Object.defineProperty(window, '__coopSseState', descriptor);
   stream.start();
   return stream;
 }
 
 declare global {
   interface Window {
+    __synodxSseState?: SseDebugState;
     __coopSseState?: SseDebugState;
   }
 }

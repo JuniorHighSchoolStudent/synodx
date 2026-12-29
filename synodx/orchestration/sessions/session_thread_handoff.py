@@ -14,7 +14,7 @@ from synodx.policy.config.skill_binding_policy import PERMISSION_RANK, SkillBind
 from synodx.storage.ledgers.store_locked_json import canonical_digest as compute_canonical_digest
 
 HANDOFF_PLAN_SCHEMA = "session-continuation-plan/2"
-INTENT_ALLOWED_PERMISSIONS = ("readonly", "workspace_write", "network_write")
+INTENT_ALLOWED_PERMISSIONS = tuple(key for key in PERMISSION_RANK if key != "full_write")
 MAX_SUMMARY_BYTES = 4096
 _REQUIRED_FIELDS = ("session_id", "project_id", "pool", "model", "permission_set", "revision")
 

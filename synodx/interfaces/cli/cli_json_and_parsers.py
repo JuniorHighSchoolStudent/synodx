@@ -62,7 +62,9 @@ def _register_allocate(commands):
 
 def _register_status(commands):
     command = commands.add_parser('project-status')
-    command.add_argument('--input', type=Path, required=True)
+    command.add_argument('--input', type=Path, default=None)
+    command.add_argument('--sync', action='store_true',
+                         help='sync project capability matrix before reporting live self-host status')
     command.add_argument('--project-root', '--root', dest='project_root', default=None)
     command.add_argument('--format', choices=('json', 'markdown', 'both'), default='json')
     command.add_argument('--output-json', type=Path)
@@ -92,6 +94,9 @@ def _register_analytics(commands):
     command.add_argument('--report', action='store_true')
     command.add_argument('--pareto', action='store_true')
     command.add_argument('--shadow-replay', action='store_true', dest='shadow_replay')
+    command.add_argument('--full-replay', action='store_true', dest='full_replay')
+    command.add_argument('--calibrate', action='store_true')
+    command.add_argument('--candidates', type=Path, default=None)
     command.add_argument('--now-ts', type=int, default=None)
     command.add_argument('--since-ts', type=int, default=None)
     command.add_argument('--slice-id', default=None)

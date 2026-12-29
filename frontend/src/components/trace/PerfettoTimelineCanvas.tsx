@@ -11,12 +11,23 @@ import { MinimapBar, PerfettoToolbar, TrackTree } from './PerfettoToolbar';
 import { SpanHitlist, UntimedStrip } from './SpanStrip';
 import { useDarkTheme, usePerfettoViewport, type Viewport } from './usePerfettoViewport';
 
+export interface RangeFocusRequest {
+  projectKey?: string;
+  startMs: number;
+  endMs: number;
+  leadSpan?: TraceSpan | null;
+  resetFit?: boolean;
+  seq: number;
+}
+
 export interface PerfettoTimelineCanvasProps {
   timeline: TraceTimelineResponse;
   selectedSpan: TraceSpan | null;
   onSelectSpan: (span: TraceSpan | null) => void;
   focusRequest?: { spanId: string; seq: number } | null;
   onConsumeFocusRequest?: () => void;
+  rangeFocusRequest?: RangeFocusRequest | null;
+  onConsumeRangeFocus?: () => void;
   collapsedStages: Set<string>;
   onToggleStage: (stageKey: string) => void;
   hasMore?: boolean;
@@ -52,24 +63,33 @@ interface CompactToggleBarProps {
 
 function CompactToggleBar({ hasLongIdle, compact, gapCount, onToggle }: CompactToggleBarProps) {
   return (
-    <div className="flex flex-wrap items-center gap-2 border-b border-border-subtle bg-surface px-3 py-1">
-      <Button
-        variant={compact ? 'secondary' : 'outline'}
-        size="sm"
-        className="h-6"
-        data-testid="f4-timeline-compact-toggle"
-        aria-pressed={compact}
-        disabled={!hasLongIdle}
-        title={hasLongIdle ? '切换紧凑/线性时间轴' : '当前时间线无长空闲间隔，保持线性时间轴'}
-        onClick={onToggle}
-      >
-        {compact ? '紧凑时间轴' : '线性时间轴'}
-      </Button>
-      {compact && gapCount > 0 && (
-        <span className="text-[10px] text-muted">
-          已折叠 {gapCount} 段长空闲 · 断轴宽度固定，可随时切回严格线性时间轴
-        </span>
-      )}
+    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle bg-surface px-3 py-1">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          variant={compact ? 'secondary' : 'outline'}
+          size="sm"
+          className="h-6 px-2"
+          data-testid="f4-timeline-compact-toggle"
+          aria-pressed={compact}
+          disabled={!hasLongIdle}
+          title={hasLongIdle ? '切换紧凑/线性时间轴' : '当前时间线无长空闲间隔，保持线性时间轴'}
+          onClick={onToggle}
+        >
+          {compact ? '紧凑时间轴' : '线性时间轴'}
+        </Button>
+        {compact && gapCount > 0 ? (
+          <span className="text-[10px] text-muted">
+            已自动折叠 {gapCount} 段长空闲（斜纹断轴），点击可切回严格等比例线性时间轴
+          </span>
+        ) : (
+          <span className="text-[10px] text-muted">
+            严格等比例线性时间轴 · 全景密度缩略图支持点击或拖拽跳转
+          </span>
+        )}
+      </div>
+      <span className="hidden text-[10px] text-muted md:inline">
+        框选放大 · 放大后拖拽平移 · 滚轮缩放 · 双击 Span 4× 聚焦 · W/S/A/D/0 快捷键
+      </span>
     </div>
   );
 }
@@ -78,7 +98,7 @@ function useCanvasWidth(
   ref: React.RefObject<HTMLDivElement | null>,
   trackTreeCollapsed: boolean,
 ): number {
-  const [width, setWidth] = React.useState(860);
+  const [width, setWidth] = React.useState(960);
   React.useLayoutEffect(() => {
     const node = ref.current;
     if (!node) return;
@@ -165,6 +185,35 @@ function useFocusRequest(
   }, [focusRequest, spans, centerAtMs, onSelectSpan, onConsumeFocusRequest]);
 }
 
+function useRangeFocusRequest(
+  rangeFocusRequest: RangeFocusRequest | null | undefined,
+  fullStartMs: number,
+  fullEndMs: number,
+  setRange: (startMs: number, endMs: number) => void,
+  fit: () => void,
+  onSelectSpan: (span: TraceSpan | null) => void,
+  onConsumeRangeFocus?: () => void,
+): void {
+  const seqRef = React.useRef<number>(0);
+  React.useEffect(() => {
+    if (!rangeFocusRequest || rangeFocusRequest.seq === seqRef.current) return;
+    seqRef.current = rangeFocusRequest.seq;
+    onConsumeRangeFocus?.();
+    if (rangeFocusRequest.resetFit) {
+      fit();
+      return;
+    }
+    const rawSpan = Math.max(1_000, rangeFocusRequest.endMs - rangeFocusRequest.startMs);
+    const fullSpan = Math.max(1, fullEndMs - fullStartMs);
+    const padded = Math.max(rawSpan * 1.4, Math.min(fullSpan * 0.12, 60_000));
+    const center = (rangeFocusRequest.startMs + rangeFocusRequest.endMs) / 2;
+    setRange(center - padded / 2, center + padded / 2);
+    if (rangeFocusRequest.leadSpan !== undefined) {
+      onSelectSpan(rangeFocusRequest.leadSpan ?? null);
+    }
+  }, [rangeFocusRequest, fullStartMs, fullEndMs, setRange, fit, onSelectSpan, onConsumeRangeFocus]);
+}
+
 function handleCanvasKeyDown(
   event: React.KeyboardEvent<HTMLDivElement>,
   viewport: Viewport,
@@ -193,6 +242,7 @@ interface TrackAreaProps {
   selectedSpan: TraceSpan | null;
   onSelectSpan: (span: TraceSpan | null) => void;
   onHoverChange: (spanId: string | null) => void;
+  onCursorMove: (cursorX: number | null) => void;
   viewportControls: ReturnType<typeof usePerfettoViewport>;
   setRange?: (startMs: number, endMs: number) => void;
   zoomToSpan?: (span: TraceSpan) => void;
@@ -203,7 +253,7 @@ interface TrackAreaProps {
 function TrackArea({
   wrapRef, canvasRef, layout, timeline, collapsedStages, onToggleStage,
   trackTreeCollapsed, onExpandTrackTree,
-  selectedSpan, onSelectSpan, onHoverChange, viewportControls, setRange, zoomToSpan,
+  selectedSpan, onSelectSpan, onHoverChange, onCursorMove, viewportControls, setRange, zoomToSpan,
   width, hasMore,
 }: TrackAreaProps) {
   return (
@@ -231,6 +281,7 @@ function TrackArea({
           selectedSpan={selectedSpan}
           onSelectSpan={onSelectSpan}
           onHoverChange={onHoverChange}
+          onCursorMove={onCursorMove}
           panByMs={viewportControls.panByMs}
           setRange={setRange}
           zoomToSpan={zoomToSpan}
@@ -251,6 +302,7 @@ function useTimelineCanvasController(
   const dark = useDarkTheme();
   const [showFlows, setShowFlows] = React.useState(true);
   const [hoveredId, setHoveredId] = React.useState<string | null>(null);
+  const [cursorX, setCursorX] = React.useState<number | null>(null);
   const [trackTreeCollapsed, setTrackTreeCollapsed] = React.useState(false);
   const width = useCanvasWidth(wrapRef, trackTreeCollapsed);
   const [hideEmptyLanes, setHideEmptyLanes] = React.useState(true);
@@ -278,9 +330,10 @@ function useTimelineCanvasController(
     selectedSpanId: selectedSpan?.span_id ?? null,
     hoveredSpanId: hoveredId,
     showInlineStageLabels: trackTreeCollapsed,
+    cursorX,
   }), [
     width, layout.totalHeight, dark, showFlows, timeline.flows,
-    selectedSpan?.span_id, hoveredId, trackTreeCollapsed,
+    selectedSpan?.span_id, hoveredId, trackTreeCollapsed, cursorX,
   ]);
   useCanvasDraw(canvasRef, layout, renderOptions);
   useWheelZoom(canvasRef, layout, vp.zoom, vp.panByMs);
@@ -298,7 +351,7 @@ function useTimelineCanvasController(
   }, [bounds.fullEndMs, bounds.fullStartMs, vp.setRange]);
 
   return {
-    showFlows, setShowFlows, setHoveredId,
+    showFlows, setShowFlows, setHoveredId, setCursorX,
     trackTreeCollapsed, hideEmptyLanes,
     toggleTrackTree, expandTrackTree, toggleEmptyLanes,
     compactMode, timedSpans, untimedSpans, bounds, vp, layout, width,
@@ -310,17 +363,19 @@ interface TimelineDetailsSectionProps {
   inspector?: React.ReactNode;
   untimedSpans: TraceSpan[];
   timedSpans: TraceSpan[];
+  fullStartMs: number;
+  fullEndMs: number;
   selectedSpan: TraceSpan | null;
   onSelectSpan: (span: TraceSpan | null) => void;
 }
 
 function TimelineDetailsSection({
-  inspector, untimedSpans, timedSpans, selectedSpan, onSelectSpan,
+  inspector, untimedSpans, timedSpans, fullStartMs, fullEndMs, selectedSpan, onSelectSpan,
 }: TimelineDetailsSectionProps) {
   return (
     <>
       {inspector && (
-        <div className="border-t border-border-subtle bg-surface p-3" data-testid="f1-inspector-slot">
+        <div className="border-t border-border-subtle bg-surface-muted/35 p-3" data-testid="f1-inspector-slot">
           {inspector}
         </div>
       )}
@@ -331,6 +386,8 @@ function TimelineDetailsSection({
       />
       <SpanHitlist
         spans={timedSpans}
+        fullStartMs={fullStartMs}
+        fullEndMs={fullEndMs}
         selectedSpanId={selectedSpan?.span_id ?? null}
         onSelectSpan={onSelectSpan}
       />
@@ -340,7 +397,7 @@ function TimelineDetailsSection({
 
 export function PerfettoTimelineCanvas({
   timeline, selectedSpan, onSelectSpan, focusRequest, onConsumeFocusRequest,
-  collapsedStages, onToggleStage, hasMore, inspector,
+  rangeFocusRequest, onConsumeRangeFocus, collapsedStages, onToggleStage, hasMore, inspector,
 }: PerfettoTimelineCanvasProps) {
   const wrapRef = React.useRef<HTMLDivElement>(null);
   const canvasRef = React.useRef<HTMLCanvasElement>(null);
@@ -348,7 +405,7 @@ export function PerfettoTimelineCanvas({
     timeline, collapsedStages, selectedSpan, wrapRef, canvasRef,
   );
   const {
-    showFlows, setShowFlows, setHoveredId, trackTreeCollapsed, hideEmptyLanes,
+    showFlows, setShowFlows, setHoveredId, setCursorX, trackTreeCollapsed, hideEmptyLanes,
     toggleTrackTree, expandTrackTree, toggleEmptyLanes,
     compactMode, timedSpans, untimedSpans, bounds, vp, layout, width,
     panLeft, panRight, zoomToSpan,
@@ -356,9 +413,13 @@ export function PerfettoTimelineCanvas({
   useFocusRequest(
     focusRequest, timeline.spans ?? [], vp.centerAtMs, onSelectSpan, onConsumeFocusRequest,
   );
+  useRangeFocusRequest(
+    rangeFocusRequest, bounds.fullStartMs, bounds.fullEndMs, vp.setRange, vp.fit,
+    onSelectSpan, onConsumeRangeFocus,
+  );
 
   return (
-    <div className="overflow-hidden rounded-lg border border-border-subtle bg-surface">
+    <div className="overflow-hidden rounded-xl border border-border-subtle bg-surface shadow-[var(--synodx-shadow)]">
       <PerfettoToolbar
         spanCount={timeline.spans?.length ?? 0}
         flowSummary={flowCountLabel(timeline.flows ?? [], timeline.cross_page_flows ?? [])}
@@ -375,6 +436,8 @@ export function PerfettoTimelineCanvas({
         hideEmptyLanes={hideEmptyLanes}
         hiddenEmptyLaneCount={layout.hiddenEmptyLaneCount}
         onToggleEmptyLanes={toggleEmptyLanes}
+        fullStartMs={bounds.fullStartMs}
+        fullEndMs={bounds.fullEndMs}
       />
       <CompactToggleBar
         hasLongIdle={compactMode.hasLongIdle}
@@ -387,6 +450,7 @@ export function PerfettoTimelineCanvas({
         fullEndMs={bounds.fullEndMs}
         viewStartMs={vp.viewport.startMs}
         viewEndMs={vp.viewport.endMs}
+        timedSpans={timedSpans}
         onCenterAtMs={vp.centerAtMs}
       />
       <TrackArea
@@ -401,6 +465,7 @@ export function PerfettoTimelineCanvas({
         selectedSpan={selectedSpan}
         onSelectSpan={onSelectSpan}
         onHoverChange={setHoveredId}
+        onCursorMove={setCursorX}
         viewportControls={vp}
         setRange={vp.setRange}
         zoomToSpan={zoomToSpan}
@@ -411,6 +476,8 @@ export function PerfettoTimelineCanvas({
         inspector={inspector}
         untimedSpans={untimedSpans}
         timedSpans={timedSpans}
+        fullStartMs={bounds.fullStartMs}
+        fullEndMs={bounds.fullEndMs}
         selectedSpan={selectedSpan}
         onSelectSpan={onSelectSpan}
       />

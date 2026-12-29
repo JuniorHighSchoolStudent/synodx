@@ -84,7 +84,7 @@ def verify_original_evidence(store, state, observation):
     if (stopped.get('producer_binding') != check['producer_binding']
             or snapshot['execution_root_ref'] != spec['execution_root_ref']):
         raise ConfigError('verification_producer_mismatch')
-    from synodx.telemetry.resources import resource_policy
+    from synodx.runtime import provenance_vocab as resource_policy
     for ref in snapshot['source_refs'] + snapshot['artifact_refs']:
         resource_policy.read_ref(ref)
     _verify_capture_ref(observation, capture)

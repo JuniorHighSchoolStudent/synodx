@@ -515,13 +515,21 @@ function useConfigLoader(
 ): () => Promise<void> {
   const abortRef = React.useRef<AbortController | null>(null);
   const seqRef = React.useRef(0);
+  const inFlightProjectRef = React.useRef<string | null>(null);
+  const pendingRefreshRef = React.useRef(false);
   const lastLoadedProjectRef = React.useRef<string | null>(null);
   const load = React.useCallback(async () => {
+    const projectKey = projectId ?? '';
+    if (inFlightProjectRef.current === projectKey && abortRef.current && !abortRef.current.signal.aborted) {
+      pendingRefreshRef.current = true;
+      return;
+    }
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
+    inFlightProjectRef.current = projectKey;
+    pendingRefreshRef.current = false;
     const seq = ++seqRef.current;
-    const projectKey = projectId ?? '';
     setState((prev) => {
       const base = prev.key === projectKey ? prev : emptyState(projectKey);
       return { ...base, loadingSummary: true, loadingAux: true, error: null, routingError: null, presetsError: null };
@@ -530,8 +538,15 @@ function useConfigLoader(
       projectId, projectKey, seq, signal: controller.signal, seqRef, setState,
     };
     await Promise.all([loadSummaryResource(opts), loadRoutingResource(opts), loadPresetsResource(opts)]);
-    if (seq === seqRef.current && !controller.signal.aborted) {
-      setState((prev) => (prev.key === projectKey ? { ...prev, loadingSummary: false, loadingAux: false } : prev));
+    if (seq === seqRef.current) {
+      inFlightProjectRef.current = null;
+      if (!controller.signal.aborted) {
+        setState((prev) => (prev.key === projectKey ? { ...prev, loadingSummary: false, loadingAux: false } : prev));
+        if (pendingRefreshRef.current) {
+          pendingRefreshRef.current = false;
+          void load();
+        }
+      }
     }
   }, [projectId, setState]);
   React.useEffect(() => {
@@ -541,7 +556,11 @@ function useConfigLoader(
     lastLoadedProjectRef.current = projectKey;
     void load();
   }, [load, refreshToken, projectId, stateRef]);
-  React.useEffect(() => () => { abortRef.current?.abort(); }, [projectId]);
+  React.useEffect(() => () => {
+    inFlightProjectRef.current = null;
+    pendingRefreshRef.current = false;
+    abortRef.current?.abort();
+  }, [projectId]);
   return load;
 }
 

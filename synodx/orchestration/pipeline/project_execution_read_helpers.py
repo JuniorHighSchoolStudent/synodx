@@ -3,7 +3,7 @@
 import copy
 import json
 from synodx.orchestration.pipeline import reconciliation, project_execution_contracts as contracts
-from synodx.telemetry.resources import resource_policy
+from synodx.runtime import provenance_vocab as resource_policy
 from synodx.storage.store import store_claim
 from synodx.policy.quorum.authority_guard import ConfigError
 from synodx.storage.store.store import canonical_digest
@@ -15,19 +15,17 @@ AXIS = 'project_execution'
 ENVELOPE_SCHEMA = 'lifecycle-receipt-store-record/1'
 
 
-ENVELOPE_KEYS = frozenset({
-    'schema', 'record_digest', 'idempotency_key', 'request_digest',
-    'store_revision', 'document'})
+from synodx.runtime.provenance_vocab import (
+    LAUNCHABLE_ARTIFACTS as _ARTIFACTS,
+    REVIEW_CATEGORIES,
+    STORE_ENVELOPE_KEYS as ENVELOPE_KEYS,
+)
 
 
 STOP_OPERATIONS = frozenset({'stop', 'reconcile'})
 
 
-REVIEW_CATEGORIES = ('candidate_source', 'input_bundle', 'delivery',
-                     'verification')
-
-
-_ARTIFACTS = ('executable', 'entry', 'package', 'config', 'agent_artifact')
+# REVIEW_CATEGORIES and _ARTIFACTS imported from synodx.runtime.provenance_vocab above.
 
 
 _ADAPTERS = ('codebuddy', 'kimi')

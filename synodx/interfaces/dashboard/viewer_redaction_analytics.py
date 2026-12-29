@@ -87,7 +87,7 @@ def redact_analytics_for_viewer(payload: dict) -> dict:
     }
 
 
-_AUDIT_VERDICT_NAMES = ("PASS", "SUPPORT", "CHANGES_REQUESTED", "BLOCK")
+from synodx.runtime.usage_vocab import AUDIT_VERDICTS as _AUDIT_VERDICT_NAMES
 
 
 def _redact_report_cost_summary(summary: dict, *, cost_counts=None,

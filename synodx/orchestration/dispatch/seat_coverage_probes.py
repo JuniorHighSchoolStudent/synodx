@@ -7,7 +7,11 @@ from synodx.policy.allocator import capability_discovery_allocator as cda
 from synodx.policy.allocator.capability_discovery_allocator import AUDIT_RANK, ROLE_RANK, execution_rank
 from synodx.orchestration.dispatch.seat_selection_diagnostics import SeatProbeDeps, _P1_EXHAUSTIVE_LIMIT, _advisory_roles_needed, _pool_pressure_key, _probe_candidate_order, _require_deps
 from synodx.orchestration.dispatch.seat_probe_simulation import _allocation_satisfies_request, _collapse_probe_classes, _greedy_pruned_keys, _is_pure_advisory_request, _minimal_probe_subset, _priority1_candidates, _priority1_order, _simulate_allocation, _simulate_ok
-from synodx.orchestration.dispatch.seat_probe_cooldown import _claim_half_open_probe_with_broken, _filter_hard_fault_and_quarantined_eligible
+from synodx.orchestration.dispatch.seat_probe_cooldown import (
+    _claim_half_open_probe_with_broken,
+    _filter_hard_fault_and_quarantined_eligible,
+    claim_p1_quota_half_open_if_needed,
+)
 from synodx.orchestration.dispatch.seat_free_first_probe import _circuit_broken_free_keys, _circuit_eval_candidates, _entry_is_broken_work, _free_first_probe_subset, _free_first_work_mode, _free_seat_count, _item_is_broken_work, _simulation_selects_free
 
 _EXEC_ROLE_RANK = ROLE_RANK
@@ -68,6 +72,52 @@ def _priority1_missing_keys(ctx, valid_rows, valid_keys, eligible, *, deps: Seat
         ctx, valid_rows, valid_keys, eligible, None, deps=deps)
 
 
+def _advisory_assignment_count(allocation) -> int:
+    if not isinstance(allocation, Mapping):
+        return 0
+    advisory = allocation.get('advisory_assignments')
+    return len(advisory) if isinstance(advisory, list) else 0
+
+
+def _advisory_gap_target(ctx, base_alloc, full_alloc) -> int:
+    """Required advisory count when enabled advisory seats gain coverage from probing."""
+    if ctx.get('advisory_seats_enabled') is not True:
+        return 0
+    count = ctx.get('advisory_seat_count')
+    if not isinstance(count, int) or isinstance(count, bool) or count < 1:
+        return 0
+    base_adv = _advisory_assignment_count(base_alloc)
+    full_adv = _advisory_assignment_count(full_alloc)
+    return min(count, full_adv) if full_adv > base_adv else 0
+
+
+def _sim_satisfies(candidates, ctx, *, target_advisory: int, deps: SeatProbeDeps) -> bool:
+    alloc = _simulate_allocation(candidates, ctx, deps=deps)
+    if not _allocation_satisfies_request(alloc, ctx):
+        return False
+    if target_advisory > 0 and _advisory_assignment_count(alloc) < target_advisory:
+        return False
+    return True
+
+
+def _minimal_advisory_keys(base, ordered, ctx, *, target_advisory: int, deps: SeatProbeDeps) -> list | None:
+    chosen: list = []
+    pool = list(base)
+    for key, candidate in ordered:
+        pool.append(candidate)
+        chosen.append(key)
+        if _sim_satisfies(pool, ctx, target_advisory=target_advisory, deps=deps):
+            kept = list(chosen)
+            for idx in range(len(kept) - 1, -1, -1):
+                trial = kept[:idx] + kept[idx + 1:]
+                trial_set = set(trial)
+                trial_cands = list(base) + [c for k, c in ordered if k in trial_set]
+                if _sim_satisfies(trial_cands, ctx, target_advisory=target_advisory, deps=deps):
+                    kept = trial
+            return kept
+    return None
+
+
 def _priority1_missing_keys_with_reasons(
         ctx, valid_rows, valid_keys, eligible, reasons=None,
         *, deps: SeatProbeDeps | None = None) -> list:
@@ -82,10 +132,12 @@ def _priority1_missing_keys_with_reasons(
         base + [row[1] for row in missing], ctx, deps=d) if missing else None)
     if not missing or not _allocation_satisfies_request(full_alloc, ctx):
         return []
+    base_alloc = _simulate_allocation(base, ctx, deps=d)
+    target_adv = _advisory_gap_target(ctx, base_alloc, full_alloc)
     if bool(ctx.get('eager_background_probe', True)) and _free_first_work_mode(ctx):
         ff_missing, ff_full_alloc = missing, full_alloc
         if (not ctx.get('refresh_stale') and isinstance(reasons, Mapping)
-                and _simulate_ok(base, ctx, deps=d)):
+                and _simulate_ok(base, ctx, deps=d) and target_adv == 0):
             ff_missing = [row for row in missing
                           if reasons.get(row[0]) != 'stale']
             ff_full_alloc = (_simulate_allocation(
@@ -95,7 +147,6 @@ def _priority1_missing_keys_with_reasons(
             audit_only = not bool(ctx.get('exec_roles'))
             if audit_only:
                 pure_adv = _is_pure_advisory_request(ctx)
-                base_alloc = _simulate_allocation(base, ctx, deps=d)
                 base_free = (_free_seat_count(base_alloc, audit_only=not pure_adv,
                                               advisory_only=pure_adv)
                              if _allocation_satisfies_request(base_alloc, ctx) else 0)
@@ -108,18 +159,23 @@ def _priority1_missing_keys_with_reasons(
                     if free_keys is not None:
                         return free_keys
             else:
-                if _simulation_selects_free(base, ctx, deps=d):
+                if _simulation_selects_free(base, ctx, deps=d) and target_adv == 0:
                     return []
                 free_keys = _free_first_probe_subset(
                     base, _priority1_order(ctx, eligible, ff_missing), ctx, deps=d)
                 if free_keys is not None:
                     return free_keys
-    if _simulate_ok(base, ctx, deps=d):
+    if _sim_satisfies(base, ctx, target_advisory=target_adv, deps=d):
         return []
     ordered = _priority1_order(ctx, eligible, missing)
     for key, candidate in ordered:
-        if _simulate_ok(base + [candidate], ctx, deps=d):
+        if _sim_satisfies(base + [candidate], ctx, target_advisory=target_adv, deps=d):
             return [key]
+    if target_adv > 0:
+        adv_keys = _minimal_advisory_keys(
+            base, ordered, ctx, target_advisory=target_adv, deps=d)
+        if adv_keys is not None:
+            return adv_keys
     reduced = _collapse_probe_classes(ordered, ctx)
     if not _simulate_ok(base + [row[1] for row in reduced], ctx, deps=d):
         reduced = ordered
@@ -234,6 +290,8 @@ def _plan_coverage_probes(ctx, valid_rows, valid_keys, eligible, reasons, *, dep
         if key in planned_keys or key not in eligible:
             continue
         item = eligible[key]
+        if not claim_p1_quota_half_open_if_needed(ctx, key, item, reasons, deps=d):
+            continue
         planned.append(d.planned_probe_item_fn(
             item, reasons.get(key), now_ts=ctx['now_ts'],
             explicit_now_ts=ctx.get('explicit_now_ts', False)))

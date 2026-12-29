@@ -108,11 +108,15 @@ def _record_ignored_file(file_path: Path, file_rel: str,
     sha = _file_sha_strict(file_path)
     if sha is None:
         return 'ignored_snapshot_incomplete'
+    try:
+        f_mode = os.lstat(file_path).st_mode & 0o7777
+    except OSError:
+        return 'ignored_snapshot_incomplete'
     if state['count'] <= _IGNORED_SNAPSHOT_CAP:
-        ignored_entries[file_rel] = ['file', sha]
+        ignored_entries[file_rel] = ['file', sha, f_mode]
     else:
         state['overflow_hasher'].update(
-            file_rel.encode('utf-8') + b'\x00' + sha.encode('ascii') + b'\n')
+            file_rel.encode('utf-8') + b'\x00' + f'{sha}:{f_mode:04o}'.encode('ascii') + b'\n')
         state['overflow_count'] += 1
     return None
 
@@ -193,8 +197,13 @@ def _parse_porcelain_status(root: Path, raw: bytes,
                     snap_err = snap_err or err
             continue
         is_file = full.is_file()
+        f_mode = None
         if is_file or (full.exists() and not full.is_dir()):
             sha = _file_sha_strict(full)
+            try:
+                f_mode = os.lstat(full).st_mode & 0o7777
+            except OSError:
+                sha = None
             if sha is None:
                 entries_io_failed = True
                 snap_err = snap_err or 'snapshot_io_error'
@@ -203,7 +212,7 @@ def _parse_porcelain_status(root: Path, raw: bytes,
                 digest = sha
         else:
             digest = ''
-        entries[rel] = [xy, is_file, digest]
+        entries[rel] = [xy, is_file, digest, f_mode]
     if ignored_failed:
         ignored_out = None
     else:
@@ -289,6 +298,26 @@ def capture_git_workspace_snapshot(repo_root, *, exclude_rel_paths=()) -> dict:
         ok = False
         errors.append(f'stage:{err_stage.strip() or rc_stage}')
     excludes = _resolve_git_excludes(root, git_root, exclude_rel_paths)
+    tracked_modes_digest = None
+    if rc_stage == 0:
+        tm_h, tm_failed = hashlib.sha256(), False
+        for rec in out_stage.split(b'\x00'):
+            if not rec or b'\t' not in rec:
+                continue
+            rel = _norm_rel(rec.split(b'\t', 1)[1].decode('utf-8', 'replace'))
+            if not rel or _is_excluded_rel(rel, excludes):
+                continue
+            try:
+                tm_mode = os.lstat(git_root / rel).st_mode & 0o7777
+            except FileNotFoundError:
+                tm_mode = -1
+            except OSError:
+                tm_failed = True; break
+            tm_h.update(f'{rel}\0{tm_mode:05o}\n'.encode('utf-8'))
+        if tm_failed:
+            ok = False; errors.append('tracked_modes_io_error')
+        else:
+            tracked_modes_digest = tm_h.hexdigest()
     rc_st, out_st, err_st = _run_git_bytes(
         git_root, 'status', '--porcelain=v1', '-z', '-uall', '--ignored=matching')
     if rc_st == 0:
@@ -306,6 +335,7 @@ def capture_git_workspace_snapshot(repo_root, *, exclude_rel_paths=()) -> dict:
         'error': '; '.join(errors) if errors else None,
         'head_sha': head_sha,
         'staged_digest': staged_digest,
+        'tracked_modes_digest': tracked_modes_digest,
         'git_meta_digest': git_meta_digest,
         'entries': entries,
         'ignored_entries': ignored_entries,
@@ -330,6 +360,8 @@ def _entries_confirmed_differ(before_entries, after_entries) -> bool:
             return True
         if b_sha != 'io_error' and a_sha != 'io_error' and b_sha != a_sha:
             return True
+        if len(b_meta) >= 4 and len(a_meta) >= 4 and b_meta[3] is not None and a_meta[3] is not None and b_meta[3] != a_meta[3]:
+            return True
     return False
 
 
@@ -342,7 +374,7 @@ def snapshots_content_differ(before_snap, after_snap) -> bool:
     if (type(before_git) is bool and type(after_git) is bool
             and before_git != after_git):
         return True
-    for key in ('head_sha', 'staged_digest', 'git_meta_digest', 'ignored_entries'):
+    for key in ('head_sha', 'staged_digest', 'tracked_modes_digest', 'git_meta_digest', 'ignored_entries'):
         before_val = before_snap.get(key)
         after_val = after_snap.get(key)
         if before_val is not None and after_val is not None and before_val != after_val:

@@ -101,6 +101,16 @@ class SchedulerHubRotationMixin:
             return None
         return None
 
+    def _request_bytes(self, turn):
+        if not isinstance(turn, dict):
+            return None
+        for src in (turn, turn.get("token_usage") if isinstance(turn.get("token_usage"), dict) else {}):
+            for key in ("request_bytes", "payload_bytes"):
+                val = src.get(key)
+                if type(val) in (int, float) and val >= 0 and math.isfinite(val):
+                    return float(val)
+        return None
+
     def _rotation_session(self, project, checkpoint):
         session_id = checkpoint.get("session_id")
         ledger_path = _session_ledger_path(project.root)
@@ -195,7 +205,8 @@ class SchedulerHubRotationMixin:
         starts = [r.get("started_at") for r in rows if type(r.get("started_at")) in (int, float)]
         metrics = {"status": "active", "turns": len(rows), "stage_boundary_reached": boundary,
                    "wall_sec": max(0, time.time() - min(starts)) if starts else None,
-                   "context_ratio": self._context_ratio(turn)}
+                   "context_ratio": self._context_ratio(turn),
+                   "request_bytes": self._request_bytes(turn)}
         trigger = evaluate_rotation_trigger(metrics, convergence, policy)
         if not trigger["should_rotate"]:
             self._rotation_decide(pid, "idle", session_id=sid, reason="trigger_not_met")

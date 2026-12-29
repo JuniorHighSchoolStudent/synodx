@@ -25,6 +25,11 @@ BACKUP_RECEIPT_SCHEMA = "runtime-gc-backup-receipt/1"
 _RUNTIME_REL = ("coordination", ".runtime")
 
 
+def _runtime_base(project_root: Path) -> Path:
+    from synodx.telemetry.gc.runtime_root_layout import resolve_managed_runtime_root
+    return resolve_managed_runtime_root(project_root)
+
+
 _ARCHIVES, _LEASES, _FENCES = "gc-archives", "gc-leases", "gc-fences"
 
 
@@ -78,7 +83,7 @@ def check_leases_and_consumers(project_root: Path, entry_id: str, target_path: P
         verdict = _verdict(_load(lease)[1], now_ts)
         if verdict:
             return False, verdict
-    lease_dir = Path(project_root).joinpath(*_RUNTIME_REL, _LEASES)
+    lease_dir = _runtime_base(Path(project_root)) / _LEASES
     try:
         with os.scandir(lease_dir) as scan:
             leases = sorted(lease_dir / item.name for item in scan
@@ -165,7 +170,13 @@ def _expected_manifest(root: Path, target: Mapping):
     if not isinstance(rel, str) or not rel:
         return "skip", None
     path = Path(rel)
-    manifest = _source_manifest(path if path.is_absolute() else Path(root) / path)
+    if path.is_absolute():
+        resolved_target = path
+    else:
+        from synodx.telemetry.gc.runtime_root_layout import resolve_gc_target_path, resolve_managed_runtime_layout
+        pair = resolve_gc_target_path(resolve_managed_runtime_layout(Path(root).resolve()), rel)
+        resolved_target = pair[0] if pair is not None else (Path(root) / path)
+    manifest = _source_manifest(resolved_target)
     return ("error", None) if not manifest else ("ok", manifest)
 
 

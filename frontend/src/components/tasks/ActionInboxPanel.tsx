@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { AlertTriangle, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, KeyRound, MessageSquareMore, ShieldAlert } from 'lucide-react';
 import { ApiError, type DashboardSnapshot } from '../../lib/api';
 import { asArray, asRecord, cn, displayValue, UNKNOWN } from '../../lib/utils';
 import { createIdempotencyKey, readInboxRevision } from '../../lib/workbenchMetrics';
@@ -18,6 +18,7 @@ import {
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card';
+import { EmptyStateBox } from '../ui/form-primitives';
 
 interface ActionStatus {
   tone: 'ok' | 'error';
@@ -422,7 +423,12 @@ function ApprovalsSection({ turnsData, activeProjectId, canWrite, onReload }: Ap
         {!turnsData ? (
           <p className="text-xs text-muted">正在加载待审批回合…</p>
         ) : approvals.length === 0 ? (
-          <p className="text-xs text-muted">当前无待审批回合</p>
+          <EmptyStateBox
+            icon={CheckCircle2}
+            title="当前无待审批回合"
+            hint="需要所有者确认的受控写回合到达后将在此展示"
+            className="py-4"
+          />
         ) : (
           approvals.map((turn, index) => (
             <ApprovalRow
@@ -652,7 +658,16 @@ function HelpList({
   onNotice,
 }: HelpListProps) {
   if (!inbox) return <p className="text-xs text-muted">正在加载待答复求助…</p>;
-  if (items.length === 0) return <p className="text-xs text-muted">当前筛选条件下暂无求助</p>;
+  if (items.length === 0) {
+    return (
+      <EmptyStateBox
+        icon={MessageSquareMore}
+        title="当前筛选条件下暂无求助"
+        hint="执行或评审席位发起人工裁决求助时将在此排队"
+        className="py-4"
+      />
+    );
+  }
   return (
     <>
       {items.map((item, index) => {
@@ -816,7 +831,12 @@ function GrantsSection({ grantsData, activeProjectId, canWrite, onReload }: Gran
         {!grantsData ? (
           <p className="text-xs text-muted">正在加载活跃授权…</p>
         ) : grants.length === 0 ? (
-          <p className="text-xs text-muted">当前无活跃会话授权</p>
+          <EmptyStateBox
+            icon={KeyRound}
+            title="当前无活跃会话授权"
+            hint="选择「本会话授权」批准回合后，有效令牌将在此列出并可随时吊销"
+            className="py-4"
+          />
         ) : (
           grants.map((grant, index) => {
             const grantId = typeof grant.grant_id === 'string' ? grant.grant_id : '';

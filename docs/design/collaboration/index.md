@@ -2,8 +2,8 @@
 
 - **范围**：承接原 `docs/design.md` §4.1（角色完全可配置）、§4.2（可选阶段职责模板）、§7.4（评审和接收）、§7.5（独立监督者）、0 票权顾问席法定边界与 §11 判据 #5、#13、#14、#17、#51。
 - **维护责任 / 权威**：从属 [docs/design.md](../../design.md#41-角色完全可配置) 与 [AGENTS.md](../../../AGENTS.md)，由协作治理层维护者更新。
-- **状态**：有效（核心法定人数、短缺策略、0 票权顾问席默认关闭与短缺双权限、产品默认 `2R+1S` 与付费顾问 20% 成本硬上限均已实现）。
-- **来源**：`synodx/family_quorum_policy.py`、`synodx/audit_quorum_replacer.py`、`synodx/dispatch_quorum.py`、`synodx/layered_config_manager.py`、`synodx/policy/config_schema_and_merge.py`、`synodx/policy/config_governance_digest.py`、`synodx/project_external_onboarder.py`。
+- **状态**：有效（核心法定人数、短缺策略、0 票权顾问席默认开启与显式关闭双权限、产品默认 `2R+1S` 与付费顾问 20% 成本硬上限均已实现）。
+- **来源**：`synodx/policy/quorum/family_quorum_policy.py`、`synodx/policy/quorum/audit_quorum_replacer.py`、`synodx/policy/quorum/dispatch_quorum.py`、`synodx/policy/config/layered_config_manager.py`、`synodx/policy/config/config_schema_and_merge.py`、`synodx/policy/config/config_governance_digest.py`、`synodx/orchestration/projects/project_external_onboarder.py`。
 
 ## 1. 角色完全可配置与独立性边界
 
@@ -18,13 +18,12 @@
 |---|---|
 | 常规默认法定人数 | 默认可配法定人数 **`2R+1S`**（`quorum_min_reviewers=2`, `quorum_min_supervisors=1`），`layered_config_manager.py` 与 `project_external_onboarder.py` 同步继承该常量；常规下限 `>= 2R+1S`，不足时 fail-closed 报 `quorum_invalid`。 |
 | 顶级旗舰不足短缺策略 | 默认 `audit_quorum_shortage_strategy = "strict_hold"`（fail-closed）；支持 `advisory_plus_1r1s`（同源旗舰作 0 权重顾问、不降级）或 `advisory_plus_2r1s_degraded`（仅降级 `REVIEW` 可用 `tier_s2`/`tier_e1`、拒绝 `tier_s3`，`SUP` 永不降级）。 |
-| 0 票权同源顾问席 | `DEFAULT_ADVISORY_SEATS_ENABLED = False`、`DEFAULT_ADVISORY_SEAT_COUNT = 1`（默认关闭常规扇出）；严格遵守 `voting_weight: 0`、`advisory_only: true` 与 `pool_allowed_roles` ACL，不替补法定席、不稀释法定人数、不豁免 `strict_hold`。 |
+| 0 票权同源顾问席 | `DEFAULT_ADVISORY_SEATS_ENABLED = True`、`DEFAULT_ADVISORY_SEAT_COUNT = 1`（默认开启顶级旗舰顾问，免费优先并受 20% 付费上限约束）；严格 `voting_weight: 0`、`advisory_only: true` 与 ACL，不替补法定席、不豁免 `strict_hold`。 |
 
-- **双权限合同（`advisory_seats_enabled` vs `shortage_advisory_allowed`）与内部派生标记 `advisory_seats_explicit`**：`DEFAULT_ADVISORY_SEATS_ENABLED = False` 默认关闭常规满编 `ADVISORY-1` 扇出，用户仍可显式配置 `advisory_seats_enabled: true` 开启常规顾问。
+- **双权限合同（`advisory_seats_enabled` vs `shortage_advisory_allowed`）与内部派生标记 `advisory_seats_explicit`**：`DEFAULT_ADVISORY_SEATS_ENABLED = True` 默认保留同源顶级旗舰（`tier_s1`）0 权重顾问审查能力，按任务包动态选路并受付费成本硬上限保护；用户可按需显式配置 `advisory_seats_enabled: false` 关闭常规与短缺顾问。
   `advisory_seats_explicit` 严格仅为内部派生标记（不在 `_FIELDS` 中）；任何 raw 全局/项目配置层伪造 `"advisory_seats_explicit"` 均 fail-closed 拒绝并报 `unknown_config_field`。
-  省略 `advisory_seats_enabled` 且 `audit_quorum_shortage_strategy` 为 `advisory_plus_1r1s` 或 `advisory_plus_2r1s_degraded` 时，派生 `advisory_seats_explicit = False` 且 `shortage_advisory_allowed = True`：常规满编运行仍保持 **0 顾问扇出**，仅在真实短缺时激活必要顾问补偿。
-  全局或项目配置显式写入 `advisory_seats_enabled: false` 时 `shortage_advisory_allowed = False`，常规与短缺顾问均被拒绝（fail-closed `HOLD` / gate rejection）；显式 `advisory_seats_enabled: true` 仍可按策略开启常规顾问与短缺补偿。
-- **跨提交摘要解释**：将 `DEFAULT_ADVISORY_SEATS_ENABLED` 从 `True` 切换为 `False` 前后，相同 `effective_policy_digest` 反映的是不同隐式默认语义，必须结合 `base_commit` / revision 解释；本修订内，省略默认的短缺配置（`advisory_seats_explicit: false`）与显式 `advisory_seats_enabled: false` 产生不同的治理摘要（`compute_effective_governance_policy_digest`），不得跨版本混同。
+  当 `advisory_seats_enabled` 为 `True`（默认或显式）且 `audit_quorum_shortage_strategy` 为 `advisory_plus_1r1s` 或 `advisory_plus_2r1s_degraded` 时，`shortage_advisory_allowed = True`；全局或项目配置显式写入 `advisory_seats_enabled: false` 时 `shortage_advisory_allowed = False`，常规与短缺顾问均被拒绝（fail-closed `HOLD` / gate rejection）。
+- **跨提交摘要解释**：切换 `DEFAULT_ADVISORY_SEATS_ENABLED` 默认值前后，相同 `effective_policy_digest` 反映的是不同隐式默认语义，必须结合 `base_commit` / revision 解释；任何显式 `advisory_seats_enabled: false` 与默认开启态均产生不同的治理摘要（`compute_effective_governance_policy_digest`），不得跨版本混同。
 - **付费 0 票权顾问成本硬上限（`implemented`）**：同源 0 票权付费顾问受 `advisory_paid_cost_cap_ratio`（默认 `0.20`，相对正式执行+正式审监成本）硬上限约束；恰达上限放行，超限优先免费或合规替代，必需顾问无合规替代时显式 `HOLD`（`advisory_paid_cost_cap_exceeded`），不更新任何欠额。选路与欠额语义见 [选路与成本均衡合同](../scheduler/selection-and-cost.md)。
 - **可配置更高法定人数**：产品默认值绝非不可配置硬编码；用户可按需配置 `3R+2S` 等更高法定人数，法定人数与短缺下限均为可配整数（`quorum_min_reviewers >= 2`、`quorum_min_supervisors >= 1`，短缺分支按项目配置人数泛化），缺角色引用、低于下限或类型非法均 fail-closed 拒绝。
 

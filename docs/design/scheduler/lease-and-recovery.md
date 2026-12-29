@@ -3,7 +3,7 @@
 - **范围**：承接原 `docs/design.md` §7.2（进程、会话和证据分开）与 §11.4 第 1 条（跨进程实例租约与后代停止证明）及 §11 判据 #2、#3、#4、#7、#12、#19、#45、#50。
 - **维护责任 / 权威**：从属 [docs/design.md](../../design.md#72-进程会话和证据分开) 与 [AGENTS.md](../../../AGENTS.md)，由恢复与隔离层维护者更新。
 - **状态**：有效（epoch 围栏、WAL、看门狗与跨进程实例租约已实现；合入终态自动回收编排标为 `planned`）。
-- **来源**：`synodx/scheduler_instance_lease.py`、`synodx/epoch_authority_registry.py`、`synodx/recovery_wal_journal.py`。
+- **来源**：`synodx/storage/fencing/scheduler_instance_lease.py`、`synodx/storage/fencing/epoch_authority_registry.py`、`synodx/storage/fencing/recovery_wal_journal.py`。
 
 ## 1. 进程、会话与证据三分离
 

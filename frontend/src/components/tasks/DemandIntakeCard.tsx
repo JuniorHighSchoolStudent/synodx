@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { FileText } from 'lucide-react';
 import { ApiError, type DashboardSnapshot } from '../../lib/api';
 import { asRecord, cn, displayValue, UNKNOWN } from '../../lib/utils';
 import { isObserveOnlyProject } from '../../lib/workbenchMetrics';
@@ -10,6 +11,12 @@ import {
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card';
+import {
+  EmptyStateBox,
+  FORM_CONTROL_CLASS,
+  FORM_TEXTAREA_CLASS,
+  SettingSwitchRow,
+} from '../ui/form-primitives';
 
 interface ActionStatus {
   tone: 'ok' | 'error';
@@ -133,17 +140,22 @@ function useDemandIntakeForm(
 
 function IntakeHistory({ intakes, visible }: { intakes: VoiceIntakeRecord[]; visible: boolean }) {
   return (
-    <div data-testid="f3-intake-history" className="flex flex-col gap-2">
+    <div data-testid="f3-intake-history" className="flex flex-col gap-2 border-t border-border-subtle/80 pt-3">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-medium">近期需求录入</span>
+        <span className="text-xs font-semibold text-foreground">近期需求录入</span>
         {visible && <Badge variant="outline">{intakes.length} 条</Badge>}
       </div>
       {!visible ? (
-        <p className="rounded-md border border-border-subtle bg-surface-muted/40 px-2.5 py-2 text-[11px] text-muted">
+        <p className="rounded-lg border border-border-subtle bg-surface-muted/40 px-3 py-2 text-[11px] text-muted">
           当前为只读视图，需求录入历史已按权限隐藏
         </p>
       ) : intakes.length === 0 ? (
-        <p className="text-[11px] text-muted">暂无需求录入记录</p>
+        <EmptyStateBox
+          icon={FileText}
+          title="暂无需求录入记录"
+          hint="提交上方需求描述后将在此保留近期提炼与派发追踪"
+          className="py-4"
+        />
       ) : (
         <ul className="flex flex-col gap-1.5">
           {intakes.slice(0, 8).map((item, index) => {
@@ -199,7 +211,7 @@ export function DemandIntakeCard({
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         <form
-          className="flex flex-col gap-2"
+          className="flex flex-col gap-3"
           onSubmit={(event) => {
             event.preventDefault();
             void form.handleSubmit();
@@ -212,18 +224,17 @@ export function DemandIntakeCard({
             rows={4}
             placeholder="输入需要协作处理的需求描述或口述要点…"
             onChange={(event) => form.setText(event.target.value)}
-            className="w-full resize-y rounded-md border border-border-subtle bg-surface px-2.5 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-60"
+            className={FORM_TEXTAREA_CLASS}
           />
-          <label className="inline-flex items-center gap-1.5 text-[11px]">
-            <input
-              type="checkbox"
-              data-testid="f3-intake-as-help"
-              checked={form.submitAsHelp}
-              disabled={inputDisabled}
-              onChange={(event) => form.setSubmitAsHelp(event.target.checked)}
-            />
-            同时创建待答复求助并派发回合
-          </label>
+          <SettingSwitchRow
+            label="同时创建待答复求助并派发回合"
+            description="开启后自动登记至收件箱并触发调度回合"
+            testId="f3-intake-as-help"
+            checked={form.submitAsHelp}
+            disabled={inputDisabled}
+            compact
+            onChange={(checked) => form.setSubmitAsHelp(checked)}
+          />
           {form.submitAsHelp && (
             <input
               type="text"
@@ -232,7 +243,7 @@ export function DemandIntakeCard({
               disabled={inputDisabled}
               placeholder="求助标题（可选）"
               onChange={(event) => form.setTitle(event.target.value)}
-              className="h-8 w-full rounded-md border border-border-subtle bg-surface px-2.5 text-xs disabled:cursor-not-allowed disabled:opacity-60"
+              className={FORM_CONTROL_CLASS}
             />
           )}
           <div className="flex flex-wrap items-center gap-2">
@@ -241,7 +252,7 @@ export function DemandIntakeCard({
               value={form.mode}
               disabled={inputDisabled}
               onChange={(event) => form.setMode(event.target.value === 'work' ? 'work' : 'ask')}
-              className="h-7 rounded-md border border-border-subtle bg-surface px-2 text-xs disabled:cursor-not-allowed disabled:opacity-60"
+              className={`${FORM_CONTROL_CLASS} w-auto min-w-[160px] flex-1`}
             >
               <option value="ask">只读分析</option>
               <option value="work" disabled={form.observeOnly}>

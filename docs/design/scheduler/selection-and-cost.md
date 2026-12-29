@@ -1,9 +1,9 @@
 # 候选选路、成本优先与按池权重均衡合同
 
-- **范围**：定义跨用户客观能力驱动的零品牌硬编码选路、公开先验冷启动、`cost_balance_mode`、完整拓扑有效成本、三模成本容忍带、按角色域时间衰减欠额均衡、分账幂等口径、项目能力权重矩阵 SSOT 与 Phase 1 离线只读观测（Pareto/HarnessTax/影子回放），并明确闭环离线回放校准仍为 `planned`。
+- **范围**：定义跨用户客观能力驱动的零品牌硬编码选路、公开先验冷启动、`cost_balance_mode`、完整拓扑有效成本、三模成本容忍带、按角色域时间衰减欠额均衡、分账幂等口径、项目能力权重矩阵 SSOT、Phase 1 离线只读观测（Pareto/HarnessTax/影子回放）与 Phase 2 在线闭环校准、全量候选快照重放、配置中心前置影响分析及本地 `pricing-catalog/1` 启用。
 - **维护责任 / 权威**：从属 [docs/design.md](../../design.md#7-调度与恢复合同) 与 [AGENTS.md](../../../AGENTS.md)，由调度策略层维护者更新。
-- **状态**：有效（零品牌动态选路、完整拓扑最小成本、三模容忍带、20% 付费顾问上限、逐席欠额持久化、分账统一与 Phase 1 离线只读 Pareto/HarnessTax/影子回放观测均已实现；全量候选快照重放、离线回放成本容忍带校准与配置中心前置影响分析仍标为 `planned`）。
-- **来源**：`synodx/capability_discovery_allocator.py`、`synodx/cost_quota_policy.py`、`synodx/user_selection_policy.py`、`synodx/store_project_capability_matrix.py`、`synodx/policy/pareto_harness_tax.py`、`synodx/dispatch_prompt.py`。
+- **状态**：有效（零品牌动态选路、完整拓扑最小成本、三模容忍带、20% 付费顾问上限、逐席欠额持久化、分账统一、Phase 1 离线观测及 Phase 2 在线校准/全量候选重放/容忍带校准/配置前置影响分析/本地 `pricing-catalog/1` 启用均已实现）。
+- **来源**：`synodx/policy/allocator/capability_discovery_allocator.py`、`synodx/policy/routing/cost_quota_policy.py`、`synodx/policy/routing/user_selection_policy.py`、`synodx/storage/ledgers/store_project_capability_matrix.py`、`synodx/policy/routing/pareto_harness_tax.py`、`synodx/policy/routing/online_calibration_policy.py`、`synodx/policy/routing/full_candidate_replay.py`、`synodx/policy/config/config_impact_analysis.py`。
 
 ## 1. 动态选路、能力矩阵与四态成本基线（`implemented`）
 
@@ -14,10 +14,10 @@
   - `audit_reservations` 逐池占位由 `audit_reservation_entries` 显式条目维护（默认 TTL `900s`，见 `_AUDIT_RESERVATION_TTL_SEC`；支持显式 `ttl_sec`，如 `1800s`）：读路径无锁按 TTL 过期过滤且不回写文件字节/mtime，legacy 整数条目按 `updated_at + ttl` 保守迁移，损坏条目 fail-closed 保留可见，不引入阻塞锁；
   - 无持久化欠额时兼容旧归一化压力 `(prior_p + c_p) / w_p`，并与公开先验（`public_prior_path`）及 `cost_balance_mode`（`cost_first` / `free_first_weighted` / `weighted_then_cost`）协同排序。
 - **四态成本与定价目录（`pricing-catalog/1`）**：`cost_quota_policy.py` 严格输出 `pricing_table`/`public_prior_pricing`、`free_tier_policy`、`total_tokens_unsplit`、`unknown` 四态成本，禁止由 `credit_multiplier == 0.0` 伪造 `$0.0` 或 0 Token。
-- **L2 成本子包分工与兼容门面**：`cost_quota_policy.py` 经 `import_module` 动态绑定 `policy/cost_{quota_primitives,public_prior,pricing_catalog,usage_estimator,record_summary}.py` 五个单一职责物理子模块（原语/公开先验/定价目录/用量估算/记录汇总），保持零静态 `synodx` 导入与既有符号对象身份不变。
-- **L2 选路策略子包分工与兼容门面**：`user_selection_policy.py` 拆分为 `synodx/policy/selection_{policy_primitives,cascade_policy,pool_deficits,audit_and_roles,policy_evaluator}.py` 五个单一职责物理子模块（策略原语/级联策略/池欠额/审监能力与角色/策略评估），并以 `synodx/user_selection_policy.py` 作为薄兼容门面保留既有符号对象身份。
-- **`capability_discovery_allocator.py` 物理子包分工与兼容门面**：`capability_discovery_allocator.py` 另将目录、检索、拓扑带、源池准备、顾问选席、选路诊断、P1 评分/选席、短缺求解、多样预备与工作包方案/委派委托至 `synodx/policy/allocator_{catalog,search,topology_band,pool_prep,advisory_select,selection_diag,p1_scoring,p1_select,shortage_resolve,diverse_prep,package_plans,package_work}.py`，保持门面入口与既有契约不变。
-- **Layer 2 纯计算 Pareto、HarnessTax 与影子回放（`implemented`）**：`synodx/policy/pareto_harness_tax.py` 零 I/O、零 `time.time()`、零品牌字面量；实证 HarnessTax 因子为 `mean_in_out_ratio / 10` 并钳制 `[0.5, 5.0]`（仅对 `unit_estimate` 施加，对 `pricing_table`/`public_prior_pricing` 按 token 定价记录防双重计税），
+- **L2 成本子包分工与兼容门面**：`cost_quota_policy.py` 经 `import_module` 动态绑定 `synodx/policy/routing/cost_{quota_primitives,public_prior,pricing_catalog,usage_estimator,record_summary}.py` 五个单一职责物理子模块（原语/公开先验/定价目录/用量估算/记录汇总），保持零静态 `synodx` 导入与既有符号对象身份不变。
+- **L2 选路策略子包分工与兼容门面**：`user_selection_policy.py` 拆分为 `synodx/policy/routing/selection_{policy_primitives,cascade_policy,pool_deficits,audit_and_roles,policy_evaluator}.py` 五个单一职责物理子模块（策略原语/级联策略/池欠额/审监能力与角色/策略评估），并以 `synodx/policy/routing/user_selection_policy.py` 作为薄兼容门面保留既有符号对象身份。
+- **`capability_discovery_allocator.py` 物理子包分工与兼容门面**：`capability_discovery_allocator.py` 另将目录、检索、拓扑带、源池准备、顾问选席、选路诊断、P1 评分/选席、短缺求解、多样预备与工作包方案/委派委托至 `synodx/policy/allocator/allocator_{catalog,search,topology_band,pool_prep,advisory_select,selection_diag,p1_scoring,p1_select,shortage_resolve,diverse_prep,package_plans,package_work}.py`，保持门面入口与既有契约不变。
+- **Layer 2 纯计算 Pareto、HarnessTax 与影子回放（`implemented`）**：`synodx/policy/routing/pareto_harness_tax.py` 零 I/O、零 `time.time()`、零品牌字面量；输入/输出比按缓存读取 `0.10×` 折算有效输入 Token 后以 `mean_in_out_ratio / 10` 钳制 `[0.5, 5.0]`（仅对 `unit_estimate` 施加防双重计税），并按 `arXiv:2612.05657` 对同 `(role_kind, task_trait, model)` 且通过率差 `<= 0.10` 的跨源池组输出真实配对 `paired_harness_tax_ratio >= 1.0` 与 `cross_harness_comparisons`；
   多目标三维 Pareto 前沿为 `(expected_total_cost_j ↓, p90_latency_sec ↓, effective_pass_rate ↑)`，延迟权衡 `λ_T = 0.0005` USD/s 且在 `timeout_rate > 0.30` 时升至 `0.005` USD/s，并实现 walk-forward 反事实影子回放 `evaluate_shadow_replay()`。
 - **只读 Lean-WP 清晰度诊断（`wp-clarity-diagnostics/1`，`implemented`）**：`dispatch_prompt.py` 的 `evaluate_wp_clarity_score` 纯只读评估 write set / `verify_cmd` / prompt 清晰度，并由 `dispatch_command.py` 写入回执 `wp_clarity_diagnostics`；异常经 `safe_wp_clarity_diagnostics` fail-open 为 `state="unavailable"`，不改变退出码或路由。
 
@@ -53,11 +53,9 @@
   - 边界语义与持久化：非饱和区间相对衰减后值零和守恒；处于 $\pm D_{\max}$ 饱和边界的池按 `clip` 封顶，写回值之和允许非零；持久化于 `project-capability-matrix/1` 的 `pool_deficits.exec` / `pool_deficits.audit`，并记录有界 `applied_attempt_ids` 防重放。
 - **全入口 `task_trait` 透传与验收口径分离**：执行、工作包、波次、选席、分配、遥测与熔断入口统一透传 `task_trait`（显式 CLI 优先，其次回执与 Trellis 推断）；`_candidate_trait_stats()` 将调用成功 `ok` 与确定性验收 `verification_ok` 分开统计，`verification_ok=None` 时不冒充确定性验收通过。
 
-## 4. 离线回放校准边界（Phase 1 只读观测 `implemented`，闭环校准 `planned`）
+## 4. 离线回放校准、在线闭环校准与前置影响分析（`implemented`）
 
-本域严格区分已实现观测与未完成闭环校准，不宣称已完成离线回放校准：
-
-- **`implemented`（Phase 1 离线只读观测与影子回放）**：
-  - CLI `analytics --pareto`（经 `dispatch_analytics.py` 委托 L2 `policy/pareto_harness_tax.py`）按同域 `(role_kind, task_trait)` 输出只读三维 Pareto 前沿与实证 HarnessTax，不自动改写调度配置。
-  - CLI `analytics --shadow-replay` 执行严格 `ts < ts_d` 前缀的 walk-forward 历史观测反事实模拟，显式声明 `counterfactual_estimate_not_measured_savings_terminal_attempt_only`，仅覆盖终态 attempt 且不自动修改调度配置。
-- **`planned`（后继 P2 切片）**：全量候选快照重放、离线回放成本容忍带校准与配置中心前置影响分析仍保持 `planned`；当前仅以 Phase 1 只读观测与既有 `scheduling_decision` / 选路诊断字段提供实跑证据，不宣称已完成闭环校准。
+- **Phase 1 离线观测（`pareto-calibration/1` / `shadow-replay/1`）**：CLI `analytics --pareto` 与 `--shadow-replay` 按同域 `(role_kind, task_trait)` 输出只读三维 Pareto 前沿、HarnessTax 与严格 `ts < ts_d` 前缀反事实模拟，自动结合本地 `pricing-catalog/1` 补全未知成本并透出 `corrupt_record_count` / `pricing_catalog_status`。
+- **Phase 2 在线闭环校准（`online-calibration/1`）**：`synodx/policy/routing/online_calibration_policy.py` 实现分层时间衰减 Beta 后验（`role -> arm-role -> arm-trait`）、确定性平滑正值 UCB 探索折算（计入期望升级与延迟开销以消除零成本自由臂 `0.0` 坍缩）及执行/正式审监双通道超时率退避惩罚；通过分层配置 `online_calibration_policy.enabled` 按需接入 `allocate_diverse_topology()` 并在 `selection_diagnostics.online_calibration` 透出逐席诊断（默认 `false` 保持零回归）。
+- **全量候选快照重放与容忍带校准（`full-candidate-replay/1` / `tolerance-band-calibration/1`）**：`synodx/policy/routing/full_candidate_replay.py` 支持对完整候选快照（`scheduling_decision.candidate_snapshot` 或 `--candidates`）执行 `ts < ts_d` 前向重放并扫描 `cost_tolerance_ratio` 网格输出 Pareto 建议（CLI `analytics --full-replay` / `--calibrate`）。
+- **配置中心前置影响分析与本地 `pricing-catalog/1` 启用（`config-impact-analysis/1`）**：分层配置支持受限路径 `pricing_catalog_path`（另附示例 `examples/pricing-catalog.example.json`）；`POST /api/v1/config/preview` 与 `synodx config preview --impact` 自动输出 `impact_analysis`（源池门禁差异、席位分配迁移、全量重放成本/通过率增量与 `blocking/high/medium/low` 风险分级）。

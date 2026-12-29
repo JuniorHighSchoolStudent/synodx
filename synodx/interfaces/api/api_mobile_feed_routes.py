@@ -5,12 +5,12 @@ import socket
 from pathlib import Path
 
 from synodx.interfaces.api.api_response_envelope import authorize_read, is_viewer_role, merge_query_selector, resolve_project_selector, resolve_read_actor_role, send_permission_denied
-from synodx.orchestration.mobile.mobile_task_turn_store import scan_task_turns_strict, turn_dir_lock
+from synodx.orchestration.mobile.mobile_task_turn_store import ACTIVE_TURN_STATES, scan_task_turns_strict, turn_dir_lock
 from synodx.orchestration.scheduler.owner_intent_gateway import get_action_inbox
 from synodx.telemetry.watchdog.watchdog_runtime_telemetry import read_dev_execution_telemetry
 
 MOBILE_FEED_SCHEMA = "synodx-mobile-feed/1"
-_ACTIVE_TASK_STATUSES = frozenset({"queued", "running", "awaiting_approval"})
+_ACTIVE_TASK_STATUSES = frozenset(ACTIVE_TURN_STATES)
 
 
 def _safe_text(value: object, fallback: str = "") -> str:

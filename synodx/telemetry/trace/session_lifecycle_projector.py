@@ -230,10 +230,16 @@ def list_project_sessions(project_root, *, project_id: str, session_ledger_path,
     bucket_counts = {bucket: 0 for bucket in sorted(SESSION_LIFECYCLE_BUCKETS)}
     for row in rows:
         bucket_counts[row["lifecycle_bucket"]] += 1
+    raw_res = list(ledger.get("reservations") or ())
+    visible_res = (
+        [{"next_session_id": r.get("next_session_id"), "redacted": True} for r in raw_res]
+        if viewer else raw_res
+    )
     return {
         "schema": SESSION_PROJECTION_SCHEMA,
         "project_id": project_id,
         "sessions": page,
+        "pending_relay_reservations": visible_res,
         "total": total,
         "offset": start,
         "limit": limit,
@@ -243,6 +249,7 @@ def list_project_sessions(project_root, *, project_id: str, session_ledger_path,
             "ledger_corrupt": bool(ledger.get("corrupt")),
             "corrupt_turns": corrupt_turns,
             "active_grants": len(grants),
+            "pending_relay_reservations": len(raw_res),
             "telemetry": telemetry.get("diagnostics") or {},
         },
     }

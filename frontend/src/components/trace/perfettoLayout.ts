@@ -1,19 +1,20 @@
 import { isValidSpanTs, type TraceSpan, type TraceStageTrack, type TraceTimelineResponse } from '../../lib/traceApi';
 import { cleanDisplayTitle, formatIdleSpan, formatLaneLabel } from './format';
+import { buildSpanWaveIdMap, spanRawWaveKey, type SpanWaveMeta } from './telemetryWaves';
 
-export const RULER_HEIGHT = 30;
-export const STAGE_HEADER_HEIGHT = 26;
-export const LANE_BASE_HEIGHT = 28;
-export const SUBROW_HEIGHT = 20;
-export const SUBROW_PADDING = 8;
-export const BAR_HEIGHT = 18;
-export const MIN_PILL_WIDTH = 10;
+export const RULER_HEIGHT = 44;
+export const STAGE_HEADER_HEIGHT = 28;
+export const LANE_BASE_HEIGHT = 34;
+export const SUBROW_HEIGHT = 26;
+export const SUBROW_PADDING = 10;
+export const BAR_HEIGHT = 22;
+export const MIN_PILL_WIDTH = 8;
 export const DEFAULT_STAGE_KEY = '__default__';
 export const COMPACT_MIN_TOTAL_SPAN_MS = 15 * 60_000;
 export const COMPACT_LONG_GAP_MS = 60_000;
-export const COMPACT_GAP_PX = 14;
-export const PLOT_LEFT_PADDING = 8;
-export const PLOT_RIGHT_PADDING = 16;
+export const COMPACT_GAP_PX = 20;
+export const PLOT_LEFT_PADDING = 10;
+export const PLOT_RIGHT_PADDING = 18;
 
 export interface IdleGap {
   startMs: number;
@@ -71,6 +72,9 @@ export interface LayoutBox {
   height: number;
   depth: number;
   instant: boolean;
+  trailingSpacePx: number;
+  waveKey: string | null;
+  waveTitle: string;
 }
 
 export interface PerfettoLayout {
@@ -505,11 +509,16 @@ function finalizeRows(
   return { rows: visibleRows, totalHeight: y, hiddenEmptyLaneCount };
 }
 
+export function spanWaveKey(span: TraceSpan): string | null {
+  return spanRawWaveKey(span);
+}
+
 function buildLayoutBoxes(
   timedSpans: TraceSpan[],
   rows: LayoutRow[],
   depthBySpan: Map<string, number>,
   axis: TimeAxis,
+  waveMap: Map<string, SpanWaveMeta>,
 ): LayoutBox[] {
   const rowByKey = new Map(rows.filter((row) => row.kind === 'lane').map((row) => [row.key, row]));
   const boxes: LayoutBox[] = [];
@@ -518,21 +527,43 @@ function buildLayoutBoxes(
     const row = rowByKey.get(key);
     if (!row) continue;
     const ts = span.ts_ms as number;
-    const finish = ts + validDuration(span);
+    const duration = validDuration(span);
+    const finish = ts + duration;
     if (finish < axis.viewStartMs || ts > axis.viewEndMs) continue;
     const startX = axis.xForMs(ts);
     const endX = axis.xForMs(finish);
     const scaledWidth = Math.max(0, endX - startX);
+    const depth = depthBySpan.get(span.span_id ?? '') ?? 0;
+    const waveInfo = span.span_id ? waveMap.get(span.span_id) : undefined;
     boxes.push({
       span,
       rowKey: key,
       x: startX,
-      y: row.y + SUBROW_PADDING / 2 + (depthBySpan.get(span.span_id ?? '') ?? 0) * SUBROW_HEIGHT,
+      y: row.y + SUBROW_PADDING / 2 + depth * SUBROW_HEIGHT,
       width: Math.max(MIN_PILL_WIDTH, scaledWidth),
       height: BAR_HEIGHT,
-      depth: depthBySpan.get(span.span_id ?? '') ?? 0,
-      instant: validDuration(span) === 0 || scaledWidth < MIN_PILL_WIDTH,
+      depth,
+      instant: duration === 0,
+      trailingSpacePx: 0,
+      waveKey: waveInfo?.waveId ?? null,
+      waveTitle: waveInfo?.title ?? '',
     });
+  }
+  const bySubrow = new Map<string, LayoutBox[]>();
+  for (const box of boxes) {
+    const subKey = `${box.rowKey}::${box.depth}`;
+    const list = bySubrow.get(subKey);
+    if (list) list.push(box);
+    else bySubrow.set(subKey, [box]);
+  }
+  const rightEdge = PLOT_LEFT_PADDING + axis.plotWidth;
+  for (const list of bySubrow.values()) {
+    list.sort((a, b) => a.x - b.x);
+    for (let index = 0; index < list.length; index += 1) {
+      const current = list[index];
+      const nextX = index + 1 < list.length ? list[index + 1].x : rightEdge;
+      current.trailingSpacePx = Math.max(0, nextX - (current.x + current.width) - 6);
+    }
   }
   return boxes;
 }
@@ -558,7 +589,8 @@ export function computePerfettoLayout(
     ? findLongIdleGaps(timedSpans, fullStartMs, fullEndMs)
     : [];
   const axis = buildTimeAxis(gaps, viewStartMs, viewEndMs, width, compact && gaps.length > 0);
-  const boxes = buildLayoutBoxes(timedSpans, rows, depthBySpan, axis);
+  const waveMap = buildSpanWaveIdMap(timedSpans);
+  const boxes = buildLayoutBoxes(timedSpans, rows, depthBySpan, axis, waveMap);
   const boxBySpanId = new Map<string, LayoutBox>();
   for (const box of boxes) {
     if (box.span.span_id) boxBySpanId.set(box.span.span_id, box);

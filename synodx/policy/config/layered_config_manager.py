@@ -9,6 +9,7 @@ from pathlib import Path
 
 from synodx.runtime.evidence.capability_evidence_tiers import CURRENT_TIER_TAXONOMY_VERSION
 from synodx.policy.routing.cost_quota_policy import CostQuotaPolicyError, DEFAULT_COST_BALANCE_MODE, load_public_prior
+from synodx.policy.routing.online_calibration_policy import default_online_calibration_policy
 from synodx.storage.ledgers.layered_config_persistence import persist_config_scope
 from synodx.policy.config.model_selection_config_helper import MODEL_CONTROL_DEFAULTS, build_selection_policy_from_effective_config
 from synodx.runtime.paths import resolve_project_runtime_dir
@@ -48,7 +49,8 @@ def _defaults(project_root: Path) -> dict:
         "pool_usage_weights": {}, "pool_concurrency_limits": {}, "allowed_model_sources": None,
         "model_credit_multipliers": {},
         "pool_allowed_roles": {}, "cost_balance_mode": DEFAULT_COST_BALANCE_MODE,
-        "public_prior_path": None,
+        "public_prior_path": None, "pricing_catalog_path": None,
+        "online_calibration_policy": default_online_calibration_policy(),
         "audit_role_min_tiers": {"REVIEW": "tier_s1", "SUP": "tier_s1"},
         "capability_evidence_policy": {},
         "ranking_preference": "capability_first", "project_id": name, "mode": "observe",

@@ -23,11 +23,7 @@ PROJECT_SEMANTIC_STORE_BOOTSTRAP_CONFIG = {
 PROJECT_SEMANTIC_STORE_BOOTSTRAP_STEPS = ['semantic-store-bootstrap']
 
 
-def canonical_digest(value):
-    """唯一规范摘要：sorted/compact/ensure_ascii=False UTF-8 的 SHA256。"""
-    text = json.dumps(value, sort_keys=True, separators=(',', ':'),
-                      ensure_ascii=False)
-    return hashlib.sha256(text.encode('utf-8')).hexdigest()
+from synodx.runtime.io_primitives import canonical_digest
 
 
 class PausedError(RuntimeError):

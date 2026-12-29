@@ -253,7 +253,7 @@ _SHORTAGE_FORWARD_KEYS = (
     "advisory_seats_enabled", "advisory_seat_count", "shortage_advisory_allowed",
     "recent_records", "public_prior", "project_id", "task_trait",
     "inherited_exec_cost", "formal_expected_cost", "advisory_budget_remaining",
-    "require_advisory",
+    "require_advisory", "online_calibration_policy",
     *_P1_OBJECTIVE_KEYS,
 )
 

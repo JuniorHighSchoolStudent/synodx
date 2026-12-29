@@ -13,6 +13,7 @@ from pathlib import Path
 
 from contextlib import contextmanager
 
+from synodx.orchestration.projects.project_collab_inbox_reader import summarize_collab_action_inbox
 from synodx.runtime.paths import resolve_git_common_dir, resolve_project_runtime_dir
 from synodx.telemetry.gc.runtime_gc_admission import GcAdmissionError, acquire_object_fence, release_object_fence
 
@@ -102,16 +103,11 @@ def _runtime_fence(path: Path, body: bytes):
 
 def _atomic_write_json(path: Path, payload: dict) -> None:
     """Writers into `.runtime` share the GC object fence for the same entry id."""
+    from synodx.runtime.io_primitives import atomic_write_bytes
     path.parent.mkdir(parents=True, exist_ok=True)
     body = _dump(payload)
     with _runtime_fence(path, body):
-        fd, tmp_name = tempfile.mkstemp(dir=os.fspath(path.parent), prefix=".inbox-", suffix=".tmp")
-        try:
-            os.write(fd, body)
-            os.fsync(fd)
-        finally:
-            os.close(fd)
-        os.replace(tmp_name, path)
+        atomic_write_bytes(path, body, prefix=".inbox-")
 def _write_new_json(path: Path, payload: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     body = _dump(payload)
@@ -245,15 +241,20 @@ def append_communication_record(project_root: Path, record: dict, *, state_dir: 
             return {**previous, "deduplicated": True}
 
 
-def get_action_inbox(project_root: Path, *, active_task_count: int = 0, include_diff: bool = True, state_dir: Path | None = None) -> dict:
+def get_action_inbox(project_root: Path, *, active_task_count: int = 0, include_diff: bool = True, state_dir: Path | None = None, viewer_redacted: bool = False) -> dict:
     summary = get_mobile_sync_summary(project_root, active_task_count=active_task_count, state_dir=state_dir)
     sync_dir = resolve_mobile_sync_dir(project_root, state_dir)
     state = _load_state(sync_dir)
-    diff = collect_controlled_git_diff(project_root) if include_diff else None
+    diff = (None if viewer_redacted else collect_controlled_git_diff(project_root)) if include_diff else None
     helps = [dict(item) for item in state["help_requests"] if isinstance(item, dict)]
+    collab = summarize_collab_action_inbox(project_root, viewer_redacted=viewer_redacted) if state_dir is None else {
+        "handshakes": [], "pending_relay_reservations": [],
+        "collaboration_summary": {"active_handshake_count": 0, "needs_attention_handshake_count": 0,
+                                  "fenced_writer_count": 0, "pending_relay_reservation_count": 0},
+    }
     return {"schema": OWNER_INBOX_SCHEMA, **summary, "dispatch_reason": str(state.get("dispatch_reason") or ""),
             "help_requests": helps, "draft_lessons": _read_archive(sync_dir / "draft_lessons"),
-            "communications": _read_archive(sync_dir / "communications"), "git_diff": diff}
+            "communications": _read_archive(sync_dir / "communications"), "git_diff": diff, **collab}
 def _payload_sha256(intent_type: str, payload: dict) -> str:
     try:
         raw = json.dumps({"intent_type": intent_type, "payload": payload}, sort_keys=True,

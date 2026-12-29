@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Copy, Loader2, Radio, Smartphone } from 'lucide-react';
+import { Copy, Loader2, QrCode, Radio, Smartphone } from 'lucide-react';
 import {
   createPairChallenge,
   fetchPairedDevices,
@@ -23,19 +23,20 @@ import { UNKNOWN } from '../../lib/utils';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card';
+import { FORM_CONTROL_CLASS, SettingSwitchRow } from '../ui/form-primitives';
 
 const PAIR_ROLES: Array<{ id: PairRole; label: string }> = [
-  { id: 'viewer', label: 'viewer · 只读查看' },
-  { id: 'operator', label: 'operator · 操作' },
-  { id: 'owner', label: 'owner · 所有者' },
+  { id: 'viewer', label: '只读观察者（Viewer）' },
+  { id: 'operator', label: '协同操作员（Operator）' },
+  { id: 'owner', label: '工作区所有者（Owner）' },
 ];
 
 const TUNNEL_PROVIDER_OPTIONS: Array<{ id: string; label: string }> = [
-  { id: 'custom_ssh', label: 'custom_ssh · 自建 SSH 反向隧道' },
-  { id: 'localhost_run', label: 'localhost_run · localhost.run' },
-  { id: 'tailscale_serve', label: 'tailscale_serve · Tailscale Serve (私有 Tailnet HTTPS)' },
-  { id: 'tailscale_funnel', label: 'tailscale_funnel · Tailscale Funnel (公网 HTTPS)' },
-  { id: 'cloudflared', label: 'cloudflared · Cloudflare Tunnel' },
+  { id: 'custom_ssh', label: '自建 SSH 反向隧道' },
+  { id: 'localhost_run', label: 'localhost.run 临时隧道' },
+  { id: 'tailscale_serve', label: 'Tailscale Serve（私有 Tailnet）' },
+  { id: 'tailscale_funnel', label: 'Tailscale Funnel（公网 HTTPS）' },
+  { id: 'cloudflared', label: 'Cloudflare Tunnel' },
 ];
 
 interface TunnelFormState {
@@ -324,25 +325,25 @@ export function PairingCard({
   };
 
   return (
-    <Card data-testid="f2-pairing-card">
+    <Card data-testid="f2-pairing-card" className="flex flex-col">
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          <Smartphone className="h-4 w-4 text-accent" />手机扫码配对
+          <Smartphone className="h-4 w-4 text-accent" />移动端扫码配对
         </CardTitle>
         <CardDescription>
-          生成一次性配对挑战并展示安全二维码；只读视图下禁用生成与撤销操作，且不请求设备列表。
+          按角色签发 60 秒一次性扫码挑战；只读视图下自动隐藏并跳过设备台账读取。
         </CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-end gap-2">
-          <label className="flex flex-col gap-1 text-[11px]">
-            <span className="text-muted">配对角色</span>
+      <CardContent className="flex flex-1 flex-col gap-3.5">
+        <div className="flex flex-wrap items-end gap-2.5">
+          <label className="flex min-w-[200px] flex-1 flex-col gap-1.5">
+            <span className="text-xs font-medium text-foreground/90">授权设备角色</span>
             <select
               data-testid="f2-pair-role"
               value={role}
               disabled={readOnly || generating}
               onChange={(event) => setRole(event.target.value as PairRole)}
-              className="h-7 rounded-md border border-border-subtle bg-surface px-2 text-xs disabled:cursor-not-allowed disabled:opacity-60"
+              className={FORM_CONTROL_CLASS}
             >
               {PAIR_ROLES.map((option) => (
                 <option key={option.id} value={option.id}>{option.label}</option>
@@ -362,7 +363,16 @@ export function PairingCard({
         </div>
         {pairError && <p className="text-[11px] text-danger">{pairError}</p>}
         {notice && <p className="text-[11px] text-muted">{notice}</p>}
-        {challenge && <PairChallengePanel challenge={challenge} />}
+        {challenge ? (
+          <PairChallengePanel challenge={challenge} />
+        ) : (
+          <div className="flex items-center gap-3 rounded-xl border border-dashed border-border-subtle/85 bg-surface-muted/20 px-3.5 py-3 text-[11px] text-muted">
+            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border-subtle bg-surface text-muted">
+              <QrCode className="h-4 w-4" />
+            </span>
+            <span>选择角色后点击「生成扫码配对」，系统将签发独立设备令牌二维码与一次性校验码。</span>
+          </div>
+        )}
         <DevicesList
           devices={devices.devices}
           loading={devices.loading}
@@ -567,9 +577,9 @@ function TunnelPortFields({
   onChange: (patch: Partial<TunnelFormState>) => void;
 }) {
   return (
-    <div className="grid grid-cols-2 gap-2.5">
-      <label className="flex flex-col gap-1 text-[11px]">
-        <span className="text-muted">远程端口（remote_port）</span>
+    <div className="grid grid-cols-2 gap-3">
+      <label className="flex flex-col gap-1.5" title="remote_port">
+        <span className="text-xs font-medium text-foreground/90">远程转发端口</span>
         <input
           type="number"
           data-testid="f2-tunnel-remote-port"
@@ -581,8 +591,8 @@ function TunnelPortFields({
           className={inputClass}
         />
       </label>
-      <label className="flex flex-col gap-1 text-[11px]">
-        <span className="text-muted">SSH 端口（ssh_port）</span>
+      <label className="flex flex-col gap-1.5" title="ssh_port">
+        <span className="text-xs font-medium text-foreground/90">SSH 端口</span>
         <input
           type="number"
           data-testid="f2-tunnel-ssh-port"
@@ -610,80 +620,84 @@ function TunnelFormFields({
   onChange: (patch: Partial<TunnelFormState>) => void;
 }) {
   const availability = new Map(providers.map((item) => [item.id ?? '', item.available !== false]));
-  const inputClass = 'h-7 w-full rounded-md border border-border-subtle bg-surface px-2 text-xs disabled:cursor-not-allowed disabled:opacity-60';
+  const inputClass = FORM_CONTROL_CLASS;
   return (
-    <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
-      <label className="flex flex-col gap-1 text-[11px]">
-        <span className="text-muted">隧道服务商</span>
-        <select
-          data-testid="f2-tunnel-provider"
-          value={form.provider}
+    <div className="flex flex-col gap-3">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <label className="flex flex-col gap-1.5" title="provider">
+          <span className="text-xs font-medium text-foreground/90">隧道接入方式</span>
+          <select
+            data-testid="f2-tunnel-provider"
+            value={form.provider}
+            disabled={disabled}
+            onChange={(event) => onChange({ provider: event.target.value })}
+            className={inputClass}
+          >
+            {TUNNEL_PROVIDER_OPTIONS.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.label}
+                {providers.length > 0 && availability.get(option.id) === false ? '（未安装客户端）' : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1.5" title="public_base_url">
+          <span className="text-xs font-medium text-foreground/90">公网访问基地址</span>
+          <input
+            type="text"
+            data-testid="f2-tunnel-public-url"
+            value={form.publicBaseUrl}
+            disabled={disabled}
+            placeholder="https://example.com/synodx"
+            onChange={(event) => onChange({ publicBaseUrl: event.target.value })}
+            className={`${inputClass} font-mono`}
+          />
+        </label>
+        <label className="flex flex-col gap-1.5" title="ssh_target">
+          <span className="text-xs font-medium text-foreground/90">SSH 目标主机</span>
+          <input
+            type="text"
+            data-testid="f2-tunnel-ssh-target"
+            value={form.sshTarget}
+            disabled={disabled}
+            placeholder="root@server.example.com"
+            onChange={(event) => onChange({ sshTarget: event.target.value })}
+            className={`${inputClass} font-mono`}
+          />
+        </label>
+        <TunnelPortFields
+          form={form}
           disabled={disabled}
-          onChange={(event) => onChange({ provider: event.target.value })}
-          className={inputClass}
-        >
-          {TUNNEL_PROVIDER_OPTIONS.map((option) => (
-            <option key={option.id} value={option.id}>
-              {option.label}
-              {providers.length > 0 && availability.get(option.id) === false ? '（未检测到可执行文件）' : ''}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="flex flex-col gap-1 text-[11px]">
-        <span className="text-muted">SSH 目标（ssh_target）</span>
-        <input
-          type="text"
-          data-testid="f2-tunnel-ssh-target"
-          value={form.sshTarget}
-          disabled={disabled}
-          placeholder="root@server.example.com"
-          onChange={(event) => onChange({ sshTarget: event.target.value })}
-          className={inputClass}
+          inputClass={`${inputClass} font-mono`}
+          onChange={onChange}
         />
-      </label>
-      <label className="flex flex-col gap-1 text-[11px]">
-        <span className="text-muted">公网基地址（public_base_url）</span>
-        <input
-          type="text"
-          data-testid="f2-tunnel-public-url"
-          value={form.publicBaseUrl}
-          disabled={disabled}
-          placeholder="https://server.example.com/coop"
-          onChange={(event) => onChange({ publicBaseUrl: event.target.value })}
-          className={inputClass}
-        />
-      </label>
-      <TunnelPortFields
-        form={form}
-        disabled={disabled}
-        inputClass={inputClass}
-        onChange={onChange}
-      />
-      <label className="flex flex-col gap-1 text-[11px]">
-        <span className="text-muted">远程绑定地址（remote_bind_host）</span>
-        <select
-          data-testid="f2-tunnel-bind-host"
-          value={form.remoteBindHost}
-          disabled={disabled}
-          onChange={(event) => onChange({ remoteBindHost: event.target.value })}
-          className={inputClass}
-        >
-          <option value="127.0.0.1">127.0.0.1</option>
-          <option value="172.17.0.1">172.17.0.1</option>
-        </select>
-      </label>
-      <label className="flex items-center gap-2 self-end pb-1 text-[11px]">
-        <input
-          type="checkbox"
-          data-testid="f2-tunnel-docker-nginx"
-          checked={form.dockerNginx}
-          disabled={disabled}
-          onChange={(event) => onChange({ dockerNginx: event.target.checked })}
-          className="h-3.5 w-3.5 accent-accent disabled:cursor-not-allowed"
-        />
-        Docker Nginx 反代模式（docker_nginx）
-      </label>
+      </div>
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <label className="flex flex-col gap-1.5" title="remote_bind_host">
+          <span className="text-xs font-medium text-foreground/90">远端监听绑定地址</span>
+          <select
+            data-testid="f2-tunnel-bind-host"
+            value={form.remoteBindHost}
+            disabled={disabled}
+            onChange={(event) => onChange({ remoteBindHost: event.target.value })}
+            className={`${inputClass} font-mono`}
+          >
+            <option value="127.0.0.1">127.0.0.1（宿主机回环）</option>
+            <option value="172.17.0.1">172.17.0.1（Docker 网桥）</option>
+          </select>
+        </label>
+        <div className="flex flex-col justify-end">
+          <SettingSwitchRow
+            label="Docker 容器反代适配"
+            protocolKey="docker_nginx"
+            testId="f2-tunnel-docker-nginx"
+            checked={form.dockerNginx}
+            disabled={disabled}
+            compact
+            onChange={(checked) => onChange({ dockerNginx: checked })}
+          />
+        </div>
+      </div>
     </div>
   );
 }
@@ -741,43 +755,47 @@ function TunnelActionButtons({
   onNginx: () => void;
 }) {
   return (
-    <div className="flex flex-wrap gap-2">
-      <Button
-        size="sm"
-        variant="outline"
-        data-testid="f2-tunnel-save-prefs"
-        disabled={disabled}
-        onClick={onSave}
-      >
-        {busyAction === 'save' ? '保存中…' : '保存偏好'}
-      </Button>
-      <Button
-        size="sm"
-        variant="default"
-        data-testid="f2-tunnel-start"
-        disabled={disabled || active}
-        onClick={onStart}
-      >
-        {busyAction === 'start' ? '启动中…' : '启动隧道'}
-      </Button>
-      <Button
-        size="sm"
-        variant="destructive"
-        data-testid="f2-tunnel-stop"
-        disabled={disabled}
-        onClick={onStop}
-      >
-        {busyAction === 'stop' ? '停止中…' : '停止隧道'}
-      </Button>
-      <Button
-        size="sm"
-        variant="outline"
-        data-testid="f2-tunnel-nginx-btn"
-        disabled={disabled}
-        onClick={onNginx}
-      >
-        {busyAction === 'nginx' ? '生成中…' : '生成 Nginx 反代配置'}
-      </Button>
+    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle/80 pt-3">
+      <div className="flex flex-wrap gap-2">
+        <Button
+          size="sm"
+          variant="default"
+          data-testid="f2-tunnel-start"
+          disabled={disabled || active}
+          onClick={onStart}
+        >
+          {busyAction === 'start' ? '启动中…' : '启动隧道'}
+        </Button>
+        <Button
+          size="sm"
+          variant={active ? 'destructive' : 'outline'}
+          data-testid="f2-tunnel-stop"
+          disabled={disabled}
+          onClick={onStop}
+        >
+          {busyAction === 'stop' ? '停止中…' : '停止隧道'}
+        </Button>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          size="sm"
+          variant="outline"
+          data-testid="f2-tunnel-save-prefs"
+          disabled={disabled}
+          onClick={onSave}
+        >
+          {busyAction === 'save' ? '保存中…' : '保存偏好'}
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          data-testid="f2-tunnel-nginx-btn"
+          disabled={disabled}
+          onClick={onNginx}
+        >
+          {busyAction === 'nginx' ? '生成中…' : '生成 Nginx 反代片段'}
+        </Button>
+      </div>
     </div>
   );
 }

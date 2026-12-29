@@ -111,10 +111,7 @@ _TERMINAL_TYPES = frozenset((
 _PROGRESS_TYPES = frozenset(("progress", "step", "delta"))
 
 
-_COUNTER_FIELDS = (
-    "input_tokens", "cached_input_tokens", "output_tokens",
-    "reasoning_tokens", "total_tokens",
-)
+from synodx.runtime.usage_vocab import TOKEN_USAGE_KEYS as _COUNTER_FIELDS
 
 
 _FENCE_OPEN = re.compile(r"^[ \t]*(`{3,}|~{3,})")

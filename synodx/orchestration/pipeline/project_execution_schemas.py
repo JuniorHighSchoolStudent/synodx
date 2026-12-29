@@ -11,9 +11,14 @@ EXECUTION_ROOT_SCHEMA = 'execution-root-ref/1'
 WORK_SPEC_KEYS = frozenset('schema project_id work_ref execution_kind candidate_ref handler_ref input_bundle_ref input_refs required_categories write_paths role_instance_id execution_root_ref acceptance_ref review_children verification_check_id'.split())
 EXECUTION_ROOT_KEYS = frozenset('schema binding_digest root_kind root_ref workspace_root'.split())
 KINDS = frozenset({'model', 'verification_command', 'review_control'})
-INPUT_CATEGORIES = frozenset({'candidate_source', 'input_bundle', 'delivery', 'verification'})
-AUTHOR_CATEGORIES = ('candidate_source', 'input_bundle')
-REVIEW_CATEGORIES = ('candidate_source', 'input_bundle', 'delivery', 'verification')
+from synodx.runtime.provenance_vocab import (
+    AUTHOR_CATEGORIES,
+    FILE_BINDING_KEYS as _CODE_KEYS,
+    FILE_REF_KEYS as _REF_KEYS,
+    LAUNCHABLE_ARTIFACT_SET as MODEL_ARTIFACTS,
+    REVIEW_CATEGORIES,
+    REVIEW_CATEGORY_SET as INPUT_CATEGORIES,
+)
 CHILD_KEYS = frozenset({'work_ref', 'role_instance_id', 'permission_set_id'})
 ABORT_OPERATION = 'abort_reservation'
 AMEND_OPERATION = 'amend_registration'
@@ -38,10 +43,7 @@ REG_OBS_KEYS = frozenset('operation work_spec_refs pipeline_policy_ref goal_cont
 CAPTURE_KEYS = frozenset('reader_eof drained failure stdout_ref stderr_ref stdout_sha256 stderr_sha256 utf8_valid'.split())
 MANIFEST_KEYS = frozenset('schema execution_kind resolved_work_spec_ref session_id prompt_ref input_bundle_ref argv environment_spec_ref environment_digest cwd log_dir resolved_profile_digest artifact_refs host_interpreter_ref pre_head_identity verification_check_id'.split())
 SNAPSHOT_KEYS = frozenset('schema execution_root_ref head_identity source_refs artifact_refs input_digest'.split())
-MODEL_ARTIFACTS = frozenset({'executable', 'entry', 'package', 'config', 'agent_artifact'})
 VERIFICATION_ARTIFACTS = frozenset({'executable', 'producer'})
-_REF_KEYS = frozenset({'path', 'sha256'})
-_CODE_KEYS = frozenset({'path', 'sha256', 'code_sha256'})
 _HEX = frozenset('0123456789abcdef')
 _ZERO = '0' * 64
 _MAX_PATH = 4096

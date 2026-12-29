@@ -67,6 +67,10 @@ from synodx.interfaces.cli.cli_commands_helpers_ext import (
     _validated_projection_input,
 )
 
+from synodx.interfaces.cli.cli_self_host_status import (
+    build_live_self_host_status,
+    render_self_host_status_markdown,
+)
 from synodx.interfaces.cli import (
     cli_commands_helpers_core as _cli_commands_helpers_core,
     cli_commands_helpers_ext as _cli_commands_helpers_ext,
@@ -74,9 +78,27 @@ from synodx.interfaces.cli import (
 from synodx.runtime.facade_bridge import install_facade_bridge
 
 
+def _emit_status_outputs(args, payload: Mapping, markdown: str) -> int:
+    text = _json_text(payload)
+    if args.output_json is not None:
+        args.output_json.write_text(text + '\n', encoding='utf-8')
+    if args.output_md is not None:
+        args.output_md.write_text(markdown, encoding='utf-8')
+    if args.format in ('json', 'both'):
+        print(text)
+    if args.format in ('markdown', 'both'):
+        print(markdown, end='')
+    return 0
+
+
 def _project_status(args):
     try:
         root = _project_status_root(args)
+        if getattr(args, 'input', None) is None:
+            live = build_live_self_host_status(
+                root, sync=bool(getattr(args, 'sync', False)))
+            return _emit_status_outputs(
+                args, live, render_self_host_status_markdown(live))
         payload = _validated_projection_input(args.input)
         config_view = get_effective_audit_quorum(root)
         projection = project_collaboration_and_roadmap_status(
@@ -90,16 +112,7 @@ def _project_status(args):
                     'message': str(error)})
         return 2
     markdown = render_markdown_status_projection(projection)
-    text = _json_text(projection)
-    if args.output_json is not None:
-        args.output_json.write_text(text + '\n', encoding='utf-8')
-    if args.output_md is not None:
-        args.output_md.write_text(markdown, encoding='utf-8')
-    if args.format in ('json', 'both'):
-        print(text)
-    if args.format in ('markdown', 'both'):
-        print(markdown, end='')
-    return 0
+    return _emit_status_outputs(args, projection, markdown)
 
 
 def _watched_exec_repo_root(cwd) -> Path | None:

@@ -172,17 +172,20 @@ def _path_under(path: Path, parent: Path) -> bool:
         return True
 
 
-def discover_external_worktrees(project_root: Path, *, base_ref: str = "HEAD") -> list[dict]:
-    """Read-only inventory of registered worktrees outside the project's runtime tree.
-
-    These are reported for resume/cleanup guidance only; they are never merged into
-    `entries` or `gc_candidates`, so `gc apply` stays confined to coordination/.runtime.
-    """
+def discover_external_worktrees(project_root: Path, *, base_ref: str = "HEAD",
+                                pid_probe_fn=None,
+                                ignore_lease_names: frozenset[str] = frozenset()) -> list[dict]:
+    """Read-only inventory of registered worktrees outside the project's runtime tree."""
+    from synodx.telemetry.gc.runtime_root_layout import (
+        evaluate_ephemeral_external_worktree,
+        resolve_managed_runtime_root,
+    )
     root = Path(project_root).resolve()
     listing = _git(root, "--no-optional-locks", "worktree", "list", "--porcelain")
     if listing is None:
         return []
-    runtime_wt = (root / "coordination" / ".runtime" / "worktrees").resolve()
+    legacy_wt = (root / "coordination" / ".runtime" / "worktrees").resolve()
+    managed_wt = (resolve_managed_runtime_root(root) / "worktrees").resolve()
     found, stanza = [], {}
     for raw in (*listing.splitlines(), ""):
         line = raw.strip()
@@ -197,17 +200,25 @@ def discover_external_worktrees(project_root: Path, *, base_ref: str = "HEAD") -
     result = []
     for item in found:
         wt_path = Path(item["worktree"])
-        if wt_path.resolve() == root or _path_under(wt_path, runtime_wt):
+        if wt_path.resolve() == root or _path_under(wt_path, legacy_wt) or _path_under(wt_path, managed_wt):
             continue
+        detached = "detached" in item
         row = {"path": str(wt_path), "head": item.get("HEAD"),
-               "branch": item.get("branch"), "detached": "detached" in item,
+               "branch": item.get("branch"), "detached": detached,
                "prunable": "prunable" in item}
-        if not wt_path.exists():
+        facts = _git_facts(root, wt_path, base_ref) if wt_path.exists() else None
+        eph_view = evaluate_ephemeral_external_worktree(
+            root, wt_path, detached=detached, git_facts=facts, pid_probe_fn=pid_probe_fn,
+            ignore_lease_names=ignore_lease_names,
+        )
+        if eph_view is not None:
+            row.update(eph_view)
+        elif not wt_path.exists():
             row.update(lifecycle_state="missing_prunable",
                        resume_hint="prune_missing_worktree",
                        cleanup_command="git worktree prune")
         else:
-            facts = _git_facts(root, wt_path, base_ref)
+            assert facts is not None
             if not facts["git_inspect_ok"]:
                 row.update(lifecycle_state="unknown_protected",
                            resume_hint="reconcile_unknown_state")

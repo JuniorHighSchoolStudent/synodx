@@ -95,6 +95,9 @@ function PoolsToolbar({
   scanning,
   onScan,
   scanNotice,
+  totalPools,
+  enabledPools,
+  totalModels,
 }: {
   query: string;
   onQueryChange: (value: string) => void;
@@ -104,20 +107,23 @@ function PoolsToolbar({
   scanning: boolean;
   onScan: () => void;
   scanNotice: string | null;
+  totalPools: number;
+  enabledPools: number;
+  totalModels: number;
 }) {
   return (
     <Card>
-      <CardContent className="flex flex-col gap-2 px-3 py-2.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-[200px] flex-1">
-            <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
+      <CardContent className="flex flex-col gap-2.5 px-3.5 py-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="relative min-w-[220px] flex-1">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
             <input
               type="search"
               data-testid="f2-pool-search"
               value={query}
               onChange={(event) => onQueryChange(event.target.value)}
-              placeholder="搜索源池、模型或归属家族…"
-              className="h-7 w-full rounded-md border border-border-subtle bg-surface pl-7 pr-2 text-xs"
+              placeholder="搜索源池 ID、模型名称或归属家族…"
+              className="h-8 w-full rounded-lg border border-border-subtle bg-surface pl-8 pr-2.5 text-xs transition-colors hover:border-border-strong focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
             />
           </div>
           <div className="flex items-center gap-1 rounded-full border border-border-subtle bg-surface-muted p-0.5">
@@ -129,7 +135,7 @@ function PoolsToolbar({
                 aria-pressed={filter === option.id}
                 onClick={() => onFilterChange(option.id)}
                 className={cn(
-                  'rounded-full border px-2.5 py-1 text-[11px] transition-colors',
+                  'rounded-full border px-3 py-1 text-[11px] transition-colors',
                   filter === option.id
                     ? 'border-foreground/35 bg-surface-muted/80 font-medium text-foreground'
                     : 'border-transparent text-muted hover:text-foreground',
@@ -150,8 +156,16 @@ function PoolsToolbar({
             {scanning ? '探测中…' : '重新探测源池能力'}
           </Button>
         </div>
+        {!readOnly && totalPools > 0 && (
+          <div className="flex flex-wrap items-center gap-2 border-t border-border-subtle/70 pt-2 text-[11px] text-muted">
+            <span>源池总览：</span>
+            <Badge variant="success">已启用 {enabledPools} / {totalPools}</Badge>
+            <Badge variant="outline">已发现模型 {totalModels} 个</Badge>
+            <span className="ml-auto hidden text-[10px] sm:inline">修改权重、角色与模型分级后通过顶部保存栏统一提交</span>
+          </div>
+        )}
         {scanNotice && (
-          <p data-testid="f2-scan-notice" className="text-[11px] text-muted">{scanNotice}</p>
+          <p data-testid="f2-scan-notice" className="text-[11px] text-accent">{scanNotice}</p>
         )}
       </CardContent>
     </Card>
@@ -251,6 +265,9 @@ export function PoolsPanel({ config, readOnly }: PoolsPanelProps) {
     if (filter === 'disabled' && enabled) return false;
     return poolMatchesSearch(poolId, modelsForPool(models, poolId), query);
   });
+  const enabledPoolCount = pools.filter((poolId) => (
+    resolvePoolGateEnabled(config.effective, poolId, findPoolInfo(config, poolId))
+  )).length;
   const handleScan = async () => {
     setScanning(true);
     setScanNotice(null);
@@ -275,6 +292,9 @@ export function PoolsPanel({ config, readOnly }: PoolsPanelProps) {
         scanning={scanning}
         onScan={() => { void handleScan(); }}
         scanNotice={scanNotice}
+        totalPools={pools.length}
+        enabledPools={enabledPoolCount}
+        totalModels={models.length}
       />
       <CooldownsBar config={config} readOnly={readOnly} />
       {config.error && (

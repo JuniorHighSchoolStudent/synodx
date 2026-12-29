@@ -113,7 +113,7 @@ export function SpanInspectorDrawer({
   return (
     <section
       data-testid="f1-span-inspector"
-      className="rounded-lg border border-border-strong bg-surface p-3 shadow-sm"
+      className="rounded-xl border border-accent/30 bg-surface p-3.5 shadow-[var(--synodx-shadow)]"
     >
       <InspectorHeader
         span={span}
@@ -122,7 +122,7 @@ export function SpanInspectorDrawer({
         onClose={onClose}
         onOpenTask={onOpenTask}
       />
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-2 [&>section]:rounded-lg [&>section]:border [&>section]:border-border-subtle [&>section]:bg-surface-muted/35 [&>section]:p-2.5">
         <InspectorTaskSummarySection span={span} redacted={isRedacted} />
         <InspectorFlowsSection span={span} timeline={timeline} hasMore={hasMore} onJumpToSpan={onJumpToSpan} />
         <InspectorSchedulingSection span={span} redacted={isRedacted} />

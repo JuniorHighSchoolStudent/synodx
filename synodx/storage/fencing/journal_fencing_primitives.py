@@ -7,7 +7,7 @@ if os.name == "nt":
 REPARSE_FILE_ATTRIBUTE = 0x400
 _RESERVED_BASES = frozenset(["CON", "PRN", "AUX", "NUL"] + ["{0}{1}".format(p, n) for p in ("COM", "LPT") for n in range(1, 10)])
 _SAFE_INTENT_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
-_HEX64 = re.compile(r"^[0-9a-f]{64}$")
+from synodx.runtime.io_primitives import HEX64_LOWER_RE as _HEX64
 _STARTUP_ANCHOR_SHA256 = sys.__dict__.setdefault("_synodx_anchor_sha256", os.environ.pop("SYNODX_MIGRATION_ANCHOR_SHA256", "").strip().lower())
 _SEALED_VERIFIERS = weakref.WeakKeyDictionary()
 _JOURNAL_LOCK_STATE = threading.local()

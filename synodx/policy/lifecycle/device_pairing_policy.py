@@ -2,20 +2,24 @@
 
 from __future__ import annotations
 
-import hashlib
 import hmac
 import json
 import os
 import secrets
-import tempfile
 import threading
 import time
 from pathlib import Path
+
+from synodx.runtime.io_primitives import atomic_write_text, sha256_text as _sha256_text
 
 DEVICE_LEDGER_SCHEMA = "paired-device-ledger/1"
 DEVICE_ROLES = ("viewer", "operator", "owner")
 ROLE_RANKS = {"viewer": 1, "operator": 2, "owner": 3}
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost", "::ffff:127.0.0.1"})
+PROXY_HEADERS: tuple[str, ...] = (
+    "X-Forwarded-For", "X-Real-IP", "X-Forwarded-Proto", "X-Forwarded-Host",
+    "Forwarded", "CF-Connecting-IP",
+)
 _CHALLENGE_GRACE_SEC = 3600
 _LABEL_LIMIT = 64
 _LABEL_FALLBACK = "mobile-pwa"
@@ -50,6 +54,21 @@ def is_loopback_host(host: str | None) -> bool:
     return normalized in _LOOPBACK_HOSTS
 
 
+def extract_request_host(raw: str) -> str:
+    if raw.startswith("["):
+        end = raw.find("]")
+        return raw[:end + 1] if end > 0 else raw
+    return raw.split(":", 1)[0] if raw.count(":") == 1 else raw
+
+
+def is_direct_loopback_request(handler) -> bool:
+    peer = is_loopback_host(handler.client_address[0])
+    raw = (handler.headers.get("Host") or "").strip()
+    host_ok = not raw or is_loopback_host(extract_request_host(raw))
+    proxied = any(handler.headers.get(name) for name in PROXY_HEADERS)
+    return bool(peer and host_ok and not proxied)
+
+
 def enforce_network_bind_guard(
     bind_host: str, *, pairing_enabled: bool = False, secure_transport: bool = False, allow_lan_pairing: bool = False,
 ) -> dict:
@@ -61,9 +80,6 @@ def enforce_network_bind_guard(
         return {"allowed": True, "mode": "paired_remote", "bind_host": bind_host}
     raise DevicePairingError("unsafe_non_loopback_bind_rejected", status_code=403)
 
-
-def _sha256_text(value: str) -> str:
-    return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 def _same_digest(left: object, right: object) -> bool:
     if not isinstance(left, str) or not isinstance(right, str) or len(left) != len(right):
@@ -108,22 +124,8 @@ def _load_ledger(ledger_path: Path) -> dict:
 
 
 def _write_ledger(ledger_path: Path, ledger: dict) -> None:
-    path = Path(ledger_path)
-    path.parent.mkdir(parents=True, exist_ok=True)
     payload = json.dumps(ledger, ensure_ascii=False, separators=(",", ":")) + "\n"
-    handle, tmp_name = tempfile.mkstemp(prefix=".paired-devices-", dir=str(path.parent))
-    try:
-        with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as stream:
-            stream.write(payload)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(tmp_name, path)
-    except Exception:
-        try:
-            os.unlink(tmp_name)
-        except OSError:
-            pass
-        raise
+    atomic_write_text(Path(ledger_path), payload, prefix=".paired-devices-")
 
 
 def _prune_challenges(challenges: dict, now: float) -> None:

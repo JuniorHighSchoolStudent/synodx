@@ -65,7 +65,7 @@ _VIEWER_DRIFT_REASONS = frozenset({
     "invalid_cursor", "project_id_changed", "filter_digest_changed", "projection_revision_changed", "source_revisions_changed"})
 
 
-_TOKEN_USAGE_INT_KEYS = ("input_tokens", "cached_input_tokens", "output_tokens", "reasoning_tokens", "total_tokens")
+from synodx.runtime.usage_vocab import TOKEN_USAGE_KEYS as _TOKEN_USAGE_INT_KEYS
 
 
 _VIEWER_USAGE_SOURCES = frozenset({"runtime_reported", "unknown"})

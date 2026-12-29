@@ -16,7 +16,7 @@ export const PopoverContent = React.forwardRef<
       ref={ref}
       align={align}
       sideOffset={sideOffset}
-      className={cn('coop-dialog z-50 w-[min(90vw,360px)] rounded-lg p-0 outline-none', className)}
+      className={cn('synodx-dialog z-50 w-[min(90vw,360px)] rounded-lg p-0 outline-none', className)}
       {...props}
     />
   </PopoverPrimitive.Portal>

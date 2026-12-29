@@ -77,6 +77,33 @@ def _escalation_diff_stat(
     return raw.decode('utf-8', errors='replace').strip()
 
 
+def _truncate_head_tail(body: str, room: int, *, tail_ratio: float) -> str:
+    """Asymmetric head+tail truncation per HarnessTax Rule 3 (e.g. 25% head / 75% tail)."""
+    if room <= 0:
+        return ""
+    if len(body) <= room:
+        return body
+    if room < 80:
+        return body[-room:] if tail_ratio >= 0.5 else body[:room]
+    omitted_est = len(body) - room
+    marker = f"\n...[truncated {omitted_est} chars]...\n"
+    usable = room - len(marker)
+    if usable <= 16:
+        return body[-room:] if tail_ratio >= 0.5 else body[:room]
+    tail_len = max(8, min(usable - 8, int(round(usable * tail_ratio))))
+    head_len = usable - tail_len
+    actual_omitted = len(body) - head_len - tail_len
+    exact_marker = f"\n...[truncated {actual_omitted} chars]...\n"
+    if len(exact_marker) > len(marker):
+        diff = len(exact_marker) - len(marker)
+        if tail_len > head_len:
+            tail_len = max(4, tail_len - diff)
+        else:
+            head_len = max(4, head_len - diff)
+        exact_marker = f"\n...[truncated {len(body) - head_len - tail_len} chars]...\n"
+    return body[:head_len] + exact_marker + body[-tail_len:]
+
+
 def _rebuild_handoff_prompt(
     state, changed_paths, receipt, baseline_state, *, run_subprocess=None,
 ) -> str:
@@ -116,8 +143,8 @@ def _rebuild_handoff_prompt(
         if room <= 0:
             break
         if len(body) > room:
-            body = (body[-room:] if title == 'Verification output:'
-                    else body[:room])
+            ratio = 0.75 if title == 'Verification output:' else 0.25
+            body = _truncate_head_tail(body, room, tail_ratio=ratio)
         block += prefix + body
     if len(block) > max_chars:
         block = block[:max_chars]

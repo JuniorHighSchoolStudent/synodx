@@ -70,8 +70,9 @@ def build_pwa_manifest(project_id: str = 'synodx') -> dict:
     """Return a W3C Web App Manifest for the SynodX dashboard shell."""
     icon = 'data:image/svg+xml,' + quote(_ICON_SVG, safe='')
     return {
-        'name': f'{project_id} · Coop Mobile',
-        'short_name': 'CoopSync',
+        'id': 'synodx-dashboard',
+        'name': f'{project_id} · SynodX',
+        'short_name': 'SynodX',
         'start_url': '/',
         'display': 'standalone',
         'background_color': '#0b1020',

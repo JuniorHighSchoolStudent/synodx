@@ -100,7 +100,7 @@ def read_stdout(store, relative, launch, seal, document):
         except OSError:
             return None, 'capture_missing'
     else:
-        from synodx.telemetry.resources import resource_policy
+        from synodx.runtime import provenance_vocab as resource_policy
         capture = launch['capture']
         try:
             data = resource_policy.read_ref(capture['stdout_ref'])

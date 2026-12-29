@@ -22,10 +22,7 @@ DOCUMENT_KEYS = frozenset({
     'recorded_at', 'proves_automated_claim', 'proves_automated_lease',
     'evidence_category',
 })
-ENVELOPE_KEYS = frozenset({
-    'schema', 'record_digest', 'idempotency_key', 'request_digest',
-    'store_revision', 'document',
-})
+from synodx.runtime.provenance_vocab import STORE_ENVELOPE_KEYS as ENVELOPE_KEYS
 _TEXT_FIELDS = (
     'record_id', 'record_digest', 'project_id', 'role_instance_id',
     'subject_kind', 'work_ref_or_package_id', 'actor_id', 'reason',

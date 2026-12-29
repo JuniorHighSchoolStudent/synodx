@@ -259,7 +259,7 @@ def _digest_text(value):
 
 
 def _producer_binding(function):
-    from synodx.telemetry.resources import resource_policy
+    from synodx.runtime import provenance_vocab as resource_policy
     return resource_policy.controller_binding(function)
 
 

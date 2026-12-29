@@ -81,7 +81,7 @@ def _goal_gate(store, state, permit):
 
 
 def _file_bytes(ref):
-    from synodx.telemetry.resources import resource_policy
+    from synodx.runtime import provenance_vocab as resource_policy
     return resource_policy.read_ref(provenance.file_ref(ref))
 
 

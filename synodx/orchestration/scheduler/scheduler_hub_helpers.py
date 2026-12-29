@@ -7,6 +7,7 @@ targets; this module never imports back into the hub or any outer god file.
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -125,6 +126,13 @@ def _priority_item(item: dict) -> dict:
     cls = row.get("priority_class")
     if isinstance(cls, str) and cls in _PRIORITY_ALIASES:
         row["priority_class"] = _PRIORITY_ALIASES[cls]
+    if row.get("enqueued_at") is None:
+        for ts_key in ("approved_at", "created_at"):
+            stamp = row.get(ts_key)
+            if (not isinstance(stamp, bool) and isinstance(stamp, (int, float))
+                    and math.isfinite(float(stamp))):
+                row["enqueued_at"] = float(stamp)
+                break
     return row
 
 

@@ -151,8 +151,8 @@ export function Topbar({
   const mode = schedulerMode(snapshot);
 
   return (
-    <header className="fixed inset-x-0 top-0 z-30 flex h-[52px] items-center justify-between gap-2 border-b border-border-subtle bg-surface px-3">
-      <div className="flex min-w-0 items-center gap-2">
+    <header className="fixed inset-x-0 top-0 z-30 flex h-[52px] items-center justify-between gap-2 border-b border-border-subtle bg-surface/92 px-3 backdrop-blur-md">
+      <div className="flex min-w-0 items-center gap-2.5">
         <Button
           data-testid="f0-mobile-nav-trigger"
           aria-label="打开导航"
@@ -163,9 +163,9 @@ export function Topbar({
         >
           <Menu className="h-4 w-4" />
         </Button>
-        <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
-          <span className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-accent text-[11px] font-bold text-accent-foreground">
-            AC
+        <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
+          <span className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-accent text-[11px] font-bold tracking-tight text-accent-foreground shadow-xs">
+            SX
           </span>
           <span className="hidden text-xs font-semibold tracking-tight sm:inline">SynodX</span>
         </div>

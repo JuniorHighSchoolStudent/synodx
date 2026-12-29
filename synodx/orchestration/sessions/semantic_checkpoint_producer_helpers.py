@@ -6,16 +6,16 @@ import copy
 import hashlib
 import json
 from pathlib import Path
+from synodx.orchestration.mobile.mobile_task_turn_store import (
+    CHECKPOINT_TERMINAL_TURN_STATES as _TERMINAL_TURN_STATES,
+    FAILED_TURN_STATES as _FAILED_TURN_STATES,
+)
 from synodx.policy.config.layered_config_manager import load_effective_config
 from synodx.runtime.paths import resolve_project_runtime_dir
 from synodx.storage.ledgers.store_session_thread_ledger import load_session_ledger
 
 
-_TERMINAL_TURN_STATES = frozenset(
-    {"completed", "failed", "cancelled", "timed_out"})
-
-
-_FAILED_TURN_STATES = frozenset({"failed", "timed_out"})
+# Turn terminal/failed states imported from mobile_task_turn_store SSOT above.
 
 
 _MAX_FINGERPRINT_CHARS = 64

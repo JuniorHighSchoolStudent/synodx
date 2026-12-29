@@ -8,8 +8,14 @@ import re
 from collections.abc import Mapping
 
 from synodx.runtime.evidence.capability_evidence_policy import CapabilityEvidencePolicyError
+from synodx.policy.allocator.allocator_shortage_policy import (
+    ADVISORY_SHORTAGE_STRATEGIES,
+    P1_OBJECTIVE_DEFAULTS,
+    VALID_QUORUM_SHORTAGE_STRATEGIES,
+)
 from synodx.policy.allocator.capability_discovery_allocator import AllocationHoldError
 from synodx.policy.routing.cost_routing_policy import CostRoutingPolicyError
+from synodx.policy.routing.online_calibration_policy import OnlineCalibrationPolicyError
 from synodx.policy.config.model_selection_config_helper import normalize_pool_model_controls
 from synodx.policy.routing.pool_gate_policy import PoolGatePolicyError
 from synodx.policy.lifecycle.runtime_gc_policy import RuntimeGcPolicyError
@@ -42,30 +48,26 @@ GLOBAL_ONLY_CONFIG_FIELDS: frozenset[str] = frozenset({
 _PLUGIN_ID_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
 _HOST_LABEL_RE = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 _HOST_CHARS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789.-")
-_POLICY_ERRORS = (SelectionPolicyError, PoolGatePolicyError, CapabilityEvidencePolicyError, CostRoutingPolicyError, RuntimeGcPolicyError, SchedulerRoutingError, SessionRotationPolicyError)
+_POLICY_ERRORS = (SelectionPolicyError, PoolGatePolicyError, CapabilityEvidencePolicyError, CostRoutingPolicyError, OnlineCalibrationPolicyError, RuntimeGcPolicyError, SchedulerRoutingError, SessionRotationPolicyError)
 _HOLD_ERRORS = (AllocationHoldError, SelectionPolicyError, PoolGatePolicyError, ValueError)
 _SOURCES = frozenset({"official", "custom"})
 _MODES = frozenset({"observe", "active"})
 _PREFS = frozenset({"capability_first", "cost_first"})
 _AUDIT_GRANULARITIES = frozenset({"slice", "work_package"})
 _PLAN_CROSS_REVIEW_MODES = frozenset({"on_disagreement", "always"})
-_QUORUM_SHORTAGE_STRATEGIES = frozenset({
-    "strict_hold", "advisory_plus_1r1s", "advisory_plus_2r1s_degraded",
-})
+_QUORUM_SHORTAGE_STRATEGIES = VALID_QUORUM_SHORTAGE_STRATEGIES
+_ADVISORY_SHORTAGE_STRATEGIES = ADVISORY_SHORTAGE_STRATEGIES
 _DEFAULT_PLAN_CROSS_REVIEW_MODE = "on_disagreement"
 _DEFAULT_QUORUM_SHORTAGE_STRATEGY = "strict_hold"
 DEFAULT_QUORUM_MIN_REVIEWERS = 2
 DEFAULT_QUORUM_MIN_SUPERVISORS = 1
-DEFAULT_ADVISORY_SEATS_ENABLED = False
+DEFAULT_ADVISORY_SEATS_ENABLED = True
 DEFAULT_ADVISORY_SEAT_COUNT = 1
-_ADVISORY_SHORTAGE_STRATEGIES = frozenset({
-    "advisory_plus_1r1s", "advisory_plus_2r1s_degraded",
-})
-_DEFAULT_COST_TOLERANCE_RATIO = 0.05
-_DEFAULT_COST_TOLERANCE_ABS = 0.0
-_DEFAULT_ADVISORY_PAID_COST_CAP_RATIO = 0.20
-_DEFAULT_DEFICIT_DECAY_HALF_LIFE_SEC = 86400.0
-_DEFAULT_DEFICIT_CLAMP_MAX = 2.0
+_DEFAULT_COST_TOLERANCE_RATIO = P1_OBJECTIVE_DEFAULTS["cost_tolerance_ratio"]
+_DEFAULT_COST_TOLERANCE_ABS = P1_OBJECTIVE_DEFAULTS["cost_tolerance_abs"]
+_DEFAULT_ADVISORY_PAID_COST_CAP_RATIO = P1_OBJECTIVE_DEFAULTS["advisory_paid_cost_cap_ratio"]
+_DEFAULT_DEFICIT_DECAY_HALF_LIFE_SEC = P1_OBJECTIVE_DEFAULTS["deficit_decay_half_life_sec"]
+_DEFAULT_DEFICIT_CLAMP_MAX = P1_OBJECTIVE_DEFAULTS["deficit_clamp_max"]
 _IN_FLIGHT = "existing_attempts_keep_pinned_version"
 _GOVERNANCE_DIGEST_KEYS = (
     "pool_gates", "default_pool_enabled", "enforce_pool_gates",
@@ -87,10 +89,11 @@ _FIELDS: frozenset[str] = frozenset({
     "enforce_pool_gates", "exclude_families", "exclude_model_prefixes",
     "exclude_models", "gate_commands", "include_families", "include_models",
     "mode", "model_credit_multipliers", "model_tier_overrides",
-    "plan_cross_review_mode", "plugin_configs", "pool_allowed_roles",
-    "pool_concurrency_limits", "pool_exclude_models", "pool_gates",
-    "pool_include_models", "pool_model_controls", "pool_preferred_models",
-    "pool_usage_weights", "probe_budget_per_dispatch", "project_id",
+    "online_calibration_policy", "plan_cross_review_mode", "plugin_configs",
+    "pool_allowed_roles", "pool_concurrency_limits", "pool_exclude_models",
+    "pool_gates", "pool_include_models", "pool_model_controls",
+    "pool_preferred_models", "pool_usage_weights", "pricing_catalog_path",
+    "probe_budget_per_dispatch", "project_id",
     "protected_paths", "public_prior_path", "quorum_min_reviewers",
     "quorum_min_supervisors", "quorum_shortage_min_reviewers",
     "quorum_shortage_min_supervisors", "ranking_preference",
@@ -118,6 +121,7 @@ def _mark_advisory_explicit(effective: dict, global_raw: Mapping,
     explicit_adv = (("advisory_seats_enabled" in global_raw)
                     or ("advisory_seats_enabled" in project_raw))
     if (not explicit_adv
+            and effective.get("advisory_seats_enabled") is False
             and effective["audit_quorum_shortage_strategy"] in _ADVISORY_SHORTAGE_STRATEGIES):
         effective["advisory_seats_explicit"] = False
     return effective

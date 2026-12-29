@@ -9,7 +9,13 @@ from synodx.telemetry.gc.request_archive_compressor import RequestArchiveCompres
 from synodx.telemetry.gc.runtime_gc_admission import GcAdmissionError, create_verified_runtime_archive
 from synodx.telemetry.gc.runtime_gc_executor import RuntimeGcExecutionError, apply_runtime_gc, plan_runtime_gc
 from synodx.policy.lifecycle.runtime_gc_policy import RuntimeGcPolicyError, normalize_runtime_gc_policy
+from synodx.telemetry.gc.ledger_retention_compactor import CollaborationCompactionError, compact_collaboration_ledgers
 from synodx.telemetry.gc.runtime_lifecycle_scanner import scan_runtime_lifecycle
+from synodx.telemetry.gc.runtime_root_layout import (
+    prune_orphan_ephemeral_worktrees,
+    resolve_gc_target_path,
+    resolve_managed_runtime_layout,
+)
 
 
 def _common(command) -> None:
@@ -42,6 +48,14 @@ def register_gc_subcommand(commands) -> None:
     apply.add_argument("--confirm", action="store_true",
                        help="explicitly authorize deletion without a digest binding")
     apply.add_argument("--receipt", type=Path)
+    prune_eph = actions.add_parser("prune-ephemeral")
+    _common(prune_eph)
+    prune_eph.add_argument("--apply", action="store_true")
+    compact = actions.add_parser("compact-ledgers")
+    compact.add_argument("project_root", type=Path)
+    compact.add_argument("--retention-days", type=float, default=7.0)
+    compact.add_argument("--apply", action="store_true")
+    compact.add_argument("--output", type=Path)
     _register_compress_requests(actions)
     register_coordination_exit_subcommand(actions)
 
@@ -95,8 +109,11 @@ def _archive(root: Path, args, policy) -> dict:
     entry = next((item for item in scan["entries"] if item["entry_id"] == args.entry_id), None)
     if entry is None or not entry.get("target_fingerprint"):
         raise RuntimeGcExecutionError("archive_entry_not_found")
+    resolved = resolve_gc_target_path(resolve_managed_runtime_layout(root), str(entry["rel_path"]))
+    if resolved is None:
+        raise RuntimeGcExecutionError("archive_target_unsupported")
     receipt = create_verified_runtime_archive(
-        root, entry["entry_id"], root / entry["rel_path"], entry["target_fingerprint"],
+        root, entry["entry_id"], resolved[0], entry["target_fingerprint"],
         backup_dir=args.backup_dir, policy=scan["policy"])
     return {"entry_id": entry["entry_id"], "archive_receipt": receipt,
             "backup_dir": str(args.backup_dir) if args.backup_dir else None}
@@ -148,10 +165,15 @@ def _execute(args, policy):
                 "external_clean_worktrees": [
                     item for item in external
                     if item.get("lifecycle_state") in ("reclaimable_clean_worktree",
+                                                       "reclaimable_orphan_ephemeral_worktree",
                                                        "missing_prunable")]})
         return payload
     if args.gc_action == "archive":
         return _archive(root, args, policy)
+    if args.gc_action == "prune-ephemeral":
+        return prune_orphan_ephemeral_worktrees(root, base_ref=args.base_ref, apply=bool(args.apply))
+    if args.gc_action == "compact-ledgers":
+        return compact_collaboration_ledgers(root, retention_days=args.retention_days, apply=bool(args.apply))
     if args.gc_action == "plan":
         return plan_runtime_gc(root, policy=_plan_policy(args, policy),
                                base_ref=args.base_ref)
@@ -196,7 +218,7 @@ def execute_gc_subcommand(args) -> int:
         _emit({"status": "error", "code": error.code, "message": str(error)}, output)
         return 2
     except (RuntimeGcExecutionError, RuntimeGcPolicyError, LayeredConfigError,
-            GcAdmissionError, OSError, ValueError) as error:
+            GcAdmissionError, CollaborationCompactionError, OSError, ValueError) as error:
         code = getattr(error, "code", type(error).__name__)
         _emit({"status": "error", "code": code, "message": str(error)}, output)
         return 2

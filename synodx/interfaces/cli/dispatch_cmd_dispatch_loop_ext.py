@@ -7,16 +7,24 @@ import subprocess
 from collections.abc import Mapping
 from pathlib import Path
 from synodx.interfaces.governance import dispatch_governance_gate as dgg
+from synodx.policy.allocator.capability_discovery_allocator import ADVISORY_ROLE_RE
 from synodx.policy.routing.user_selection_policy import (
     SelectionPolicyError,
     UNKNOWN_FAMILY_SENTINELS,
     normalize_family_tokens,
 )
 from synodx.orchestration.dispatch import escalation_handoff as _eh, escalation_workspace as _ew
-
+from synodx.orchestration.dispatch.working_tree_audit import (
+    compute_working_tree_anchor,
+    default_working_tree_staging_paths,
+    reject_working_tree_output_collision,
+    validate_explicit_working_tree_anchor,
+)
+from synodx.interfaces.cli.cli_dispatch_parser import _parse_cli_write_set
 from synodx.interfaces.cli.dispatch_cmd_constants import (
     _audit_expected_verdict,
     _audit_required_text,
+    _extract_packaged_write_set,
 )
 
 
@@ -54,6 +62,39 @@ def _rebuild_handoff_prompt(state, changed_paths, receipt, baseline_state, *,
         state, changed_paths, receipt, baseline_state, run_subprocess=subprocess.run if run_subprocess is None else run_subprocess)
 
 
+def _resolve_working_tree_audit_defaults(args) -> tuple[str, str, str, dict]:
+    root = (Path(args.project_root).resolve()
+            if Path(getattr(args, 'project_root', '.')).exists()
+            else Path(getattr(args, 'project_root', '.')))
+    ws = _parse_cli_write_set(args)
+    if not ws and getattr(args, 'task_file', None) is not None:
+        from synodx.orchestration.dispatch.dispatch_prompt import load_task_prompt
+        ws = _extract_packaged_write_set(load_task_prompt(Path(args.task_file)))
+    anchor = compute_working_tree_anchor(root, ws)
+    wp_id = (args.wp_id.strip()
+             if isinstance(getattr(args, 'wp_id', None), str) and args.wp_id.strip()
+             else f"WT-{anchor['code_anchor'][:12]}")
+    slice_id = (args.slice_id.strip()
+                if isinstance(getattr(args, 'slice_id', None), str) and args.slice_id.strip()
+                else 'WORKING-TREE')
+    role = _audit_required_text(
+        getattr(args, 'audit_exec_seat', None), 'invalid_audit_seat_role')
+    if (not getattr(args, '_audit_purpose_explicit', False)
+            and not ADVISORY_ROLE_RE.fullmatch(role)
+            and getattr(args, 'audit_purpose', 'general') in (None, 'general')):
+        args.audit_purpose = 'diff_review'
+    raw_def, wp_def = default_working_tree_staging_paths(root, wp_id, role)
+    if getattr(args, 'raw_output', None) is None:
+        args.raw_output = raw_def
+    if getattr(args, 'wp_audit_receipt', None) is None:
+        args.wp_audit_receipt = wp_def
+    validate_explicit_working_tree_anchor(
+        getattr(args, 'code_anchor', None), anchor['code_anchor'],
+        getattr(args, 'base_commit', None), anchor['head_commit'])
+    reject_working_tree_output_collision(root, anchor['write_set'], getattr(args, 'receipt', None), getattr(args, 'output', None), args.raw_output, args.wp_audit_receipt)
+    return wp_id, slice_id, anchor['code_anchor'], anchor
+
+
 def _audit_request_fields(args) -> dict:
     role = _audit_required_text(
         getattr(args, 'audit_exec_seat', None), 'invalid_audit_seat_role')
@@ -66,18 +107,27 @@ def _audit_request_fields(args) -> dict:
              and model_raw.strip() else None)
     if model is not None and pool is None:
         raise ValueError('audit_seat_pool_required')
-    if getattr(args, 'raw_output', None) is None:
-        raise ValueError('audit_raw_output_required')
-    if getattr(args, 'wp_audit_receipt', None) is None:
-        raise ValueError('audit_wp_receipt_required')
-    wp_id = _audit_required_text(getattr(args, 'wp_id', None), 'wp_id_required')
-    slice_id = _audit_required_text(getattr(args, 'slice_id', None), 'slice_id_required')
-    code_anchor = _audit_required_text(
-        getattr(args, 'code_anchor', None), 'invalid_code_anchor')
+    working_tree = bool(getattr(args, 'working_tree', False))
+    wt_anchor = None
+    if working_tree:
+        wp_id, slice_id, code_anchor, wt_anchor = _resolve_working_tree_audit_defaults(args)
+    else:
+        if getattr(args, 'raw_output', None) is None:
+            raise ValueError('audit_raw_output_required')
+        if getattr(args, 'wp_audit_receipt', None) is None:
+            raise ValueError('audit_wp_receipt_required')
+        wp_id = _audit_required_text(getattr(args, 'wp_id', None), 'wp_id_required')
+        slice_id = _audit_required_text(getattr(args, 'slice_id', None), 'slice_id_required')
+        code_anchor = _audit_required_text(
+            getattr(args, 'code_anchor', None), 'invalid_code_anchor')
     if re.fullmatch(r'[0-9a-f]{40}', code_anchor) is None:
         raise ValueError('invalid_code_anchor')
-    return {'role': role, 'expected': expected, 'pool': pool, 'model': model,
-            'wp_id': wp_id, 'slice_id': slice_id, 'code_anchor': code_anchor}
+    out = {'role': role, 'expected': expected, 'pool': pool, 'model': model,
+           'wp_id': wp_id, 'slice_id': slice_id, 'code_anchor': code_anchor}
+    if working_tree:
+        out['working_tree'] = True
+        out['working_tree_anchor'] = wt_anchor
+    return out
 
 
 def _normalize_audit_families(values) -> set[str]:

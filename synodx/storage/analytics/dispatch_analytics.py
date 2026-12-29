@@ -6,6 +6,16 @@ import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
+from synodx.policy.routing.full_candidate_replay import (
+    calibrate_cost_tolerance_band,
+    evaluate_full_candidate_replay,
+    format_full_candidate_replay_markdown,
+    format_tolerance_band_calibration_markdown,
+)
+from synodx.policy.routing.online_calibration_policy import (
+    evaluate_online_calibration,
+    format_online_calibration_markdown,
+)
 from synodx.policy.routing.pareto_harness_tax import evaluate_pareto_calibration, evaluate_shadow_replay, format_pareto_markdown, format_shadow_replay_markdown, resolve_default_now_ts
 from synodx.storage.ledgers.store_locked_json import locked_file
 
@@ -294,26 +304,31 @@ def build_execution_cost_report(
 
 
 def _pareto_shadow_builder(evaluator, *, with_now: bool = False):
-    """Share telemetry collection and default now_ts resolution across Layer 2 reports."""
-    def build(
-        project_root: str | Path, *, since_ts: int | None = None,
-        slice_id: str | None = None, window_days: int | float | None = None,
-        project_id: str | None = None, dispatch_slice_map: Mapping[str, str] | None = None,
-        now_ts: int | None = None,
-    ) -> dict:
-        records, _corrupt = _report_records(
-            project_root, since_ts=since_ts, slice_id=slice_id,
-            window_days=window_days, now_ts=(now_ts if with_now else None),
-            state_dir=None, telemetry_path=None, project_id=project_id,
-            dispatch_slice_map=dispatch_slice_map)
-        if with_now:
-            effective_now = (resolve_default_now_ts(records, int(time.time()))
-                             if now_ts is None else int(now_ts))
-            return evaluator(records, now_ts=effective_now)
-        return evaluator(records)
+    from synodx.storage.analytics.analytics_calibration_reports import build_pareto_or_shadow_impl
+    def build(project_root: str | Path, **kwargs) -> dict:
+        return build_pareto_or_shadow_impl(
+            project_root, evaluator=evaluator, with_now=with_now,
+            report_records_fn=_report_records, enrich_records_fn=_enrich_records_with_cost,
+            **kwargs)
     return build
 
 
 build_pareto_calibration_report = _pareto_shadow_builder(
     evaluate_pareto_calibration, with_now=True)
 build_shadow_replay_report = _pareto_shadow_builder(evaluate_shadow_replay)
+
+
+def build_full_candidate_replay_report(project_root: str | Path, **kwargs) -> dict:
+    """Run full-candidate snapshot replay enriched with local pricing-catalog/1."""
+    from synodx.storage.analytics.analytics_calibration_reports import build_full_candidate_replay_impl
+    return build_full_candidate_replay_impl(
+        project_root, report_records_fn=_report_records,
+        enrich_records_fn=_enrich_records_with_cost, **kwargs)
+
+
+def build_scheduler_v2_calibration_report(project_root: str | Path, **kwargs) -> dict:
+    """Combine online closed-loop calibration and tolerance-band sweep calibration."""
+    from synodx.storage.analytics.analytics_calibration_reports import build_scheduler_v2_calibration_impl
+    return build_scheduler_v2_calibration_impl(
+        project_root, report_records_fn=_report_records,
+        enrich_records_fn=_enrich_records_with_cost, **kwargs)

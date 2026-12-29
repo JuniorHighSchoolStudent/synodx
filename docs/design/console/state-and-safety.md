@@ -3,7 +3,7 @@
 - **范围**：承接原 `docs/design.md` §7.6（Monitor 六维观测与当前状态维护）、§11.2（简单模式只读投影与必显安全不变量）、跨面 `viewer` 脱敏与权限降级清屏边界及 §11 判据 #15。
 - **维护责任 / 权威**：从属 [docs/design.md](../../design.md#76-状态监控) 与 [AGENTS.md](../../../AGENTS.md)，由监控与控制台安全维护者更新。
 - **状态**：有效（已实现并经跨家族与 Playwright E2E 验证）。
-- **来源**：`synodx/dashboard_snapshot_service.py`、`synodx/dashboard_simple_mode.py`、`synodx/dashboard_viewer_redaction.py`。
+- **来源**：`synodx/interfaces/dashboard/dashboard_snapshot_service.py`、`synodx/interfaces/dashboard/dashboard_simple_mode.py`、`synodx/interfaces/dashboard/dashboard_viewer_redaction.py`。
 
 ## 1. Monitor 六维确定性观测与权责分离（§7.6）
 

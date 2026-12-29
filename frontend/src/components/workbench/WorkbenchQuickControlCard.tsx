@@ -22,6 +22,7 @@ import {
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card';
+import { FORM_CONTROL_CLASS, FORM_TEXTAREA_CLASS } from '../ui/form-primitives';
 
 interface ActionStatus {
   tone: 'ok' | 'error';
@@ -73,9 +74,20 @@ function useLiveRevision(activeProjectId?: string, refreshToken?: number): LiveR
     status: 'loading',
     revision: null,
   });
+  const abortRef = React.useRef<AbortController | null>(null);
+  const inFlightProjectRef = React.useRef<string | null>(null);
+  const pendingRefetchRef = React.useRef(false);
 
-  React.useEffect(() => {
+  const runFetch = React.useCallback(() => {
+    if (inFlightProjectRef.current === projectKey && abortRef.current && !abortRef.current.signal.aborted) {
+      pendingRefetchRef.current = true;
+      return;
+    }
+    abortRef.current?.abort();
     const controller = new AbortController();
+    abortRef.current = controller;
+    inFlightProjectRef.current = projectKey;
+    pendingRefetchRef.current = false;
     setState((prev) => (
       prev.projectKey === projectKey
         ? prev
@@ -93,9 +105,26 @@ function useLiveRevision(activeProjectId?: string, refreshToken?: number): LiveR
       .catch(() => {
         if (controller.signal.aborted) return;
         setState({ projectKey, status: 'error', revision: null });
+      })
+      .finally(() => {
+        if (abortRef.current !== controller) return;
+        inFlightProjectRef.current = null;
+        if (!controller.signal.aborted && pendingRefetchRef.current) {
+          pendingRefetchRef.current = false;
+          runFetch();
+        }
       });
-    return () => controller.abort();
-  }, [activeProjectId, projectKey, refreshToken]);
+  }, [activeProjectId, projectKey]);
+
+  React.useEffect(() => {
+    runFetch();
+  }, [runFetch, refreshToken]);
+
+  React.useEffect(() => () => {
+    inFlightProjectRef.current = null;
+    pendingRefetchRef.current = false;
+    abortRef.current?.abort();
+  }, [projectKey]);
 
   if (state.projectKey !== projectKey) {
     return { status: 'loading', revision: null };
@@ -339,7 +368,7 @@ function QuickDispatchForm({
         onChange={(event) => form.setPrompt(event.target.value)}
         rows={3}
         placeholder="描述要分析或执行的需求…"
-        className="w-full resize-y rounded-md border border-border-subtle bg-surface px-2.5 py-2 text-xs"
+        className={FORM_TEXTAREA_CLASS}
       />
       <div className="flex flex-wrap items-center gap-2">
         <select
@@ -349,7 +378,7 @@ function QuickDispatchForm({
             const next = event.target.value === 'work' ? 'work' : 'ask';
             form.setMode(next === 'work' && !form.workAllowed ? 'ask' : next);
           }}
-          className="h-7 rounded-md border border-border-subtle bg-surface px-2 text-xs"
+          className={`${FORM_CONTROL_CLASS} w-auto min-w-[148px] flex-1`}
         >
           <option value="ask">只读分析</option>
           <option value="work" disabled={!form.workAllowed}>

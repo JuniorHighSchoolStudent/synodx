@@ -3,15 +3,17 @@
 - **范围**：承接原 `docs/design.md` §11.3（单实例多项目调度路由与审批闭环）、§11.4 第 2–4 条（会话级有界授权、异构 HEAD 扇出确认与能力权重矩阵）及多项目结果查询合同。
 - **维护责任 / 权威**：从属 [docs/design.md](../../design.md#113-单实例多项目调度路由可视化配置与审批闭环合同ac-prod-mobile-scheduler-routing) 与 [AGENTS.md](../../../AGENTS.md)，由多项目调度层维护者更新。
 - **状态**：有效（已实现并经跨家族审监验证）。
-- **来源**：`synodx/unified_scheduler_hub.py`、`synodx/mobile_task_turn_approval.py`、`synodx/fanout_confirmation_store.py`。
+- **来源**：`synodx/orchestration/scheduler/unified_scheduler_hub.py`、`synodx/orchestration/mobile/mobile_task_turn_approval.py`、`synodx/orchestration/scheduler/fanout_confirmation_store.py`。
 
 ## 1. `scheduler_routing` 与单实例多项目枢纽
 
 - **三层配置 `scheduler_routing`**：`scheduler_routing_policy.py`（Layer 2 纯裁定，0 条 Layer ≥3 导入）声明 4 键：`default_route`（`direct_turn` / `approval_gated`）、`default_preferred_pool`、`allow_auto_failover: bool`、`max_concurrent_projects: int ∈ [1..8]`（默认 `2`，主项目全局生效 `effective_scope: "hub_primary"`，约束同时活跃项目数而非单池并发）。未知子键 fail-closed 报 `scheduler_routing_unknown_field`。
 - **权限与只读门禁**：将项目 `mode` 从 `observe` 升为 `active` 须 `owner` 鉴权（`403 owner_required`）。`observe` 项目禁止 `work`（`project_observe_only`），`ask` 强制要求执行器声明 `declared_readonly: true`（未声明拒 `executor_readonly_not_declared`）。
 - **三态源池规范化**：`POST /api/v1/scheduler/dispatch` 区分省略/`__follow_default__`（继承默认偏好池 `pool_pinned=False`）、`"auto"`（按权重选路）与显式 `<pool_id>`（前置拒非法池名 `invalid_pool_id` 并置 `pool_pinned=True`）。
-- **对称双约束池容量与单文件隔离**：`UnifiedSchedulerHub` 强制 `total_active(pool) < hub_pool_limit` 且 `project_active(project_id, pool) < project_pool_limit`。停止证明未证实（`proven=False`）无论 `ok` 与否均单文件原子落盘 `<turns_dir>/isolation/state.json` 并保留池占用（`ok=True` 零重试）；仅 `owner` 凭精确版本与幂等键经 `/api/v1/scheduler/isolation/clear` 单次原子解除。
-- **L4 物理子包拆分**：调度枢纽的辅助函数与轮换逻辑拆入 `synodx/orchestration/scheduler_hub_{helpers,rotation}.py`，外部项目接入的检查、发布与远程导入拆入 `synodx/orchestration/external_onboard_{inspect,publish,remote}.py`。
+- **对称双约束池容量、跨项目公平欠额与字节逃生阀**：`UnifiedSchedulerHub` 强制 `total_active(pool) < hub_pool_limit` 且 `project_active(project_id, pool) < project_pool_limit`；在 `max_concurrent_projects` 竞争下按跨项目累计派发欠额注入有界虚拟等待（`fairness_wait_bonus_sec`）配合 HRRN 消除单项目垄断；
+  - 主动会话轮换除上下文 Token 比例（推荐逃生阀区间 `>= 0.60`，过早轮换触发 `early_compaction_sawtooth_risk` 诊断）外，同步核验请求字节上限（默认 24 MiB `DEFAULT_SAFE_REQUEST_BYTE_CAP` < 30 MB API 极限，超限触发 `request_byte_limit`）；
+  - 停止证明未证实（`proven=False`）无论 `ok` 与否均单文件原子落盘 `<turns_dir>/isolation/state.json` 并保留池占用（`ok=True` 零重试）；仅 `owner` 凭精确版本与幂等键经 `/api/v1/scheduler/isolation/clear` 单次原子解除。
+- **L4 物理子包拆分**：调度枢纽的辅助函数与轮换逻辑拆入 `synodx/orchestration/scheduler/scheduler_hub_{helpers,rotation}.py`，外部项目接入的检查、发布与远程导入拆入 `synodx/orchestration/projects/external_onboard_{inspect,publish,remote}.py`。
 
 ## 2. 审批前零执行、零 TOCTOU 与有界会话授权
 

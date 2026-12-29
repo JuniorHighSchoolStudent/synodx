@@ -9,6 +9,7 @@ import re
 
 from synodx.policy.allocator.capability_discovery_allocator import ADVISORY_ROLE_RE
 from synodx.runtime.evidence.capability_evidence_tiers import AUDIT_RANK, normalize_capability_tier, resolve_item_taxonomy_version
+from synodx.runtime.io_primitives import HEX40_ANY_RE as _HEX40, HEX64_ANY_RE as _HEX64
 
 PLAN_REVIEW_SCHEMA = "plan-cross-review/1"
 SEMANTIC_ANCHOR_SCHEMA = "semantic-anchor/1"
@@ -39,11 +40,10 @@ VALID_ROLES = frozenset({
 ALLOWED_OWNER_RESOLUTION_ACTIONS = frozenset({"retracted_with_counter_evidence"})
 
 _AUDITOR_TIERS = ("tier_s1",)
-_HEX64 = re.compile(r"^[0-9a-fA-F]{64}$")
-_HEX40 = re.compile(r"^[0-9a-fA-F]{40}$")
-_SEALED_STATES = frozenset({
+SEALED_STATES = frozenset({
     "r2_cross", "approved", "changes_requested", "superseded", "gc_archived",
 })
+_SEALED_STATES = SEALED_STATES
 _RESOLVED_WORDS = frozenset({
     "retract", "retracted", "resolve", "resolved", "withdraw", "withdrawn",
     "close", "closed",

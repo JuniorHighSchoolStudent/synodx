@@ -14,9 +14,7 @@ from synodx.orchestration.dispatch.work_dispatch_amendment import _apply_amendme
 AXIS = 'work_dispatch'
 REQUEST_SCHEMA = contracts.REGISTRATION_SCHEMA
 ENVELOPE_SCHEMA = 'lifecycle-receipt-store-record/1'
-ENVELOPE_KEYS = frozenset({
-    'schema', 'record_digest', 'idempotency_key', 'request_digest',
-    'store_revision', 'document'})
+from synodx.runtime.provenance_vocab import STORE_ENVELOPE_KEYS as ENVELOPE_KEYS
 validate_work_spec = contracts.validate_work_spec
 
 
@@ -30,7 +28,7 @@ class ProjectExecutionGate:
     def verify(self, subject):
         if not isinstance(subject, dict) or set(subject) != SUBJECT_KEYS:
             raise ConfigError('controller_subject_shape')
-        from synodx.telemetry.resources import resource_policy
+        from synodx.runtime import provenance_vocab as resource_policy
         authority = _load_authority(self.authority_ref)
         if canonical_absolute(subject['root']) != canonical_absolute(authority['root']):
             raise ConfigError('authority_root_mismatch')

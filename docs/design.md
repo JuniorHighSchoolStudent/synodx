@@ -10,14 +10,14 @@ owner: synodx-maintainers
 
 ## 1. 决策摘要
 
-SynodX 是面向实际项目的轻量多 Agent 协作工具：以**薄确定性内核（Scheduler + Monitor + Store）+ 三类可插拔适配器（RuntimeAdapter / ProjectAdapter / GateAdapter）**承接多源异族协作、受治文档生命周期与经验闭环。当前代码树涵盖六层 **707** 个 `synodx/*.py` 模块与 **31** 个统一 CLI 子命令。
+SynodX 是面向实际项目的轻量多 Agent 协作工具：以**薄确定性内核（Scheduler + Monitor + Store）+ 可插拔运行与治理边界**承接多源异族协作、受治文档生命周期及后续插件化与经验闭环演进（P4/P5 规划）。当前代码树涵盖六层 **738** 个 `synodx/*.py` 模块与 **31** 个统一 CLI 子命令。
 
 - **全局红线**：① 单一写入者（仅 coordinator 发布工具状态，模型只提提案或受派工作）；② 零品牌硬编码（执行、评审、监督与 0 权重顾问按客观能力快照、源池门禁与异族约束动态选路）；③ 诚实能力与成本（未知标 `unknown`、缺能力 fail-closed、禁止静默换模型或放宽权限）；④ 通用运行状态与业务领域完成严格分离；⑤ 历史冻结原件不可变，有效未闭合阻断与 `hold` 项永不因超时或清理消失。
-- **子合同全量路由（21 份受管子合同，唯一正文权威）**：
+- **子合同全量路由（22 份受管子合同，唯一正文权威）**：
   - **配置、统计与扩展**：[分层配置与源池策略](design/configuration.md) · [派发统计、四态成本与 Tracing](design/analytics-and-trace.md) · [插件边界与知识闭环](design/plugins-and-knowledge.md)
   - **调度与恢复核心**：[调度器总纲与资源预算](design/scheduler/index.md) · [租约围栏与恢复](design/scheduler/lease-and-recovery.md) · [波次 DAG 与写集](design/scheduler/wave-dag-and-trellis.md) · [多项目调度枢纽](design/scheduler/multi-project-hub.md)
   - **调度选路、探测与审监**：[选路与成本均衡](design/scheduler/selection-and-cost.md) · [探测生命周期](design/scheduler/probe-lifecycle.md) · [级联免费优先](design/scheduler/cascade-free-first-routing.md) · [审监能力路由与波次](design/scheduler/audit-capability-routing.md)
-  - **协作与评审域**：[角色分离与法定人数](design/collaboration/index.md) · [工作流与方案交叉评审](design/collaboration/workflow-and-plan-review.md) · [握手、会话续接与轮换](design/collaboration/sessions-and-handoff.md)
+  - **协作与评审域**：[角色分离与法定人数](design/collaboration/index.md) · [工作流与方案交叉评审](design/collaboration/workflow-and-plan-review.md) · [握手、会话续接与轮换](design/collaboration/sessions-and-handoff.md) · [多端 Desktop、Trellis 与 MCP 显式握手](design/collaboration/desktop-trellis-handshake.md)
   - **治理与状态退出域**：[受治文档与演进治理](design/governance/index.md) · [增量测试与提交 CI 回归](design/governance/testing-and-ci.md) · [交流归档与四层自动退出](design/governance/evidence-and-archive.md) · [长程“回头看”完整度治理（draft）](design/governance/long-horizon-lookback.md)
   - **控制台与互联域**：[控制台入口与前后端一致](design/console/index.md) · [状态监控、简单模式与脱敏](design/console/state-and-safety.md) · [扫码配对、语音与盲中继](design/console/remote-access.md)
 
@@ -35,7 +35,9 @@ Web 控制台、CLI、MCP 与宿主薄插件统一经 intent API 访问本机 `c
 
 ### 5.1 项目内的协作文件
 
-项目默认使用可读 `coordination/` 目录（`team.yaml`、`requests/<id>/`、`knowledge/`、`handshakes/`、`decisions/` 及 Git 忽略的 `.runtime/`），多 worktree 共用单一 `coordination_root`；派生视图（`STATUS.md`、`state/current.json`）仅由单写入事务 outbox 发布，手改即判漂移。
+- **现行已落地双层零侵入状态目录（`implemented`）**：全局共享配置置于 `~/.synodx/`（`user-config.json`、`model-probes.json`、`turn-executors.json`、`onboarded-projects.json`）；默认 `observe` 只读接入时项目运行态置于 `<repo>/.git/synodx/`（`project-config.json`、`project-capability-matrix.json`、`capability-evidence.json`、`handshakes/ledger.json`、`self-host-audits/`、`dispatch-telemetry.jsonl` 与 `derived-status/`）。
+- **激活写任务后的配置落点**：经 `config set` 将 `mode` 升为 `active` 或显式传 `--state-dir <repo>/.git/synodx` 时，项目状态继续保留于 `.git/synodx/`；若直接运行无 `--state-dir` 的 `onboard --mode active`，则写入 `<repo>/coordination/project-config.json`。
+- **可选仓内策略与远期规划边界**：仓内 `.synodx/doc-*.json`、`.trellis/`（只读规范与工作包清单）与 `coordination/requests/<id>/` 仅在项目主动启用时按需使用。声明式 `team.yaml` 团队拓扑、常驻定时守护触发器与 `knowledge/` 经验库自动检索晋级闭环属 `planned` 规划（见 [roadmap.md](roadmap.md) P4/P5）。
 
 ### 5.2 交流与归档合同
 
@@ -45,14 +47,14 @@ Web 控制台、CLI、MCP 与宿主薄插件统一经 intent API 访问本机 `c
 
 所有 `synodx/*.py` 模块由 `arch_layer_catalog.py` 唯一映射至六个单向职责层，经 `docs audit` 与 `verify` 执行 AST 静态对账（100% 归属零孤儿，第 1–5 层及内部治理模块禁止反向导入外层入口）：
 
-| 层级 | 职责与公开入口 | 禁止依赖 | 权威子合同 |
+| 层级 | 物理子包拓扑与核心职责 | 禁止依赖 | 权威子合同 |
 |---|---|---|---|
-| 1 | 跨用户客观探测、执行器档案、ACP/只读桥接与用量提取 | 禁止反向依赖 Layer 2–6 与外层入口 | [runtime-adapters.md](runtime-adapters.md) · [probe-lifecycle.md](design/scheduler/probe-lifecycle.md) |
-| 2 | 三层配置、源池门禁、异族分配、成本/GC/路由纯策略 | 禁止反向依赖 Layer 3–6 与外层入口 | [configuration.md](design/configuration.md) · [selection-and-cost.md](design/scheduler/selection-and-cost.md) |
-| 3 | SQLite/WAL 事务、跨进程租约、epoch 围栏、锁安全账本与统计 | 禁止反向依赖 Layer 4–6 与外层入口 | [lease-and-recovery.md](design/scheduler/lease-and-recovery.md) · [analytics-and-trace.md](design/analytics-and-trace.md) |
-| 4 | 波次并行 DAG、单实例多项目枢纽、审批绑定、扇出与会话消息 | 禁止反向依赖 Layer 5–6 与外层入口 | [wave-dag-and-trellis.md](design/scheduler/wave-dag-and-trellis.md) · [multi-project-hub.md](design/scheduler/multi-project-hub.md) |
-| 5 | 无头防挂起看门狗、停止证明、Trace 归集、请求压缩与运行态 GC | 禁止反向依赖 Layer 6 外层入口 | [evidence-and-archive.md](design/governance/evidence-and-archive.md) · [analytics-and-trace.md](design/analytics-and-trace.md) |
-| 6 | 文档真值/洁净度/生命周期治理、`verify` 及 CLI/Dashboard/MCP/移动端入口 | 外部项目默认不强启 `builtin.doc_governance` | [governance/index.md](design/governance/index.md) · [console/index.md](design/console/index.md) |
+| 1 | `synodx/runtime/{acp,adapters,discovery,evidence,execution,launch}`：跨用户客观探测、执行器档案、ACP/只读桥接与用量提取 | 禁止反向依赖 Layer 2–6 与外层入口 | [runtime-adapters.md](runtime-adapters.md) · [probe-lifecycle.md](design/scheduler/probe-lifecycle.md) |
+| 2 | `synodx/policy/{allocator,config,lifecycle,plan_review,quorum,routing,trace}`：三层配置、源池门禁、异族分配与成本/GC/路由纯策略 | 禁止反向依赖 Layer 3–6 与外层入口 | [configuration.md](design/configuration.md) · [selection-and-cost.md](design/scheduler/selection-and-cost.md) |
+| 3 | `synodx/storage/{analytics,fencing,ledgers,store}`：SQLite/WAL 事务、跨进程租约、epoch 围栏、锁安全账本与统计 | 禁止反向依赖 Layer 4–6 与外层入口 | [lease-and-recovery.md](design/scheduler/lease-and-recovery.md) · [analytics-and-trace.md](design/analytics-and-trace.md) |
+| 4 | `synodx/orchestration/{dispatch,mobile,pipeline,plan_review,projects,scheduler,sessions}`：波次并行 DAG、多项目枢纽、隔离工作树、审批与会话交接 | 禁止反向依赖 Layer 5–6 与外层入口 | [wave-dag-and-trellis.md](design/scheduler/wave-dag-and-trellis.md) · [multi-project-hub.md](design/scheduler/multi-project-hub.md) |
+| 5 | `synodx/telemetry/{bootstrap,gc,resources,trace,watchdog}`：无头防挂起看门狗、停止证明、Trace 归集、压缩与运行态 GC | 禁止反向依赖 Layer 6 外层入口 | [evidence-and-archive.md](design/governance/evidence-and-archive.md) · [analytics-and-trace.md](design/analytics-and-trace.md) |
+| 6 | `synodx/interfaces/{api,cli,dashboard,governance,remote,views}`：文档/架构真值体检、`verify` 及 CLI/Dashboard/MCP/移动端入口 | 外部项目默认不强启 `builtin.doc_governance` | [governance/index.md](design/governance/index.md) · [console/index.md](design/console/index.md) |
 
 ## 7. 调度与恢复合同
 
@@ -86,7 +88,7 @@ Monitor 提供主机/进程、会话、进展、证据当前性、依赖阻断�
 
 ### 7.7 角色握手与交接
 
-跨角色交接遵循显式握手状态机（`offered → acknowledged → accepted | changes_requested | rejected | cancelled | expired`）与幂等/CAS 约束；详参 [握手、会话续接与轮换合同](design/collaboration/sessions-and-handoff.md)。
+现行主线通过多端 MCP 显式握手账本（`role-handshake/1`，`offered → acknowledged ↔ input_required → delivered → accepted | changes_requested | rejected` 及 `cancelled | expired`，绑定已注册会话身份、双向写集互斥、Trellis 图纸哈希与三方快照回执核验）、编码前方案盲审（`plan-review`）、写回合审批与会话轮换续接（`session`）完成跨角色交接；详参 [多端 Desktop、Trellis 与 MCP 显式握手](design/collaboration/desktop-trellis-handshake.md) 与 [握手、会话续接与轮换合同](design/collaboration/sessions-and-handoff.md)。
 
 ### 7.8 暂停、继续与断续开发
 

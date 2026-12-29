@@ -228,7 +228,7 @@ def validate_composition(store, state, source_use_ref, runner_callable):
     from synodx.policy.quorum import goal_authorization
     from synodx.orchestration.pipeline import project_execution_contracts as contracts
     from synodx.orchestration.pipeline import project_prestart_evidence as evidence
-    from synodx.telemetry.resources import resource_policy
+    from synodx.runtime import provenance_vocab as resource_policy
     from synodx.orchestration.dispatch import work_dispatch
     from synodx.runtime.paths import canonical_absolute
     if not callable(runner_callable):

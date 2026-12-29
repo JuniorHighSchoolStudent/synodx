@@ -215,6 +215,7 @@ def allocate_diverse_topology(candidates: list[dict], *,
     recent_records = None, public_prior = None, project_id = None, task_trait: str | None = None,
     inherited_exec_cost: float | None = None, formal_expected_cost: float | None = None,
     advisory_budget_remaining: float | None = None, require_advisory: bool | None = None,
+    online_calibration_policy: Mapping | None = None,
     _degraded_roles = (), _degraded_tiers = ()):
     return _diverse.allocate_diverse_topology_impl(**locals(), hooks=_allocator_hooks())
 
