@@ -9,12 +9,14 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from synodx.runtime.evidence.capability_evidence_catalog_cache import (
+    NEGATIVE_PROBE_STATUSES,
     SCHEMA,
     SCHEMA_V2,
     _normalize_probe_result,
     _normalize_shard_entry,
     catalog_cache_path,
     global_catalog_cache_path,
+    is_cacheable_probe_result,
     load_catalog_cache,
     load_sharded_catalog_cache,
     save_catalog_cache,
@@ -229,7 +231,9 @@ def _payload_ages(payload, specs, now_epoch):
         for spec in specs:
             pool = str(spec.get('pool') or '').strip()
             entry = payload['pools'].get(pool)
-            if not isinstance(entry, dict) or entry.get('spec_sha256') != spec_digest(spec):
+            if (not isinstance(entry, dict)
+                    or entry.get('spec_sha256') != spec_digest(spec)
+                    or not is_cacheable_probe_result(entry.get('result'))):
                 return None
             cached_at = entry.get('cached_at_epoch')
             if not _valid_epoch(cached_at):
@@ -237,6 +241,12 @@ def _payload_ages(payload, specs, now_epoch):
             age_list.append(now_epoch - float(cached_at))
         return age_list
     if payload.get('schema') != SCHEMA or payload.get('specs_sha256') != specs_digest(specs):
+        return None
+    results_map = payload.get('results')
+    if not isinstance(results_map, dict) or any(
+        not is_cacheable_probe_result(results_map.get(str(s.get('pool') or '').strip()))
+        for s in specs if str(s.get('pool') or '').strip()
+    ):
         return None
     cached_at = payload.get('cached_at_epoch')
     if not _valid_epoch(cached_at):
@@ -286,9 +296,16 @@ def probe_all_pools(project_root, *, force=False, ttl_sec=DEFAULT_CATALOG_TTL_SE
     else:
         saved = True
         age_sec = _persisted_cache_age_sec(project_root, specs, ttl) if results else 0.0
-    if not reused_shards and saved:
+    all_positive = all(
+        is_cacheable_probe_result(results.get(str(s.get('pool') or '').strip()))
+        for s in specs if str(s.get('pool') or '').strip()
+    )
+    if not reused_shards and saved and all_positive:
         with _LOCK:
             _CACHE[key] = (time.monotonic() - age_sec, results)
+    elif not all_positive:
+        with _LOCK:
+            _CACHE.pop(key, None)
     return results
 
 

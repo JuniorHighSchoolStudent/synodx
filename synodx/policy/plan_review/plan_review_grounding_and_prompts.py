@@ -6,6 +6,7 @@ import json
 import re
 from collections.abc import Mapping, Sequence
 
+from synodx.policy.plan_review.plan_review_convergence import format_supersedes_convergence_section
 from synodx.policy.plan_review.plan_review_policy_primitives import (
     VALID_ADVISORY_VERDICTS,
     VALID_SEVERITIES,
@@ -149,32 +150,24 @@ def validate_architecture_external_priors(
 
 
 def build_plan_review_shared_prefix(
-    *,
-    project_id: str,
-    plan_id: str,
-    plan_sha256: str,
-    base_commit: str,
-    goal_digest: str,
-    acceptance_criteria: Sequence[str],
-    write_set: Sequence[str] | None,
-    external_priors: Mapping[str, str],
-    plan_markdown: str,
+    *, project_id: str, plan_id: str, plan_sha256: str, base_commit: str,
+    goal_digest: str, acceptance_criteria: Sequence[str], write_set: Sequence[str] | None,
+    external_priors: Mapping[str, str], plan_markdown: str,
+    prior_convergence_context: Mapping | None = None,
 ) -> str:
     """Build static Prefix-Cache friendly prompt header shared across R1 and R2."""
     ws_text = ", ".join(write_set) if write_set else "(architecture/discussion stage — write_set open or doc-scoped)"
     criteria_lines = "\n".join(f"- {item}" for item in acceptance_criteria)
     prior_lines = "\n".join(
-        f"- **{src}**: {external_priors.get(src, '(not provided)')}"
-        for src in REQUIRED_ARCHITECTURE_PRIOR_SOURCES
+        f"- **{src}**: {external_priors.get(src, '(not provided)')}" for src in REQUIRED_ARCHITECTURE_PRIOR_SOURCES
+    )
+    conv_section = format_supersedes_convergence_section(
+        dict(prior_convergence_context) if isinstance(prior_convergence_context, Mapping) else None
     )
     return (
         f"# SynodX Cross-Family Architecture Plan Review (Read-Only)\n\n"
-        f"- Project: `{project_id}`\n"
-        f"- Plan ID: `{plan_id}`\n"
-        f"- Plan SHA-256: `{plan_sha256}`\n"
-        f"- Base Commit: `{base_commit}`\n"
-        f"- Goal Digest: {goal_digest}\n"
-        f"- Declared Write-Set: {ws_text}\n\n"
+        f"- Project: `{project_id}`\n- Plan ID: `{plan_id}`\n- Plan SHA-256: `{plan_sha256}`\n"
+        f"- Base Commit: `{base_commit}`\n- Goal Digest: {goal_digest}\n- Declared Write-Set: {ws_text}\n\n"
         f"## Acceptance Criteria\n{criteria_lines}\n\n"
         f"## External Prior & Official Technical Doc Grounding\n{prior_lines}\n\n"
         f"## Mandatory Audit Rubric\n"
@@ -182,7 +175,7 @@ def build_plan_review_shared_prefix(
         f"2. **External Prior Alignment**: Verify alignment with latest community practices and official OpenAI, Google, Anthropic, and DeepSeek technical specifications; flag closed-door anti-patterns.\n"
         f"3. **Failure Modes & Recovery**: Concurrency races, crash recovery, rollback boundaries, and permission/sandbox isolation.\n"
         f"4. **Feature-Scoped Severity**: Mark `Blocker` or `Major` ONLY for real production, contract, data-integrity, security, or governance defects; classify out-of-scope wishes as `Minor`.\n\n"
-        f"## Frozen Plan Candidate\n\n{plan_markdown.strip()}\n"
+        f"{conv_section}## Frozen Plan Candidate\n\n{plan_markdown.strip()}\n"
     )
 
 

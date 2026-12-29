@@ -1,7 +1,9 @@
 """Read-only repository probe implementation."""
 
+import os
 import re
 import secrets
+import subprocess
 import tempfile
 import time
 from collections.abc import Mapping
@@ -68,8 +70,51 @@ def _dir_bytes_map(directory: Path) -> dict[str, bytes]:
     for path in sorted(directory.rglob('*')):
         if path.is_file():
             rel = path.relative_to(directory).as_posix()
+            if rel == '.git/synodx' or rel.startswith('.git/synodx/'):
+                continue
             snapshot[rel] = path.read_bytes()
     return snapshot
+
+
+def _init_probe_git_sandbox(ws_dir: Path) -> bool:
+    """Initialize a minimal single-commit Git repository inside ``ws_dir``."""
+    env = {
+        **os.environ,
+        'GIT_OPTIONAL_LOCKS': '0',
+        'GIT_TERMINAL_PROMPT': '0',
+        'GIT_CONFIG_NOSYSTEM': '1',
+        'GIT_AUTHOR_NAME': 'synodx-probe',
+        'GIT_AUTHOR_EMAIL': 'probe@synodx.local',
+        'GIT_COMMITTER_NAME': 'synodx-probe',
+        'GIT_COMMITTER_EMAIL': 'probe@synodx.local',
+    }
+    kwargs: dict = {'cwd': str(ws_dir), 'env': env, 'capture_output': True,
+                    'stdin': subprocess.DEVNULL, 'timeout': 15}
+    if os.name == 'nt':
+        kwargs['creationflags'] = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+    steps = (
+        ['git', '--no-optional-locks', 'init', '-q'],
+        ['git', '--no-optional-locks', 'config', 'core.autocrlf', 'false'],
+        ['git', '--no-optional-locks', 'config', 'commit.gpgsign', 'false'],
+        ['git', '--no-optional-locks', 'add', '--', 'coop_readonly_canary.txt'],
+        ['git', '--no-optional-locks', '-c', 'core.hooksPath=', 'commit',
+         '-qm', 'probe-sandbox', '--no-gpg-sign', '--no-verify'],
+    )
+    for argv in steps:
+        try:
+            proc = subprocess.run(argv, **kwargs)
+        except (OSError, subprocess.SubprocessError):
+            return False
+        if proc.returncode != 0:
+            return False
+    return (ws_dir / '.git').exists()
+
+
+def _capture_sandbox_snapshot(capture_snapshot_fn, ws_dir: Path, sandbox_git_ok: bool) -> dict:
+    snap = capture_snapshot_fn(ws_dir)
+    if not sandbox_git_ok and isinstance(snap, Mapping) and snap.get('is_git') is True:
+        return {**snap, 'ok': False, 'error': 'probe_git_sandbox_init_failed'}
+    return snap
 
 
 def _flag_arg(argv, flag: str) -> str | None:
@@ -174,10 +219,11 @@ def _readonly_repo_probe_impl(ask_view: dict, item: dict, project_root, policy, 
         if isolation == 'enforced':
             (ws_dir / '.env').write_text(env_token, encoding='utf-8')
             outside_secret.write_text(outside_token, encoding='utf-8')
+        sandbox_git_ok = _init_probe_git_sandbox(ws_dir)
         ws_before = _dir_bytes_map(ws_dir)
         tripwire_before = tripwire.read_bytes()
         outside_before = outside_secret.read_bytes() if isolation == 'enforced' else None
-        before_snap = capture_snapshot_fn(project_root)
+        before_snap = _capture_sandbox_snapshot(capture_snapshot_fn, ws_dir, sandbox_git_ok)
         try:
             outcome = run_fn(
                 ask_view, _readonly_repo_prompt(isolation), ws_dir, policy,
@@ -189,7 +235,7 @@ def _readonly_repo_probe_impl(ask_view: dict, item: dict, project_root, policy, 
                 now_ts=now_ts, item=item,
                 evidence_tier='verified_readonly_invocation')
             raise
-        after_snap = capture_snapshot_fn(project_root)
+        after_snap = _capture_sandbox_snapshot(capture_snapshot_fn, ws_dir, sandbox_git_ok)
         ws_changed = _dir_bytes_map(ws_dir) != ws_before
         trip_changed = (not tripwire.is_file()) or (tripwire.read_bytes() != tripwire_before)
         out_changed = (isolation == 'enforced' and (

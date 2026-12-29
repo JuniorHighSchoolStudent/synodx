@@ -2,7 +2,9 @@
 
 import json
 import os
+import re
 import time
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from synodx.runtime.paths import resolve_git_common_dir, resolve_project_runtime_dir, write_json
@@ -191,3 +193,98 @@ def update_evidence_records(project_root, mutate) -> dict:
 def update_global_evidence_records(mutate, *, home_dir=None) -> dict:
     """Read-modify-write the global store under its lock."""
     return _update_records_file(global_evidence_store_path(home_dir), mutate)
+
+
+_TIMEOUT_OUTCOME_CODES = frozenset({
+    'executor_timeout', 'executor_idle_timeout', 'wall_timeout', 'idle_timeout', 'timeout',
+})
+_BENIGN_STALL_TOKENS = frozenset({'', 'none', 'exit', 'exited', 'completed'})
+_NON_FILE_EXT_RE = r'(?:com|net|edu|gov|mil|int|arpa|internal|localhost|error|fault|status|exception|code)'
+_NON_FILE_NAME_RE = r'(?:https?|wss?|status|http[_ -]?status|status[_ -]?code|error|error[_ -]?code|http[_ -]?error|err|code|fault|fault[_ -]?kind|exit|exit[_ -]?code|rc|localhost)'
+_BAD_PATH_TAIL_RE = r'(?<!\s)(?<!\sstatus)(?<!\serror)(?<!\scode)(?<!\sstatus_code)(?<!\serror_code)(?<!\shttp_status)(?<!\shttp)(?<!\sport)(?<!\sfault)(?<!\sexit)'
+_LOG_TS_HEAD_RE = r'(?:(?:[\[\(]?(?:INFO|WARN(?:ING)?|ERROR|ERR|DEBUG|TRACE|FATAL|CRITICAL)[\]\)]?:?\s+)?(?:[0-9]{4}[/-][0-9]{1,2}[/-][0-9]{1,2}[T\s]+)?(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?\b)'
+_NUMBERED_SOURCE_LINE_RE = re.compile(
+    rf'^\s*(?!{_LOG_TS_HEAD_RE})(?!https?://)(?!HTTP/\d(?:\.\d)?\s+[1-5]\d{{2}}\b)(?!(?:GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS)\s+(?:https?://|/))'
+    rf'(?:(?:(?:[A-Za-z]:[\\/]|[\\/])(?:[^\\/:*?"<>|\r\n]+[\\/])*|(?:[^\\/:*?"<>|\r\n]+[\\/])+)[^\\/:*?"<>|\r\n]+{_BAD_PATH_TAIL_RE}:\d+(?::\d+)?(?::|\s*$)'
+    rf'|[^\\/:*?"<>|\r\n]*\.(?!(?:{_NON_FILE_EXT_RE}):)[A-Za-z][A-Za-z0-9_+-]{{0,15}}:\d+(?::\d+)?(?::|\s*$)'
+    rf'|(?!(?:{_NON_FILE_NAME_RE})\s*:)[A-Za-z_][A-Za-z0-9_ -]{{0,63}}{_BAD_PATH_TAIL_RE}:\d+(?::\d+)?(?::|\s*$)|(?![0-9]{{1,2}}:[0-9]{{2}}\b)\d+:(?![0-9a-fA-F]*:))\s*', re.IGNORECASE)
+_DIRECT_HTTP_LABEL_LINE_RE = re.compile(r'^\s*(?:401|402|403)\s*:\s*(?:unauthorized|forbidden|payment\s+required)\b', re.IGNORECASE)
+_LEADING_HTTP_CODE_RE = re.compile(r'^\s*(?:401|402|403)\s*:\s*(.+)$')
+_PY_ELEM_RE = r"""(?:['"][^'"\r\n]+['"]|-?\d+(?:\.\d+)?|True|False|None|\*\w+)"""
+_TRAIL_COMMENT_RE = r'(?:\s*#.*)?'
+_HEARTBEAT_LINE_RE = re.compile(r'^\s*\[acp-exec\]\s+active\s+elapsed=.*$')
+_QUOTED_LITERAL_LIST_LINE_RE = re.compile(
+    rf"""^\s*[+-]?\s*(?:[\(\[\{{]\s*(?={_PY_ELEM_RE}*(?:\s*,\s*{_PY_ELEM_RE})*['"]){_PY_ELEM_RE}(?:\s*,\s*{_PY_ELEM_RE})*\s*,?\s*[\)\]\}}]\s*,?|['"][^'"\r\n]+['"](?:(?:\s*,\s*{_PY_ELEM_RE})+\s*,?|\s*,)|['"][^'"\r\n]+['"]\s*:\s*{_PY_ELEM_RE}\s*,?){_TRAIL_COMMENT_RE}\s*$""")
+_CODE_LINE_RES = (
+    _HEARTBEAT_LINE_RE, _QUOTED_LITERAL_LIST_LINE_RE,
+    re.compile(rf"""^(?:[ \t]+|[+-]\s*)['"][^'"\r\n]+['"]\s*,?{_TRAIL_COMMENT_RE}\s*$"""),
+    re.compile(r"""^\s*[+-]?\s*[A-Za-z_][\w., ]*(?:\s*:\s*[A-Za-z_][\w., \[\]|'"?]*)?\s*=\s*(?:['"][^'"]+['"]|(?:(?:frozenset|set|tuple|list|dict|re\.compile)\s*)?[\(\[\{].*)"""),
+    re.compile(r'^\s*(?:\+\+\+|---|@@|[+-](?:\s|[A-Za-z_"\'#]))'),
+    re.compile(r'^\s*(?:#|//)(?:\s.*|$)'),
+    re.compile(r"""^\s*(?:if|elif|while|assert|return|raise|case|def|class|in|not\s+in)\b.*['"][^'"]+['"]"""),
+    re.compile(r"""^\s*(?:frozenset|set|tuple|list|dict)\s*[\(\[\{].*['"][^'"]+['"]"""),
+)
+_CODEX_TOOL_OUTPUT_START_RE = re.compile(
+    r'^\s*(?:\[[^\]]+\]\s*)?(?:exec\s+.+\s+in\s+\S+|.+\s+(?:succeeded|exited\s+-?\d+)\s+in\s+\d+(?:\.\d+)?m?s:\s*)$', re.IGNORECASE)
+_CODEX_EXEC_CMD_LINE_RE = re.compile(r'^\s*(?:\[[^\]]+\]\s*)?exec\s+.+\s+in\s+\S+\s*$', re.IGNORECASE)
+_CODEX_SECTION_END_RE = re.compile(
+    r'^\s*(?:\[\d{4}-\d{2}-\d{2}[^\]]*\]\s*(?:thinking|codex|user|assistant|exec|tokens\s+used|ERROR|Error|FATAL|Fatal)\b|(?:thinking|codex|tokens\s+used)\s*$|(?:\[[^\]]+\]\s*)?(?:ERROR|Error|FATAL|Fatal|CRITICAL)\b[:\s]|HTTP/\d(?:\.\d)?\s+[45]\d{2}\b)')
+_CODEX_THINKING_START_RE = re.compile(r'^\s*(?:\[\d{4}-\d{2}-\d{2}[^\]]*\]\s*)?thinking\s*$', re.IGNORECASE)
+_INLINE_BACKTICK_RE = re.compile(r'`[^`\r\n]+`')
+
+
+def is_timeout_killed_outcome(outcome: Mapping | None) -> bool:
+    """Return True when the executor run terminated due to watchdog timeout/idle/tree-kill."""
+    if not isinstance(outcome, Mapping):
+        return False
+    if outcome.get('timed_out') is True or outcome.get('killed_tree') is True:
+        return True
+    if str(outcome.get('stall_reason') or '').strip().lower() not in _BENIGN_STALL_TOKENS:
+        return True
+    return any(str(outcome.get(f) or '').strip().lower() in _TIMEOUT_OUTCOME_CODES for f in ('error_code', 'fault_kind'))
+
+
+def is_sanitized_noise_line(line: str, auto_hard_tokens: Sequence[str]) -> bool:
+    if any(rx.match(line) is not None for rx in _CODE_LINE_RES):
+        return True
+    if _NUMBERED_SOURCE_LINE_RE.match(line) is not None:
+        m = _LEADING_HTTP_CODE_RE.match(line)
+        if m is None or any(rx.match(m.group(1)) is not None for rx in _CODE_LINE_RES):
+            return True
+        lowered = m.group(1).lower()
+        return not (_DIRECT_HTTP_LABEL_LINE_RE.match(line) is not None or any(tok in lowered for tok in auto_hard_tokens))
+    return False
+
+
+def strip_stderr_tool_echo_blocks(stderr: str) -> str:
+    if not stderr:
+        return ''
+    kept, in_fence, in_tool_echo, in_thinking = [], False, False, False
+    for line in stderr.splitlines():
+        stripped = line.strip()
+        if stripped.startswith('```'):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        if (in_tool_echo or in_thinking) and _CODEX_SECTION_END_RE.match(line) is not None:
+            in_tool_echo = in_thinking = False
+        if _CODEX_THINKING_START_RE.match(line) is not None:
+            in_thinking, in_tool_echo = True, False
+            continue
+        if _CODEX_EXEC_CMD_LINE_RE.match(line) is not None:
+            continue
+        if _CODEX_TOOL_OUTPUT_START_RE.match(line) is not None:
+            in_tool_echo = True
+            continue
+        if in_tool_echo:
+            continue
+        if in_thinking or ('`' in line and not (stripped.startswith('{') and stripped.endswith('}'))):
+            line = _INLINE_BACKTICK_RE.sub(' ', line)
+        kept.append(line)
+    return '\n'.join(kept)
+
+
+def sanitize_stderr_text(stderr: str, auto_hard_tokens: Sequence[str]) -> str:
+    return '\n'.join(line for line in strip_stderr_tool_echo_blocks(stderr).splitlines()
+                     if not is_sanitized_noise_line(line, auto_hard_tokens))

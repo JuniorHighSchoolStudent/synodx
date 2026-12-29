@@ -297,7 +297,10 @@ class RuntimeModelProbeTests(unittest.TestCase):
             self.assertEqual(counter.read_text(encoding='utf-8'), 'xx')
             with mock.patch.dict(runtime_model_probe._CACHE, {}, clear=True):
                 live, stale = read_cached_probe_models(root)
-            self.assertEqual((live, stale), ({}, {}))
+            self.assertEqual(
+                (live, stale),
+                ({'empty-pool': [{'model_id': 'stale-1'}]}, {}),
+            )
 
     def test_probe_all_pools_retry_only_affects_empty_command_pool(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -5,10 +5,19 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import sys
+import threading
+import time
 from collections.abc import Mapping
 from pathlib import Path
 
+from synodx.policy.plan_review.plan_review_convergence import summarize_prior_unresolved_findings
 from synodx.runtime.paths import reject_reparse_chain
+from synodx.storage.ledgers.store_plan_cross_review import (
+    PlanCrossReviewCorruptError, PlanCrossReviewLockError, load_plan_review_ledger,
+)
+
+_PLAN_REVIEW_STDERR_LOCK = threading.Lock()
 
 
 def _plan_text(value) -> str | None:
@@ -328,3 +337,49 @@ def _plan_by_approved_manifest(
             return None
         hits.extend(matches)
     return hits[0] if len(hits) == 1 else None
+
+
+def emit_plan_review_progress(message: str) -> None:
+    """Write a single flushed progress line to ``sys.stderr`` without touching stdout."""
+    with _PLAN_REVIEW_STDERR_LOCK:
+        try:
+            print(f"[plan-review] {message}", file=sys.stderr, flush=True)
+        except OSError:
+            pass
+
+
+def format_quorum_progress(plan_id: str, quorum: Mapping, prior_ctx: Mapping | None) -> str:
+    formal = ", ".join(f"{s['seat']}={s['pool']}:{s['model']}({s['origin_family']})" for s in (quorum.get("formal_seats") or ()))
+    advisory = ", ".join(f"{s['seat']}={s['pool']}:" f"{s['model']}({s['origin_family']})" for s in (quorum.get("advisory_seats") or ())) or "none"
+    extra = f" supersedes={prior_ctx['prior_plan_id']}(open={prior_ctx.get('total_unresolved', 0)})" if isinstance(prior_ctx, Mapping) and prior_ctx.get("prior_plan_id") else ""
+    return f"plan_id={plan_id} quorum allocated formal=[{formal}] advisory=[{advisory}]{extra}"
+
+
+def run_seat_with_progress(round_label: str, seat: Mapping, fn):
+    label = f"{seat['seat']} ({seat['pool']}:{seat['model']}, {seat['origin_family']})"
+    emit_plan_review_progress(f"[{round_label}] start {label}")
+    started = time.perf_counter()
+    try:
+        result = fn()
+    except Exception as exc:
+        emit_plan_review_progress(f"[{round_label}] failed {label} elapsed_ms={int((time.perf_counter() - started) * 1000)} error={type(exc).__name__}: {exc}")
+        raise
+    elapsed_ms = int((time.perf_counter() - started) * 1000)
+    parsed = result[-1] if isinstance(result, tuple) and result else {}
+    verdict = parsed.get("verdict") if isinstance(parsed, Mapping) else None
+    detail = (f"verdict={verdict} findings={len(parsed.get('findings') or ())}" if round_label == "R1"
+              else f"verdict={verdict} retracted={len(parsed.get('retracted_finding_ids') or ())} new_findings={len(parsed.get('new_findings') or ())}") if isinstance(parsed, Mapping) else f"verdict={verdict}"
+    emit_plan_review_progress(f"[{round_label}] done {label} {detail} elapsed_ms={elapsed_ms}")
+    return result
+
+
+def load_supersedes_convergence_context(ledger_path: Path, supersedes: str | None) -> dict | None:
+    if not isinstance(supersedes, str) or not supersedes.strip() or not Path(ledger_path).is_file():
+        return None
+    try:
+        ledger = load_plan_review_ledger(ledger_path)
+    except (PlanCrossReviewCorruptError, PlanCrossReviewLockError, OSError, ValueError):
+        return None
+    plans = ledger.get("plans") if isinstance(ledger, Mapping) else None
+    prior = plans.get(supersedes.strip()) if isinstance(plans, Mapping) else None
+    return summarize_prior_unresolved_findings(prior) if isinstance(prior, dict) else None

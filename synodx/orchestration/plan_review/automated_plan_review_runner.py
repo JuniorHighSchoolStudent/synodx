@@ -10,30 +10,25 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from synodx.orchestration.mobile.mobile_task_executor_render import _git_text
+from synodx.orchestration.plan_review.plan_binding_verifier import (
+    emit_plan_review_progress, format_quorum_progress,
+    load_supersedes_convergence_context, run_seat_with_progress,
+)
 from synodx.orchestration.plan_review.automated_plan_review_seats import (
-    allocate_plan_review_quorum,
-    build_automated_review_summary,
-    execute_readonly_plan_seat,
+    allocate_plan_review_quorum, build_automated_review_summary, execute_readonly_plan_seat,
 )
 from synodx.orchestration.plan_review.plan_cross_review_engine import (
-    PlanCrossReviewEngineError,
-    finalize_plan_review,
-    freeze_plan_candidate,
-    seal_r1_and_start_r2,
-    start_blind_round1,
-    submit_advisory_review,
-    submit_r1_review,
-    submit_r2_cross_review,
+    PlanCrossReviewEngineError, finalize_plan_review, freeze_plan_candidate,
+    seal_r1_and_start_r2, start_blind_round1, submit_advisory_review,
+    submit_r1_review, submit_r2_cross_review,
 )
-from synodx.policy.config.layered_config_manager import default_project_config_path, load_effective_config, read_project_layer_config
+from synodx.policy.config.layered_config_manager import (
+    default_project_config_path, load_effective_config, read_project_layer_config,
+)
 from synodx.policy.plan_review.plan_cross_review_policy import PlanCrossReviewPolicyError
 from synodx.policy.plan_review.plan_review_grounding_and_prompts import (
-    build_plan_r1_blind_prompt,
-    build_plan_r2_cross_prompt,
-    build_plan_review_shared_prefix,
-    parse_plan_r1_reply,
-    parse_plan_r2_reply,
-    validate_architecture_external_priors,
+    build_plan_r1_blind_prompt, build_plan_r2_cross_prompt, build_plan_review_shared_prefix,
+    parse_plan_r1_reply, parse_plan_r2_reply, validate_architecture_external_priors,
 )
 from synodx.policy.quorum.role_handshake_policy import validate_no_raw_cot_text
 from synodx.runtime.paths import is_reparse_point, reject_reparse_chain, resolve_project_runtime_dir
@@ -165,30 +160,23 @@ def _enforce_prior_anti_downgrade(
 
 
 def _run_r1_wave(
-    root: Path,
-    *,
-    quorum: Mapping,
-    shared_prefix: str,
-    ledger_path: Path,
-    plan_id: str,
-    plan_sha256: str,
-    artifact_dir: Path,
-    project_id: str,
-    ts: int,
-    executor_runner,
+    root: Path, *, quorum: Mapping, shared_prefix: str, ledger_path: Path, plan_id: str,
+    plan_sha256: str, artifact_dir: Path, project_id: str, ts: int, executor_runner,
 ) -> tuple[list[dict], list[dict]]:
     all_seats = [*quorum["formal_seats"], *quorum["advisory_seats"]]
 
     def _one_r1(seat: Mapping) -> tuple[Mapping, str, str, dict]:
-        prompt = build_plan_r1_blind_prompt(shared_prefix, seat=seat["seat"], is_advisory=seat["is_advisory"])
-        out = execute_readonly_plan_seat(
-            root, seat=seat, executors=quorum["executors"], prompt=prompt,
-            evidence_policy=quorum["evidence_policy"], policy_digest=quorum["policy_digest"],
-            project_id=project_id, plan_id=plan_id, round_label="R1", now_ts=ts,
-            executor_runner=executor_runner,
-        )
-        parsed = parse_plan_r1_reply(out["reply_text"], seat=seat["seat"], is_advisory=seat["is_advisory"])
-        return seat, prompt, out["reply_text"], parsed
+        def _exec():
+            prompt = build_plan_r1_blind_prompt(shared_prefix, seat=seat["seat"], is_advisory=seat["is_advisory"])
+            out = execute_readonly_plan_seat(
+                root, seat=seat, executors=quorum["executors"], prompt=prompt,
+                evidence_policy=quorum["evidence_policy"], policy_digest=quorum["policy_digest"],
+                project_id=project_id, plan_id=plan_id, round_label="R1", now_ts=ts,
+                executor_runner=executor_runner,
+            )
+            parsed = parse_plan_r1_reply(out["reply_text"], seat=seat["seat"], is_advisory=seat["is_advisory"])
+            return seat, prompt, out["reply_text"], parsed
+        return run_seat_with_progress("R1", seat, _exec)
 
     with ThreadPoolExecutor(max_workers=max(1, len(all_seats))) as pool:
         results = list(pool.map(_one_r1, all_seats))
@@ -229,45 +217,37 @@ def _run_r1_wave(
 
 
 def _run_r2_wave(
-    root: Path,
-    *,
-    quorum: Mapping,
-    shared_prefix: str,
-    ledger_path: Path,
-    plan_id: str,
-    plan_sha256: str,
-    r1_bundle_sha256: str,
-    r1_subs: Sequence[Mapping],
-    artifact_dir: Path,
-    project_id: str,
-    ts: int,
-    executor_runner,
+    root: Path, *, quorum: Mapping, shared_prefix: str, ledger_path: Path, plan_id: str,
+    plan_sha256: str, r1_bundle_sha256: str, r1_subs: Sequence[Mapping], artifact_dir: Path,
+    project_id: str, ts: int, executor_runner,
 ) -> list[dict]:
     r1_by_seat = {str(item["seat"]): item for item in r1_subs}
     formal_seats = quorum["formal_seats"]
 
     def _one_r2(seat: Mapping) -> tuple[Mapping, dict]:
-        sname = seat["seat"]
-        own_r1 = r1_by_seat[sname]
-        peers = [item for item in r1_subs if item.get("seat") != sname]
-        peer_fids = [f["finding_id"] for p in peers for f in (p.get("findings") or ())]
-        own_fids = [f["finding_id"] for f in (own_r1.get("findings") or ())]
-        prompt = build_plan_r2_cross_prompt(
-            shared_prefix, seat=sname, r1_bundle_sha256=r1_bundle_sha256,
-            own_r1=own_r1, peer_r1_submissions=peers,
-        )
-        (artifact_dir / f"R2-{sname}-prompt.md").write_text(prompt, encoding="utf-8")
-        out = execute_readonly_plan_seat(
-            root, seat=seat, executors=quorum["executors"], prompt=prompt,
-            evidence_policy=quorum["evidence_policy"], policy_digest=quorum["policy_digest"],
-            project_id=project_id, plan_id=plan_id, round_label="R2", now_ts=ts,
-            executor_runner=executor_runner,
-        )
-        (artifact_dir / f"R2-{sname}-raw.md").write_text(out["reply_text"], encoding="utf-8")
-        parsed = parse_plan_r2_reply(
-            out["reply_text"], seat=sname, peer_finding_ids=peer_fids, own_finding_ids=own_fids
-        )
-        return seat, parsed
+        def _exec():
+            sname = seat["seat"]
+            own_r1 = r1_by_seat[sname]
+            peers = [item for item in r1_subs if item.get("seat") != sname]
+            peer_fids = [f["finding_id"] for p in peers for f in (p.get("findings") or ())]
+            own_fids = [f["finding_id"] for f in (own_r1.get("findings") or ())]
+            prompt = build_plan_r2_cross_prompt(
+                shared_prefix, seat=sname, r1_bundle_sha256=r1_bundle_sha256,
+                own_r1=own_r1, peer_r1_submissions=peers,
+            )
+            (artifact_dir / f"R2-{sname}-prompt.md").write_text(prompt, encoding="utf-8")
+            out = execute_readonly_plan_seat(
+                root, seat=seat, executors=quorum["executors"], prompt=prompt,
+                evidence_policy=quorum["evidence_policy"], policy_digest=quorum["policy_digest"],
+                project_id=project_id, plan_id=plan_id, round_label="R2", now_ts=ts,
+                executor_runner=executor_runner,
+            )
+            (artifact_dir / f"R2-{sname}-raw.md").write_text(out["reply_text"], encoding="utf-8")
+            parsed = parse_plan_r2_reply(
+                out["reply_text"], seat=sname, peer_finding_ids=peer_fids, own_finding_ids=own_fids
+            )
+            return seat, parsed
+        return run_seat_with_progress("R2", seat, _exec)
 
     with ThreadPoolExecutor(max_workers=max(1, len(formal_seats))) as pool:
         results = list(pool.map(_one_r2, formal_seats))
@@ -339,6 +319,8 @@ def run_automated_plan_cross_review(
     stamped_plan, stamped_bytes, plan_sha = _stamp_frozen_plan(raw_plan, quorum["policy_digest"], priors)
     raw_ledger = Path(ledger_path) if ledger_path is not None else default_plan_review_ledger_path(root)
     target_ledger = _confine_project_output_path(root, raw_ledger, "invalid_ledger_path")
+    prior_ctx = load_supersedes_convergence_context(target_ledger, supersedes)
+    emit_plan_review_progress(format_quorum_progress(pid, quorum, prior_ctx))
     default_rec = resolve_project_runtime_dir(root) / "plan-reviews" / pid / "plan-approval-receipt.json"
     raw_receipt = Path(receipt_output) if receipt_output is not None else default_rec
     target_receipt = _confine_project_output_path(root, raw_receipt, "invalid_receipt_path")
@@ -361,6 +343,7 @@ def run_automated_plan_cross_review(
         project_id=project_id, plan_id=pid, plan_sha256=plan_sha, base_commit=resolved_base,
         goal_digest=goal, acceptance_criteria=criteria, write_set=ws_clean or None,
         external_priors=priors["entries"], plan_markdown=stamped_plan,
+        prior_convergence_context=prior_ctx,
     )
     r1_subs, adv_subs = _run_r1_wave(
         root, quorum=quorum, shared_prefix=shared_prefix, ledger_path=target_ledger,
@@ -368,6 +351,10 @@ def run_automated_plan_cross_review(
         ts=ts, executor_runner=executor_runner,
     )
     sealed = seal_r1_and_start_r2(target_ledger, plan_id=pid, now_ts=ts)
+    emit_plan_review_progress(
+        f"[R1] sealed bundle={str(sealed['r1_bundle_sha256'])[:12]} "
+        f"r2_triggered={bool(sealed.get('r2_triggered'))} reason={sealed.get('trigger_reason')}"
+    )
     r2_subs = (
         _run_r2_wave(
             root, quorum=quorum, shared_prefix=shared_prefix, ledger_path=target_ledger,
@@ -378,6 +365,10 @@ def run_automated_plan_cross_review(
     )
     finalized = finalize_plan_review(
         target_ledger, plan_id=pid, receipt_path=target_receipt, owner_resolutions=owner_resolutions, now_ts=ts
+    )
+    emit_plan_review_progress(
+        f"finalized plan_id={pid} state={finalized['state']} "
+        f"open_blockers={finalized['convergence'].get('open_blocker_ids')} approved={finalized['state'] == 'approved'}"
     )
     summary_doc = build_automated_review_summary(
         project_id=project_id, pid=pid, effective_mode=effective_mode, plan_sha=plan_sha,

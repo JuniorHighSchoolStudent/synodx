@@ -22,6 +22,22 @@ from synodx.runtime.paths import resolve_git_common_dir, resolve_project_runtime
 
 SCHEMA = 'model-probes-cache/1'
 SCHEMA_V2 = 'catalog-probe-cache/2'
+NEGATIVE_PROBE_STATUSES = frozenset({
+    'timeout', 'failed', 'executable_not_found', 'no_models',
+})
+
+
+def is_cacheable_probe_result(result) -> bool:
+    """Only positive ('ok') probe payloads may be persisted or reused as catalog shards."""
+    if not isinstance(result, dict):
+        return False
+    if 'status' in result:
+        status = result.get('status')
+        if not isinstance(status, str):
+            return False
+        norm = status.strip().lower()
+        return norm == 'ok' and norm not in NEGATIVE_PROBE_STATUSES
+    return result.get('ok') is not False
 
 _LOCKS_GUARD = threading.Lock()
 _PROCESS_LOCKS: dict[str, threading.RLock] = {}
@@ -143,7 +159,8 @@ def _v2_entries(payload, specs, ttl_sec: float, current: float) -> dict:
         cached_at = entry.get('cached_at_epoch')
         result = entry.get('result')
         if (entry.get('spec_sha256') != digest or not _valid_ts(cached_at)
-                or not isinstance(result, dict) or current - cached_at >= ttl_sec):
+                or not is_cacheable_probe_result(result)
+                or current - cached_at >= ttl_sec):
             continue
         normalized = _normalize_shard_entry(entry, file_top_ver)
         entries[pool] = {
@@ -167,7 +184,7 @@ def _v1_entries(payload, specs, ttl_sec: float, current: float) -> dict:
     entries = {}
     for pool, result in results.items():
         key = str(pool).strip()
-        if key in digests and isinstance(result, dict):
+        if key in digests and is_cacheable_probe_result(result):
             shard = {'spec_sha256': digests[key], 'cached_at_epoch': cached_at,
                      'result': result}
             entries[key] = _normalize_shard_entry(shard, file_top_ver)
@@ -237,7 +254,8 @@ def _existing_pools(payload, specs) -> dict:
     pools, merged = payload.get('pools'), {}
     if payload.get('schema') == SCHEMA_V2 and isinstance(pools, dict):
         for pool, entry in pools.items():
-            if isinstance(pool, str) and pool.strip() and isinstance(entry, dict):
+            if (isinstance(pool, str) and pool.strip() and isinstance(entry, dict)
+                    and is_cacheable_probe_result(entry.get('result'))):
                 merged[pool.strip()] = _normalize_shard_entry(entry, file_top_ver)
         return merged
     if payload.get('schema') == SCHEMA:
@@ -250,12 +268,12 @@ def _merge_shards(existing: dict, specs, results, current: float) -> dict:
     merged = {
         pool: _normalize_shard_entry(entry, None)
         for pool, entry in existing.items()
-        if isinstance(entry, dict)
+        if isinstance(entry, dict) and is_cacheable_probe_result(entry.get('result'))
     }
     for pool, result in (results or {}).items():
         key = str(pool).strip()
         spec = spec_by_pool.get(key)
-        if not key or spec is None or not isinstance(result, dict):
+        if not key or spec is None or not is_cacheable_probe_result(result):
             continue
         digest = spec_digest(spec)
         shard = {'spec_sha256': digest, 'cached_at_epoch': current, 'result': result}

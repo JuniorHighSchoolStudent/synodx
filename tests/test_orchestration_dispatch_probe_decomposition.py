@@ -247,7 +247,8 @@ class DispatchProbeDecompositionPatchPenetrationTests(unittest.TestCase):
                     entry, {}, root, {}, now_ts=10)
         self.assertEqual(snap.call_count, 2)
         self.assertEqual(run.call_count, 1)
-        self.assertEqual(snap.call_args_list[0].args, (root,))
+        self.assertEqual(snap.call_args_list[0].args, (run.call_args.args[2],))
+        self.assertNotEqual(snap.call_args_list[0].args, (root,))
         self.assertEqual(result["tool_access"], "readonly_repo")
         self.assertIs(got_outcome, outcome)
 

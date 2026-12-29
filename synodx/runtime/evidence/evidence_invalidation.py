@@ -3,6 +3,17 @@
 import json, re
 from collections.abc import Mapping
 from pathlib import Path
+from synodx.runtime.evidence.capability_evidence_store import (
+    _CODE_LINE_RES,
+    _DIRECT_HTTP_LABEL_LINE_RE,
+    _HEARTBEAT_LINE_RE,
+    _LEADING_HTTP_CODE_RE,
+    _NUMBERED_SOURCE_LINE_RE,
+    _QUOTED_LITERAL_LIST_LINE_RE,
+    is_sanitized_noise_line,
+    is_timeout_killed_outcome as _is_timeout_killed_outcome,
+    sanitize_stderr_text,
+)
 from synodx.runtime.evidence.evidence_ledger_core import mark_stale
 
 _LAUNCH_ERROR_CODE, _HTTP_STATUS_CODES = 'executor_launch_failed', ('401', '402', '403')
@@ -22,23 +33,6 @@ _HARD_GLOBAL_FAULT_TEXT_TOKENS = tuple(t for t in _HARD_GLOBAL_FAULT_TOKENS if t
 _PERMANENT_HARD_TEXT_TOKENS = tuple(t for t in _HARD_GLOBAL_FAULT_TEXT_TOKENS if t not in _QUOTA_TEXT_TOKENS)
 _AUTO_HARD_OUTCOME_CODE_TOKENS = tuple(t for t in _HARD_GLOBAL_FAULT_TEXT_TOKENS if t != 'exit_3')
 _EXIT_3_RE, _FAULT_REASON_PREFIX_RE = re.compile(r'(?<!\w)exit_3(?!\w)', re.IGNORECASE), re.compile(r'^(?:failure|probe_violation):', re.IGNORECASE)
-_NON_FILE_EXT_RE = r'(?:com|net|edu|gov|mil|int|arpa|internal|localhost|error|fault|status|exception|code)'
-_NON_FILE_NAME_RE = r'(?:https?|wss?|status|http[_ -]?status|status[_ -]?code|error|error[_ -]?code|http[_ -]?error|err|code|fault|fault[_ -]?kind|exit|exit[_ -]?code|rc|localhost)'
-_BAD_PATH_TAIL_RE = r'(?<!\s)(?<!\sstatus)(?<!\serror)(?<!\scode)(?<!\sstatus_code)(?<!\serror_code)(?<!\shttp_status)(?<!\shttp)(?<!\sport)(?<!\sfault)(?<!\sexit)'
-_LOG_TS_HEAD_RE = r'(?:(?:[\[\(]?(?:INFO|WARN(?:ING)?|ERROR|ERR|DEBUG|TRACE|FATAL|CRITICAL)[\]\)]?:?\s+)?(?:[0-9]{4}[/-][0-9]{1,2}[/-][0-9]{1,2}[T\s]+)?(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?\b)'
-_NUMBERED_SOURCE_LINE_RE = re.compile(
-    rf'^\s*(?!{_LOG_TS_HEAD_RE})(?!https?://)(?!HTTP/\d(?:\.\d)?\s+[1-5]\d{{2}}\b)(?!(?:GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS)\s+(?:https?://|/))'
-    rf'(?:(?:(?:[A-Za-z]:[\\/]|[\\/])(?:[^\\/:*?"<>|\r\n]+[\\/])*|(?:[^\\/:*?"<>|\r\n]+[\\/])+)[^\\/:*?"<>|\r\n]+{_BAD_PATH_TAIL_RE}:\d+(?::\d+)?(?::|\s*$)'
-    rf'|[^\\/:*?"<>|\r\n]*\.(?!(?:{_NON_FILE_EXT_RE}):)[A-Za-z][A-Za-z0-9_+-]{{0,15}}:\d+(?::\d+)?(?::|\s*$)'
-    rf'|(?!(?:{_NON_FILE_NAME_RE})\s*:)[A-Za-z_][A-Za-z0-9_ -]{{0,63}}{_BAD_PATH_TAIL_RE}:\d+(?::\d+)?(?::|\s*$)|(?![0-9]{{1,2}}:[0-9]{{2}}\b)\d+:(?![0-9a-fA-F]*:))\s*', re.IGNORECASE)
-_DIRECT_HTTP_LABEL_LINE_RE, _LEADING_HTTP_CODE_RE = re.compile(r'^\s*(?:401|402|403)\s*:\s*(?:unauthorized|forbidden|payment\s+required)\b', re.IGNORECASE), re.compile(r'^\s*(?:401|402|403)\s*:\s*(.+)$')
-_PY_ELEM_RE = r"""(?:['"][^'"\r\n]+['"]|-?\d+(?:\.\d+)?|True|False|None|\*\w+)"""
-_HEARTBEAT_LINE_RE, _QUOTED_LITERAL_LIST_LINE_RE = re.compile(r'^\s*\[acp-exec\]\s+active\s+elapsed=.*$'), re.compile(
-    rf"""^\s*[+-]?\s*(?:[\(\[\{{]\s*(?={_PY_ELEM_RE}*(?:\s*,\s*{_PY_ELEM_RE})*['"]){_PY_ELEM_RE}(?:\s*,\s*{_PY_ELEM_RE})*\s*,?\s*[\)\]\}}]\s*,?|['"][^'"\r\n]+['"](?:(?:\s*,\s*{_PY_ELEM_RE})+\s*,?|\s*,?)|'[^'\r\n]+'\s*:\s*{_PY_ELEM_RE}\s*,?)\s*$""")
-_CODE_LINE_RES = (
-    _HEARTBEAT_LINE_RE, _QUOTED_LITERAL_LIST_LINE_RE,
-    re.compile(r'^\s*(?:\+\+\+|---|@@|[+-](?:\s|[A-Za-z_"\'#]))'), re.compile(r"""^\s*[+-]?\s*[A-Za-z_][\w., ]*\s*=\s*(?:['"][^'"]+['"]|(?:(?:frozenset|set|tuple|list|dict|re\.compile)\s*)?[\(\[\{].*['"])"""),
-    re.compile(r"""^\s*(?:if|elif|while|assert|return|raise|case|def|class)\b.*['"][^'"]+['"]"""))
 _HTTP_STATUS_LABELS = {'401': 'unauthorized|forbidden', '402': r'payment\s+required', '403': 'unauthorized|forbidden'}
 _HTTP_STATUS_PATTERNS = {
     code: re.compile(rf'(?:\bHTTP/\S*\s+{code}\b|\b(?:http|http[_ -]?status|status(?:[_ -]?code)?|error(?:[_ -]?code)?|http[_ -]?error|code)[\'"]?\s*(?:[:=#]\s*|\s+)[\'"]?{code}\b'
@@ -52,16 +46,10 @@ def _effective_semantic_state(outcome: Mapping, semantic_state: str | None) -> s
         'empty_reply', 'stream_json_error_result', 'stream_json_missing_result', 'json_response_error_result') else eff_sem)
 
 def _is_sanitized_noise_line(line: str) -> bool:
-    if any(rx.match(line) is not None for rx in _CODE_LINE_RES):
-        return True
-    if _NUMBERED_SOURCE_LINE_RE.match(line) is not None:
-        if (m := _LEADING_HTTP_CODE_RE.match(line)) is None or any(rx.match(m.group(1)) is not None for rx in _CODE_LINE_RES):
-            return True
-        return not (_DIRECT_HTTP_LABEL_LINE_RE.match(line) is not None or any(tok in m.group(1).lower() for tok in _AUTO_HARD_OUTCOME_CODE_TOKENS))
-    return False
+    return is_sanitized_noise_line(line, _AUTO_HARD_OUTCOME_CODE_TOKENS)
 
 def _sanitize_stderr_for_matching(stderr: str) -> str:
-    return '\n'.join(line for line in stderr.splitlines() if not _is_sanitized_noise_line(line))
+    return sanitize_stderr_text(stderr, _AUTO_HARD_OUTCOME_CODE_TOKENS)
 def _stderr_pattern_matched(cleaned: str, pattern: str, case_insensitive: bool) -> bool:
     if (http_re := _HTTP_STATUS_PATTERNS.get(pattern.strip())) is not None:
         return http_re.search(cleaned) is not None
@@ -105,7 +93,7 @@ def is_quota_or_billing_fault_reason(text: str | None) -> bool:
 
 
 def detect_quota_or_billing_fault(outcome: Mapping | None, semantic_state: str | None = None) -> str | None:
-    if not isinstance(outcome, Mapping) or (outcome.get('ok') is True and _effective_semantic_state(outcome, semantic_state) != 'semantic_error') or outcome.get('cancelled') is True or outcome.get('error_code') == 'cancelled_by_user' or _is_transient_capacity_outcome(outcome) or _find_permanent_hard_outcome_fault(outcome) is not None:
+    if not isinstance(outcome, Mapping) or (outcome.get('ok') is True and _effective_semantic_state(outcome, semantic_state) != 'semantic_error') or outcome.get('cancelled') is True or outcome.get('error_code') == 'cancelled_by_user' or _is_timeout_killed_outcome(outcome) or _is_transient_capacity_outcome(outcome) or _find_permanent_hard_outcome_fault(outcome) is not None:
         return None
     for field in ('error_code', 'fault_kind'):
         if isinstance(raw := (str(rv) if type(rv := outcome.get(field)) is int else rv), str) and raw.strip() and is_quota_or_billing_fault_reason(raw):
@@ -118,7 +106,8 @@ def _matches_failure(outcome: Mapping, rules: Mapping, semantic_state: str | Non
         return code
     if isinstance(stderr := outcome.get('stderr'), str):
         cleaned, ci = _sanitize_stderr_for_matching(_filter_stdout_json_lines(stderr)), rules.get('case_insensitive') is True
-        if (hit := next((p for p in rules.get('stderr_patterns', ()) if isinstance(p, str) and p and _stderr_pattern_matched(cleaned, p, ci)), None)):
+        skip_quota = _is_timeout_killed_outcome(outcome)
+        if (hit := next((p for p in rules.get('stderr_patterns', ()) if isinstance(p, str) and p and not (skip_quota and is_quota_or_billing_fault_reason(p)) and _stderr_pattern_matched(cleaned, p, ci)), None)):
             return hit
     if _effective_semantic_state(outcome, semantic_state) == 'semantic_error' and rules.get('invalidate_on_semantic_error') is True:
         return 'semantic_error'
@@ -129,7 +118,8 @@ def _matches_failure(outcome: Mapping, rules: Mapping, semantic_state: str | Non
 
 def _is_hard_global_fault(matched: str, outcome: Mapping) -> bool:
     em = _sanitize_stderr_for_matching(str(outcome.get('error_message') or ''))
-    return any(is_hard_global_fault_reason(str(val), ignore_quota=_is_transient_capacity_outcome(outcome))
+    ignore_q = _is_transient_capacity_outcome(outcome) or _is_timeout_killed_outcome(outcome)
+    return any(is_hard_global_fault_reason(str(val), ignore_quota=ignore_q)
                for val in (matched, outcome.get('error_code'), outcome.get('fault_kind'), em) if val)
 
 _OK_JSON_TOKENS = frozenset({'OK', 'SUCCESS', 'COMPLETED', 'DONE', 'NONE', 'NULL', 'NO_ERROR', 'FALSE'})
@@ -353,7 +343,8 @@ def _find_hard_structured_match(outcome: Mapping, rules: Mapping | None = None, 
 def _find_hard_stderr_match(outcome: Mapping, rules: Mapping, *, exclude_quota: bool = False) -> str | None:
     if not (texts := _hard_fault_texts(outcome)):
         return None
-    ignore_quota, ci = _is_transient_capacity_outcome(outcome) or exclude_quota, rules.get('case_insensitive') is True
+    ignore_quota = _is_transient_capacity_outcome(outcome) or _is_timeout_killed_outcome(outcome) or exclude_quota
+    ci = rules.get('case_insensitive') is True
     patterns = [p for p in rules.get('stderr_patterns', ()) if isinstance(p, str) and p and is_hard_global_fault_reason(p)]
     return next((c for c in patterns + list(_HTTP_STATUS_CODES + _HARD_GLOBAL_FAULT_TEXT_TOKENS)
                  if not (ignore_quota and ((cl := c.strip().lower()) in _QUOTA_TEXT_TOKENS or cl == '402' or is_quota_or_billing_fault_reason(cl)))

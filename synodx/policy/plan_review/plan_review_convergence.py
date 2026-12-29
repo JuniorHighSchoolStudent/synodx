@@ -239,3 +239,116 @@ def evaluate_plan_convergence(record: dict) -> dict:
         "disputed_findings": disputed,
         "majority_override_blocked": override_blocked,
     }
+
+
+def _compact_line(value: object, limit: int) -> str:
+    text = " ".join(str(value or "").split())
+    return text if len(text) <= limit else text[: limit - 3] + "..."
+
+
+def _collect_detailed_findings(record: dict) -> list[dict]:
+    found: list[dict] = []
+    seen: set[str] = set()
+    for round_tag, key, f_keys in (
+        ("r1", "r1_submissions", ("findings",)),
+        ("r2", "r2_submissions", ("new_findings", "findings")),
+    ):
+        for sub in record.get(key) or ():
+            if not isinstance(sub, dict):
+                continue
+            seat = sub.get("seat")
+            for fk in f_keys:
+                for item in sub.get(fk) or ():
+                    if not isinstance(item, dict):
+                        continue
+                    fid = item.get("finding_id")
+                    if isinstance(fid, str) and fid and fid not in seen:
+                        seen.add(fid)
+                        found.append({**item, "author_seat": seat, "origin": round_tag})
+    return found
+
+
+def summarize_prior_unresolved_findings(
+    prior_record: dict | None,
+    *,
+    max_items: int = 8,
+) -> dict | None:
+    """Extract a bounded summary of unresolved findings from a superseded ``changes_requested`` plan."""
+    if not isinstance(prior_record, dict):
+        return None
+    conv = prior_record.get("convergence")
+    prior_conv = conv.get("converged_status") if isinstance(conv, dict) else None
+    if prior_record.get("state") != "changes_requested" and prior_conv != "changes_requested":
+        return None
+    r1_by = _submissions_by_seat(prior_record.get("r1_submissions"))
+    r2_by = _submissions_by_seat(prior_record.get("r2_submissions"))
+    try:
+        resolutions = _owner_resolution_records(prior_record)
+    except Exception:
+        resolutions = []
+    retracted_by_seat = {
+        seat: set().union(*(_explicit_retracted_ids(sub)[0] for sub in subs if isinstance(sub, dict)))
+        for seat, subs in r2_by.items()
+    }
+    detailed = _collect_detailed_findings(prior_record)
+    unresolved: list[dict] = []
+    for item in detailed:
+        fid, seat, origin = item["finding_id"], item.get("author_seat"), item.get("origin")
+        if origin == "r1" and (
+            _author_resolved_finding(fid, seat, r1_by, r2_by)
+            or fid in retracted_by_seat.get(seat, set())
+        ):
+            continue
+        if _owner_resolution_covers(resolutions, fid):
+            continue
+        unresolved.append({
+            "finding_id": fid,
+            "severity": str(item.get("severity") or "Major"),
+            "seat": str(seat or ""),
+            "category": _compact_line(item.get("category") or "architecture", 40),
+            "claim": _compact_line(item.get("claim"), 200),
+            "suggested_fix": _compact_line(item.get("suggested_fix"), 160),
+        })
+    rank = {"Blocker": 0, "Major": 1, "Minor": 2}
+    blocking = [u for u in unresolved if u["severity"] in ("Blocker", "Major")]
+    pool = blocking if blocking else unresolved
+    pool.sort(key=lambda u: rank.get(u["severity"], 9))
+    dissent_notes = []
+    if not pool:
+        for subs in (prior_record.get("r2_submissions") or prior_record.get("r1_submissions") or ()):
+            if isinstance(subs, dict) and subs.get("verdict") in ("CHANGES_REQUESTED", "HOLD"):
+                dissent_notes.append(
+                    f"{subs.get('seat')}: {_compact_line(subs.get('summary') or subs.get('verdict'), 180)}"
+                )
+    return {
+        "prior_plan_id": str(prior_record.get("plan_id") or ""),
+        "total_unresolved": len(blocking) if blocking else len(unresolved),
+        "open_blocker_ids": [u["finding_id"] for u in unresolved if u["severity"] == "Blocker"],
+        "items": pool[: max(1, int(max_items))],
+        "dissent_notes": dissent_notes[:4],
+    }
+
+
+def format_supersedes_convergence_section(prior_context: dict | None) -> str:
+    """Render bounded anti-scope-creep convergence instructions for ``supersedes`` rounds."""
+    if not isinstance(prior_context, dict) or not prior_context.get("prior_plan_id"):
+        return ""
+    prior_id = prior_context["prior_plan_id"]
+    items = prior_context.get("items") or ()
+    lines = [
+        f"## Incremental Convergence Context (Supersedes `{prior_id}`)",
+        f"This candidate supersedes prior `changes_requested` plan `{prior_id}` "
+        f"(open prior items: {prior_context.get('total_unresolved', len(items))}).",
+        "1. **Closure-First Verification**: Verify whether the frozen plan below resolves each prior open item listed here.",
+        "2. **Anti-Scope-Creep Mandate**: Stateless review seats MUST NOT introduce unbounded new feature demands, "
+        "non-target subsystem redesigns, or infrastructure excluded by Non-Goals / Declared Write-Set once core contracts "
+        "and prior findings are closed. Any optional out-of-scope enhancement MUST be omitted or classified as `Minor` with `verdict: \"PASS\"`.",
+    ]
+    for item in items:
+        lines.append(
+            f"- `[{item['severity']}] {item['finding_id']}` ({item['category']}): "
+            f"{item['claim']} -> Expected fix: {item['suggested_fix']}"
+        )
+    for note in prior_context.get("dissent_notes") or ():
+        lines.append(f"- Prior dissent: {note}")
+    return "\n".join(lines) + "\n\n"
