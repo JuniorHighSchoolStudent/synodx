@@ -336,7 +336,7 @@ def _harvest_write_set(host_root: Path, worktree_top: Path, sub_prefix: str, wri
         return {'ok': False, 'applied': False, 'code': 'ephemeral_worktree_writeset_violation', 'outside_paths': outside}
     changed_or_added, deleted = [ws_map[rp] for rp in changed_repo], [ws_map[rp] for rp in deleted_repo]
     staged_new = {ws_map[rp]: ((worktree_top / rp).read_bytes(), (worktree_top / rp).stat().st_mode & 0o777) for rp in changed_repo}
-    lock_target = resolve_project_runtime_dir(host_root) / 'ephemeral-worktree.lock'
+    lock_target = resolve_project_runtime_dir(host_root) / 'ephemeral-worktree'
     with locked_file(lock_target, lock_error_factory=lambda: DispatchProfileError('ephemeral_worktree_lock_failed')):
         if (conflict := _commit_locked_write_set(host_root, write_set, changed_or_added, deleted, staged_new, host_pre_digests)) is not None:
             return conflict

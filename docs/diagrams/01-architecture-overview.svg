@@ -35,7 +35,7 @@
     <rect x="336" y="106" width="278" height="4" rx="2" fill="#C77DD6"/>
     <text x="354" y="135" font-size="15.5" font-weight="700" fill="#E8ECF3">IDE 标准 stdio MCP (mcp)</text>
     <text x="354" y="157" font-size="12" fill="#98A2B3">供 Antigravity / Claude Code / Codex 调用</text>
-    <text x="354" y="175" font-size="12" fill="#98A2B3">暴露 16 个 coop_* 状态、防腐握手与验证工具</text>
+    <text x="354" y="175" font-size="12" fill="#98A2B3">暴露 18 个 coop_* 状态、防腐握手与验证工具</text>
 
     <rect x="632" y="106" width="288" height="82" rx="11" fill="#171C26" stroke="#2C3542"/>
     <rect x="632" y="106" width="288" height="4" rx="2" fill="#35C4B5"/>
@@ -54,7 +54,7 @@
 
   <!-- 2. Python 六层单向无依赖内核 -->
   <rect x="40" y="234" width="880" height="310" rx="14" fill="#151A24" stroke="#3A4557"/>
-  <text x="62" y="265" font-family="'Segoe UI','Microsoft YaHei',system-ui,sans-serif" font-size="16.5" font-weight="700" fill="#E8ECF3">SynodX Python 六层单向内核（synodx/ · 731 个模块 · 自动拦截跨层反向引用）</text>
+  <text x="62" y="265" font-family="'Segoe UI','Microsoft YaHei',system-ui,sans-serif" font-size="16.5" font-weight="700" fill="#E8ECF3">SynodX Python 六层单向内核（synodx/ · 740 个模块 · 自动拦截跨层反向引用）</text>
   <text x="62" y="287" font-family="'Segoe UI','Microsoft YaHei',system-ui,sans-serif" font-size="12.5" fill="#98A2B3">所有状态统一经版本校验与本地文件锁 / SQLite 事务写入，外部 AI 子进程无权直接涂改账本</text>
 
   <g font-family="'Segoe UI','Microsoft YaHei',system-ui,sans-serif">

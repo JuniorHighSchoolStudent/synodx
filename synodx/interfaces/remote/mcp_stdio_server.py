@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from functools import partial
 from pathlib import Path
 
-from synodx.interfaces.remote.mcp_handshake_tools import tool_handshake_inbox, tool_handshake_offer, tool_handshake_transition, tool_session_preflight, tool_session_register, tool_session_rotate, tool_trellis_status
+from synodx.interfaces.remote.mcp_handshake_tools import tool_handshake_inbox, tool_handshake_offer, tool_handshake_transition, tool_handshake_wait, tool_session_preflight, tool_session_register, tool_session_rotate, tool_trellis_status
 from synodx.interfaces.remote.mcp_orchestration_tools import resolve_mcp_target_project, tool_review_working_tree, tool_self_host_status, tool_verify_changed
 from synodx.runtime.paths import resolve_project_runtime_dir
 
@@ -245,27 +245,23 @@ def _catalog():
     nullable = {"type": ["string", "null"]}
     get, preview, apply = (partial(_tool_config, k) for k in ("get", "preview", "apply"))
     return (
-        ("coop_status_snapshot", "Return pool gates and an optional documentation audit.",
-         _schema({"run_doc_audit": flag}), _tool_status),
+        ("coop_status_snapshot", "Return pool gates and an optional documentation audit.", _schema({"run_doc_audit": flag}), _tool_status),
         ("coop_pool_gate", "Evaluate backend pool gates after optional overrides.", _schema({
             "pool_id": text, "enable_pools": strings, "disable_pools": strings, "enforce_pool_gates": flag}), _tool_pool_gate),
         ("coop_config_get", "Load the effective layered configuration.", _schema({}), get),
-        ("coop_config_preview", "Preview a configuration patch before it is written.",
-         _schema({"patch": obj, "target_scope": scope}, ("patch",)), preview),
+        ("coop_config_preview", "Preview a configuration patch before it is written.", _schema({"patch": obj, "target_scope": scope}, ("patch",)), preview),
         ("coop_config_apply", "Apply a configuration patch with compare-and-swap.", _schema({
             "patch": obj, "target_scope": scope, "expected_sha256": nullable, "require_cas": flag}, ("patch",)), apply),
         ("coop_onboard_project", "Inspect or onboard a project directory.", _schema({
             "target_root": text, "mode": mode, "inspect_only": flag, "force_update": flag}, ("target_root",), project_scoped=False), _tool_onboard),
         ("coop_docs_audit", "Run the governed repository documentation audit.", _schema({}), _tool_docs),
-        ("coop_self_host_status", "Inspect live self-hosting pool readiness, quotas, and cooldowns.",
-         _schema({"sync": flag}), tool_self_host_status),
+        ("coop_self_host_status", "Inspect live self-hosting pool readiness, quotas, and cooldowns.", _schema({"sync": flag}), tool_self_host_status),
         ("coop_review_working_tree", "Run multi-seat cross-family audit quorum on uncommitted write_set changes.",
          _schema({"author_family": text, "write_set": strings, "task_file": text, "task_markdown": text,
                   "trellis_task": text, "audit_roles": text, "audit_purpose": text, "context_mode": text,
                   "wp_id": text, "slice_id": text, "refresh_stale": flag, "require_readonly_repo": flag},
                  ("author_family", "write_set")), tool_review_working_tree),
-        ("coop_verify_changed", "Run incremental AST-impacted verification and governance gates.",
-         _schema({"base_ref": text, "test_modules": strings}), tool_verify_changed),
+        ("coop_verify_changed", "Run incremental AST-impacted verification and governance gates.", _schema({"base_ref": text, "test_modules": strings}), tool_verify_changed),
         ("coop_session_register", "Register a Desktop session with interaction_mode, returning one-time rotation_auth_token.",
          _schema({"session_id": text, "pool": text, "model": text, "interaction_mode": imode, "permission_set": text,
                   "declared_family": text, "revision": text, "native_session_id": text, "handoff_grant_token": text,
@@ -298,6 +294,10 @@ def _catalog():
                   "verified_input_revision": text, "review_receipt_path": text, "writer_stopped_attested": flag,
                   "observed_context_ratio": number, "observed_request_bytes": integer},
                  ("handshake_id", "action", "actor_session_id", "expected_revision")), tool_handshake_transition),
+        ("coop_handshake_wait", "Block with zero LLM tokens until target handshake/closeout event or write quiescence.",
+         _schema({"after_seq": integer, "handshake_id": text, "target_states": strings, "event_types": strings,
+                  "actor_session_id": text, "wait_for_quiescent_writes": flag, "watch_pid": integer,
+                  "watch_pid_create_time_ns": integer, "timeout_sec": number, "poll_interval_sec": number}), tool_handshake_wait),
     )
 
 

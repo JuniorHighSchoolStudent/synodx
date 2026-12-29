@@ -156,10 +156,12 @@ def load_handshake_ledger(ledger_path: Path | str) -> dict:
 def mutate_handshake_ledger(
     ledger_path: Path | str,
     mutator: Callable[[dict], tuple[object, Exception | None] | object],
+    *,
+    timeout_sec: float | None = None,
 ):
     """Run mutator under file lock; supports committing expiry before raising."""
     path = Path(ledger_path)
-    with locked_file(path, lock_error_factory=RoleHandshakeLedgerLockError):
+    with locked_file(path, lock_error_factory=RoleHandshakeLedgerLockError, timeout_sec=timeout_sec):
         ledger = _read_unlocked(path)
         outcome = mutator(ledger)
         post_error: Exception | None = None
@@ -222,10 +224,11 @@ def reap_dead_scheduler_leases(handshakes_dir: Path, ledger: dict) -> bool:
 
 def settle_handshake_ledger_if_dirty(
     ledger_path: Path | str, expiry_fn: Callable[[dict, int], bool], now_ts: int,
+    *, timeout_sec: float | None = None,
 ) -> dict:
     """Settle expired handshakes and dead scheduler leases under lock, writing only if dirty."""
     path = Path(ledger_path)
-    with locked_file(path, lock_error_factory=RoleHandshakeLedgerLockError):
+    with locked_file(path, lock_error_factory=RoleHandshakeLedgerLockError, timeout_sec=timeout_sec):
         ledger = _read_unlocked(path)
         dirty = reap_dead_scheduler_leases(path.parent, ledger)
         for rec in ledger["handshakes"].values():

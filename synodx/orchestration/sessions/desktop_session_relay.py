@@ -20,6 +20,7 @@ from synodx.policy.quorum.role_handshake_policy import (
     validate_no_raw_cot_text,
 )
 from synodx.runtime.paths import reject_reparse_chain, resolve_project_runtime_dir
+from synodx.storage.ledgers.store_handshake_events import publish_handshake_event_best_effort
 from synodx.storage.ledgers.store_locked_json import atomic_write_json
 from synodx.storage.ledgers.store_role_handshakes import default_handshake_ledger_path, mutate_handshake_ledger, update_session_pressure_monotonic
 from synodx.storage.ledgers.store_session_thread_ledger import load_session_ledger, locked_session_ledger, save_session_ledger
@@ -195,7 +196,9 @@ def _apply_rotation_intent_to_handshakes(h_ledger: dict, intent: Mapping) -> Non
                     rec["rotated_writer_stop_proven"] = True
 
 
-def reconcile_pending_desktop_rotations(s_path: Path, s_ledger: dict, h_path: Path) -> bool:
+def reconcile_pending_desktop_rotations(
+    s_path: Path, s_ledger: dict, h_path: Path, *, timeout_sec: float | None = None,
+) -> bool:
     """Idempotently finish interrupted Desktop session rotations and successor grant activations."""
     sessions = (s_ledger.get("sessions") or {}).values()
     pend_rot = [r for r in sessions if isinstance(r, dict) and isinstance(r.get("pending_rotation_intent"), Mapping) and r.get("rotation_completed") is not True]
@@ -210,7 +213,7 @@ def reconcile_pending_desktop_rotations(s_path: Path, s_ledger: dict, h_path: Pa
             act = s_rec["pending_grant_activation"]
             activate_reserved_successor_on_handshakes(h_ledger, next_session_id=str(s_rec["session_id"]), from_session_id=str(act["from_session_id"]), origin_family=str(act["origin_family"]))
 
-    mutate_handshake_ledger(h_path, _fixup)
+    mutate_handshake_ledger(h_path, _fixup, timeout_sec=timeout_sec)
     for s_rec in pend_rot:
         s_rec["rotation_completed"] = True
     for s_rec in pend_act:
@@ -328,18 +331,19 @@ def rotate_desktop_session(
             "summary_excerpt": sum_excerpt, "artifact_refs": checked_refs,
             "effective_policy_digest": policy_digest, "created_at": ts,
         }
-        old_rec.update(
-            status="superseded", superseded_by=next_sid, superseded_at=ts,
-            pending_rotation_intent=intent, rotation_completed=False, relay_packet=packet,
-        )
+        old_rec.update(status="superseded", superseded_by=next_sid, superseded_at=ts,
+                       pending_rotation_intent=intent, rotation_completed=False, relay_packet=packet)
         s_ledger["rotation_reservations"][next_sid] = {
-            "next_session_id": next_sid, "from_session_id": old_sid,
-            "project_id": str(eff["project_id"]), "handoff_grant_sha256": grant_sha,
-            "max_permission_set": actor["permission_set"], "created_at": ts, "consumed": False,
+            "next_session_id": next_sid, "from_session_id": old_sid, "project_id": str(eff["project_id"]),
+            "handoff_grant_sha256": grant_sha, "max_permission_set": actor["permission_set"], "created_at": ts, "consumed": False,
         }
         save_session_ledger(s_path, s_ledger)
         reconcile_pending_desktop_rotations(s_path, s_ledger, h_path)
-        return copy.deepcopy(packet)
+    publish_handshake_event_best_effort(
+        root, event_type="session_rotated", project_id=str(eff["project_id"]), actor_session_id=old_sid,
+        state="superseded", commit_sha=head, next_session_id=next_sid, timestamp=ts, events_path=h_path.parent / "events.jsonl",
+    )
+    return copy.deepcopy(packet)
 
 
 def _inspect_claims_before_cutover(

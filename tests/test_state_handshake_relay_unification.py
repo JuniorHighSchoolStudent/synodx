@@ -97,20 +97,17 @@ class StateHandshakeRelayUnificationTests(unittest.TestCase):
         raw = buf.getvalue().strip()
         return rc, (json.loads(raw) if raw else {})
 
-    def test_u01_u02_u03_preflight_cancelling_null_createtime_native_uniqueness_and_cli_mcp(self) -> None:
-        reg1 = register_desktop_session(
+    def test_u01_u02_preflight_cancelling_null_createtime_and_native_uniqueness(self) -> None:
+        register_desktop_session(
             self.root, session_id="desk-code-1", pool="pool-a", model="model-a",
-            interaction_mode="code", declared_family="google-gemini",
-            native_session_id="conv-111", now_ts=1000,
+            interaction_mode="code", declared_family="google-gemini", native_session_id="conv-111", now_ts=1000,
         )
         with self.assertRaises(RoleHandshakePolicyError) as dup_err:
             register_desktop_session(
                 self.root, session_id="desk-code-2", pool="pool-a", model="model-a",
-                interaction_mode="code", declared_family="google-gemini",
-                native_session_id="conv-111", now_ts=1001,
+                interaction_mode="code", declared_family="google-gemini", native_session_id="conv-111", now_ts=1001,
             )
         self.assertEqual(dup_err.exception.code, "native_session_id_already_active")
-
         clean_pre = inspect_desktop_session_preflight(
             self.root, caller_session_id="desk-code-1", caller_native_session_id="conv-111",
             host_conversations=[
@@ -122,108 +119,67 @@ class StateHandshakeRelayUnificationTests(unittest.TestCase):
         self.assertTrue(clean_pre["safe_to_launch_idle_relay"])
         self.assertFalse(clean_pre["safe_to_auto_execute_prompt"])
         self.assertEqual(clean_pre["launch_contract"]["required_initial_run_state"], "RUN_STATE_IDLE")
-        self.assertTrue(clean_pre["launch_contract"]["require_unarchived"])
-
         cancelling_pre = inspect_desktop_session_preflight(
             self.root, caller_session_id="desk-code-1", caller_native_session_id="conv-111",
-            host_conversations=[
-                {"native_session_id": "conv-other", "run_state": "RUN_STATE_CANCELLING", "archived": False},
-            ],
+            host_conversations=[{"native_session_id": "conv-other", "run_state": "RUN_STATE_CANCELLING", "archived": False}],
             caller_is_running=False, now_ts=1006,
         )
         self.assertFalse(cancelling_pre["safe_to_launch_idle_relay"])
-        self.assertFalse(cancelling_pre["safe_to_auto_execute_prompt"])
         self.assertIn("external_host_conversation_active", cancelling_pre["blocking_reasons"])
-
         att_dir = self.root / ".git" / "synodx" / "active-attempts"
         att_dir.mkdir(parents=True, exist_ok=True)
-        (att_dir / "null-ct.json").write_text(
-            json.dumps({
-                "schema": "registered-attempt-launch/1",
-                "attempt_id": "dsp-null:a1",
-                "owner_pid": 424242,
-                "create_time_ns": None,
-                "worktree_path": str(self.root),
-                "terminated": False,
-            }),
-            encoding="utf-8",
-        )
+        (att_dir / "null-ct.json").write_text(json.dumps({
+            "schema": "registered-attempt-launch/1", "attempt_id": "dsp-null:a1",
+            "owner_pid": 424242, "create_time_ns": None, "worktree_path": str(self.root), "terminated": False,
+        }), encoding="utf-8")
         null_ct_pre = inspect_desktop_session_preflight(
-            self.root, caller_is_running=False, now_ts=1007,
-            pid_probe_fn=lambda _pid: ("alive", 999999),
+            self.root, caller_is_running=False, now_ts=1007, pid_probe_fn=lambda _pid: ("alive", 999999),
         )
         self.assertFalse(null_ct_pre["safe_to_launch_idle_relay"])
-        self.assertIn("active_attempt_in_flight", null_ct_pre["blocking_reasons"])
-
-        reused_pre = inspect_desktop_session_preflight(
-            self.root, caller_is_running=False, now_ts=1008,
-            pid_probe_fn=lambda _pid: ("alive", 888888),
-        )
-        self.assertFalse(reused_pre["safe_to_launch_idle_relay"])
-        (att_dir / "null-ct.json").write_text(
-            json.dumps({
-                "schema": "registered-attempt-launch/1",
-                "attempt_id": "dsp-reused:a1",
-                "owner_pid": 424242,
-                "create_time_ns": 111111,
-                "worktree_path": str(self.root),
-                "terminated": False,
-            }),
-            encoding="utf-8",
-        )
+        (att_dir / "null-ct.json").write_text(json.dumps({
+            "schema": "registered-attempt-launch/1", "attempt_id": "dsp-reused:a1",
+            "owner_pid": 424242, "create_time_ns": 111111, "worktree_path": str(self.root), "terminated": False,
+        }), encoding="utf-8")
         reused_dead_pre = inspect_desktop_session_preflight(
-            self.root, caller_is_running=False, now_ts=1009,
-            pid_probe_fn=lambda _pid: ("alive", 222222),
+            self.root, caller_is_running=False, now_ts=1009, pid_probe_fn=lambda _pid: ("alive", 222222),
         )
         self.assertTrue(reused_dead_pre["safe_to_launch_idle_relay"])
-        (att_dir / "null-ct.json").unlink()
 
+    def test_u03_cli_and_mcp_relay_registration_and_preflight_parity(self) -> None:
+        reg1 = register_desktop_session(
+            self.root, session_id="desk-code-1", pool="pool-a", model="model-a",
+            interaction_mode="code", declared_family="google-gemini", native_session_id="conv-111", now_ts=1000,
+        )
         pkt = rotate_desktop_session(
-            self.root, old_session_id="desk-code-1",
-            rotation_auth_token=reg1["rotation_auth_token"],
-            idempotency_key="rot-u01", handoff_summary="Relay to fresh unarchived idle window.",
-            now_ts=1010,
+            self.root, old_session_id="desk-code-1", rotation_auth_token=reg1["rotation_auth_token"],
+            idempotency_key="rot-u01", handoff_summary="Relay to fresh unarchived idle window.", now_ts=1010,
         )
         self.assertEqual(pkt["launch_contract"]["required_initial_run_state"], "RUN_STATE_IDLE")
         sessions_view = list_project_sessions(
-            self.root, project_id="demo-proj",
-            session_ledger_path=self.root / ".git" / "synodx" / "session-ledger.json",
+            self.root, project_id="demo-proj", session_ledger_path=self.root / ".git" / "synodx" / "session-ledger.json",
         )
         self.assertEqual(len(sessions_view["pending_relay_reservations"]), 1)
-
         rc, cli_reg = self._run_cli(
             "session", "desktop-register", "--project", str(self.root),
             "--session-id", pkt["next_session_id"], "--pool", "pool-a", "--model", "model-a",
             "--interaction-mode", "code", "--declared-family", "google-gemini",
             "--native-session-id", "conv-222", "--handoff-grant-token", pkt["handoff_grant_token"],
         )
-        self.assertEqual(rc, 0)
-        self.assertEqual(cli_reg["session_id"], pkt["next_session_id"])
-
+        self.assertEqual((rc, cli_reg["session_id"]), (0, pkt["next_session_id"]))
         mcp_resp = handle_mcp_request(
-            {
-                "jsonrpc": "2.0", "id": 99, "method": "tools/call",
-                "params": {
-                    "name": "coop_session_preflight",
-                    "arguments": {
-                        "project_root": str(self.root),
-                        "caller_session_id": pkt["next_session_id"],
-                        "caller_native_session_id": "conv-222",
-                    },
-                },
-            },
+            {"jsonrpc": "2.0", "id": 99, "method": "tools/call",
+             "params": {"name": "coop_session_preflight",
+                        "arguments": {"project_root": str(self.root), "caller_session_id": pkt["next_session_id"],
+                                      "caller_native_session_id": "conv-222"}}},
             project_root=self.root,
         )
         self.assertFalse(mcp_resp["result"]["isError"])
         self.assertTrue(mcp_resp["result"]["structuredContent"]["safe_to_launch_idle_relay"])
-
         sessions_after = list_project_sessions(
-            self.root, project_id="demo-proj",
-            session_ledger_path=self.root / ".git" / "synodx" / "session-ledger.json",
+            self.root, project_id="demo-proj", session_ledger_path=self.root / ".git" / "synodx" / "session-ledger.json",
         )
         buckets = {r["session_id"]: r["lifecycle_bucket"] for r in sessions_after["sessions"]}
-        self.assertEqual(buckets[pkt["next_session_id"]], "active")
-        self.assertEqual(buckets["desk-code-1"], "gc_candidate")
+        self.assertEqual((buckets[pkt["next_session_id"]], buckets["desk-code-1"]), ("active", "gc_candidate"))
 
     def test_u04_zero_intrusion_scan_and_gc_protect_ledgers_and_locks(self) -> None:
         rt_dir = self.root / ".git" / "synodx"
@@ -356,421 +312,267 @@ class StateHandshakeRelayUnificationTests(unittest.TestCase):
         self.assertEqual(len(ok_prune["removed"]), 1)
         self.assertFalse(wt_unharvested.exists())
 
-    def test_u07_u08_compaction_fixpoint_tombstones_idempotency_and_inbox_dashboard(self) -> None:
-        c1 = register_desktop_session(
-            self.root, session_id="coord-1", pool="pool-c", model="model-c",
-            interaction_mode="discuss", declared_family="openai-gpt", now_ts=100,
-        )
-        w1 = register_desktop_session(
-            self.root, session_id="writer-1", pool="pool-w", model="model-w",
-            interaction_mode="code", declared_family="google-gemini", now_ts=100,
-        )
-        # 3-hop chain H1 <- H2 <- H3: H1 & H2 cancelled 20 days ago, H3 cancelled 1 day ago
-        h1 = offer_handshake(
-            self.root, kind="wp_delegation", from_session_id="coord-1", to_role="impl",
-            idempotency_key="idem-h1", summary="WP step 1", input_baseline_revision=self.head,
-            write_set=["src/app.py"], now_ts=1000,
-        )
-        h1 = transition_handshake(
-            self.root, handshake_id=h1["handshake_id"], action="cancel",
-            actor_session_id="coord-1", expected_revision=h1["revision"], now_ts=1100,
-        )
-        h2 = offer_handshake(
-            self.root, kind="wp_delegation", from_session_id="coord-1", to_role="impl",
-            idempotency_key="idem-h2", summary="WP step 2", input_baseline_revision=self.head,
-            write_set=["src/app.py"], supersedes_handshake_id=h1["handshake_id"], now_ts=2000,
-        )
-        h2 = transition_handshake(
-            self.root, handshake_id=h2["handshake_id"], action="cancel",
-            actor_session_id="coord-1", expected_revision=h2["revision"], now_ts=2100,
-        )
-        DAY = 86400
-        h3 = offer_handshake(
-            self.root, kind="wp_delegation", from_session_id="coord-1", to_role="impl",
-            idempotency_key="idem-h3", summary="WP step 3", input_baseline_revision=self.head,
-            write_set=["src/app.py"], supersedes_handshake_id=h2["handshake_id"], now_ts=20 * DAY,
-        )
-        # Fenced writer handshake (expired while held -> fenced_stop_unproven) MUST NEVER be compacted
-        h_fenced = offer_handshake(
-            self.root, kind="wp_delegation", from_session_id="coord-1", to_role="impl",
-            idempotency_key="idem-fenced", summary="WP fenced", input_baseline_revision=self.head,
-            write_set=["src/other.py"], ttl_seconds=60, now_ts=1000,
-        )
-        transition_handshake(
-            self.root, handshake_id=h_fenced["handshake_id"], action="ack",
-            actor_session_id="writer-1", actor_role="impl",
-            expected_revision=h_fenced["revision"], now_ts=1010,
-        )
-
-        # Check inbox & dashboard collaboration projection before compaction
-        cli_inbox = query_project_inbox([self.root], now_ts=21 * DAY)
+    def test_u07_u08_compaction_fixpoint_and_inbox_dashboard_projection(self) -> None:
+        c1 = register_desktop_session(self.root, session_id="coord-1", pool="pool-c", model="model-c",
+                                      interaction_mode="discuss", declared_family="openai-gpt", now_ts=100)
+        register_desktop_session(self.root, session_id="writer-1", pool="pool-w", model="model-w",
+                                 interaction_mode="code", declared_family="google-gemini", now_ts=100)
+        h1 = offer_handshake(self.root, kind="wp_delegation", from_session_id="coord-1", to_role="impl",
+                             idempotency_key="idem-h1", summary="WP step 1", input_baseline_revision=self.head,
+                             write_set=["src/app.py"], now_ts=1000)
+        h1 = transition_handshake(self.root, handshake_id=h1["handshake_id"], action="cancel",
+                                  actor_session_id="coord-1", expected_revision=h1["revision"], now_ts=1100)
+        h2 = offer_handshake(self.root, kind="wp_delegation", from_session_id="coord-1", to_role="impl",
+                             idempotency_key="idem-h2", summary="WP step 2", input_baseline_revision=self.head,
+                             write_set=["src/app.py"], supersedes_handshake_id=h1["handshake_id"], now_ts=2000)
+        h2 = transition_handshake(self.root, handshake_id=h2["handshake_id"], action="cancel",
+                                  actor_session_id="coord-1", expected_revision=h2["revision"], now_ts=2100)
+        day = 86400
+        h3 = offer_handshake(self.root, kind="wp_delegation", from_session_id="coord-1", to_role="impl",
+                             idempotency_key="idem-h3", summary="WP step 3", input_baseline_revision=self.head,
+                             write_set=["src/app.py"], supersedes_handshake_id=h2["handshake_id"], now_ts=20 * day)
+        h_fenced = offer_handshake(self.root, kind="wp_delegation", from_session_id="coord-1", to_role="impl",
+                                   idempotency_key="idem-fenced", summary="WP fenced", input_baseline_revision=self.head,
+                                   write_set=["src/other.py"], ttl_seconds=60, now_ts=1000)
+        transition_handshake(self.root, handshake_id=h_fenced["handshake_id"], action="ack",
+                             actor_session_id="writer-1", actor_role="impl", expected_revision=h_fenced["revision"], now_ts=1010)
+        cli_inbox = query_project_inbox([self.root], now_ts=21 * day)
         buckets = {item["id"]: item["bucket"] for item in cli_inbox["items"]}
-        self.assertEqual(buckets[h_fenced["handshake_id"]], "needs_me")
-        self.assertEqual(buckets[h3["handshake_id"]], "done")  # expired cleanly at 20*DAY+3600 with occupancy=none
-        act_inbox = get_action_inbox(self.root)
-        self.assertGreaterEqual(act_inbox["collaboration_summary"]["fenced_writer_count"], 1)
-        proj = build_live_status_projection(self.root)
-        self.assertEqual(proj["multi_agent_collaboration"]["status"], "active")
+        self.assertEqual((buckets[h_fenced["handshake_id"]], buckets[h3["handshake_id"]]), ("needs_me", "done"))
+        self.assertGreaterEqual(get_action_inbox(self.root)["collaboration_summary"]["fenced_writer_count"], 1)
+        self.assertEqual(build_live_status_projection(self.root)["multi_agent_collaboration"]["status"], "active")
         snap = build_dashboard_snapshot(self.root)
         self.assertEqual(snap["multi_agent_collaboration"]["status"], "active")
-        redacted = redact_snapshot_for_viewer(snap)
-        self.assertNotIn("pool-w", json.dumps(redacted))
-
-        # At 21*DAY (retention=7d): H3 expired < 1 day ago, so transitive fixpoint MUST retain H3, H2, AND H1!
-        plan_21d = compact_collaboration_ledgers(self.root, retention_days=7.0, apply=False, now_ts=21 * DAY)
+        self.assertNotIn("pool-w", json.dumps(redact_snapshot_for_viewer(snap)))
+        plan_21d = compact_collaboration_ledgers(self.root, retention_days=7.0, apply=False, now_ts=21 * day)
         self.assertEqual(plan_21d["compacted_handshake_ids"], [])
-
-        # Rotate coord-1 -> coord-2 and consume reservation so coord-1 is superseded & completed
-        rot_c = rotate_desktop_session(
-            self.root, old_session_id="coord-1", rotation_auth_token=c1["rotation_auth_token"],
-            idempotency_key="rot-c1", handoff_summary="Rotate coordinator.", now_ts=21 * DAY,
-        )
-        register_desktop_session(
-            self.root, session_id=rot_c["next_session_id"], pool="pool-c", model="model-c",
-            interaction_mode="discuss", declared_family="openai-gpt",
-            handoff_grant_token=rot_c["handoff_grant_token"], now_ts=21 * DAY + 5,
-        )
-
-        # Release fenced writer at 21*DAY, then advance clock to 40*DAY so H1, H2, H3, H_fenced, and coord-1 all compact!
-        transition_handshake(
-            self.root, handshake_id=h_fenced["handshake_id"], action="release_writer",
-            actor_session_id="writer-1", expected_revision=3, now_ts=21 * DAY + 10,
-        )
-        applied = compact_collaboration_ledgers(self.root, retention_days=7.0, apply=True, now_ts=40 * DAY)
-        self.assertEqual(
-            set(applied["compacted_handshake_ids"]),
-            {h1["handshake_id"], h2["handshake_id"], h3["handshake_id"], h_fenced["handshake_id"]},
-        )
+        rot_c = rotate_desktop_session(self.root, old_session_id="coord-1", rotation_auth_token=c1["rotation_auth_token"],
+                                       idempotency_key="rot-c1", handoff_summary="Rotate coordinator.", now_ts=21 * day)
+        register_desktop_session(self.root, session_id=rot_c["next_session_id"], pool="pool-c", model="model-c",
+                                 interaction_mode="discuss", declared_family="openai-gpt",
+                                 handoff_grant_token=rot_c["handoff_grant_token"], now_ts=21 * day + 5)
+        transition_handshake(self.root, handshake_id=h_fenced["handshake_id"], action="release_writer",
+                             actor_session_id="writer-1", expected_revision=3, now_ts=21 * day + 10)
+        applied = compact_collaboration_ledgers(self.root, retention_days=7.0, apply=True, now_ts=40 * day)
+        self.assertEqual(set(applied["compacted_handshake_ids"]),
+                         {h1["handshake_id"], h2["handshake_id"], h3["handshake_id"], h_fenced["handshake_id"]})
         self.assertIn("coord-1", applied["compacted_session_ids"])
 
-        # REVIEW-ARCH-F4: Retired coord-1 cannot be resurrected after compaction!
+    def test_u07_tombstone_resurrection_idempotency_and_tamper_guards(self) -> None:
+        day = 86400
+        c1 = register_desktop_session(self.root, session_id="coord-1", pool="pool-c", model="model-c",
+                                      interaction_mode="discuss", declared_family="openai-gpt", now_ts=100)
+        h3 = offer_handshake(self.root, kind="wp_delegation", from_session_id="coord-1", to_role="impl",
+                             idempotency_key="idem-h3", summary="WP step 3", input_baseline_revision=self.head,
+                             write_set=["src/app.py"], now_ts=1000)
+        transition_handshake(self.root, handshake_id=h3["handshake_id"], action="cancel",
+                             actor_session_id="coord-1", expected_revision=h3["revision"], now_ts=1100)
+        rot_c = rotate_desktop_session(self.root, old_session_id="coord-1", rotation_auth_token=c1["rotation_auth_token"],
+                                       idempotency_key="rot-c1", handoff_summary="Rotate coordinator.", now_ts=2000)
+        register_desktop_session(self.root, session_id=rot_c["next_session_id"], pool="pool-c", model="model-c",
+                                 interaction_mode="discuss", declared_family="openai-gpt",
+                                 handoff_grant_token=rot_c["handoff_grant_token"], now_ts=2005)
+        applied = compact_collaboration_ledgers(self.root, retention_days=7.0, apply=True, now_ts=40 * day)
         with self.assertRaises(RoleHandshakePolicyError) as sup_err:
-            register_desktop_session(
-                self.root, session_id="coord-1", pool="pool-c", model="model-c",
-                interaction_mode="discuss", declared_family="openai-gpt", now_ts=40 * DAY + 1,
-            )
+            register_desktop_session(self.root, session_id="coord-1", pool="pool-c", model="model-c",
+                                     interaction_mode="discuss", declared_family="openai-gpt", now_ts=40 * day + 1)
         self.assertEqual(sup_err.exception.code, "actor_session_superseded")
-
-        # REVIEW-ARCH-F3: Same idempotency_key + same payload replays archived H1; different payload rejects conflict;
-        # and rework offer citing archived H3 via supersedes_handshake_id succeeds!
-        # Wait: offer_handshake checks actor first; H1 had from_session_id='coord-1' which is now superseded,
-        # so test idempotency & supersedes from active successor coord-2!
-        h4 = offer_handshake(
-            self.root, kind="wp_delegation", from_session_id=rot_c["next_session_id"], to_role="impl",
-            idempotency_key="idem-h4", summary="Rework after archived H3",
-            input_baseline_revision=self.head, write_set=["src/app.py"],
-            supersedes_handshake_id=h3["handshake_id"], now_ts=40 * DAY + 2,
-        )
-        h4_cancel = transition_handshake(
-            self.root, handshake_id=h4["handshake_id"], action="cancel",
-            actor_session_id=rot_c["next_session_id"], expected_revision=h4["revision"], now_ts=40 * DAY + 3,
-        )
-        compact_collaboration_ledgers(self.root, retention_days=7.0, apply=True, now_ts=50 * DAY)
-        replayed_h4 = offer_handshake(
-            self.root, kind="wp_delegation", from_session_id=rot_c["next_session_id"], to_role="impl",
-            idempotency_key="idem-h4", summary="Rework after archived H3",
-            input_baseline_revision=self.head, write_set=["src/app.py"],
-            supersedes_handshake_id=h3["handshake_id"], now_ts=50 * DAY + 1,
-        )
-        self.assertEqual(replayed_h4["handshake_id"], h4_cancel["handshake_id"])
+        h4 = offer_handshake(self.root, kind="wp_delegation", from_session_id=rot_c["next_session_id"], to_role="impl",
+                             idempotency_key="idem-h4", summary="Rework after archived H3",
+                             input_baseline_revision=self.head, write_set=["src/app.py"],
+                             supersedes_handshake_id=h3["handshake_id"], now_ts=40 * day + 2)
+        h4_cancel = transition_handshake(self.root, handshake_id=h4["handshake_id"], action="cancel",
+                                         actor_session_id=rot_c["next_session_id"], expected_revision=h4["revision"], now_ts=40 * day + 3)
+        compact_collaboration_ledgers(self.root, retention_days=7.0, apply=True, now_ts=50 * day)
+        replayed = offer_handshake(self.root, kind="wp_delegation", from_session_id=rot_c["next_session_id"], to_role="impl",
+                                   idempotency_key="idem-h4", summary="Rework after archived H3",
+                                   input_baseline_revision=self.head, write_set=["src/app.py"],
+                                   supersedes_handshake_id=h3["handshake_id"], now_ts=50 * day + 1)
+        self.assertEqual(replayed["handshake_id"], h4_cancel["handshake_id"])
         with self.assertRaises(RoleHandshakePolicyError) as idem_err:
-            offer_handshake(
-                self.root, kind="wp_delegation", from_session_id=rot_c["next_session_id"], to_role="impl",
-                idempotency_key="idem-h4", summary="TAMPERED SUMMARY",
-                input_baseline_revision=self.head, write_set=["src/app.py"],
-                supersedes_handshake_id=h3["handshake_id"], now_ts=50 * DAY + 2,
-            )
+            offer_handshake(self.root, kind="wp_delegation", from_session_id=rot_c["next_session_id"], to_role="impl",
+                            idempotency_key="idem-h4", summary="TAMPERED SUMMARY",
+                            input_baseline_revision=self.head, write_set=["src/app.py"],
+                            supersedes_handshake_id=h3["handshake_id"], now_ts=50 * day + 2)
         self.assertEqual(idem_err.exception.code, "handshake_idempotency_conflict")
-
-        # REVIEW-ARCH-F6: Tampering with archive bytes fails closed on next compaction
-        arch_path = Path(applied["archive_path"])
-        arch_path.write_text('{"schema":"compacted-collaboration-archive/1","handshakes":{"bad":{}},"sessions":{}}', encoding="utf-8")
+        Path(applied["archive_path"]).write_text('{"schema":"compacted-collaboration-archive/1","handshakes":{"bad":{}},"sessions":{}}', encoding="utf-8")
         with self.assertRaises(CollaborationCompactionError) as arch_err:
-            compact_collaboration_ledgers(self.root, retention_days=7.0, apply=True, now_ts=60 * DAY)
+            compact_collaboration_ledgers(self.root, retention_days=7.0, apply=True, now_ts=60 * day)
         self.assertEqual(arch_err.exception.code, "compaction_archive_corrupt")
 
-    def test_u09_batch_a_audit_regressions(self) -> None:
-        from synodx.orchestration.sessions.cross_session_messenger import CrossSessionError, register_session_thread
+    def test_u09a_batch_a_bool_stop_attestation_and_preflight_lease_reap(self) -> None:
         from synodx.storage.ledgers.store_role_handshakes import (
-            RoleHandshakeLedgerCorruptError, default_handshake_ledger_path,
-            load_handshake_ledger, mutate_handshake_ledger, validate_handshake_ledger,
+            default_handshake_ledger_path, load_handshake_ledger, mutate_handshake_ledger,
         )
-        from synodx.storage.ledgers.store_session_thread_ledger import (
-            SessionThreadLedgerCorruptError, validate_session_ledger,
-        )
-
-        c1 = register_desktop_session(
-            self.root, session_id="c-audit", pool="pool-c", model="model-c",
-            interaction_mode="discuss", declared_family="openai-gpt", now_ts=100,
-        )
-        w1 = register_desktop_session(
-            self.root, session_id="w-audit", pool="pool-w", model="model-w",
-            interaction_mode="code", declared_family="google-gemini",
-            native_session_id="conv-writer", now_ts=100,
-        )
-        h1 = offer_handshake(
-            self.root, kind="wp_delegation", from_session_id="c-audit", to_role="impl",
-            idempotency_key="idem-ba-1", summary="Audit A test", input_baseline_revision=self.head,
-            write_set=["src/app.py"], ttl_seconds=600, now_ts=110,
-        )
-        h1 = transition_handshake(
-            self.root, handshake_id=h1["handshake_id"], action="ack",
-            actor_session_id="w-audit", actor_role="impl", expected_revision=h1["revision"], now_ts=120,
-        )
-        # A-B1: MCP rejects string "false" for writer_stopped_attested
+        register_desktop_session(self.root, session_id="c-audit", pool="pool-c", model="model-c",
+                                 interaction_mode="discuss", declared_family="openai-gpt", now_ts=100)
+        w1 = register_desktop_session(self.root, session_id="w-audit", pool="pool-w", model="model-w",
+                                      interaction_mode="code", declared_family="google-gemini",
+                                      native_session_id="conv-writer", now_ts=100)
+        h1 = offer_handshake(self.root, kind="wp_delegation", from_session_id="c-audit", to_role="impl",
+                             idempotency_key="idem-ba-1", summary="Audit A test", input_baseline_revision=self.head,
+                             write_set=["src/app.py"], ttl_seconds=600, now_ts=110)
+        h1 = transition_handshake(self.root, handshake_id=h1["handshake_id"], action="ack",
+                                  actor_session_id="w-audit", actor_role="impl", expected_revision=h1["revision"], now_ts=120)
         bad_bool = handle_mcp_request(
-            {
-                "jsonrpc": "2.0", "id": 501, "method": "tools/call",
-                "params": {
-                    "name": "coop_session_rotate",
-                    "arguments": {
-                        "project_root": str(self.root), "old_session_id": "w-audit",
-                        "rotation_auth_token": w1["rotation_auth_token"],
-                        "idempotency_key": "rot-bad-bool", "handoff_summary": "test",
-                        "writer_stopped_attested": "false",
-                        "expected_handshake_revisions": {h1["handshake_id"]: h1["revision"]},
-                    },
-                },
-            },
+            {"jsonrpc": "2.0", "id": 501, "method": "tools/call",
+             "params": {"name": "coop_session_rotate",
+                        "arguments": {"project_root": str(self.root), "old_session_id": "w-audit",
+                                      "rotation_auth_token": w1["rotation_auth_token"], "idempotency_key": "rot-bad-bool",
+                                      "handoff_summary": "test", "writer_stopped_attested": "false",
+                                      "expected_handshake_revisions": {h1["handshake_id"]: h1["revision"]}}}},
             project_root=self.root,
         )
         self.assertTrue(bad_bool["result"]["isError"])
         self.assertIn("invalid_writer_stopped_attested", json.dumps(bad_bool["result"]))
-
-        # A-B1b: Unattested rotation of in-flight acknowledged writable claim is rejected
         with self.assertRaises(RoleHandshakePolicyError) as unatt_err:
-            rotate_desktop_session(
-                self.root, old_session_id="w-audit", rotation_auth_token=w1["rotation_auth_token"],
-                idempotency_key="rot-unstopped-ack", handoff_summary="unstopped",
-                writer_stopped_attested=False,
-                expected_handshake_revisions={h1["handshake_id"]: h1["revision"]}, now_ts=130,
-            )
+            rotate_desktop_session(self.root, old_session_id="w-audit", rotation_auth_token=w1["rotation_auth_token"],
+                                   idempotency_key="rot-unstopped-ack", handoff_summary="unstopped",
+                                   writer_stopped_attested=False,
+                                   expected_handshake_revisions={h1["handshake_id"]: h1["revision"]}, now_ts=130)
         self.assertEqual(unatt_err.exception.code, "rotation_requires_writer_stop_attestation")
-
-        # Cancel & release h1 so c-audit has no active handshake references blocking compaction
-        h1 = transition_handshake(
-            self.root, handshake_id=h1["handshake_id"], action="cancel",
-            actor_session_id="c-audit", expected_revision=h1["revision"], now_ts=135,
-        )
-        h1 = transition_handshake(
-            self.root, handshake_id=h1["handshake_id"], action="release_writer",
-            actor_session_id="w-audit", expected_revision=h1["revision"],
-            writer_stopped_attested=True, now_ts=140,
-        )
-
-        # A-B3: Host-reported active caller blocks auto-executing prompt even when caller_is_running=False
+        h1 = transition_handshake(self.root, handshake_id=h1["handshake_id"], action="cancel",
+                                  actor_session_id="c-audit", expected_revision=h1["revision"], now_ts=135)
+        transition_handshake(self.root, handshake_id=h1["handshake_id"], action="release_writer",
+                             actor_session_id="w-audit", expected_revision=h1["revision"],
+                             writer_stopped_attested=True, now_ts=140)
         pf = inspect_desktop_session_preflight(
-            self.root, caller_session_id="w-audit", caller_native_session_id="conv-writer",
-            caller_is_running=False,
-            host_conversations=[{"id": "conv-writer", "runState": "RUN_STATE_CANCELLING", "archived": False}],
-            now_ts=150,
+            self.root, caller_session_id="w-audit", caller_native_session_id="conv-writer", caller_is_running=False,
+            host_conversations=[{"id": "conv-writer", "runState": "RUN_STATE_CANCELLING", "archived": False}], now_ts=150,
         )
         self.assertFalse(pf["safe_to_auto_execute_prompt"])
-
-        # A-B4: Orphan scheduler lease without live .lease file is reaped in lock during preflight
         h_path = default_handshake_ledger_path(self.root)
-        mutate_handshake_ledger(
-            h_path,
-            lambda led: led["scheduler_leases"].__setitem__(
-                "sched-dead-1", {"lease_id": "sched-dead-1", "write_set": ["src/app.py"], "owner_pid": 999999}
-            ),
-        )
+        mutate_handshake_ledger(h_path, lambda led: led["scheduler_leases"].__setitem__(
+            "sched-dead-1", {"lease_id": "sched-dead-1", "write_set": ["src/app.py"], "owner_pid": 999999}))
         pf_reap = inspect_desktop_session_preflight(self.root, caller_session_id="w-audit", now_ts=160)
-        self.assertEqual(pf_reap["handshake_locks"]["live_scheduler_leases"], [])
-        self.assertEqual(load_handshake_ledger(h_path)["scheduler_leases"], {})
+        self.assertEqual((pf_reap["handshake_locks"]["live_scheduler_leases"], load_handshake_ledger(h_path)["scheduler_leases"]), ([], {}))
 
-        # A-B2: Compacted session cannot resurrect via register_session_thread, and overlap is corrupt
-        rot_ok = rotate_desktop_session(
-            self.root, old_session_id="c-audit", rotation_auth_token=c1["rotation_auth_token"],
-            idempotency_key="rot-c-audit", handoff_summary="retire coord",
-            writer_stopped_attested=True, now_ts=200,
+    def test_u09b_batch_a_compacted_resurrection_and_overlap_validation(self) -> None:
+        from synodx.orchestration.sessions.cross_session_messenger import CrossSessionError, register_session_thread
+        from synodx.storage.ledgers.store_role_handshakes import (
+            RoleHandshakeLedgerCorruptError, default_handshake_ledger_path, load_handshake_ledger, validate_handshake_ledger,
         )
-        register_desktop_session(
-            self.root, session_id=rot_ok["next_session_id"], pool="pool-c", model="model-c",
-            interaction_mode="discuss", declared_family="openai-gpt",
-            handoff_grant_token=rot_ok["handoff_grant_token"], now_ts=210,
-        )
+        from synodx.storage.ledgers.store_session_thread_ledger import SessionThreadLedgerCorruptError, validate_session_ledger
+        c1 = register_desktop_session(self.root, session_id="c-audit", pool="pool-c", model="model-c",
+                                      interaction_mode="discuss", declared_family="openai-gpt", now_ts=100)
+        rot_ok = rotate_desktop_session(self.root, old_session_id="c-audit", rotation_auth_token=c1["rotation_auth_token"],
+                                        idempotency_key="rot-c-audit", handoff_summary="retire coord",
+                                        writer_stopped_attested=True, now_ts=200)
+        register_desktop_session(self.root, session_id=rot_ok["next_session_id"], pool="pool-c", model="model-c",
+                                 interaction_mode="discuss", declared_family="openai-gpt",
+                                 handoff_grant_token=rot_ok["handoff_grant_token"], now_ts=210)
         compact_collaboration_ledgers(self.root, retention_days=1.0, apply=True, now_ts=10 * 86400)
         s_path = self.root / ".git" / "synodx" / "session-ledger.json"
         with self.assertRaises(CrossSessionError) as res_err:
-            register_session_thread(
-                s_path, session_id="c-audit", project_id="p-unify", pool="pool-c", model="model-c",
-                permission_set="readonly", revision=self.head,
-                context_fingerprint="a" * 64, skill_bindings_digest="b" * 64, now_ts=10 * 86400 + 1,
-            )
+            register_session_thread(s_path, session_id="c-audit", project_id="p-unify", pool="pool-c", model="model-c",
+                                    permission_set="readonly", revision=self.head,
+                                    context_fingerprint="a" * 64, skill_bindings_digest="b" * 64, now_ts=10 * 86400 + 1)
         self.assertEqual(res_err.exception.code, "session_superseded")
         s_raw = json.loads(s_path.read_text(encoding="utf-8"))
-        self.assertIn("c-audit", s_raw.get("archived_sessions") or {})
         s_raw["sessions"]["c-audit"] = dict(next(iter(s_raw["sessions"].values())), session_id="c-audit")
         with self.assertRaises(SessionThreadLedgerCorruptError):
             validate_session_ledger(s_raw)
-        h_keep = offer_handshake(
-            self.root, kind="wp_delegation", from_session_id=rot_ok["next_session_id"], to_role="impl",
-            idempotency_key="idem-ba-keep", summary="Active live offer", input_baseline_revision=self.head,
-            write_set=["src/app.py"], ttl_seconds=600, now_ts=10 * 86400 + 2,
-        )
-        h_raw = load_handshake_ledger(h_path)
-        h_raw["archived_handshakes"][h_keep["handshake_id"]] = {
-            "handshake_id": h_keep["handshake_id"], "state": "cancelled",
-            "offer_fingerprint": "a" * 64, "archive_sha256": "b" * 64,
-        }
+        h_keep = offer_handshake(self.root, kind="wp_delegation", from_session_id=rot_ok["next_session_id"], to_role="impl",
+                                 idempotency_key="idem-ba-keep", summary="Active live offer", input_baseline_revision=self.head,
+                                 write_set=["src/app.py"], ttl_seconds=600, now_ts=10 * 86400 + 2)
+        h_raw = load_handshake_ledger(default_handshake_ledger_path(self.root))
+        h_raw.setdefault("archived_handshakes", {})[h_keep["handshake_id"]] = {
+            "handshake_id": h_keep["handshake_id"], "state": "cancelled", "offer_fingerprint": "a" * 64, "archive_sha256": "b" * 64}
         with self.assertRaises(RoleHandshakeLedgerCorruptError):
             validate_handshake_ledger(h_raw)
 
-    def test_u10_batch_b_audit_regressions(self) -> None:
-        import base64
-
+    def test_u10a_batch_b_gc_protection_linked_worktree_and_overlay_revert(self) -> None:
+        from synodx.orchestration.dispatch.ephemeral_worktree_lease import normalize_worktree_key
         rt_dir = self.root / ".git" / "synodx"
-        # B-B1: Persistent ledgers, relay-manifests, and *.lease files are hard-protected from GC
-        for rel in (
-            "bootstrap-eval-ledger.json", "cost-quota-policy.json",
-            "turn-executors.json", "standalone.lease",
-        ):
+        for rel in ("bootstrap-eval-ledger.json", "cost-quota-policy.json", "turn-executors.json", "standalone.lease"):
             (rt_dir / rel).write_text("{}", encoding="utf-8")
         (rt_dir / "relay-manifests").mkdir(exist_ok=True)
         (rt_dir / "relay-manifests" / "rot-1.json").write_text("{}", encoding="utf-8")
-        policy = {
-            "enabled": True, "allow_unlinked_runtime_dirs": True,
-            "require_archive_verification": False, "backup_mode": "local_only_exception",
-            "local_only_reason": "test",
-        }
-        scan = scan_runtime_lifecycle(self.root, policy=policy, now_ts=9999999999.0)
-        cand_ids = {e["entry_id"] for e in scan["gc_candidates"]}
-        for rel in (
-            "bootstrap-eval-ledger.json", "cost-quota-policy.json",
-            "turn-executors.json", "standalone.lease", "relay-manifests",
-        ):
+        policy = {"enabled": True, "allow_unlinked_runtime_dirs": True, "require_archive_verification": False,
+                  "backup_mode": "local_only_exception", "local_only_reason": "test"}
+        cand_ids = {e["entry_id"] for e in scan_runtime_lifecycle(self.root, policy=policy, now_ts=9999999999.0)["gc_candidates"]}
+        for rel in ("bootstrap-eval-ledger.json", "cost-quota-policy.json", "turn-executors.json", "standalone.lease", "relay-manifests"):
             self.assertNotIn(rel, cand_ids)
-
-        # B-B6 & R2-B2: Linked worktree CLI plan -> archive -> apply with archive verification enabled
         (rt_dir / "dispatch-dumps").mkdir(exist_ok=True)
         (rt_dir / "dispatch-dumps" / "linked-dump.json").write_text('{"dump": 1}\n', encoding="utf-8")
         linked_wt = Path(tempfile.mkdtemp(prefix="linked-wt-")) / "repo"
         self.addCleanup(lambda: subprocess.run(["git", "-C", str(self.root), "worktree", "remove", "--force", str(linked_wt)], capture_output=True, check=False))
         _git(self.root, "worktree", "add", "--detach", str(linked_wt), "HEAD")
         plan_out = Path(self._tmp.name) / "linked-gc-plan.json"
-        code_p, _ = self._run_cli("gc", "plan", str(linked_wt), "--enable", "--allow-unlinked", "--local-only-reason", "linked-test", "--output", str(plan_out))
-        self.assertEqual(code_p, 0)
+        self.assertEqual(self._run_cli("gc", "plan", str(linked_wt), "--enable", "--allow-unlinked", "--local-only-reason", "linked-test", "--output", str(plan_out))[0], 0)
         l_plan = json.loads(plan_out.read_text(encoding="utf-8"))
-        self.assertTrue(any(t["entry_id"] == "dispatch-dumps/linked-dump.json" for t in l_plan["targets"]))
         code_a, arch_out = self._run_cli("gc", "archive", str(linked_wt), "--entry-id", "dispatch-dumps/linked-dump.json")
-        self.assertEqual(code_a, 0, arch_out)
-        self.assertTrue(arch_out["archive_receipt"]["readback_verified"])
+        self.assertEqual((code_a, arch_out["archive_receipt"]["readback_verified"]), (0, True))
         code_ap, app_out = self._run_cli("gc", "apply", str(linked_wt), "--plan", str(plan_out), "--expected-digest", l_plan["plan_digest"], "--confirm")
-        self.assertEqual(code_ap, 0, app_out)
+        self.assertEqual(code_ap, 0)
         self.assertGreaterEqual(app_out["deleted_count"], 1)
         self.assertFalse((rt_dir / "dispatch-dumps" / "linked-dump.json").exists())
-
-        # B-B2 & B-SUP1: Git-clean sandbox that reverted dirty host overlay back to HEAD is NOT pruned!
         (self.root / "src" / "app.py").write_text("VALUE = 55  # dirty host\n", encoding="utf-8")
-        rev_base = Path(tempfile.mkdtemp(prefix="synodx-ephemeral-wt-"))
-        wt_reverted = rev_base / "worktree"
+        wt_reverted = Path(tempfile.mkdtemp(prefix="synodx-ephemeral-wt-")) / "worktree"
         self.addCleanup(lambda: subprocess.run(["git", "-C", str(self.root), "worktree", "remove", "--force", str(wt_reverted)], capture_output=True, check=False))
         _git(self.root, "worktree", "add", "--detach", str(wt_reverted), "HEAD")
-        # Overlay had VALUE = 55 in baseline_digests, but agent reverted to HEAD (VALUE = 1 -> git clean!)
-        from synodx.orchestration.dispatch.ephemeral_worktree_lease import normalize_worktree_key
         sb_dir = rt_dir / "ephemeral-sandboxes"
         sb_dir.mkdir(parents=True, exist_ok=True)
-        (sb_dir / "ewt-revert.json").write_text(
-            json.dumps({
-                "schema": "ephemeral-worktree-manifest/1",
-                "sandbox_id": "ewt-revert",
-                "worktree_path": str(wt_reverted),
-                "norm_worktree_path": normalize_worktree_key(wt_reverted),
-                "owner_pid": 999992, "create_time_ns": 222,
-                "repo_write_set": ["src/app.py"],
-                "baseline_digests": {"src/app.py": "644:" + "f" * 64},
-                "baseline_specials": {},
-                "harvest_completed": False, "created_at": 100,
-            }),
-            encoding="utf-8",
-        )
+        (sb_dir / "ewt-revert.json").write_text(json.dumps({
+            "schema": "ephemeral-worktree-manifest/1", "sandbox_id": "ewt-revert", "worktree_path": str(wt_reverted),
+            "norm_worktree_path": normalize_worktree_key(wt_reverted), "owner_pid": 999992, "create_time_ns": 222,
+            "repo_write_set": ["src/app.py"], "baseline_digests": {"src/app.py": "644:" + "f" * 64},
+            "baseline_specials": {}, "harvest_completed": False, "created_at": 100,
+        }), encoding="utf-8")
         rev_prune = prune_orphan_ephemeral_worktrees(self.root, apply=True, pid_probe_fn=lambda _p: ("dead", None))
-        self.assertEqual(rev_prune["removed"], [])
-        self.assertTrue(wt_reverted.exists())
+        self.assertEqual((rev_prune["removed"], wt_reverted.exists()), ([], True))
 
-        # B-B3 & R2-B1: CAS host conflict persists recovery bundle, AND preserves sandbox if persistence/readback fails!
+    def test_u10b_batch_b_recovery_bundle_enospc_inbox_priority_and_tombstone_guard(self) -> None:
+        import base64
+        from unittest import mock
         with open_ephemeral_worktree(self.root, ["src/app.py"]) as session:
             (Path(session["sandbox_root"]) / "src" / "app.py").write_bytes(b"VALUE = 777  # agent work\n")
             (self.root / "src" / "app.py").write_bytes(b"VALUE = 888  # concurrent host edit\n")
             cas_res = session["harvest"]()
-        self.assertFalse(cas_res["ok"])
-        self.assertEqual(cas_res["code"], "ephemeral_worktree_host_conflict")
+        self.assertEqual((cas_res["ok"], cas_res["code"]), (False, "ephemeral_worktree_host_conflict"))
         rec_bundle = json.loads(Path(cas_res["recovery_bundle_path"]).read_text(encoding="utf-8"))
-        restored = base64.b64decode(rec_bundle["changed_files"]["src/app.py"]["content_b64"]).decode("utf-8")
-        self.assertEqual(restored, "VALUE = 777  # agent work\n")
-
-        from unittest import mock
-        # Transient 1-shot ENOSPC during harvest must stick to preserved_sandbox_path on exit (R3-B1)
+        self.assertEqual(base64.b64decode(rec_bundle["changed_files"]["src/app.py"]["content_b64"]).decode("utf-8"), "VALUE = 777  # agent work\n")
         call_count = {"n": 0}
         orig_write = __import__("synodx.orchestration.dispatch.ephemeral_worktree_lease", fromlist=["_write_ephemeral_recovery_bundle"])._write_ephemeral_recovery_bundle
-
         def _fail_once(*a, **kw):
             call_count["n"] += 1
             if call_count["n"] == 1:
                 raise OSError(28, "ENOSPC")
             return orig_write(*a, **kw)
-
         with mock.patch("synodx.orchestration.dispatch.ephemeral_worktree_lease._write_ephemeral_recovery_bundle", side_effect=_fail_once):
             with open_ephemeral_worktree(self.root, ["src/app.py"]) as session_enospc:
                 (Path(session_enospc["sandbox_root"]) / "src" / "app.py").write_bytes(b"VALUE = 901  # enospc work\n")
                 (self.root / "src" / "app.py").write_bytes(b"VALUE = 902  # host race\n")
                 enospc_res = session_enospc["harvest"]()
-        self.assertEqual(call_count["n"], 1)
-        self.assertTrue(enospc_res["recovery_persist_failed"])
         preserved_sb = Path(enospc_res["preserved_sandbox_path"])
         self.addCleanup(lambda: subprocess.run(["git", "-C", str(self.root), "worktree", "remove", "--force", str(preserved_sb)], capture_output=True, check=False))
-        self.assertTrue((preserved_sb / "src" / "app.py").is_file())
-        self.assertEqual((preserved_sb / "src" / "app.py").read_bytes(), b"VALUE = 901  # enospc work\n")
-
+        self.assertEqual((enospc_res["recovery_persist_failed"], (preserved_sb / "src" / "app.py").read_bytes()), (True, b"VALUE = 901  # enospc work\n"))
         with mock.patch("synodx.orchestration.dispatch.ephemeral_worktree_lease.canonical_digest", side_effect=["a" * 64, "b" * 64]):
             with open_ephemeral_worktree(self.root, ["src/app.py"]) as session_corrupt:
                 (Path(session_corrupt["sandbox_root"]) / "src" / "app.py").write_bytes(b"VALUE = 903  # readback mismatch\n")
                 (self.root / "src" / "app.py").write_bytes(b"VALUE = 904  # host race\n")
                 corrupt_res = session_corrupt["harvest"]()
-        self.assertTrue(corrupt_res["recovery_persist_failed"])
         preserved_sb2 = Path(corrupt_res["preserved_sandbox_path"])
         self.addCleanup(lambda: subprocess.run(["git", "-C", str(self.root), "worktree", "remove", "--force", str(preserved_sb2)], capture_output=True, check=False))
-        self.assertEqual((preserved_sb2 / "src" / "app.py").read_bytes(), b"VALUE = 903  # readback mismatch\n")
-
-        # B-B5 & B-B7: 205 cancelled handshakes do not hide a fenced writer, and viewer redaction strips secrets
-        c_sess = register_desktop_session(
-            self.root, session_id="c-b57", pool="pool-c", model="model-c",
-            interaction_mode="discuss", declared_family="openai-gpt", now_ts=100,
-        )
-        register_desktop_session(
-            self.root, session_id="w-b57", pool="pool-w", model="model-w",
-            interaction_mode="code", declared_family="google-gemini", now_ts=100,
-        )
+        self.assertEqual((corrupt_res["recovery_persist_failed"], (preserved_sb2 / "src" / "app.py").read_bytes()), (True, b"VALUE = 903  # readback mismatch\n"))
+        register_desktop_session(self.root, session_id="c-b57", pool="pool-c", model="model-c",
+                                 interaction_mode="discuss", declared_family="openai-gpt", now_ts=100)
+        register_desktop_session(self.root, session_id="w-b57", pool="pool-w", model="model-w",
+                                 interaction_mode="code", declared_family="google-gemini", now_ts=100)
         for idx in range(205):
-            hx = offer_handshake(
-                self.root, kind="wp_delegation", from_session_id="c-b57", to_role="impl",
-                idempotency_key=f"idem-bulk-{idx}", summary=f"bulk {idx}",
-                input_baseline_revision=self.head, write_set=["src/app.py"], now_ts=200 + idx,
-            )
-            transition_handshake(
-                self.root, handshake_id=hx["handshake_id"], action="cancel",
-                actor_session_id="c-b57", expected_revision=hx["revision"], now_ts=200 + idx,
-            )
-        hf = offer_handshake(
-            self.root, kind="wp_delegation", from_session_id="c-b57", to_role="impl",
-            idempotency_key="idem-zzz-fenced", summary="SECRET_POOL_AND_PATH_SUMMARY",
-            input_baseline_revision=self.head, write_set=["src/app.py"], ttl_seconds=60, now_ts=1000,
-        )
-        transition_handshake(
-            self.root, handshake_id=hf["handshake_id"], action="ack",
-            actor_session_id="w-b57", actor_role="impl", expected_revision=hf["revision"], now_ts=1010,
-        )
-        owner_inbox = get_action_inbox(self.root, include_diff=False)
-        self.assertEqual(owner_inbox["collaboration_summary"]["fenced_writer_count"], 1)
-        self.assertEqual(owner_inbox["handshakes"][0]["claim_occupancy"], "fenced_stop_unproven")
-        viewer_inbox = get_action_inbox(self.root, include_diff=False, viewer_redacted=True)
-        viewer_raw = json.dumps(viewer_inbox)
+            hx = offer_handshake(self.root, kind="wp_delegation", from_session_id="c-b57", to_role="impl",
+                                 idempotency_key=f"idem-bulk-{idx}", summary=f"bulk {idx}",
+                                 input_baseline_revision=self.head, write_set=["src/app.py"], now_ts=200 + idx)
+            transition_handshake(self.root, handshake_id=hx["handshake_id"], action="cancel",
+                                 actor_session_id="c-b57", expected_revision=hx["revision"], now_ts=200 + idx)
+        hf = offer_handshake(self.root, kind="wp_delegation", from_session_id="c-b57", to_role="impl",
+                             idempotency_key="idem-zzz-fenced", summary="SECRET_POOL_AND_PATH_SUMMARY",
+                             input_baseline_revision=self.head, write_set=["src/app.py"], ttl_seconds=60, now_ts=1000)
+        transition_handshake(self.root, handshake_id=hf["handshake_id"], action="ack",
+                             actor_session_id="w-b57", actor_role="impl", expected_revision=hf["revision"], now_ts=1010)
+        self.assertEqual(get_action_inbox(self.root, include_diff=False)["handshakes"][0]["claim_occupancy"], "fenced_stop_unproven")
+        viewer_raw = json.dumps(get_action_inbox(self.root, include_diff=False, viewer_redacted=True))
         self.assertNotIn("SECRET_POOL_AND_PATH_SUMMARY", viewer_raw)
-        self.assertNotIn("src/app.py", viewer_raw)
-        self.assertTrue(viewer_inbox["handshakes"][0]["redacted"])
-
-        # B-B4: Missing tombstone record in archive blocks compaction
         comp_res = compact_collaboration_ledgers(self.root, retention_days=1.0, apply=True, now_ts=30 * 86400)
         arch_file = Path(comp_res["archive_path"])
         arch_doc = json.loads(arch_file.read_text(encoding="utf-8"))

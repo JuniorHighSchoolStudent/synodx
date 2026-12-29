@@ -9,11 +9,13 @@ import subprocess
 import tempfile
 import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
-from contextlib import contextmanager
-
-from synodx.orchestration.projects.project_collab_inbox_reader import summarize_collab_action_inbox
+from synodx.orchestration.projects.project_collab_inbox_reader import (
+    project_action_inbox_for_viewer,
+    summarize_collab_action_inbox,
+)
 from synodx.runtime.paths import resolve_git_common_dir, resolve_project_runtime_dir
 from synodx.telemetry.gc.runtime_gc_admission import GcAdmissionError, acquire_object_fence, release_object_fence
 
@@ -248,13 +250,14 @@ def get_action_inbox(project_root: Path, *, active_task_count: int = 0, include_
     diff = (None if viewer_redacted else collect_controlled_git_diff(project_root)) if include_diff else None
     helps = [dict(item) for item in state["help_requests"] if isinstance(item, dict)]
     collab = summarize_collab_action_inbox(project_root, viewer_redacted=viewer_redacted) if state_dir is None else {
-        "handshakes": [], "pending_relay_reservations": [],
-        "collaboration_summary": {"active_handshake_count": 0, "needs_attention_handshake_count": 0,
-                                  "fenced_writer_count": 0, "pending_relay_reservation_count": 0},
+        "handshakes": [], "pending_relay_reservations": [], "ledger_alerts": [],
+        "collaboration_summary": {"status": "ok", "active_handshake_count": 0, "needs_attention_handshake_count": 0,
+                                  "fenced_writer_count": 0, "pending_relay_reservation_count": 0, "ledger_alert_count": 0},
     }
-    return {"schema": OWNER_INBOX_SCHEMA, **summary, "dispatch_reason": str(state.get("dispatch_reason") or ""),
-            "help_requests": helps, "draft_lessons": _read_archive(sync_dir / "draft_lessons"),
-            "communications": _read_archive(sync_dir / "communications"), "git_diff": diff, **collab}
+    inbox = {"schema": OWNER_INBOX_SCHEMA, **summary, "dispatch_reason": str(state.get("dispatch_reason") or ""),
+             "help_requests": helps, "draft_lessons": _read_archive(sync_dir / "draft_lessons"),
+             "communications": _read_archive(sync_dir / "communications"), "git_diff": diff, **collab}
+    return project_action_inbox_for_viewer(inbox) if viewer_redacted else inbox
 def _payload_sha256(intent_type: str, payload: dict) -> str:
     try:
         raw = json.dumps({"intent_type": intent_type, "payload": payload}, sort_keys=True,

@@ -7,6 +7,7 @@ import time
 from collections.abc import Mapping
 from pathlib import Path
 
+from synodx.orchestration.projects.project_collab_inbox_reader import classify_collab_ledger_error
 from synodx.policy.quorum.role_handshake_policy import (
     TERMINAL_HANDSHAKE_STATES,
     apply_atomic_expiry_check,
@@ -42,17 +43,9 @@ def _read_matrix_families_and_pools(rt_dir: Path) -> tuple[set[str], set[str]]:
     return families, pools
 
 
-def summarize_live_multi_agent_collaboration(project_root: Path | str) -> dict:
-    """Derive live Desktop session & handshake status without creating any files."""
-    root = Path(project_root)
-    rt_dir = resolve_project_runtime_dir(root)
-    s_path = rt_dir / "session-ledger.json"
-    h_path = rt_dir / "handshakes" / "ledger.json"
-    m_path = rt_dir / "project-capability-matrix.json"
-    if not (s_path.is_file() or h_path.is_file() or m_path.is_file()):
-        return {"status": "unknown", "source": "auto_ssot_derived"}
-
-    families, pools = _read_matrix_families_and_pools(rt_dir)
+def _summarize_sessions_dimension(
+    s_path: Path, families: set[str], pools: set[str], ledger_alerts: list[dict],
+) -> dict:
     active_sess, sup_sess, arch_sess, pending_res = 0, 0, 0, 0
     by_mode: dict[str, int] = {}
     if s_path.is_file():
@@ -78,9 +71,22 @@ def summarize_live_multi_agent_collaboration(project_root: Path | str) -> dict:
                     active_sess += 1
                     mode = str(rec.get("interaction_mode") or "unspecified")
                     by_mode[mode] = by_mode.get(mode, 0) + 1
-        except Exception:
-            pass
+        except Exception as err:
+            ledger_alerts.append({
+                "code": "collab_ledger_error",
+                "ledger": "session",
+                "reason": classify_collab_ledger_error(err),
+            })
+    return {
+        "active_count": active_sess,
+        "superseded_count": sup_sess,
+        "archived_count": arch_sess,
+        "pending_relay_reservations": pending_res,
+        "by_interaction_mode": by_mode,
+    }
 
+
+def _summarize_handshakes_dimension(h_path: Path, ledger_alerts: list[dict]) -> dict:
     total_hs, active_hs, attn_hs, held_claims, fenced_claims, leases, arch_hs = 0, 0, 0, 0, 0, 0, 0
     now_int = int(time.time())
     if h_path.is_file():
@@ -103,31 +109,49 @@ def summarize_live_multi_agent_collaboration(project_root: Path | str) -> dict:
                     fenced_claims += 1
                 if st in ("input_required", "delivered") or occ == "fenced_stop_unproven":
                     attn_hs += 1
-        except Exception:
-            pass
+        except Exception as err:
+            ledger_alerts.append({
+                "code": "collab_ledger_error",
+                "ledger": "handshake",
+                "reason": classify_collab_ledger_error(err),
+            })
+    return {
+        "total_live": total_hs,
+        "active_count": active_hs,
+        "needs_attention_count": attn_hs,
+        "held_write_claims": held_claims,
+        "fenced_stop_unproven_claims": fenced_claims,
+        "active_scheduler_leases": leases,
+        "archived_count": arch_hs,
+    }
 
-    status = "active" if (active_sess > 0 or active_hs > 0 or pending_res > 0) else "ready"
+
+def summarize_live_multi_agent_collaboration(project_root: Path | str) -> dict:
+    """Derive live Desktop session & handshake status without creating any files."""
+    root = Path(project_root)
+    rt_dir = resolve_project_runtime_dir(root)
+    s_path, h_path = rt_dir / "session-ledger.json", rt_dir / "handshakes" / "ledger.json"
+    m_path = rt_dir / "project-capability-matrix.json"
+    if not (s_path.is_file() or h_path.is_file() or m_path.is_file()):
+        return {"status": "unknown", "source": "auto_ssot_derived"}
+    families, pools = _read_matrix_families_and_pools(rt_dir)
+    ledger_alerts: list[dict] = []
+    sess_view = _summarize_sessions_dimension(s_path, families, pools, ledger_alerts)
+    hs_view = _summarize_handshakes_dimension(h_path, ledger_alerts)
+    has_live = (
+        sess_view["active_count"] > 0
+        or hs_view["active_count"] > 0
+        or sess_view["pending_relay_reservations"] > 0
+    )
+    status = "degraded" if ledger_alerts else ("active" if has_live else "ready")
     return {
         "status": status,
         "source": "auto_ssot_derived",
+        "ledger_alerts": ledger_alerts,
         "origin_family_count": len(families),
         "origin_families": sorted(families),
         "backend_pool_count": len(pools),
         "pools": sorted(pools),
-        "desktop_sessions": {
-            "active_count": active_sess,
-            "superseded_count": sup_sess,
-            "archived_count": arch_sess,
-            "pending_relay_reservations": pending_res,
-            "by_interaction_mode": by_mode,
-        },
-        "handshakes": {
-            "total_live": total_hs,
-            "active_count": active_hs,
-            "needs_attention_count": attn_hs,
-            "held_write_claims": held_claims,
-            "fenced_stop_unproven_claims": fenced_claims,
-            "active_scheduler_leases": leases,
-            "archived_count": arch_hs,
-        },
+        "desktop_sessions": sess_view,
+        "handshakes": hs_view,
     }

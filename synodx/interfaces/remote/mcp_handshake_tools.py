@@ -17,6 +17,9 @@ from synodx.orchestration.sessions.desktop_handshake_service import (
 from synodx.orchestration.sessions.desktop_session_preflight import (
     inspect_desktop_session_preflight,
 )
+from synodx.orchestration.sessions.handshake_wait_service import (
+    wait_for_handshake_confirmation,
+)
 from synodx.policy.config.layered_config_manager import load_effective_config
 from synodx.policy.quorum.role_handshake_policy import (
     DEFAULT_HANDSHAKE_TTL_SEC,
@@ -63,6 +66,11 @@ _TRANSITION_KEYS = _COMMON_KEYS | _PRESSURE_KEYS | frozenset({
     "actor_role", "question", "question_id", "supplied_input",
     "output_snapshot_sha256", "artifact_refs", "verdict", "response_notes",
     "verified_input_revision", "review_receipt_path", "writer_stopped_attested",
+})
+_WAIT_KEYS = _COMMON_KEYS | frozenset({
+    "after_seq", "handshake_id", "target_states", "event_types",
+    "actor_session_id", "wait_for_quiescent_writes", "watch_pid",
+    "watch_pid_create_time_ns", "timeout_sec", "poll_interval_sec",
 })
 
 
@@ -257,4 +265,28 @@ def tool_handshake_transition(project_root: Path, global_path, project_path, arg
             observed_context_ratio=args.get("observed_context_ratio"),
             observed_request_bytes=args.get("observed_request_bytes"),
             global_config_path=global_path, project_config_path=project_path,
+        )
+
+
+def tool_handshake_wait(project_root: Path, _global_path, _project_path, args: Mapping) -> dict:
+    _enforce_closed_args(args, _WAIT_KEYS)
+    quiescent = _require_bool(
+        args, "wait_for_quiescent_writes", False, "invalid_wait_for_quiescent_writes"
+    )
+    after_seq = 0 if args.get("after_seq") is None else args.get("after_seq")
+    timeout_sec = 30.0 if args.get("timeout_sec") is None else args.get("timeout_sec")
+    poll_sec = 0.2 if args.get("poll_interval_sec") is None else args.get("poll_interval_sec")
+    with strict_silence_stdout_and_fd1():
+        return wait_for_handshake_confirmation(
+            Path(project_root),
+            after_seq=after_seq,
+            handshake_id=args.get("handshake_id"),
+            target_states=args.get("target_states"),
+            event_types=args.get("event_types"),
+            actor_session_id=args.get("actor_session_id"),
+            wait_for_quiescent_writes=quiescent,
+            watch_pid=args.get("watch_pid"),
+            watch_pid_create_time_ns=args.get("watch_pid_create_time_ns"),
+            timeout_sec=timeout_sec,
+            poll_interval_sec=poll_sec,
         )

@@ -149,10 +149,10 @@ class DesktopAntiRotRelayAcceptanceTests(unittest.TestCase):
             self.assertFalse(ok_off3)
             self.assertIn("desktop_session_rotation_required", err_off3["error"])
 
-    def test_r03_r04_mid_wp_input_required_rotation_taint_union_and_delivered_untouched(self) -> None:
+    def test_r03_unauthorized_and_unattested_mid_wp_rotations_fail_closed(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo, head = _configure_anti_rot_repo(Path(tmp), rotate_on_stage_boundary=False)
-            reg_c = register_desktop_session(
+            register_desktop_session(
                 repo, session_id="coord-c1", pool="claude-pool",
                 model="claude-opus-4-6", interaction_mode="discuss",
             )
@@ -160,24 +160,9 @@ class DesktopAntiRotRelayAcceptanceTests(unittest.TestCase):
                 repo, session_id="worker-a", pool="antigravity-pool",
                 model="gemini-4-carbon-high", interaction_mode="code",
             )
-            self.assertIsNotNone(reg_c["rotation_auth_token"])
-            hs1 = offer_handshake(
-                repo, kind="wp_delegation", from_session_id="coord-c1", to_role="impl",
-                idempotency_key="k1", summary="WP1", input_baseline_revision=head, write_set=["src/backend.py"],
-            )
             hs2 = offer_handshake(
                 repo, kind="wp_delegation", from_session_id="coord-c1", to_role="impl",
                 idempotency_key="k2", summary="WP2", input_baseline_revision=head, write_set=["src/ui.py"],
-            )
-            transition_handshake(
-                repo, handshake_id=hs1["handshake_id"], action="ack",
-                actor_session_id="worker-a", actor_role="impl", expected_revision=1,
-            )
-            (repo / "src" / "backend.py").write_bytes(b"v = 10\n")
-            s1 = compute_working_tree_anchor(repo, ["src/backend.py"])["working_tree_sha256"]
-            transition_handshake(
-                repo, handshake_id=hs1["handshake_id"], action="deliver",
-                actor_session_id="worker-a", expected_revision=2, output_snapshot_sha256=s1,
             )
             transition_handshake(
                 repo, handshake_id=hs2["handshake_id"], action="ack",
@@ -187,18 +172,11 @@ class DesktopAntiRotRelayAcceptanceTests(unittest.TestCase):
                 repo, handshake_id=hs2["handshake_id"], action="request_input",
                 actor_session_id="worker-a", expected_revision=2, question="Use modal or drawer?",
             )
-
-            # Unauthorized / missing CAS / missing stop attestation rotations fail closed.
             for kwargs, code in (
                 ({"rotation_auth_token": "wrong"}, "rotation_unauthorized"),
                 ({"rotation_auth_token": reg_w["rotation_auth_token"]}, "rotation_expected_revisions_required"),
-                (
-                    {
-                        "rotation_auth_token": reg_w["rotation_auth_token"],
-                        "expected_handshake_revisions": {hs2["handshake_id"]: 3},
-                    },
-                    "rotation_requires_writer_stop_attestation",
-                ),
+                ({"rotation_auth_token": reg_w["rotation_auth_token"],
+                  "expected_handshake_revisions": {hs2["handshake_id"]: 3}}, "rotation_requires_writer_stop_attestation"),
             ):
                 with self.assertRaises(RoleHandshakePolicyError) as ctx:
                     rotate_desktop_session(
@@ -207,95 +185,72 @@ class DesktopAntiRotRelayAcceptanceTests(unittest.TestCase):
                     )
                 self.assertEqual(ctx.exception.code, code)
 
+    def test_r03_r04_mid_wp_input_required_rotation_taint_union_and_delivered_untouched(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, head = _configure_anti_rot_repo(Path(tmp), rotate_on_stage_boundary=False)
+            reg_c = register_desktop_session(
+                repo, session_id="coord-c1", pool="claude-pool", model="claude-opus-4-6", interaction_mode="discuss",
+            )
+            reg_w = register_desktop_session(
+                repo, session_id="worker-a", pool="antigravity-pool", model="gemini-4-carbon-high", interaction_mode="code",
+            )
+            self.assertIsNotNone(reg_c["rotation_auth_token"])
+            hs1 = offer_handshake(repo, kind="wp_delegation", from_session_id="coord-c1", to_role="impl",
+                                  idempotency_key="k1", summary="WP1", input_baseline_revision=head, write_set=["src/backend.py"])
+            hs2 = offer_handshake(repo, kind="wp_delegation", from_session_id="coord-c1", to_role="impl",
+                                  idempotency_key="k2", summary="WP2", input_baseline_revision=head, write_set=["src/ui.py"])
+            transition_handshake(repo, handshake_id=hs1["handshake_id"], action="ack",
+                                 actor_session_id="worker-a", actor_role="impl", expected_revision=1)
+            (repo / "src" / "backend.py").write_bytes(b"v = 10\n")
+            s1 = compute_working_tree_anchor(repo, ["src/backend.py"])["working_tree_sha256"]
+            transition_handshake(repo, handshake_id=hs1["handshake_id"], action="deliver",
+                                 actor_session_id="worker-a", expected_revision=2, output_snapshot_sha256=s1)
+            transition_handshake(repo, handshake_id=hs2["handshake_id"], action="ack",
+                                 actor_session_id="worker-a", actor_role="impl", expected_revision=1)
+            transition_handshake(repo, handshake_id=hs2["handshake_id"], action="request_input",
+                                 actor_session_id="worker-a", expected_revision=2, question="Use modal or drawer?")
             pkt = rotate_desktop_session(
                 repo, old_session_id="worker-a", rotation_auth_token=reg_w["rotation_auth_token"],
                 idempotency_key="rot-w1", handoff_summary="Paused waiting on UI layout answer.",
                 writer_stopped_attested=True, expected_handshake_revisions={hs2["handshake_id"]: 3},
             )
-            # Already-delivered hs1 stays delivered and can be accepted post-rotation!
             rec1 = _write_authoritative_audit_chain(repo, ["src/backend.py"], run_tag="wp1-audit")
-            acc1 = transition_handshake(
-                repo, handshake_id=hs1["handshake_id"], action="respond",
-                actor_session_id="coord-c1", expected_revision=3,
-                verdict="accepted", review_receipt_path=str(rec1),
-            )
+            acc1 = transition_handshake(repo, handshake_id=hs1["handshake_id"], action="respond",
+                                        actor_session_id="coord-c1", expected_revision=3, verdict="accepted", review_receipt_path=str(rec1))
             self.assertEqual(acc1["state"], "accepted")
-
-            # Successor registers on deepseek-pool, acks relay handshake -> enters input_required(q-1)!
-            next_w = pkt["next_session_id"]
-            register_desktop_session(
-                repo, session_id=next_w, pool="deepseek-pool", model="deepseek-r2",
-                interaction_mode="code", handoff_grant_token=pkt["handoff_grant_token"],
-            )
-            relay_hid = pkt["relay_handshake_ids"][0]
-            acked = transition_handshake(
-                repo, handshake_id=relay_hid, action="ack",
-                actor_session_id=next_w, actor_role="impl", expected_revision=1,
-            )
-            self.assertEqual(acked["state"], "input_required")
-            self.assertEqual(acked["pending_question_id"], "q-1")
-            transition_handshake(
-                repo, handshake_id=relay_hid, action="supply_input",
-                actor_session_id="coord-c1", expected_revision=2,
-                question_id="q-1", supplied_input="Use drawer.",
-            )
+            next_w, relay_hid = pkt["next_session_id"], pkt["relay_handshake_ids"][0]
+            register_desktop_session(repo, session_id=next_w, pool="deepseek-pool", model="deepseek-r2",
+                                     interaction_mode="code", handoff_grant_token=pkt["handoff_grant_token"])
+            acked = transition_handshake(repo, handshake_id=relay_hid, action="ack",
+                                         actor_session_id=next_w, actor_role="impl", expected_revision=1)
+            self.assertEqual((acked["state"], acked["pending_question_id"]), ("input_required", "q-1"))
+            transition_handshake(repo, handshake_id=relay_hid, action="supply_input",
+                                 actor_session_id="coord-c1", expected_revision=2, question_id="q-1", supplied_input="Use drawer.")
             (repo / "src" / "ui.py").write_bytes(b"u = 'drawer'\n")
             s2 = compute_working_tree_anchor(repo, ["src/ui.py"])["working_tree_sha256"]
-            transition_handshake(
-                repo, handshake_id=relay_hid, action="deliver",
-                actor_session_id=next_w, expected_revision=3, output_snapshot_sha256=s2,
-            )
-            # Prior writer family (google-gemini) remains tainted across rotation!
+            transition_handshake(repo, handshake_id=relay_hid, action="deliver",
+                                 actor_session_id=next_w, expected_revision=3, output_snapshot_sha256=s2)
             bad_rec = _write_authoritative_audit_chain(
                 repo, ["src/ui.py"], run_tag="tainted-audit",
-                seats=(
-                    ("REVIEW-1", "antigravity-pool", "gemini-4-carbon-high", "google-gemini", "PASS"),
-                    ("SUP-1", "grok-pool", "grok-4.7", "xai-grok", "SUPPORT"),
-                ),
+                seats=(("REVIEW-1", "antigravity-pool", "gemini-4-carbon-high", "google-gemini", "PASS"),
+                       ("SUP-1", "grok-pool", "grok-4.7", "xai-grok", "SUPPORT")),
             )
             with self.assertRaises(RoleHandshakePolicyError) as t_ctx:
-                transition_handshake(
-                    repo, handshake_id=relay_hid, action="respond", actor_session_id="coord-c1",
-                    expected_revision=4, verdict="accepted", review_receipt_path=str(bad_rec),
-                )
+                transition_handshake(repo, handshake_id=relay_hid, action="respond", actor_session_id="coord-c1",
+                                     expected_revision=4, verdict="accepted", review_receipt_path=str(bad_rec))
             self.assertEqual(t_ctx.exception.code, "handshake_review_family_tainted")
             good_rec = _write_authoritative_audit_chain(repo, ["src/ui.py"], run_tag="clean-audit")
-            acc2 = transition_handshake(
-                repo, handshake_id=relay_hid, action="respond", actor_session_id="coord-c1",
-                expected_revision=4, verdict="accepted", review_receipt_path=str(good_rec),
-            )
+            acc2 = transition_handshake(repo, handshake_id=relay_hid, action="respond", actor_session_id="coord-c1",
+                                        expected_revision=4, verdict="accepted", review_receipt_path=str(good_rec))
             self.assertEqual(acc2["state"], "accepted")
 
-    def test_r05_r09_three_hop_coordinator_relay_grant_security_and_cumulative_taint(self) -> None:
+    def test_r09_grant_token_hijack_escalation_and_replay_defenses(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            repo, head = _configure_anti_rot_repo(Path(tmp))
-            c1 = register_desktop_session(
-                repo, session_id="c1-lead", pool="claude-pool",
-                model="claude-opus-4-6", interaction_mode="discuss",
-            )
-            register_desktop_session(
-                repo, session_id="w1-dev", pool="deepseek-pool",
-                model="deepseek-r2", interaction_mode="code",
-            )
-            hs = offer_handshake(
-                repo, kind="wp_delegation", from_session_id="c1-lead", to_role="dev",
-                idempotency_key="hop-wp", summary="Multi-hop coordinator test",
-                input_baseline_revision=head, write_set=["src/backend.py"],
-            )
-            transition_handshake(
-                repo, handshake_id=hs["handshake_id"], action="ack",
-                actor_session_id="w1-dev", actor_role="dev", expected_revision=1,
-            )
-            transition_handshake(
-                repo, handshake_id=hs["handshake_id"], action="request_input",
-                actor_session_id="w1-dev", expected_revision=2, question="Timeout budget?",
-            )
-
-            # C1 rotates -> mints C2 + grant_1; verify grant & privilege-escalation defenses (R09).
-            p1 = rotate_desktop_session(
-                repo, old_session_id="c1-lead", rotation_auth_token=c1["rotation_auth_token"],
-                idempotency_key="c1-rot", handoff_summary="Handing coordinator over to C2.",
-            )
+            repo, _ = _configure_anti_rot_repo(Path(tmp))
+            c1 = register_desktop_session(repo, session_id="c1-lead", pool="claude-pool",
+                                          model="claude-opus-4-6", interaction_mode="discuss")
+            p1 = rotate_desktop_session(repo, old_session_id="c1-lead", rotation_auth_token=c1["rotation_auth_token"],
+                                        idempotency_key="c1-rot", handoff_summary="Handing coordinator over to C2.")
             c2_id, g1 = p1["next_session_id"], p1["handoff_grant_token"]
             for bad_args, expected in (
                 ({"interaction_mode": "discuss"}, "handoff_grant_token_required"),
@@ -303,82 +258,70 @@ class DesktopAntiRotRelayAcceptanceTests(unittest.TestCase):
                 ({"interaction_mode": "code", "handoff_grant_token": g1}, "permission_escalation_denied"),
             ):
                 with self.assertRaises(RoleHandshakePolicyError) as g_ctx:
-                    register_desktop_session(
-                        repo, session_id=c2_id, pool="antigravity-pool",
-                        model="gemini-4-carbon-high", **bad_args,
-                    )
+                    register_desktop_session(repo, session_id=c2_id, pool="antigravity-pool",
+                                             model="gemini-4-carbon-high", **bad_args)
                 self.assertEqual(g_ctx.exception.code, expected)
-
-            # C2 registers cleanly on google-gemini (readonly discuss), confirms receipt, and rejects grant replay!
-            c2 = register_desktop_session(
-                repo, session_id=c2_id, pool="antigravity-pool", model="gemini-4-carbon-high",
-                interaction_mode="discuss", handoff_grant_token=g1,
-            )
+            register_desktop_session(repo, session_id=c2_id, pool="antigravity-pool", model="gemini-4-carbon-high",
+                                     interaction_mode="discuss", handoff_grant_token=g1)
             with self.assertRaises(RoleHandshakePolicyError) as hijack_ctx:
-                register_desktop_session(
-                    repo, session_id=c2_id, pool="claude-pool", model="claude-opus-4-6",
-                    interaction_mode="discuss", handoff_grant_token=g1,
-                )
+                register_desktop_session(repo, session_id=c2_id, pool="claude-pool", model="claude-opus-4-6",
+                                         interaction_mode="discuss", handoff_grant_token=g1)
             self.assertEqual(hijack_ctx.exception.code, "session_identity_conflict")
-            re_c2 = register_desktop_session(
-                repo, session_id=c2_id, pool="antigravity-pool", model="gemini-4-carbon-high",
-                interaction_mode="discuss",
-            )
+            re_c2 = register_desktop_session(repo, session_id=c2_id, pool="antigravity-pool",
+                                             model="gemini-4-carbon-high", interaction_mode="discuss")
             self.assertIsNone(re_c2["rotation_auth_token"])
             with self.assertRaises(RoleHandshakePolicyError) as replay_ctx:
-                register_desktop_session(
-                    repo, session_id=c2_id, pool="antigravity-pool", model="gemini-4-carbon-high",
-                    interaction_mode="discuss", handoff_grant_token=g1,
-                )
+                register_desktop_session(repo, session_id=c2_id, pool="antigravity-pool", model="gemini-4-carbon-high",
+                                         interaction_mode="discuss", handoff_grant_token=g1)
             self.assertEqual(replay_ctx.exception.code, "handoff_grant_already_consumed")
 
-            p2 = rotate_desktop_session(
-                repo, old_session_id=c2_id, rotation_auth_token=c2["rotation_auth_token"],
-                idempotency_key="c2-rot", handoff_summary="Handing coordinator over to C3.",
-            )
+    def test_r05_r09_three_hop_coordinator_relay_grant_security_and_cumulative_taint(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, head = _configure_anti_rot_repo(Path(tmp))
+            c1 = register_desktop_session(repo, session_id="c1-lead", pool="claude-pool",
+                                          model="claude-opus-4-6", interaction_mode="discuss")
+            register_desktop_session(repo, session_id="w1-dev", pool="deepseek-pool",
+                                     model="deepseek-r2", interaction_mode="code")
+            hs = offer_handshake(repo, kind="wp_delegation", from_session_id="c1-lead", to_role="dev",
+                                 idempotency_key="hop-wp", summary="Multi-hop coordinator test",
+                                 input_baseline_revision=head, write_set=["src/backend.py"])
+            transition_handshake(repo, handshake_id=hs["handshake_id"], action="ack",
+                                 actor_session_id="w1-dev", actor_role="dev", expected_revision=1)
+            transition_handshake(repo, handshake_id=hs["handshake_id"], action="request_input",
+                                 actor_session_id="w1-dev", expected_revision=2, question="Timeout budget?")
+            p1 = rotate_desktop_session(repo, old_session_id="c1-lead", rotation_auth_token=c1["rotation_auth_token"],
+                                        idempotency_key="c1-rot", handoff_summary="Handing coordinator over to C2.")
+            c2_id = p1["next_session_id"]
+            c2 = register_desktop_session(repo, session_id=c2_id, pool="antigravity-pool", model="gemini-4-carbon-high",
+                                          interaction_mode="discuss", handoff_grant_token=p1["handoff_grant_token"])
+            p2 = rotate_desktop_session(repo, old_session_id=c2_id, rotation_auth_token=c2["rotation_auth_token"],
+                                        idempotency_key="c2-rot", handoff_summary="Handing coordinator over to C3.")
             c3_id = p2["next_session_id"]
-            register_desktop_session(
-                repo, session_id=c3_id, pool="claude-pool", model="claude-sonnet-4-6",
-                interaction_mode="discuss", handoff_grant_token=p2["handoff_grant_token"],
-            )
+            register_desktop_session(repo, session_id=c3_id, pool="claude-pool", model="claude-sonnet-4-6",
+                                     interaction_mode="discuss", handoff_grant_token=p2["handoff_grant_token"])
             for stale_sid in ("c1-lead", c2_id):
                 with self.assertRaises(RoleHandshakePolicyError) as s_ctx:
-                    transition_handshake(
-                        repo, handshake_id=hs["handshake_id"], action="supply_input",
-                        actor_session_id=stale_sid, expected_revision=3,
-                        question_id="q-1", supplied_input="30s",
-                    )
+                    transition_handshake(repo, handshake_id=hs["handshake_id"], action="supply_input",
+                                         actor_session_id=stale_sid, expected_revision=3, question_id="q-1", supplied_input="30s")
                 self.assertEqual(s_ctx.exception.code, "actor_session_superseded")
-
-            # C3 supplies input; W1 delivers; intermediate C2 family (google-gemini) is tainted!
-            transition_handshake(
-                repo, handshake_id=hs["handshake_id"], action="supply_input",
-                actor_session_id=c3_id, expected_revision=3, question_id="q-1", supplied_input="30s",
-            )
+            transition_handshake(repo, handshake_id=hs["handshake_id"], action="supply_input",
+                                 actor_session_id=c3_id, expected_revision=3, question_id="q-1", supplied_input="30s")
             (repo / "src" / "backend.py").write_bytes(b"timeout = 30\n")
             snap = compute_working_tree_anchor(repo, ["src/backend.py"])["working_tree_sha256"]
-            transition_handshake(
-                repo, handshake_id=hs["handshake_id"], action="deliver",
-                actor_session_id="w1-dev", expected_revision=4, output_snapshot_sha256=snap,
-            )
+            transition_handshake(repo, handshake_id=hs["handshake_id"], action="deliver",
+                                 actor_session_id="w1-dev", expected_revision=4, output_snapshot_sha256=snap)
             tainted_rec = _write_authoritative_audit_chain(
                 repo, ["src/backend.py"], run_tag="c2-taint-check",
-                seats=(
-                    ("REVIEW-1", "antigravity-pool", "gemini-4-carbon-high", "google-gemini", "PASS"),
-                    ("SUP-1", "grok-pool", "grok-4.7", "xai-grok", "SUPPORT"),
-                ),
+                seats=(("REVIEW-1", "antigravity-pool", "gemini-4-carbon-high", "google-gemini", "PASS"),
+                       ("SUP-1", "grok-pool", "grok-4.7", "xai-grok", "SUPPORT")),
             )
             with self.assertRaises(RoleHandshakePolicyError) as t_err:
-                transition_handshake(
-                    repo, handshake_id=hs["handshake_id"], action="respond", actor_session_id=c3_id,
-                    expected_revision=5, verdict="accepted", review_receipt_path=str(tainted_rec),
-                )
+                transition_handshake(repo, handshake_id=hs["handshake_id"], action="respond", actor_session_id=c3_id,
+                                     expected_revision=5, verdict="accepted", review_receipt_path=str(tainted_rec))
             self.assertEqual(t_err.exception.code, "handshake_review_family_tainted")
             clean_rec = _write_authoritative_audit_chain(repo, ["src/backend.py"], run_tag="c3-clean")
-            done = transition_handshake(
-                repo, handshake_id=hs["handshake_id"], action="respond", actor_session_id=c3_id,
-                expected_revision=5, verdict="accepted", review_receipt_path=str(clean_rec),
-            )
+            done = transition_handshake(repo, handshake_id=hs["handshake_id"], action="respond", actor_session_id=c3_id,
+                                        expected_revision=5, verdict="accepted", review_receipt_path=str(clean_rec))
             self.assertEqual(done["state"], "accepted")
 
     def test_r06_utf8_4096b_budget_manifest_externalization_cot_and_idempotency(self) -> None:

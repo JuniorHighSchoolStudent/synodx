@@ -21,10 +21,9 @@ from synodx.interfaces.governance.doc_truth_auditor import (
     extract_markdown_headings,
     slugify_gfm_heading,
 )
-from synodx.interfaces.governance.post_merge_projection_hook import (
-    sync_live_status_projection,
-)
+from synodx.interfaces.governance.post_merge_projection_hook import sync_live_status_projection
 from synodx.runtime import paths
+from synodx.storage.ledgers.store_handshake_events import publish_handshake_event_best_effort
 
 BINDINGS_REFRESH_SCHEMA = 'doc-code-bindings-refresh/1'
 SLICE_CLOSEOUT_SCHEMA = 'slice-closeout-receipt/1'
@@ -133,16 +132,9 @@ def refresh_doc_code_bindings(root: Path, *, bindings_path: Path | None = None, 
         next_manifest['documents'] = updated_docs
         encoded = (json.dumps(next_manifest, ensure_ascii=False, indent=2) + '\n').encode('utf-8')
         _atomic_write_bytes(target, encoded)
-    return {
-        'schema': BINDINGS_REFRESH_SCHEMA,
-        'status': 'ok',
-        'dry_run': bool(dry_run),
-        'bindings_path': target.relative_to(root).as_posix(),
-        'changed': changed,
-        'updated_slots': updated_slots,
-        'unchanged_slots': unchanged_slots,
-        'total_slots': len(updated_docs),
-    }
+    return {'schema': BINDINGS_REFRESH_SCHEMA, 'status': 'ok', 'dry_run': bool(dry_run),
+            'bindings_path': target.relative_to(root).as_posix(), 'changed': changed,
+            'updated_slots': updated_slots, 'unchanged_slots': unchanged_slots, 'total_slots': len(updated_docs)}
 
 
 def _normalize_bullet(text: str, error_code: str) -> str:
@@ -392,4 +384,10 @@ def run_slice_closeout(
         if not dry_run:
             _restore_files(backups)
         raise
+    git_res = result.get('git') if isinstance(result.get('git'), Mapping) else {}
+    if not dry_run and git_res.get('committed'):
+        publish_handshake_event_best_effort(
+            root, event_type='slice_closeout_committed', project_id=root.name,
+            state='committed', commit_sha=git_res.get('commit_sha'),
+        )
     return result

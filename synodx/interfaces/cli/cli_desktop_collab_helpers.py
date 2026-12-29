@@ -9,6 +9,7 @@ from synodx.interfaces.remote.mcp_handshake_tools import (
     tool_handshake_inbox,
     tool_handshake_offer,
     tool_handshake_transition,
+    tool_handshake_wait,
     tool_session_preflight,
     tool_session_register,
     tool_session_rotate,
@@ -21,6 +22,7 @@ DESKTOP_SESSION_ACTIONS = frozenset({
     "handshake-offer",
     "handshake-inbox",
     "handshake-transition",
+    "handshake-wait",
 })
 
 
@@ -93,6 +95,20 @@ def register_desktop_collab_session_actions(actions) -> None:
     trn.add_argument("--spec", type=Path, required=True)
     trn.add_argument("--output", type=Path)
 
+    wat = actions.add_parser("handshake-wait")
+    wat.add_argument("--project", type=Path, required=True)
+    wat.add_argument("--after-seq", type=int, default=0)
+    wat.add_argument("--handshake-id")
+    wat.add_argument("--target-states")
+    wat.add_argument("--event-types")
+    wat.add_argument("--actor-session-id")
+    wat.add_argument("--wait-for-quiescent-writes", action="store_true")
+    wat.add_argument("--watch-pid", type=int)
+    wat.add_argument("--watch-pid-create-time-ns", type=int)
+    wat.add_argument("--timeout-sec", type=float, default=120.0)
+    wat.add_argument("--poll-interval-sec", type=float, default=0.2)
+    wat.add_argument("--output", type=Path)
+
 
 def _compact_args(mapping: dict) -> dict:
     return {k: v for k, v in mapping.items() if v is not None}
@@ -140,6 +156,20 @@ def execute_desktop_collab_session_action(args) -> dict:
             "include_terminal": bool(args.include_terminal), "limit": args.limit,
         })
         return tool_handshake_inbox(root, None, None, payload)
+    if act == "handshake-wait":
+        payload = _compact_args({
+            "after_seq": args.after_seq,
+            "handshake_id": args.handshake_id,
+            "target_states": _csv_list(args.target_states),
+            "event_types": _csv_list(args.event_types),
+            "actor_session_id": args.actor_session_id,
+            "wait_for_quiescent_writes": bool(args.wait_for_quiescent_writes),
+            "watch_pid": args.watch_pid,
+            "watch_pid_create_time_ns": args.watch_pid_create_time_ns,
+            "timeout_sec": args.timeout_sec,
+            "poll_interval_sec": args.poll_interval_sec,
+        })
+        return tool_handshake_wait(root, None, None, payload)
     spec = _load_json_file(args.spec)
     if not isinstance(spec, dict):
         raise ValueError("expected a JSON object in --spec")

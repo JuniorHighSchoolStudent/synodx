@@ -3,7 +3,7 @@
 - **范围**：定义常驻交互式 Agent Desktop（如 Antigravity、Claude Code、Codex Desktop）与后台无头执行器围绕只读 `.trellis/` 图纸开展长程接力、专长分工与显式握手（`role-handshake/1`）的协议状态机、可信会话身份矩阵、双向写集互斥与 `stdio` MCP 工具契约；承接原 `docs/design.md` §5.1、§7.7 及可否决验收判据 #18、#38、#39、#40。
 - **维护责任 / 权威**：从属 [docs/design.md](../../design.md#77-角色握手与交接) 与 [AGENTS.md](../../../AGENTS.md)，由协作与会话交接层维护者更新。
 - **状态**：有效（`implemented`，已通过 `openai-gpt` 与 `xai-grok` 跨家族方案双审收敛并落地核心五层链路）。
-- **来源**：`role_handshake_policy.py`、`role_handshake_transitions.py`、`store_role_handshakes.py`、`desktop_handshake_service.py`、`desktop_session_registration.py`、`desktop_session_relay.py`、`desktop_session_preflight.py`、`handshake_evidence_verifier.py`、`trellis_progress_projector.py`、`mcp_handshake_tools.py`、`cli_desktop_collab_helpers.py`。
+- **来源**：`role_handshake_policy.py`、`role_handshake_transitions.py`、`store_role_handshakes.py`、`store_handshake_events.py`、`desktop_handshake_service.py`、`desktop_session_registration.py`、`desktop_session_relay.py`、`desktop_session_preflight.py`、`handshake_wait_service.py`、`handshake_evidence_verifier.py`、`trellis_progress_projector.py`、`mcp_handshake_tools.py`、`cli_desktop_collab_helpers.py`。
 
 ## 1. 外部前沿工程实践与架构取舍
 
@@ -65,9 +65,8 @@ offered ──(ack: 校验目标角色 + 锁定互斥 write_set)──▶ acknow
 - **不可变图纸锚定（`trellis_pin`）**：绑定 `trellis_task` + `wp_id` 时，`offer` 经 `reject_reparse_chain` 固化 `manifest_path`、`manifest_sha256`、`manifest_bytes`、`spec_context_sha256`、`declared_write_set` 与 `effective_policy_digest`；后续非取消迁移均重读复算哈希，漂移即拒 `handshake_manifest_drift`。
 - **零侵入进度投影（`trellis-task-progress/1`）**：Layer 5 `trellis_progress_projector.py` 只读聚合 `.trellis/`、握手账本与语义检查点，按拓扑序投影 `wp_id` 就绪态（仅可写类型未漂移进 `accepted` 才解锁下游 `depends_on`），**绝不写 `.trellis/`**。
 - **桌面会话硬寿命防腐与防冲突续接（`desktop-session-relay-packet/1` & `desktop-session-preflight/1`）**：握手账本维护会话单调计数并接入 `session_rotation_policy`：只读协调窗豁免 `stage_boundary`，可写窗交付后或超阈值时新 `ack`/`offer` 拒 `desktop_session_rotation_required`（放行 `deliver`/`release_writer`/`coop_session_rotate`）。
-  - `coop_session_rotate` 核验 `rotation_auth_token` 与在途停写证明，按单向锁序将旧会话置 `superseded`，分配后继会话与单次 `handoff_grant_token`、生成 `hs-rot-*` 后继单（保留未决 `input_required` 与多跳污染家族），输出含品牌中立 `launch_contract`（未归档、`RUN_STATE_IDLE`、共享工作树禁自动执行首轮 prompt）的 `<= 4096B` 无 `<think>` 接力包。
-  - 拉起未归档新对话前，`desktop_session_preflight.py` 按锁序执行四维预检：同项目活动可写 Desktop 会话与 `native_session_id` 唯一性、握手 `held`/`fenced_stop_unproven` 占锁与调度租约、`active-attempts/` `(owner_pid, create_time_ns)` fail-closed 存活进程（含 `create_time_ns=None` 保守阻断）及宿主并发活动/取消中对话；
-  - 存在运行中调用方或共享写锁时 `safe_to_auto_execute_prompt=False`，强制以未归档空闲态创建新会话，并在注册锁内阻断活跃 `native_session_id` 抢绑（`native_session_id_already_active`）与 `archived_sessions` 墓碑复活（`actor_session_superseded`）。
+  - `coop_session_rotate` 核验 `rotation_auth_token` 与停写证明，按单向锁序将旧会话置 `superseded`，分配后继会话、单次 `handoff_grant_token` 与 `hs-rot-*` 后继单（保留未决澄清与污染家族），输出含 `launch_contract`（未归档、`RUN_STATE_IDLE`、共享工作树禁自动跑首轮 prompt）的 `<= 4096B` 无 `<think>` 接力包。
+  - 拉起新对话前，`desktop_session_preflight.py` 执行四维预检：活动可写会话与 `native_session_id` 唯一性、握手占锁与调度租约、`active-attempts/` `(owner_pid, create_time_ns)` 存活进程及宿主活动对话；存在并发调用或写锁时 `safe_to_auto_execute_prompt=False`，并在注册锁内阻断 `native_session_id_already_active` 与 `archived_sessions` 复活。
 
 ## 4. 标准 `stdio` MCP 协同工具契约
 
@@ -75,12 +74,13 @@ Layer 6 在 `mcp_stdio_server.py` 暴露协同入口（包裹于 fail-closed `st
 
 - `coop_session_register`：零命令行创建不可变会话身份（落盘 `status="active"` 并校验同项目活跃 `native_session_id` 唯一性）与 `interaction_mode`；首次返回 `rotation_auth_token`，持单次 `handoff_grant_token` 续接时自动继承协调授权与累积污染家族。
 - `coop_session_rotate`：凭 `rotation_auth_token` 原子淘汰旧会话、预留后继会话与单次 `handoff_grant_token`，产出含 `launch_contract` 的 `<= 4096B` `desktop-session-relay-packet/1` 接力包及后继握手单。
-- `coop_session_preflight`：拉起或切换新 Desktop 对话前执行四维冲突预检；同时在 `cli_desktop_collab_helpers.py` 提供 `synodx session desktop-{preflight,register,rotate}` 与 `handshake-{offer,inbox,transition}` CLI 对等入口，兼容宿主常驻 MCP 进程未重载场景。
+- `coop_session_preflight`：拉起或切换新 Desktop 对话前执行四维冲突预检；同时在 `cli_desktop_collab_helpers.py` 提供 `synodx session desktop-{preflight,register,rotate}` 与 `handshake-{offer,inbox,transition,wait}` CLI 对等入口，兼容宿主常驻 MCP 进程未重载或跨进程后台等待场景。
 - `coop_review_working_tree`：支持可选 `trellis_task`，校验工作包写集归属并向异族审监席注入 `.trellis/spec` 规范。
 - `coop_trellis_status`：只读返回 `project_spec.trellis` 状态、规范计数及各工作包 DAG 握手与检查点进度。
 - `coop_handshake_offer`：按 `kind` 及可选 `target_interaction_mode`（禁将可写任务投向 `discuss`/`review` 只读模式）发起幂等握手单（跨紧凑墓碑保持幂等重放）。
 - `coop_handshake_inbox`：按角色、状态、交互模式、任务或排除家族查询握手信箱，返回前原子结算到期 `expired` 与未证停围栏。
 - `coop_handshake_transition`：按 `action` 执行带 `expected_revision` CAS、会话身份与异族回执门禁的原子跃迁。
+- `coop_handshake_wait`：基于 `handshakes/events.jsonl`（`handshake-event/1`，双账本锁释放后派生发布，`<= 2000` 条原子截断并由 `events-meta.json` 持久化水位）与权威账本对账的零 Token 等待原语（`handshake-wait-receipt/1`，结果 `matched | timed_out | owner_dead | cursor_gap | cursor_ahead | ledger_unavailable`，支持 `after_seq`、`handshake_id`、`event_types`、`wait_for_quiescent_writes` 与 `watch_pid`，最长 `300s` 零持锁）。
 
 ## 5. 本域可否决验收判据（承接 #18、#38、#39、#40 及 A01–A17）
 
@@ -89,3 +89,4 @@ Layer 6 在 `mcp_stdio_server.py` 暴露协同入口（包裹于 fail-closed `st
 - **A09–A12（图纸漂移、三方快照、返工原件与 `observe`）**：`implement.jsonl` 变更拒 `handshake_manifest_drift`；回执后工作树再改拒 `handshake_deliverable_drifted`；后继单保留前轮原件；`observe` 下可写动作全拒 `project_observe_only`。
 - **A13–A17（帧隔离、重解析点、`<think>` 词法、分层与幂等 CAS）**：非协议 stdout 不破坏 JSON-RPC 分帧；Junction/越界必拒；行内 `` `<think>` `` 放行而原始/围栏 `<think>...</think>` 拒 `handshake_raw_cot_forbidden`；模块零向上依赖；幂等与 CAS 生效。
 - **R01–R09（会话防腐熔断、四维预检与安全续接）**：跨工作包与超阈值硬阻断新 `ack`；轮换强制校验 `rotation_auth_token`、停写证明与单次 `handoff_grant_token`；四维预检识别并发运行/占锁/存活 PID 并强制未归档空闲续接，严禁活跃 `native_session_id` 重复抢绑与紧凑退役会话复活。
+- **N01–N04（零令牌事件等待、游标缺口对账与账本损坏告警）**：提交后派生追加单调 `handshake-event/1`（幂等重放不刷环、异常不回滚已提交变更）并在 `< 0.5s` 唤醒等待方；截断报告 `cursor_gap` 且状态等待以权威账本兜底；账本损坏显式产出脱敏 `collab_ledger_alert` 并降级 `degraded`。

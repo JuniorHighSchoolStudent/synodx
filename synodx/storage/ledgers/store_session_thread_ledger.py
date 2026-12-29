@@ -231,11 +231,12 @@ def compute_canonical_digest(payload: object) -> str:
     return canonical_digest(payload)
 
 
-def locked_session_ledger(ledger_path: Path):
+def locked_session_ledger(ledger_path: Path, *, timeout_sec: float | None = None):
     """进程内按规范路径 ``RLock`` 互斥 + 跨进程文件锁；同线程可重入。"""
     return locked_file(
         Path(ledger_path),
         lock_error_factory=lambda: SessionThreadLedgerLockError("session_ledger_lock_failed"),
+        timeout_sec=timeout_sec,
     )
 
 

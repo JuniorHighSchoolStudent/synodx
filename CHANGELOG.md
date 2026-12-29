@@ -6,6 +6,7 @@
 
 ### Changed
 
+- 新增事件驱动零 LLM Token 握手通知确认流（`handshake-event/1`、`coop_handshake_wait` 第 18 个 MCP 工具与 `synodx session handshake-wait` CLI，支持截止时间受限加锁、2000 条原子截断与 `cursor_gap` 权威账本对账）替代跨会话定时器轮询；并收口 `viewer` 严格白名单脱敏、协作账本损坏 `collab_ledger_alert`/`degraded` 显式告警、GC 归档尝试级 `.tmp.tar` 全生命周期回收与 `ephemeral-worktree` 双 `.lock` 后缀修复。
 - **六层物理分包重构与全仓 `> 400` 行源码文件清零**：消除 `synodx/*.py` 平铺布局（顶层仅保留 `__init__.py`、`__main__.py` 与 `dashboard_static/`），将全部源码按六层单向架构物理归位至 `synodx/runtime/`、`synodx/policy/`、`synodx/storage/`、`synodx/orchestration/`、`synodx/telemetry/`、`synodx/interfaces/` 及 35 个领域子包；引入 `synodx/runtime/facade_bridge.py` 透明门面桥接，分批拆解全部 80 个历史超限文件（9 个 `> 800` 行上帝文件与 71 个 `401–775` 行历史文件）为严格无环且 `<= 400` 行的子模块，彻底清零 `LEGACY_LINE_CAPS` 白名单（全仓 707 个 Python 模块无一超过 400 行、无函数超过 100 行），并升级 `arch_layer_catalog.py` / `legacy_upward_edges.py` / `code_size_and_bloat_gate.py` 门禁。
 
 ### Removed

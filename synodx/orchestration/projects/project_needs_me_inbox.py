@@ -212,6 +212,33 @@ def _relay_reservation_cards(reservations: list[dict]) -> list[dict]:
     return cards
 
 
+def _ledger_alert_cards(ledger_alerts: list[dict]) -> list[dict]:
+    cards = []
+    for alert in ledger_alerts:
+        if not isinstance(alert, dict):
+            continue
+        ledger = _text(alert.get("ledger")) or "unknown"
+        reason = _text(alert.get("reason")) or "error"
+        code = _text(alert.get("code")) or "collab_ledger_error"
+        view = {
+            "project_root": alert.get("project_root"),
+            "status": f"{ledger}_ledger_{reason}",
+            "pause_reason": code,
+            "updated_at": alert.get("updated_at"),
+        }
+        card = _card(
+            "collab_ledger_alert",
+            "needs_me",
+            view,
+            record_id=f"ledger-alert:{ledger}:{reason}",
+        )
+        card["code"] = code
+        card["ledger"] = ledger
+        card["reason"] = reason
+        cards.append(card)
+    return cards
+
+
 def build_needs_me_inbox(
     turns: list[dict],
     *,
@@ -219,11 +246,13 @@ def build_needs_me_inbox(
     approvals: list[dict] = (),
     handshakes: list[dict] = (),
     relay_reservations: list[dict] = (),
+    ledger_alerts: list[dict] = (),
     now_ts: float | None = None,
 ) -> dict:
     """按 needs_me → running → queued → done 严格优先排序的单一收件箱。"""
     items = (
-        _approval_cards(list(approvals))
+        _ledger_alert_cards(list(ledger_alerts))
+        + _approval_cards(list(approvals))
         + _help_cards(list(help_requests))
         + _handshake_cards(list(handshakes))
         + _relay_reservation_cards(list(relay_reservations))

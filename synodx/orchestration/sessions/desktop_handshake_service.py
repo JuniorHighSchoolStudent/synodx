@@ -13,49 +13,25 @@ from synodx.orchestration.sessions.desktop_session_relay import reconcile_pendin
 from synodx.orchestration.sessions.handshake_evidence_verifier import reverify_trellis_pin, verify_disk_artifacts, verify_review_receipt_file
 from synodx.policy.config.layered_config_manager import compute_effective_governance_policy_digest, load_effective_config
 from synodx.policy.quorum.role_handshake_policy import (
-    COMPACTED_COLLAB_ARCHIVE_REL,
-    COMPACTED_COLLAB_ARCHIVE_SCHEMA,
-    DEFAULT_HANDSHAKE_TTL_SEC,
-    HANDSHAKE_KINDS,
-    MAX_HANDSHAKE_TTL_SEC,
-    ROLE_HANDSHAKE_SCHEMA,
-    TERMINAL_HANDSHAKE_STATES,
-    WRITABLE_HANDSHAKE_KINDS,
-    RoleHandshakePolicyError,
-    apply_ack_transition,
-    apply_atomic_expiry_check,
-    apply_cancel_transition,
-    apply_deliver_transition,
-    apply_release_writer_transition,
-    apply_request_input_transition,
-    apply_respond_transition,
-    apply_supply_input_transition,
-    canonical_offer_fingerprint,
-    derive_verified_session_actor,
-    enforce_desktop_anti_rot_gate,
-    require_safe_token,
-    validate_artifact_refs,
-    validate_no_raw_cot_text,
-    validate_observe_and_permission_gate,
-    validate_revision_anchor,
+    COMPACTED_COLLAB_ARCHIVE_REL, COMPACTED_COLLAB_ARCHIVE_SCHEMA, DEFAULT_HANDSHAKE_TTL_SEC,
+    HANDSHAKE_KINDS, MAX_HANDSHAKE_TTL_SEC, ROLE_HANDSHAKE_SCHEMA, TERMINAL_HANDSHAKE_STATES,
+    WRITABLE_HANDSHAKE_KINDS, RoleHandshakePolicyError, apply_ack_transition,
+    apply_atomic_expiry_check, apply_cancel_transition, apply_deliver_transition,
+    apply_release_writer_transition, apply_request_input_transition, apply_respond_transition,
+    apply_supply_input_transition, canonical_offer_fingerprint, derive_verified_session_actor,
+    enforce_desktop_anti_rot_gate, require_safe_token, validate_artifact_refs,
+    validate_no_raw_cot_text, validate_observe_and_permission_gate, validate_revision_anchor,
     validate_target_interaction_mode,
 )
 from synodx.runtime.io_primitives import canonical_digest
 from synodx.runtime.paths import reject_reparse_chain
 from synodx.storage.fencing.disjoint_writeset_claims import ClaimConflictError, normalize_writeset
+from synodx.storage.ledgers.store_handshake_events import publish_handshake_event_best_effort
 from synodx.storage.ledgers.store_role_handshakes import (
-    default_handshake_ledger_path,
-    find_conflicting_handshake_write_claim,
-    mutate_handshake_ledger,
-    record_committed_handshake_telemetry,
-    sweep_and_find_conflicting_scheduler_lease,
-    update_session_pressure_monotonic,
+    default_handshake_ledger_path, find_conflicting_handshake_write_claim, mutate_handshake_ledger,
+    record_committed_handshake_telemetry, sweep_and_find_conflicting_scheduler_lease, update_session_pressure_monotonic,
 )
-from synodx.storage.ledgers.store_session_thread_ledger import (
-    load_session_ledger,
-    locked_session_ledger,
-    save_session_ledger,
-)
+from synodx.storage.ledgers.store_session_thread_ledger import load_session_ledger, locked_session_ledger, save_session_ledger
 
 __all__ = (
     "default_session_ledger_path",
@@ -135,6 +111,34 @@ def _normalize_kind_paths(
     return ws_list, [], hashlib.sha256("\n".join(ws_list).encode("utf-8")).hexdigest()
 
 
+def _new_offered_record(
+    *, hid: str, project_id: str, kind: str, idem: str, fp: str, actor: Mapping,
+    role: str, target_mode: str | None, tainted: list[str], caps: list[str],
+    clean_sum: str, base_rev: str, ws_list: list[str], t_list: list[str],
+    ws_digest: str, trellis_pin: Mapping | None, policy_digest: str,
+    checked_refs: list[dict], sup_id: str | None, ts: int, ttl_seconds: int,
+) -> dict:
+    return {
+        "schema": ROLE_HANDSHAKE_SCHEMA, "handshake_id": hid, "revision": 1,
+        "project_id": project_id, "kind": kind, "state": "offered",
+        "claim_occupancy": "none", "idempotency_key": idem, "offer_fingerprint": fp,
+        "from_session_id": actor["session_id"], "effective_offerer_session_id": actor["session_id"],
+        "pending_offerer_successor": None, "from_family": actor["origin_family"],
+        "from_interaction_mode": actor.get("interaction_mode"),
+        "to_role": role, "target_interaction_mode": target_mode,
+        "tainted_author_families": tainted,
+        "has_unresolved_author_family": bool(kind in WRITABLE_HANDSHAKE_KINDS and actor["origin_family"] == "unknown"),
+        "required_capabilities": caps, "summary": clean_sum,
+        "input_baseline_revision": base_rev, "write_set": ws_list, "target_paths": t_list,
+        "declared_write_set_digest": ws_digest,
+        "trellis_pin": copy.deepcopy(dict(trellis_pin)) if isinstance(trellis_pin, Mapping) else None,
+        "effective_policy_digest": policy_digest, "artifact_refs": checked_refs,
+        "bound_receiver": None, "input_rounds": 0, "pending_question_id": None,
+        "clarifications": [], "delivery": None, "resolution": None,
+        "supersedes_handshake_id": sup_id, "created_at": ts, "expires_at": ts + ttl_seconds,
+    }
+
+
 def offer_handshake(
     project_root: Path | str, *, kind: str, from_session_id: str, to_role: str,
     idempotency_key: str, summary: str, input_baseline_revision: str,
@@ -193,7 +197,7 @@ def offer_handshake(
                 raise RoleHandshakePolicyError(str(err)) from err
             try:
                 if (replayed := _lookup_existing_offer(ledger, h_path.parent, idem, fp)) is not None:
-                    return replayed
+                    return (replayed, True)
                 enforce_desktop_anti_rot_gate(actor, tel, eff.get("session_rotation_policy"), action="offer", now_ts=ts)
                 if sup_id is not None:
                     prior = ledger["handshakes"].get(sup_id) or (ledger.get("archived_handshakes") or {}).get(sup_id)
@@ -204,33 +208,27 @@ def offer_handshake(
                     return None, err
                 raise
             hid = f"hs-{uuid.uuid4().hex[:12]}"
-            record = {
-                "schema": ROLE_HANDSHAKE_SCHEMA, "handshake_id": hid, "revision": 1,
-                "project_id": str(eff["project_id"]), "kind": kind, "state": "offered",
-                "claim_occupancy": "none", "idempotency_key": idem, "offer_fingerprint": fp,
-                "from_session_id": actor["session_id"], "effective_offerer_session_id": actor["session_id"],
-                "pending_offerer_successor": None, "from_family": actor["origin_family"],
-                "from_interaction_mode": actor.get("interaction_mode"),
-                "to_role": role, "target_interaction_mode": target_mode,
-                "tainted_author_families": tainted,
-                "has_unresolved_author_family": bool(kind in WRITABLE_HANDSHAKE_KINDS and actor["origin_family"] == "unknown"),
-                "required_capabilities": caps, "summary": clean_sum,
-                "input_baseline_revision": base_rev, "write_set": ws_list, "target_paths": t_list,
-                "declared_write_set_digest": ws_digest,
-                "trellis_pin": copy.deepcopy(dict(trellis_pin)) if isinstance(trellis_pin, Mapping) else None,
-                "effective_policy_digest": policy_digest, "artifact_refs": checked_refs,
-                "bound_receiver": None, "input_rounds": 0, "pending_question_id": None,
-                "clarifications": [], "delivery": None, "resolution": None,
-                "supersedes_handshake_id": sup_id, "created_at": ts, "expires_at": ts + ttl_seconds,
-            }
+            record = _new_offered_record(
+                hid=hid, project_id=str(eff["project_id"]), kind=kind, idem=idem, fp=fp, actor=actor,
+                role=role, target_mode=target_mode, tainted=tainted, caps=caps, clean_sum=clean_sum,
+                base_rev=base_rev, ws_list=ws_list, t_list=t_list, ws_digest=ws_digest,
+                trellis_pin=trellis_pin, policy_digest=policy_digest, checked_refs=checked_refs,
+                sup_id=sup_id, ts=ts, ttl_seconds=ttl_seconds,
+            )
             ledger["handshakes"][hid] = record
             ledger["idempotency_index"][idem] = hid
             record_committed_handshake_telemetry(ledger, actor_session_id=sid, action="offer", kind=kind)
-            return copy.deepcopy(record)
+            return (copy.deepcopy(record), False)
 
-        _, created = mutate_handshake_ledger(h_path, _mutate)
+        _, (created, is_replay) = mutate_handshake_ledger(h_path, _mutate)
         _confirm_grant_token_delivered(s_path, sid)
-        return created
+    if not is_replay:
+        publish_handshake_event_best_effort(
+            root, event_type="handshake_offered", project_id=created["project_id"], actor_session_id=sid,
+            handshake_id=created["handshake_id"], state=created["state"], claim_occupancy=created["claim_occupancy"],
+            timestamp=created["created_at"], events_path=h_path.parent / "events.jsonl",
+        )
+    return created
 
 
 def list_handshake_inbox(
@@ -343,7 +341,12 @@ def transition_handshake(
 
         _, out = mutate_handshake_ledger(h_path, _mutate)
         _confirm_grant_token_delivered(s_path, sid)
-        return out
+    publish_handshake_event_best_effort(
+        root, event_type=f"handshake_{action}", project_id=out["project_id"], actor_session_id=sid,
+        handshake_id=out["handshake_id"], state=out["state"], claim_occupancy=out["claim_occupancy"],
+        events_path=h_path.parent / "events.jsonl",
+    )
+    return out
 
 
 def _apply_locked_action(

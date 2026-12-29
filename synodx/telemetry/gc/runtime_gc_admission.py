@@ -44,6 +44,17 @@ from synodx.telemetry.gc import (
 from synodx.runtime.facade_bridge import install_facade_bridge
 
 
+def _unlink_temp_preserving_error(path: Path, exc: BaseException) -> None:
+    try:
+        path.unlink(missing_ok=True)
+    except OSError as cleanup_err:
+        try:
+            exc.cleanup_failed = True
+            exc.cleanup_error = str(cleanup_err)
+        except AttributeError:
+            pass
+
+
 def create_verified_runtime_archive(project_root: Path, entry_id: str, target_path: Path,
                                     target_fingerprint: str, *, archive_dir: Path | None = None,
                                     backup_dir: Path | None = None, policy: Mapping | None = None) -> dict:
@@ -54,8 +65,9 @@ def create_verified_runtime_archive(project_root: Path, entry_id: str, target_pa
     if backup_root is not None and (backup_root == archive_root
                                     or archive_root in backup_root.parents):
         raise GcAdmissionError("backup_location_not_distinct")
-    key = _entry_hash(entry_id)
+    key, nonce = _entry_hash(entry_id), secrets.token_hex(6)
     archive_file = archive_root / f"archive-{key}.tar"
+    tmp_archive = archive_root / f".archive-{key}.{nonce}.tmp.tar"
     from synodx.runtime.paths import reject_reparse_chain
     from synodx.telemetry.gc.runtime_root_layout import (
         format_entry_rel_path,
@@ -84,19 +96,23 @@ def create_verified_runtime_archive(project_root: Path, entry_id: str, target_pa
         reject_reparse_chain(phys_target)
     except (OSError, ValueError):
         raise GcAdmissionError("archive_target_unsupported") from None
-    fence, token = acquire_object_fence(root, rel_path, owner_id=f"archive:{entry_id}",
-                                        plan_id=f"archive-{key}", plan_digest=target_fingerprint)
     try:
-        _archive(Path(phys_target), archive_file)
-    finally:
-        release_object_fence(fence, token)
-    digest, size = _sha256(archive_file)
-    if _sha256(archive_file) != (digest, size):
-        raise GcAdmissionError("archive_readback_mismatch")
-    manifest, expected = _tar_manifest(archive_file), _source_manifest(Path(phys_target))
-    if manifest is None or expected is None or manifest != expected:
-        archive_file.unlink(missing_ok=True)
-        raise GcAdmissionError("archive_verification_failed")
+        fence, token = acquire_object_fence(root, rel_path, owner_id=f"archive:{entry_id}",
+                                            plan_id=f"archive-{key}", plan_digest=target_fingerprint)
+        try:
+            _archive(Path(phys_target), tmp_archive)
+        finally:
+            release_object_fence(fence, token)
+        digest, size = _sha256(tmp_archive)
+        if _sha256(tmp_archive) != (digest, size):
+            raise GcAdmissionError("archive_readback_mismatch")
+        manifest, expected = _tar_manifest(tmp_archive), _source_manifest(Path(phys_target))
+        if manifest is None or expected is None or manifest != expected:
+            raise GcAdmissionError("archive_verification_failed")
+        os.replace(tmp_archive, archive_file)
+    except BaseException as exc:
+        _unlink_temp_preserving_error(tmp_archive, exc)
+        raise
     receipt = {"schema": ARCHIVE_RECEIPT_SCHEMA, "entry_id": entry_id,
                "target_fingerprint": target_fingerprint,
                "archive_path": str(archive_file.resolve()), "sha256": digest,
@@ -108,10 +124,16 @@ def create_verified_runtime_archive(project_root: Path, entry_id: str, target_pa
     write_json_atomic(archive_root / f"archive-{key}.json", receipt)
     if backup_root is not None:
         backup_file = backup_root / f"backup-{key}.tar"
+        tmp_backup = backup_root / f".backup-{key}.{nonce}.tmp.tar"
         backup_file.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(archive_file, backup_file)
-        if _sha256(backup_file) != (digest, size):
-            raise GcAdmissionError("backup_archive_mismatch")
+        try:
+            shutil.copyfile(archive_file, tmp_backup)
+            if _sha256(tmp_backup) != (digest, size):
+                raise GcAdmissionError("backup_archive_mismatch")
+            os.replace(tmp_backup, backup_file)
+        except BaseException as exc:
+            _unlink_temp_preserving_error(tmp_backup, exc)
+            raise
         backup_receipt = {"schema": BACKUP_RECEIPT_SCHEMA, "entry_id": entry_id,
                           "target_fingerprint": target_fingerprint, "archive_sha256": digest,
                           "backup_path": str(backup_file.resolve()), "backup_sha256": digest,

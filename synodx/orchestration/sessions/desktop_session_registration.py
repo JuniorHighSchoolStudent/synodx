@@ -29,6 +29,9 @@ from synodx.policy.quorum.role_handshake_policy import (
 from synodx.policy.routing.pool_gate_policy import PoolGateBlockedError, require_pool_dispatch_allowed
 from synodx.policy.routing.selection_policy_primitives import resolve_effective_family
 from synodx.runtime.paths import resolve_project_runtime_dir
+from synodx.storage.ledgers.store_handshake_events import (
+    publish_handshake_event_best_effort,
+)
 from synodx.storage.ledgers.store_role_handshakes import (
     default_handshake_ledger_path,
     mutate_handshake_ledger,
@@ -223,6 +226,7 @@ def register_desktop_session(
             )
             if dirty:
                 save_session_ledger(s_path, s_ledger)
+            emit_event = dirty
         else:
             res = _validate_grant_for_new_session(
                 s_ledger, sid, fields["project_id"], fields["permission_set"], handoff_grant_token
@@ -245,6 +249,7 @@ def register_desktop_session(
                 }
             s_ledger["sessions"][sid] = rec
             save_session_ledger(s_path, s_ledger)
+            emit_event = True
         reconcile_pending_desktop_rotations(s_path, s_ledger, h_path)
         if observed_context_ratio is not None or observed_request_bytes is not None:
             def _upd_pressure(h_ledger: dict) -> None:
@@ -252,6 +257,12 @@ def register_desktop_session(
                     h_ledger, sid, context_ratio=observed_context_ratio, request_bytes=observed_request_bytes
                 )
             mutate_handshake_ledger(h_path, _upd_pressure)
+    if emit_event:
+        publish_handshake_event_best_effort(
+            root, event_type="session_registered", project_id=rec["project_id"],
+            actor_session_id=rec["session_id"], state=rec.get("status", "active"),
+            commit_sha=rec["revision"], timestamp=ts, events_path=h_path.parent / "events.jsonl",
+        )
     resolved_fam = matrix_fam if matrix_fam != "unknown" else resolve_effective_family(rec)
     return {
         "schema": "desktop-session-registration/1",

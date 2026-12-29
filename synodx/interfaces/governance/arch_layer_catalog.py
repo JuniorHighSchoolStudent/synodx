@@ -127,7 +127,7 @@ _LAYER_MODULES = (
         'store_session_grants', 'store_project_capability_matrix',
         'dispatch_analytics', 'store_plan_cross_review',
         'store_semantic_checkpoints', 'store_cost_quota_ledger',
-        'store_bootstrap_lessons', 'store_role_handshakes',
+        'store_bootstrap_lessons', 'store_role_handshakes', 'store_handshake_events',
     }),
     frozenset({
         'business_dag_orchestrator', 'dispatch_block', 'lifecycle_axes',
@@ -149,7 +149,7 @@ _LAYER_MODULES = (
         'plan_cross_review_engine', 'session_rotation_coordinator', 'session_context_snapshot',
         'semantic_checkpoint_producer', 'desktop_handshake_service',
         'handshake_evidence_verifier', 'desktop_session_relay',
-        'desktop_session_registration', 'desktop_session_preflight',
+        'desktop_session_registration', 'desktop_session_preflight', 'handshake_wait_service',
         'ephemeral_worktree_lease', 'project_collab_inbox_reader',
     }),
     frozenset({
