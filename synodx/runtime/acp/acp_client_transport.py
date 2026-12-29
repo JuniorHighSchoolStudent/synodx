@@ -52,6 +52,7 @@ class AcpClientTransportMixin:
         self._messages: queue.Queue[dict[str, Any]] = queue.Queue()
         self._write_lock = threading.Lock()
         self._stderr_lock = threading.Lock()
+        self._stderr_thread: threading.Thread | None = None
         self._stderr_tail = ""
         self._next_id = 0
         self._closed = False
@@ -106,7 +107,18 @@ class AcpClientTransportMixin:
                 "unavailable", f"Failed to spawn ACP process: {exc}", retryable=True
             ) from exc
         threading.Thread(target=self._read_stdout, daemon=True).start()
-        threading.Thread(target=self._read_stderr, daemon=True).start()
+        self._stderr_thread = threading.Thread(target=self._read_stderr, daemon=True)
+        self._stderr_thread.start()
+
+    def _drain_stderr_tail(self, timeout_sec: float = 0.5) -> str:
+        if self._proc is not None and self._proc.poll() is None:
+            try:
+                self._proc.wait(timeout=0.2)
+            except subprocess.TimeoutExpired:
+                pass
+        if self._stderr_thread is not None and self._stderr_thread.is_alive():
+            self._stderr_thread.join(timeout=timeout_sec)
+        return self.stderr_tail
 
     def _read_stdout(self) -> None:
         assert self._proc is not None and self._proc.stdout is not None
@@ -142,10 +154,14 @@ class AcpClientTransportMixin:
                 self._proc.stdin.write(wire)
                 self._proc.stdin.flush()
             except OSError as exc:
-                raise AcpTransportError(
-                    "process_exited", f"ACP stdin write failed: {exc}",
-                    retryable=True, diagnostic=self.stderr_tail or None,
-                ) from exc
+                tail = self._drain_stderr_tail()
+                err = classify_acp_error(f"ACP stdin write failed: {exc}", stderr_tail=tail)
+                if err.fault_kind == "native_failure":
+                    err = AcpTransportError(
+                        "process_exited", f"ACP stdin write failed: {exc}",
+                        retryable=True, diagnostic=tail or None,
+                    )
+                raise err from exc
 
     def notify(self, method: str, params: Mapping[str, Any]) -> None:
         self._send_json({"jsonrpc": "2.0", "method": method, "params": dict(params)})
@@ -208,9 +224,9 @@ class AcpClientTransportMixin:
             kind = envelope.get("_kind")
             if kind == "eof":
                 rc = envelope.get("returncode")
+                tail = self._drain_stderr_tail()
                 if rc is None and self._proc is not None:
                     rc = self._proc.poll()
-                tail = self.stderr_tail
                 err = classify_acp_error(
                     f"ACP process exited before responding to {method} (rc={rc})",
                     stderr_tail=tail,

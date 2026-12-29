@@ -14,6 +14,7 @@ import json
 import os
 import re
 import tempfile
+import time
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -110,7 +111,14 @@ def atomic_write_bytes(path: Path | str, data: bytes, *, prefix: str = ".atomic-
             stream.write(data)
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(tmp_name, target)
+        for delay in (0.005, 0.01, 0.02, 0.04, 0.08, 0.16, None):
+            try:
+                os.replace(tmp_name, target)
+                break
+            except PermissionError:
+                if os.name != "nt" or delay is None:
+                    raise
+                time.sleep(delay)
         _fsync_parent_dir(target.parent)
     except BaseException:
         if not closed:
