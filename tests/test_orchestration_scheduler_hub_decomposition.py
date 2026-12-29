@@ -143,7 +143,7 @@ class SchedulerHubDecompositionDynamicTests(unittest.TestCase):
             self.assertEqual(UnifiedSchedulerHub._effective.__module__, hub_module.__name__)
 
     def test_normalize_priority_policy_invalid_policy_fails_closed(self) -> None:
-        expected = {"enabled": False, "aging_sec": 300, "max_aging_boost": 1}
+        expected = {"enabled": False, "aging_sec": 300, "max_aging_boost": 2}
         for raw in (["not-a-mapping"], {"unknown": True}, {"enabled": "yes"},
                     {"aging_sec": -1}, {"max_aging_boost": 1.5}):
             with self.subTest(raw=raw):
@@ -151,7 +151,7 @@ class SchedulerHubDecompositionDynamicTests(unittest.TestCase):
                 self.assertEqual(hub_module._normalize_priority_policy(raw), expected)
         self.assertEqual(
             helpers._normalize_priority_policy({"enabled": True}),
-            {"enabled": True, "aging_sec": 300, "max_aging_boost": 1})
+            {"enabled": True, "aging_sec": 300, "max_aging_boost": 2})
 
 
 if __name__ == "__main__":

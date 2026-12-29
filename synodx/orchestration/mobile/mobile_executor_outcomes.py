@@ -36,11 +36,9 @@ def _reply_text(executor: dict, output_file: Path, stdout: str) -> str:
     if executor.get("output_mode") == "jsonl_last_text":
         return _jsonl_text(stdout) or "\n".join(l for l in stdout.splitlines() if _try_json_dict(l.strip()) is None).strip()
     return stdout.strip()
-
 _ACP_TOOL_COUNTERS = ('tool_calls_count', 'readonly_tool_calls', 'mutating_tool_calls', 'denied_tool_calls', 'denied_mutating_tool_calls', 'denied_sensitive_read_calls')
 _ACP_PATH_LISTS, _STREAM_EVENT_TYPES = ('denied_sensitive_paths', 'denied_outside_paths'), frozenset({'system', 'assistant', 'user', 'tool_use', 'tool_result', 'result'})
 _HEARTBEAT_LINE_RE, _TRANSIENT_CAPACITY_RE = re.compile(r"^\s*\[acp-exec\]\s+active\s+elapsed=.*$"), _PLAIN_429_RE
-
 def _annotate_transient_capacity_fault(result: dict) -> dict:
     if result.get("ok") is True or result.get("cancelled") is True or result.get("exit_code") == 3 or result.get("retryable") is False:
         return result
@@ -59,13 +57,11 @@ def _annotate_transient_capacity_fault(result: dict) -> dict:
             result.get("retryable") is True or not any(_is_non_retryable_429_quota(t) for t in texts)):
         result["fault_kind"], result["retryable"] = "capacity_exhausted", True
     return result
-
 def _try_json_dict(raw: str) -> dict | None:
     try:
         return parsed if isinstance(parsed := json.loads(raw), dict) else None
     except (json.JSONDecodeError, TypeError, ValueError):
         return None
-
 def _parse_json_frames(stdout: str) -> list[dict]:
     if not (stripped := _collapse_json_blocks(stdout or "").strip()):
         return []
@@ -78,7 +74,6 @@ def _parse_json_frames(stdout: str) -> list[dict]:
     except (json.JSONDecodeError, TypeError, ValueError):
         pass
     return [item for line in stripped.splitlines() if (item := _try_json_dict(line.strip())) is not None]
-
 def _extract_observed_model(frames: list[dict]) -> str | None:
     for frame in reversed(frames):
         for key in ('observed_model_id', 'model_id', 'model'):
@@ -87,7 +82,6 @@ def _extract_observed_model(frames: list[dict]) -> str | None:
         if isinstance(msg := frame.get('message'), Mapping) and isinstance(val := msg.get('model'), str) and val.strip():
             return val.strip()
     return None
-
 _STREAM_OK_STATUSES = frozenset({'OK', 'SUCCESS', 'COMPLETED', 'DONE'})
 def _layer_has_stream_error(layer: Mapping) -> bool:
     return any(_is_bad_json_field(k, layer.get(k))
@@ -101,10 +95,8 @@ def _frame_reply_text(frame: dict) -> str:
                 if isinstance(nested_val := val.get(nested_key), str) and nested_val.strip():
                     return nested_val.strip()
     return _message_text(frame)
-
 _STREAM_FAULT_TEXT_KEYS = ('error_message', 'message', 'detail', 'reason', 'description', 'error')
 _GENERIC_STREAM_CODES = frozenset({'stream_json_error_result', 'json_response_error_result', 'result', 'error', 'err', 'failed', 'failure', 'fault', 'exception'})
-
 def _extract_stream_terminal_fault(terminal: Mapping) -> dict:
     fault, layers, fragments, raw_codes = {}, _json_error_layers(terminal), [], []
     for layer in layers:
@@ -148,13 +140,11 @@ def _extract_stream_terminal_fault(terminal: Mapping) -> dict:
     if fragments:
         fault['error_message'] = '\n'.join(fragments)
     return fault
-
 def _is_concrete_fault(fault: Mapping) -> bool:
     fk, msg = str(fault.get('fault_kind') or '').strip(), str(fault.get('error_message') or '')
     return (is_hard_global_fault_reason(fk) or is_quota_or_billing_fault_reason(fk)
             or fk.lower() in ('429', 'capacity_exhausted', 'rate_limited', 'resource_exhausted', *_RETRYABLE_FAULT_EXEMPTIONS)
             or is_hard_global_fault_reason(msg) or is_quota_or_billing_fault_reason(msg) or _PLAIN_429_RE.search(msg) is not None)
-
 def _extract_combined_stream_fault(terminal: Mapping, prior_frames: list[dict]) -> dict:
     if _is_concrete_fault(fault := _extract_stream_terminal_fault(terminal)):
         return fault
@@ -168,17 +158,11 @@ def _extract_combined_stream_fault(terminal: Mapping, prior_frames: list[dict]) 
                 fault['error_message'] = '\n'.join(dict.fromkeys(line for chunk in merged for line in chunk.splitlines() if line.strip()))
             break
     return fault
-
 def _is_stream_terminal_error(terminal: dict) -> bool:
     return any(_layer_has_stream_error(lyr) for lyr in _json_error_layers(terminal))
-
 def _stream_delta_fallback(frames: list[dict]) -> str:
     return "".join(su["text_delta"] for f in frames if isinstance(su := f.get("step_update"), Mapping) and su.get("state") == "ACTIVE" and isinstance(su.get("text_delta"), str)).strip()
-
-
-def _json_response_outcome(executor: dict, stdout: str, stderr: str,
-                           code_rc: int, elapsed, excerpt: str,
-                           watchdog: dict) -> dict:
+def _json_response_outcome(executor: dict, stdout: str, stderr: str, code_rc: int, elapsed, excerpt: str, watchdog: dict) -> dict:
     collapsed = _collapse_json_blocks(stdout or "")
     frames, tail = _parse_json_frames(collapsed), _non_json_tail(collapsed)
     argv = executor.get("argv_template") or ()
@@ -240,16 +224,8 @@ def _json_response_outcome(executor: dict, stdout: str, stderr: str,
         drop_cap = (code_rc == 3 or _has_unambiguous_non_429_fault(collapsed) or _has_unambiguous_non_429_fault(stderr)) and terminal_fault.get("fault_kind") == "capacity_exhausted"
         result.update({k: v for k, v in terminal_fault.items() if not (drop_cap and k in ("fault_kind", "retryable"))})
     return _annotate_transient_capacity_fault(result)
-
-
 _CLI_FOOTER_RE = re.compile(
-    r'^\s*(?:\[[^\]]+\]\s.*|(?:finished|completed|elapsed|duration|tokens?|usage)\b.*'
-    r'|(?:error|err|fatal|failed|failure|exception|abort(?:ed)?|panic|exiting|exit(?:\s+code)?)\b(?:[:\s-].*|$)'
-    r'|.*\b(?:request|command|invocation|execution|api|stream)\s+(?:failed|aborted|terminated)\b.*)$',
-    re.IGNORECASE,
-)
-
-
+    r'^\s*(?:\[[^\]]+\]\s.*|(?:finished|completed|elapsed|duration|tokens?|usage)\b.*|(?:error|err|fatal|failed|failure|exception|abort(?:ed)?|panic|exiting|exit(?:\s+code)?)\b(?:[:\s-].*|$)|.*\b(?:request|command|invocation|execution|api|stream)\s+(?:failed|aborted|terminated)\b.*)$', re.IGNORECASE)
 def _non_json_tail(collapsed: str) -> str:
     tail: list[str] = []
     for raw_l in reversed((collapsed or "").splitlines()):
@@ -260,8 +236,6 @@ def _non_json_tail(collapsed: str) -> str:
         if not (_HEARTBEAT_LINE_RE.match(raw_l) or (_CLI_FOOTER_RE.match(s) and _stream_terminal_state(raw_l) is None)):
             tail.append(raw_l)
     return "\n".join(reversed(tail)).strip()
-
-
 def _is_json_led_stream(stdout: str) -> bool:
     for raw_l in (stdout or "").splitlines():
         if not (s := raw_l.strip()) or _HEARTBEAT_LINE_RE.match(raw_l) or re.match(r'^\[[^\]]+\]\s', s):
@@ -291,14 +265,11 @@ def _jsonl_terminal_error_frame(stdout: str, *, strict_tail: bool = False) -> tu
         if _frame_reply_text(frame):
             return None, []
     return None, []
-
-
 def _secondary_json_error(*streams: str) -> tuple[dict | None, list[dict]]:
     for raw in streams:
         if raw and (pair := _jsonl_terminal_error_frame(_collapse_json_blocks(raw), strict_tail=True))[0] is not None:
             return pair
     return None, []
-
 def _secondary_plain_billing_fault(*streams: str) -> str | None:
     for raw in streams:
         if not raw or _stream_terminal_state(raw) == '429' or any("```" in l for l in raw.splitlines() if _try_json_dict(l.strip()) is None):
