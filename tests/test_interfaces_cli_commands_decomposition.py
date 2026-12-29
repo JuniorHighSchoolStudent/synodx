@@ -39,7 +39,8 @@ _NATIVE_SYMBOLS = (
     "_discover_snapshot", "_policy_error", "_discover", "_allocate_audit_seats",
     "_allocate_options", "_propagate_candidates_taxonomy_version", "_allocate",
     "_PROJECTION_INPUT_FIELDS", "_project_status_root",
-    "_validated_projection_input", "_project_status", "_watched_exec_repo_root",
+    "_validated_projection_input", "_emit_status_outputs", "_project_status",
+    "_watched_exec_repo_root",
     "_maybe_record_watched_telemetry", "_watched_exec",
     "_audit_wave_contract_ref", "_build_audit_wave_orchestrator",
     "_audit_wave", "execute_product_subcommand",
@@ -178,10 +179,10 @@ class CliCommandsDecompositionStructureTests(unittest.TestCase):
             | _top_level_defined_names(cli_dir / "cli_commands_helpers_ext.py")
         )
         self.assertEqual(native_defined, set(_NATIVE_SYMBOLS))
-        self.assertEqual(len(_NATIVE_SYMBOLS), 25)
+        self.assertEqual(len(_NATIVE_SYMBOLS), 26)
         moved_total = sum(len(symbols) for symbols in _MOVED_SYMBOLS.values())
         self.assertEqual(moved_total, 44)
-        self.assertEqual(len(_NATIVE_SYMBOLS) + moved_total, 69)
+        self.assertEqual(len(_NATIVE_SYMBOLS) + moved_total, 70)
         for symbol in _NATIVE_SYMBOLS:
             self.assertTrue(hasattr(cli_commands, symbol), symbol)
         for module, symbols in _MOVED_SYMBOLS.items():

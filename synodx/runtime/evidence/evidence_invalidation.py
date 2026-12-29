@@ -136,7 +136,7 @@ _OK_JSON_TOKENS = frozenset({'OK', 'SUCCESS', 'COMPLETED', 'DONE', 'NONE', 'NULL
 _HIST_JSON_KINDS, _ERR_JSON_KINDS = ('tool_result', 'tool_use', 'user', 'system'), ('error', 'fault', 'exception', 'failure')
 _EXPLICIT_JSON_ERR_KEYS = ('is_error', 'error', 'error_code', 'error_message', 'fault_kind', 'code', 'status', 'status_code', 'http_status')
 _BAD_CODE_SLUG_RE, _WORD_TOK_RE = re.compile(r'^[A-Za-z0-9_.:-]+$'), re.compile(r'[A-Z]+(?=[A-Z][a-z]|\d|\W|$)|[A-Z]?[a-z]+|\d+')
-_RETRYABLE_429_HINT_RE = re.compile(r'(?:\bper\s+(?:second|sec|minute|min|hour)\b|\bretry[-_\s]+after\b(?:\s*[:=]\s*[A-Za-z0-9]+|\s+\d+)|\btry\s+again\s+(?:in|after)\s+\d+\s*(?:ms|s|sec|seconds?|m|min|minutes?)?\b|\b(?:rpm|tpm|rps|qps)\b)', re.IGNORECASE)
+_RETRYABLE_429_HINT_RE = re.compile(r'(?:\bper\s+(?:second|sec|minute|min|hour)\b|\bretry[-_\s]+after\b(?:\s*[:=]\s*[A-Za-z0-9]+|\s+\d+)|\btry\s+again\s+(?:in|after)\s+\d+\s*(?:ms|s|sec|seconds?|m|min|minutes?)?\b|\b(?:rpm|tpm|rps|qps|resource_exhausted)\b|\bfor\s+(?:requests?|quota\s+metric)\b)', re.IGNORECASE)
 _BAD_WORD_TOKS = frozenset({'error', 'errors', 'err', 'errno', 'fail', 'failed', 'failure', 'fault', 'denied', 'forbid', 'forbidden', 'unauth', 'unauthorized',
                             'unauthenticated', 'reject', 'rejected', 'refused', 'refusal', 'abort', 'aborted', 'cancel', 'cancelled', 'canceled', 'timeout',
                             'timedout', 'exhausted', 'exceeded', 'arrears', 'invalid', 'quota', 'billing', 'unavailable', 'unsupported', 'suspended', 'exception', 'panic', 'fatal'})
@@ -362,7 +362,7 @@ def invalidate_from_outcome(project_root, *, pool, model, outcome: Mapping, poli
                             now_ts: int, semantic_state: str | None = None, evidence_tier: str | None = None) -> dict | None:
     """Declare a failure code hit: mark ``(pool, model)`` evidence stale."""
     try:
-        if outcome.get('cancelled') is True or outcome.get('error_code') in ('cancelled_by_user', 'executor_timeout', 'executor_idle_timeout'):
+        if outcome.get('cancelled') is True or outcome.get('error_code') == 'cancelled_by_user':
             return None
         if not isinstance(rules := (policy.get('failure_invalidation') if isinstance(policy, Mapping) else None), Mapping):
             return None

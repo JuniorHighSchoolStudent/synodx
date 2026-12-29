@@ -121,11 +121,11 @@ def _extract_stream_terminal_fault(terminal: Mapping) -> dict:
                 raw_codes.append(code)
         if 'retryable' not in fault and type(retryable := layer.get('retryable')) is bool:
             fault['retryable'] = retryable
-    if 'retryable' not in fault and _json_has_retry_hint(terminal):
-        fault['retryable'] = True
         for key in _STREAM_FAULT_TEXT_KEYS:
             if isinstance(value := layer.get(key), str) and (text := value.strip()) and text not in fragments:
                 fragments.append(text)
+    if 'retryable' not in fault and _json_has_retry_hint(terminal):
+        fault['retryable'] = True
     for rc_tok in raw_codes:
         if (tag := f'status={rc_tok}' if rc_tok.isdigit() else rc_tok) not in fragments:
             fragments.append(tag)
@@ -134,7 +134,7 @@ def _extract_stream_terminal_fault(terminal: Mapping) -> dict:
     clean_frags = tuple(_sanitize_stderr_for_matching(f) for f in fragments)
     all_toks = (*raw_codes, *clean_frags)
     has_perm_or_402 = any(is_hard_global_fault_reason(t, ignore_quota=True) or t.strip() == '402' or _HTTP_STATUS_PATTERNS['402'].search(t) for t in all_toks)
-    has_429 = ('429' in raw_codes or any(c.lower() in ('capacity_exhausted', 'rate_limited', 'resource_exhausted') for c in raw_codes)
+    has_429 = ('429' in raw_codes or any(c.lower() in ('capacity_exhausted', 'resource_exhausted') for c in raw_codes)
                or any(_PLAIN_429_RE.search(f) for f in clean_frags))
     has_billing = _is_non_retryable_429_quota(' '.join(all_toks)) if has_429 else any(is_quota_or_billing_fault_reason(t) for t in all_toks)
     if has_429 and not has_perm_or_402 and (fault.get('retryable') is True or (fault.get('retryable') is not False and not has_billing)):

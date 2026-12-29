@@ -140,6 +140,11 @@ def evaluate_semantic_state(outcome: Mapping, patterns=()) -> str:
         return 'ok' if _hit(combined, patterns) is None else 'semantic_error'
     if outcome.get('error_code') == 'empty_reply':
         return 'semantic_error'
+    if outcome.get('exit_code') == 0 and patterns:
+        combined = '\n'.join(str(outcome.get(key) or '')
+                             for key in ('reply_text', 'stdout', 'stderr'))
+        if _hit(combined, patterns) is not None:
+            return 'semantic_error'
     return 'failed'
 
 

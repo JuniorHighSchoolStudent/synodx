@@ -266,11 +266,15 @@ class UnifiedProductCliTests(unittest.TestCase):
         self.assertEqual(cli.main(['watched-exec', '--']), 2)
 
     def test_product_parser_rejects_missing_required_argument(self):
+        from unittest.mock import patch
         from synodx.interfaces.cli import cli
-        for command in ('discover', 'allocate', 'project-status'):
+        for command in ('discover', 'allocate'):
             with self.subTest(command=command), self.assertRaises(SystemExit) as raised:
                 cli.main([command])
             self.assertNotEqual(raised.exception.code, 0)
+        with patch('synodx.interfaces.cli.cli_commands.build_live_self_host_status', return_value={'project_id': 'sample'}), \
+             patch('synodx.interfaces.cli.cli_commands.render_self_host_status_markdown', return_value='# sample\n'):
+            self.assertEqual(cli.main(['project-status']), 0)
 
 
 if __name__ == '__main__':
