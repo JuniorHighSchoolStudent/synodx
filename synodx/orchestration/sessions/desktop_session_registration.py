@@ -17,7 +17,12 @@ from synodx.orchestration.sessions.session_context_snapshot import (
 )
 from synodx.policy.config.layered_config_manager import (
     compute_effective_governance_policy_digest,
+    default_project_config_path,
     load_effective_config,
+    read_project_layer_config,
+)
+from synodx.policy.plan_review.plan_review_grounding_and_prompts import (
+    REQUIRED_ARCHITECTURE_PRIOR_SOURCES,
 )
 from synodx.policy.config.skill_binding_policy import PERMISSION_RANK
 from synodx.policy.quorum.role_handshake_policy import (
@@ -183,6 +188,39 @@ def _prepare_session_registration_inputs(
     return sid, mode, matrix_fam, eff_fam, ts, fields
 
 
+def resolve_project_plan_review_policy(
+    project_root: Path | str,
+    effective: Mapping,
+    *,
+    project_config_path: Path | None = None,
+) -> dict:
+    """Summarize whether an onboarded project mandates 2-round cross-family plan review & external priors."""
+    root = Path(project_root)
+    cfg_file = Path(project_config_path) if project_config_path is not None else default_project_config_path(root)
+    onboarded = cfg_file.is_file()
+    raw_flag = None
+    if onboarded:
+        try:
+            proj_layer, _ = read_project_layer_config(root, project_config_path=cfg_file)
+            raw_flag = proj_layer.get("require_plan_review")
+        except Exception:
+            raw_flag = None
+    strict_gate = bool(effective.get("require_plan_review"))
+    trigger_default = bool(strict_gate or (onboarded and raw_flag is not False))
+    eff_mode = str(effective.get("plan_cross_review_mode") or "always")
+    resolved_mode = "always" if (eff_mode == "always" or trigger_default) else eff_mode
+    return {
+        "onboarded": onboarded,
+        "require_plan_review": strict_gate,
+        "trigger_for_architecture_discussion": trigger_default,
+        "plan_cross_review_mode": resolved_mode,
+        "default_rounds": 2 if resolved_mode == "always" else 1,
+        "require_architecture_external_priors": True,
+        "required_prior_sources": list(REQUIRED_ARCHITECTURE_PRIOR_SOURCES),
+        "mcp_tool": "coop_review_plan",
+    }
+
+
 def register_desktop_session(
     project_root: Path | str, *, session_id: str, pool: str, model: str,
     interaction_mode: str | None = None, permission_set: str | None = None,
@@ -264,6 +302,9 @@ def register_desktop_session(
             commit_sha=rec["revision"], timestamp=ts, events_path=h_path.parent / "events.jsonl",
         )
     resolved_fam = matrix_fam if matrix_fam != "unknown" else resolve_effective_family(rec)
+    plan_policy = resolve_project_plan_review_policy(
+        root, eff, project_config_path=project_config_path
+    )
     return {
         "schema": "desktop-session-registration/1",
         "session_id": rec["session_id"], "project_id": rec["project_id"],
@@ -271,4 +312,5 @@ def register_desktop_session(
         "permission_set": rec["permission_set"], "interaction_mode": rec.get("interaction_mode"),
         "revision": rec["revision"], "context_fingerprint": rec["context_fingerprint"],
         "rotation_auth_token": issued_token,
+        "plan_review_policy": plan_policy,
     }

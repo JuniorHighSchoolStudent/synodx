@@ -5,6 +5,11 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from synodx.interfaces.remote.desktop_host_sync import sync_desktop_hosts
+from synodx.interfaces.remote.desktop_plan_hook_runner import (
+    SUPPORTED_DESKTOP_HOOK_HOSTS,
+    run_desktop_plan_hook_from_io,
+)
 from synodx.interfaces.remote.mcp_handshake_tools import (
     tool_handshake_inbox,
     tool_handshake_offer,
@@ -19,6 +24,8 @@ DESKTOP_SESSION_ACTIONS = frozenset({
     "desktop-preflight",
     "desktop-register",
     "desktop-rotate",
+    "desktop-hook",
+    "host-sync",
     "handshake-offer",
     "handshake-inbox",
     "handshake-transition",
@@ -109,6 +116,18 @@ def register_desktop_collab_session_actions(actions) -> None:
     wat.add_argument("--poll-interval-sec", type=float, default=0.2)
     wat.add_argument("--output", type=Path)
 
+    hk = actions.add_parser("desktop-hook")
+    hk.add_argument("--host", choices=SUPPORTED_DESKTOP_HOOK_HOSTS, required=True)
+    hk.add_argument("--payload-json")
+    hk.add_argument("--output", type=Path)
+
+    hs = actions.add_parser("host-sync")
+    hs.add_argument("--home", type=Path)
+    hs.add_argument("--python-exe")
+    hs.add_argument("--hosts", default="antigravity,codex,claude")
+    hs.add_argument("--dry-run", action="store_true")
+    hs.add_argument("--output", type=Path)
+
 
 def _compact_args(mapping: dict) -> dict:
     return {k: v for k, v in mapping.items() if v is not None}
@@ -116,8 +135,16 @@ def _compact_args(mapping: dict) -> dict:
 
 def execute_desktop_collab_session_action(args) -> dict:
     """Dispatch CLI sub-action through the exact same closed-schema handlers as stdio MCP."""
-    root = Path(args.project)
     act = args.session_action
+    if act == "desktop-hook":
+        return run_desktop_plan_hook_from_io(args.host, payload_json=args.payload_json)
+    if act == "host-sync":
+        hosts = _csv_list(args.hosts) or list(SUPPORTED_DESKTOP_HOOK_HOSTS)
+        return sync_desktop_hosts(
+            home_dir=args.home, python_exe=args.python_exe,
+            hosts=hosts, dry_run=bool(args.dry_run),
+        )
+    root = Path(args.project)
     if act == "desktop-preflight":
         payload = _compact_args({
             "caller_session_id": args.caller_session_id,

@@ -42,6 +42,8 @@ def _project_config(pid: str, mode: str, inspection: dict, dashboard_port: int |
         "workflow_stages": inspection["discovered_workflow_stages"],
         "quorum_min_reviewers": DEFAULT_QUORUM_MIN_REVIEWERS,
         "quorum_min_supervisors": DEFAULT_QUORUM_MIN_SUPERVISORS,
+        "require_plan_review": True,
+        "plan_cross_review_mode": "always",
     }
 
 def _json_bytes(payload: dict) -> bytes:

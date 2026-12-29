@@ -106,10 +106,18 @@ _silence_stdout_and_fd1 = strict_silence_stdout_and_fd1
 def tool_self_host_status(project_root: Path, global_path, project_path,
                           args: Mapping) -> dict:
     from synodx.interfaces.cli.cli_self_host_status import build_live_self_host_status
+    from synodx.orchestration.sessions.desktop_session_registration import resolve_project_plan_review_policy
+    from synodx.policy.config.layered_config_manager import load_effective_config
     with _silence_stdout_and_fd1():
-        return build_live_self_host_status(
-            Path(project_root), sync=bool(args.get('sync', False)),
+        root = Path(project_root)
+        status = build_live_self_host_status(
+            root, sync=bool(args.get('sync', False)),
             global_config_path=global_path, project_config_path=project_path)
+        eff = load_effective_config(
+            root, global_config_path=global_path, project_config_path=project_path)['effective']
+        status['plan_review_policy'] = resolve_project_plan_review_policy(
+            root, eff, project_config_path=project_path)
+        return status
 
 
 def _build_review_namespace(project_root: Path, global_path, project_path,

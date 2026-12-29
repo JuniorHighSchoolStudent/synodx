@@ -10,14 +10,22 @@ from synodx.telemetry.trace.trace_lane_registry import (
     plan_sha256 as _trace_plan_sha,
 )
 
+from synodx.interfaces.dashboard.dashboard_mobile_routes import publish_cursor
 from synodx.interfaces.dashboard.session_route_common import (
     SessionRouteError,
     _plan_ledger_path,
     _query_first,
     _read_actor,
+    _read_body,
+    _require_operator,
     _state,
     _target,
 )
+from synodx.orchestration.plan_review.automated_plan_review_runner import (
+    run_automated_plan_cross_review,
+)
+from synodx.orchestration.plan_review.plan_review_primitives import PlanCrossReviewEngineError
+from synodx.policy.plan_review.plan_cross_review_policy import PlanCrossReviewPolicyError
 
 
 def _plan_review_max_total_dirs(handler) -> int:
@@ -274,3 +282,56 @@ def _plan_review_detail(handler, query, selector, plan_id: str) -> dict:
     projection["ambiguous_plan_id"] = False
     projection["diagnostics"] = _plan_diagnostics(merged, role)
     return projection
+
+
+def _run_plan_review_route(handler, body, selector) -> dict:
+    _require_operator(handler)
+    payload, chosen = _read_body(handler, body, selector)
+    root, _entry, cfg, project_id = _target(handler, chosen)
+    raw_author = payload.get("author_family")
+    if isinstance(raw_author, str):
+        author_family = raw_author.strip()
+    elif isinstance(raw_author, list):
+        author_family = [str(x).strip() for x in raw_author if isinstance(x, str) and str(x).strip()]
+    else:
+        author_family = ""
+    if not author_family:
+        raise SessionRouteError("author_family_required", 400)
+    plan_md = payload.get("plan_markdown")
+    if not isinstance(plan_md, str) or not plan_md.strip():
+        raise SessionRouteError("plan_markdown_required", 400)
+    raw_ws = payload.get("write_set")
+    if raw_ws is not None and (not isinstance(raw_ws, list) or any(not isinstance(x, str) or not x.strip() for x in raw_ws)):
+        raise SessionRouteError("invalid_write_set", 400)
+    ws = [x.strip() for x in raw_ws] if isinstance(raw_ws, list) else None
+    raw_crit = payload.get("acceptance_criteria")
+    if raw_crit is not None and (not isinstance(raw_crit, list) or any(not isinstance(x, str) or not x.strip() for x in raw_crit)):
+        raise SessionRouteError("invalid_acceptance_criteria", 400)
+    criteria = [x.strip() for x in raw_crit] if isinstance(raw_crit, list) else None
+    mode_raw = str(payload.get("cross_review_mode") or "always").strip()
+    req_priors = payload.get("require_external_priors", True)
+    if not isinstance(req_priors, bool):
+        raise SessionRouteError("invalid_require_external_priors", 400)
+    try:
+        result = run_automated_plan_cross_review(
+            root,
+            author_family=author_family,
+            plan_markdown=plan_md,
+            plan_id=payload.get("plan_id"),
+            goal_digest=payload.get("goal_digest"),
+            acceptance_criteria=criteria,
+            write_set=ws,
+            external_priors=payload.get("external_priors"),
+            require_external_priors=req_priors,
+            cross_review_mode=mode_raw,
+            ledger_path=_plan_ledger_path(root),
+            global_config_path=cfg.get("global_config_path"),
+            project_config_path=cfg.get("project_config_path"),
+        )
+    except (PlanCrossReviewPolicyError, PlanCrossReviewEngineError) as exc:
+        raise SessionRouteError(exc.code, 400, payload={"error": exc.code, "code": exc.code, "message": str(exc)}) from None
+    publish_cursor(handler, "plan_cross_review_completed", {
+        "project_id": project_id, "plan_id": result.get("plan_id"),
+        "state": result.get("state"), "approved": result.get("approved"),
+    })
+    return result

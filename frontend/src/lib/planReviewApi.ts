@@ -84,3 +84,45 @@ export function fetchPlanReviewDetail(
     { signal },
   );
 }
+
+export interface RunAutomatedPlanReviewRequest {
+  author_family: string;
+  plan_markdown: string;
+  plan_id?: string;
+  goal_digest?: string;
+  write_set?: string[];
+  acceptance_criteria?: string[];
+  external_priors?: Record<string, string>;
+  require_external_priors?: boolean;
+  cross_review_mode?: 'always' | 'on_disagreement';
+  project_id?: string;
+}
+
+export interface RunAutomatedPlanReviewResponse {
+  schema?: string;
+  ok: boolean;
+  approved: boolean;
+  plan_id: string;
+  state: string;
+  rounds_executed?: number;
+  approval_receipt_path?: string | null;
+  r1_verdicts?: Record<string, string>;
+  r2_verdicts?: Record<string, string>;
+  [key: string]: unknown;
+}
+
+export function runAutomatedPlanReview(
+  payload: RunAutomatedPlanReviewRequest,
+  projectId?: string,
+): Promise<RunAutomatedPlanReviewResponse> {
+  return apiFetch<RunAutomatedPlanReviewResponse>(
+    buildAppUrl('/api/v1/plan-reviews/run', { project: projectId }),
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        ...payload,
+        ...(projectId ? { project_id: projectId } : {}),
+      }),
+    },
+  );
+}

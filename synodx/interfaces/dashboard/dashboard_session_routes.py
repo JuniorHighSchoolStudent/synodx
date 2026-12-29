@@ -66,6 +66,7 @@ from synodx.interfaces.dashboard.session_plan_review_routes import (
     _plan_detail_incomplete,
     _plan_detail_conflict,
     _plan_review_detail,
+    _run_plan_review_route,
 )
 from synodx.interfaces.dashboard.session_plugins_bootstrap_routes import (
     _plugin_metadata,

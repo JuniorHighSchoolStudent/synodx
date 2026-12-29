@@ -9,6 +9,7 @@ from pathlib import Path
 
 from synodx.interfaces.remote.mcp_handshake_tools import tool_handshake_inbox, tool_handshake_offer, tool_handshake_transition, tool_handshake_wait, tool_session_preflight, tool_session_register, tool_session_rotate, tool_trellis_status
 from synodx.interfaces.remote.mcp_orchestration_tools import resolve_mcp_target_project, tool_review_working_tree, tool_self_host_status, tool_verify_changed
+from synodx.interfaces.remote.mcp_plan_review_tools import build_coop_review_plan_schema, tool_review_plan
 from synodx.runtime.paths import resolve_project_runtime_dir
 
 MCP_PROTOCOL_VERSION = "2024-11-05"
@@ -256,6 +257,8 @@ def _catalog():
             "target_root": text, "mode": mode, "inspect_only": flag, "force_update": flag}, ("target_root",), project_scoped=False), _tool_onboard),
         ("coop_docs_audit", "Run the governed repository documentation audit.", _schema({}), _tool_docs),
         ("coop_self_host_status", "Inspect live self-hosting pool readiness, quotas, and cooldowns.", _schema({"sync": flag}), tool_self_host_status),
+        ("coop_review_plan", "Run 2-round (Blind R1 + Cross-Review R2) cross-family architecture plan review with external-prior grounding.",
+         build_coop_review_plan_schema(_schema), tool_review_plan),
         ("coop_review_working_tree", "Run multi-seat cross-family audit quorum on uncommitted write_set changes.",
          _schema({"author_family": text, "write_set": strings, "task_file": text, "task_markdown": text,
                   "trellis_task": text, "audit_roles": text, "audit_purpose": text, "context_mode": text,
@@ -282,6 +285,7 @@ def _catalog():
                   "write_set": strings, "target_paths": strings, "trellis_task": text, "wp_id": text,
                   "tainted_author_families": strings, "required_capabilities": strings, "artifact_refs": objs,
                   "ttl_seconds": integer, "supersedes_handshake_id": text,
+                  "plan_approval_receipt_path": text, "plan_id": text,
                   "observed_context_ratio": number, "observed_request_bytes": integer},
                  ("kind", "from_session_id", "to_role", "idempotency_key", "summary", "input_baseline_revision")), tool_handshake_offer),
         ("coop_handshake_inbox", "List active or filtered handshakes after settling atomic expiry.",
@@ -372,13 +376,9 @@ def handle_mcp_request(message, *, project_root, global_config_path=None,
     params = message.get("params") or {}
     if not isinstance(params, Mapping):
         return _err(req_id, INVALID_PARAMS, "Invalid params")
-    bundle = build_default_mcp_tools(
-        project_root, global_config_path=global_config_path, project_config_path=project_config_path)
-    handlers = dict(bundle["handlers"])
-    if tool_handlers:
-        handlers.update(tool_handlers)
-    ctx = {"specs": bundle["specs"], "handlers": handlers}
-    return _dispatch(message["method"], params, req_id, ctx)
+    bundle = build_default_mcp_tools(project_root, global_config_path=global_config_path, project_config_path=project_config_path)
+    handlers = {**bundle["handlers"], **(tool_handlers or {})}
+    return _dispatch(message["method"], params, req_id, {"specs": bundle["specs"], "handlers": handlers})
 
 
 def serve_mcp_stdio(project_root, *, instream=None, outstream=None,

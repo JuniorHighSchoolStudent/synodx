@@ -22,7 +22,7 @@
 </p>
 
 <p>
-  <sub>主线 <code>v0.1.0</code> 基于 Python 3.11+ 标准库（<b>零第三方运行依赖</b>），涵盖六层 740 个模块与 31 个统一 CLI 子命令。详见 <a href="docs/roadmap.md">实施路线</a> 与 <a href="CHANGELOG.md">CHANGELOG.md</a>。</sub>
+  <sub>主线 <code>v0.1.0</code> 基于 Python 3.11+ 标准库（<b>零第三方运行依赖</b>），涵盖六层 746 个模块与 31 个统一 CLI 子命令。详见 <a href="docs/roadmap.md">实施路线</a> 与 <a href="CHANGELOG.md">CHANGELOG.md</a>。</sub>
 </p>
 
 <p>
@@ -325,7 +325,7 @@ synodx mcp --project /path/to/repo
 | **L3 存储层** | `synodx/storage/` | SQLite 本地事务、多进程防抢写文件锁、可用模型记录、会话账本与花费台账 |
 | **L4 编排层** | `synodx/orchestration/` | 并行任务编排、临时隔离工作树、编码前方案盲审、多项目排队、写任务审批与会话续接 |
 | **L5 观测层** | `synodx/telemetry/` | 盯总耗时与输出增长的防卡死看门狗、回收假死进程树、执行时间线归集与临时文件清理 |
-| **L6 入口与门禁层** | `synodx/interfaces/` | 31 个 CLI 子命令、`127.0.0.1` 控制台、18 个 MCP 工具、手机配对/加密中继与架构文档体检 |
+| **L6 入口与门禁层** | `synodx/interfaces/` | 31 个 CLI 子命令、`127.0.0.1` 控制台、19 个 MCP 工具、手机配对/加密中继与架构文档体检 |
 
 <details>
 <summary><b>展开查看：多模型池探测、并行派发、防卡死看门狗与文档自动体检流程图（图 6）</b></summary>
@@ -351,7 +351,7 @@ synodx mcp --project /path/to/repo
 
 ## 统一 CLI 命令速览
 
-通过 `synodx <子命令>`（或免安装 `python -m synodx <子命令>`）调用 **31** 个统一 CLI 子命令，并通过 `synodx mcp` 提供 **18** 个 `stdio` MCP 工具：
+通过 `synodx <子命令>`（或免安装 `python -m synodx <子命令>`）调用 **31** 个统一 CLI 子命令，并通过 `synodx mcp` 提供 **19** 个 `stdio` MCP 工具：
 
 <details open>
 <summary><b>31 个 CLI 子命令分组速查表</b></summary>
@@ -371,12 +371,12 @@ synodx mcp --project /path/to/repo
 </details>
 
 <details>
-<summary><b>18 个标准 <code>stdio</code> MCP 工具速查表（<code>synodx mcp</code>）</b></summary>
+<summary><b>19 个标准 <code>stdio</code> MCP 工具速查表（<code>synodx mcp</code>）</b></summary>
 
 | MCP 工具名 | 用途（支持传 `project_root` 或 `project_id` 定位仓库） |
 |---|---|
 | `coop_self_host_status` · `coop_status_snapshot` | 查询（可传 `sync`）模型池可用性、欠费冷却与跨模型审查就绪度；读池开关与文档体检快照 |
-| `coop_review_working_tree` · `coop_verify_changed` | 对未提交 `write_set`（可选绑定 `trellis_task`）调起别家大模型审查；跑增量单测与门禁 |
+| `coop_review_plan` · `coop_review_working_tree` · `coop_verify_changed` | 对多文件/架构方案自动跑满两轮异族双审（R1 盲审 + R2 交叉互评，强制对标社区 + OpenAI/Google/Anthropic/DeepSeek 最新技术先验）；对未提交 `write_set` 调起异族代码审查；跑增量单测与门禁 |
 | `coop_session_register` · `coop_session_rotate` · `coop_session_preflight` · `coop_trellis_status` | 免命令行登记窗口模式；会话到寿原子轮换并生成 `<=4KB` 干净接力包；开新窗前执行四维活动会话与写锁防冲突预检；查 `.trellis/` 进度 |
 | `coop_handshake_offer` · `coop_handshake_inbox` · `coop_handshake_transition` · `coop_handshake_wait` | 按角色或目标模式发握手单；查信箱与锁写集跃迁；基于落盘事件流零 LLM Token 阻塞等待握手或收口完成确认 |
 | `coop_pool_gate` · `coop_onboard_project` · `coop_docs_audit` | 查询或开关模型池；检查或只读导入项目；执行架构分层与文档防漂移体检 |

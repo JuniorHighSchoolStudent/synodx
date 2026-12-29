@@ -55,7 +55,7 @@ _OFFER_KEYS = _COMMON_KEYS | _PRESSURE_KEYS | frozenset({
     "input_baseline_revision", "target_interaction_mode", "write_set",
     "target_paths", "trellis_task", "wp_id", "tainted_author_families",
     "required_capabilities", "artifact_refs", "ttl_seconds",
-    "supersedes_handshake_id",
+    "supersedes_handshake_id", "plan_approval_receipt_path", "plan_id",
 })
 _INBOX_KEYS = _COMMON_KEYS | frozenset({
     "to_role", "state", "kind", "target_interaction_mode", "trellis_task",
@@ -225,6 +225,8 @@ def tool_handshake_offer(project_root: Path, global_path, project_path, args: Ma
             required_capabilities=args.get("required_capabilities"),
             artifact_refs=args.get("artifact_refs"), ttl_seconds=ttl,
             supersedes_handshake_id=args.get("supersedes_handshake_id"),
+            plan_approval_receipt_path=args.get("plan_approval_receipt_path"),
+            plan_id=args.get("plan_id"),
             observed_context_ratio=args.get("observed_context_ratio"),
             observed_request_bytes=args.get("observed_request_bytes"),
             global_config_path=global_path, project_config_path=project_path,

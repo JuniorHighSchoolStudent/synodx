@@ -210,3 +210,97 @@ def verify_review_receipt_file(
         "formal_seat_tuples": [(t[1], t[2], t[3]) for t in verified],
         "rejecting_seat_tuples": [(t[1], t[2], t[3]) for t in verified if t[4] in _REJECT_VERDICTS],
     }
+
+
+def _verify_frozen_plan_policy_binding(
+    root: Path, rt_dir: Path, effective: Mapping, plan_id: str, expected_sha256: str, plan_rec: Mapping,
+) -> None:
+    from synodx.policy.config.layered_config_manager import compute_effective_governance_policy_digest
+
+    frozen_path = rt_dir / "plan-reviews" / plan_id / "frozen-plan.md"
+    frozen_raw = _read_bounded_evidence_file(root, rt_dir, str(frozen_path), "blocked_by_plan_review")
+    if hashlib.sha256(frozen_raw).hexdigest() != expected_sha256:
+        raise RoleHandshakePolicyError("blocked_by_plan_review", "frozen_plan_sha256_mismatch")
+    text = frozen_raw.decode("utf-8", errors="replace")
+    digest_lines = [
+        ln.split(":", 1)[1].strip().lower()
+        for ln in text.splitlines()[:8]
+        if ln.strip().lower().startswith("effective_policy_digest:")
+    ]
+    expected_digest = compute_effective_governance_policy_digest(effective).lower()
+    if len(digest_lines) != 1 or digest_lines[0] != expected_digest:
+        raise RoleHandshakePolicyError("blocked_by_plan_review", "plan_policy_digest_drift")
+    if str(effective.get("plan_cross_review_mode") or "") == "always":
+        req_seats = set(plan_rec.get("required_seats") or ())
+        r2_seats = {str(s.get("seat") or "") for s in (plan_rec.get("r2_submissions") or ()) if isinstance(s, Mapping)}
+        if not req_seats or not req_seats.issubset(r2_seats):
+            raise RoleHandshakePolicyError("blocked_by_plan_review", "plan_r2_cross_review_required")
+
+
+def verify_handshake_plan_approval_gate(
+    project_root: Path,
+    effective: Mapping,
+    *,
+    kind: str,
+    base_rev: str,
+    tainted_families: Sequence[str],
+    requested_write_set: Sequence[str] | None = None,
+    plan_approval_receipt_path: str | Path | None = None,
+    plan_id: str | None = None,
+    expected_plan_sha256: str | None = None,
+) -> dict | None:
+    """Enforce plan-approval-receipt/1, canonical ledger, policy digest, and write_set before wp_delegation."""
+    from synodx.orchestration.plan_review.automated_plan_review_runner import (
+        default_plan_review_ledger_path,
+    )
+    from synodx.orchestration.plan_review.plan_cross_review_engine import (
+        check_plan_approval_gate,
+    )
+    from synodx.storage.ledgers.store_plan_cross_review import load_plan_review_ledger
+
+    required = bool(effective.get("require_plan_review")) and kind == "wp_delegation"
+    has_receipt = isinstance(plan_approval_receipt_path, (str, Path)) and bool(str(plan_approval_receipt_path).strip())
+    if not required and not has_receipt:
+        return None
+    if not has_receipt:
+        raise RoleHandshakePolicyError("blocked_by_plan_review", "missing_plan_approval_receipt")
+    root = Path(project_root).resolve()
+    rt_dir = resolve_project_runtime_dir(root).resolve()
+    raw_str = str(plan_approval_receipt_path).strip()
+    _read_bounded_evidence_file(root, rt_dir, raw_str, "blocked_by_plan_review")
+    cand = Path(raw_str)
+    resolved_receipt = (cand if cand.is_absolute() else (root / cand)).resolve()
+    target_ledger = default_plan_review_ledger_path(root)
+    _read_bounded_evidence_file(root, rt_dir, str(target_ledger), "blocked_by_plan_review")
+    gate = check_plan_approval_gate(
+        receipt_path=resolved_receipt,
+        ledger_path=target_ledger,
+        require_ledger=True,
+        plan_id=plan_id,
+        expected_plan_sha256=expected_plan_sha256,
+        expected_base_commit=base_rev,
+        expected_tainted_families=list(tainted_families),
+    )
+    if gate.get("ok") is not True:
+        raise RoleHandshakePolicyError(
+            "blocked_by_plan_review", str(gate.get("reason") or "plan_review_not_approved")
+        )
+    ledger_doc = load_plan_review_ledger(target_ledger)
+    plan_rec = (ledger_doc.get("plans") or {}).get(gate["plan_id"]) or {}
+    if plan_rec.get("state") != "approved" or plan_rec.get("approval_receipt_digest") != gate["receipt_digest"]:
+        raise RoleHandshakePolicyError("blocked_by_plan_review", "plan_ledger_state_mismatch")
+    _verify_frozen_plan_policy_binding(root, rt_dir, effective, gate["plan_id"], gate["plan_sha256"], plan_rec)
+    approved_ws = (plan_rec.get("anchor") or {}).get("write_set")
+    if requested_write_set:
+        if not isinstance(approved_ws, list) or not approved_ws:
+            raise RoleHandshakePolicyError("blocked_by_plan_review", "approved_plan_missing_write_set")
+        allowed_norm = set(normalize_writeset(approved_ws))
+        req_norm = set(normalize_writeset(requested_write_set))
+        if not req_norm.issubset(allowed_norm):
+            raise RoleHandshakePolicyError("blocked_by_plan_review", "write_set_outside_approved_plan")
+    return {
+        "plan_id": gate["plan_id"],
+        "plan_sha256": gate["plan_sha256"],
+        "base_commit": gate["base_commit"],
+        "receipt_digest": gate["receipt_digest"],
+    }

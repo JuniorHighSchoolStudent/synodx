@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 
+from synodx.orchestration.plan_review.automated_plan_review_runner import run_automated_plan_cross_review
 from synodx.orchestration.plan_review.plan_cross_review_engine import PlanCrossReviewEngineError, check_plan_approval_gate, discover_project_config_for_plan_review, finalize_plan_review, freeze_plan_candidate, get_visible_plan_review, seal_r1_and_start_r2, start_blind_round1, submit_advisory_review, submit_r1_review, submit_r2_cross_review
 from synodx.policy.plan_review.plan_cross_review_policy import PlanCrossReviewPolicyError
 from synodx.storage.ledgers.store_locked_json import atomic_write_json
@@ -52,6 +53,25 @@ def register_plan_review_subcommand(commands) -> None:
           (('--expected-plan-sha256',), {}),
           (('--expected-base-commit',), {}),
           _OUTPUT)
+    _leaf(actions, 'run',
+          (('--project', '--project-root'), {'dest': 'project_root', 'type': Path, 'default': Path('.')}),
+          (('--author-family',), {'action': 'append', 'required': True}),
+          (('--plan-file',), {'type': Path}),
+          (('--plan-markdown',), {}),
+          (('--plan-id',), {}),
+          (('--base-commit',), {}),
+          (('--goal-digest',), {}),
+          (('--acceptance-criterion',), {'dest': 'acceptance_criteria', 'action': 'append'}),
+          (('--write-set',), {}),
+          (('--external-priors-json',), {}),
+          (('--no-require-external-priors',), {'action': 'store_true'}),
+          (('--cross-review-mode',), {'choices': ('always', 'on_disagreement'), 'default': 'always'}),
+          (('--supersedes',), {}),
+          (('--probe-budget',), {'type': int}),
+          (('--refresh-stale',), {'action': 'store_true'}),
+          (('--ledger',), {'type': Path}),
+          (('--receipt-output',), {'type': Path}),
+          _NOW, _OUTPUT)
 
 
 def _emit(value, output: Path | None) -> None:
@@ -148,11 +168,45 @@ def _check_gate(args) -> dict:
     )
 
 
+def _parse_external_priors_arg(raw: str | None):
+    if not raw:
+        return None
+    cand = Path(raw)
+    text = cand.read_text(encoding='utf-8-sig') if cand.is_file() else raw
+    return json.loads(text)
+
+
+def _run_automated(args) -> dict:
+    ws = [p.strip() for p in (args.write_set or '').split(',') if p.strip()] or None
+    priors = _parse_external_priors_arg(args.external_priors_json)
+    return run_automated_plan_cross_review(
+        args.project_root,
+        author_family=args.author_family,
+        plan_markdown=args.plan_markdown,
+        plan_file=args.plan_file,
+        plan_id=args.plan_id,
+        base_commit=args.base_commit,
+        goal_digest=args.goal_digest,
+        acceptance_criteria=args.acceptance_criteria,
+        write_set=ws,
+        external_priors=priors,
+        require_external_priors=not bool(args.no_require_external_priors),
+        cross_review_mode=args.cross_review_mode or 'always',
+        supersedes=args.supersedes,
+        probe_budget=args.probe_budget,
+        refresh_stale=bool(args.refresh_stale),
+        ledger_path=args.ledger,
+        receipt_output=args.receipt_output,
+        now_ts=args.now_ts,
+    )
+
+
 def execute_plan_review_subcommand(args) -> int:
     handlers = {'freeze': _freeze, 'start-r1': _start_r1, 'submit-r1': _submit_r1,
                 'submit-advisory': _submit_advisory,
                 'seal-r1': _seal_r1, 'submit-r2': _submit_r2,
-                'finalize': _finalize, 'status': _status, 'check-gate': _check_gate}
+                'finalize': _finalize, 'status': _status, 'check-gate': _check_gate,
+                'run': _run_automated}
     try:
         result = handlers[args.plan_review_action](args)
     except _CLI_ERRORS as exc:
@@ -161,6 +215,6 @@ def execute_plan_review_subcommand(args) -> int:
                'error': str(exc)}, getattr(args, 'output', None))
         return 1
     _emit(result, args.output)
-    if args.plan_review_action == 'check-gate':
+    if args.plan_review_action in ('check-gate', 'run'):
         return 0 if result.get('ok') is True else 2
     return 0

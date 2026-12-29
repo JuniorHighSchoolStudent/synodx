@@ -12,6 +12,7 @@ import {
   BlindIsolationBanner, DetailStatusFlags, isBlindR1Isolated,
   listedSha256s, PlanDetailBody, VersionSelector,
 } from './PlanDetailPane';
+import { PlanReviewLaunchCard } from './PlanReviewLaunchCard';
 
 interface BoundPlanDetail {
   key: string;
@@ -287,7 +288,9 @@ export function PlanReviewPanel({ projectId, refreshToken }: PlanReviewPanelProp
   const [selectedPlanId, setSelectedPlanId] = React.useState<string | null>(null);
   const [planSha256, setPlanSha256] = React.useState<string | undefined>(undefined);
   const [showSuperseded, setShowSuperseded] = React.useState(false);
-  const { data, loading, error } = usePlanList(projectId, refreshToken);
+  const [localBump, setLocalBump] = React.useState(0);
+  const effectiveToken = (refreshToken ?? 0) + localBump;
+  const { data, loading, error } = usePlanList(projectId, effectiveToken);
   const plans = data?.plans ?? [];
   const hidden = React.useMemo(() => computeHiddenSuperseded(plans), [plans]);
   const needle = q.trim().toLowerCase();
@@ -299,7 +302,7 @@ export function PlanReviewPanel({ projectId, refreshToken }: PlanReviewPanelProp
     ? selectedPlanId
     : visibleEntries[0]?.plan.plan_id ?? plans[0]?.plan_id ?? null;
   const { detail, loading: detailLoading, error: detailError } = usePlanDetail(
-    projectId, activePlanId, planSha256, refreshToken,
+    projectId, activePlanId, planSha256, effectiveToken,
   );
 
   React.useEffect(() => {
@@ -313,8 +316,17 @@ export function PlanReviewPanel({ projectId, refreshToken }: PlanReviewPanelProp
   }, [activePlanId]);
 
   return (
-    <div className="grid grid-cols-1 gap-4 lg:grid-cols-[320px_minmax(0,1fr)]">
-      <PlanListPanel
+    <div className="flex flex-col gap-3.5">
+      <PlanReviewLaunchCard
+        projectId={projectId}
+        onCompleted={(newPlanId) => {
+          setLocalBump((v) => v + 1);
+          setSelectedPlanId(newPlanId);
+          setPlanSha256(undefined);
+        }}
+      />
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[320px_minmax(0,1fr)]">
+        <PlanListPanel
         data={data}
         plans={plans}
         entries={entries}
@@ -359,6 +371,7 @@ export function PlanReviewPanel({ projectId, refreshToken }: PlanReviewPanelProp
             )}
           </>
         )}
+        </div>
       </div>
     </div>
   );

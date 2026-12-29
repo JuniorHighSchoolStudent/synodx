@@ -10,7 +10,9 @@ from synodx.orchestration.dispatch.working_tree_audit import compute_working_tre
 from synodx.orchestration.projects.project_capability_matrix import load_model_metadata_index
 from synodx.orchestration.sessions.desktop_session_registration import default_session_ledger_path, register_desktop_session
 from synodx.orchestration.sessions.desktop_session_relay import reconcile_pending_desktop_rotations, rotate_desktop_session
-from synodx.orchestration.sessions.handshake_evidence_verifier import reverify_trellis_pin, verify_disk_artifacts, verify_review_receipt_file
+from synodx.orchestration.sessions.handshake_evidence_verifier import (
+    reverify_trellis_pin, verify_disk_artifacts, verify_handshake_plan_approval_gate, verify_review_receipt_file,
+)
 from synodx.policy.config.layered_config_manager import compute_effective_governance_policy_digest, load_effective_config
 from synodx.policy.quorum.role_handshake_policy import (
     COMPACTED_COLLAB_ARCHIVE_REL, COMPACTED_COLLAB_ARCHIVE_SCHEMA, DEFAULT_HANDSHAKE_TTL_SEC,
@@ -117,6 +119,7 @@ def _new_offered_record(
     clean_sum: str, base_rev: str, ws_list: list[str], t_list: list[str],
     ws_digest: str, trellis_pin: Mapping | None, policy_digest: str,
     checked_refs: list[dict], sup_id: str | None, ts: int, ttl_seconds: int,
+    plan_binding: Mapping | None = None,
 ) -> dict:
     return {
         "schema": ROLE_HANDSHAKE_SCHEMA, "handshake_id": hid, "revision": 1,
@@ -132,6 +135,7 @@ def _new_offered_record(
         "input_baseline_revision": base_rev, "write_set": ws_list, "target_paths": t_list,
         "declared_write_set_digest": ws_digest,
         "trellis_pin": copy.deepcopy(dict(trellis_pin)) if isinstance(trellis_pin, Mapping) else None,
+        "plan_approval_binding": dict(plan_binding) if isinstance(plan_binding, Mapping) else None,
         "effective_policy_digest": policy_digest, "artifact_refs": checked_refs,
         "bound_receiver": None, "input_rounds": 0, "pending_question_id": None,
         "clarifications": [], "delivery": None, "resolution": None,
@@ -147,6 +151,7 @@ def offer_handshake(
     trellis_pin: Mapping | None = None, tainted_author_families: Sequence[str] | None = None,
     required_capabilities: Sequence[str] | None = None, artifact_refs: Sequence[Mapping] | None = None,
     ttl_seconds: int = DEFAULT_HANDSHAKE_TTL_SEC, supersedes_handshake_id: str | None = None,
+    plan_approval_receipt_path: str | Path | None = None, plan_id: str | None = None,
     observed_context_ratio: float | None = None, observed_request_bytes: int | None = None,
     now_ts: int | None = None, global_config_path: Path | None = None,
     project_config_path: Path | None = None, session_ledger_path: Path | None = None,
@@ -179,6 +184,10 @@ def offer_handshake(
             *(str(f).strip().lower() for f in (tainted_author_families or ()) if isinstance(f, str) and f.strip()),
             *([actor["origin_family"].lower()] if actor["origin_family"] != "unknown" else []),
         })
+        plan_binding = verify_handshake_plan_approval_gate(
+            root, eff, kind=kind, base_rev=base_rev, tainted_families=tainted,
+            requested_write_set=ws_list, plan_approval_receipt_path=plan_approval_receipt_path, plan_id=plan_id,
+        )
         fp = canonical_offer_fingerprint({
             "kind": kind, "from_session_id": actor["session_id"], "to_role": role,
             "target_interaction_mode": target_mode, "summary": clean_sum,
@@ -186,6 +195,7 @@ def offer_handshake(
             "trellis_pin": dict(trellis_pin) if isinstance(trellis_pin, Mapping) else None,
             "tainted_author_families": tainted, "required_capabilities": caps,
             "artifact_refs": checked_refs, "ttl_seconds": int(ttl_seconds), "supersedes_handshake_id": sup_id,
+            **({"plan_approval_binding": dict(plan_binding)} if plan_binding is not None else {}),
         })
 
         def _mutate(ledger: dict):
@@ -213,7 +223,7 @@ def offer_handshake(
                 role=role, target_mode=target_mode, tainted=tainted, caps=caps, clean_sum=clean_sum,
                 base_rev=base_rev, ws_list=ws_list, t_list=t_list, ws_digest=ws_digest,
                 trellis_pin=trellis_pin, policy_digest=policy_digest, checked_refs=checked_refs,
-                sup_id=sup_id, ts=ts, ttl_seconds=ttl_seconds,
+                sup_id=sup_id, ts=ts, ttl_seconds=ttl_seconds, plan_binding=plan_binding,
             )
             ledger["handshakes"][hid] = record
             ledger["idempotency_index"][idem] = hid
