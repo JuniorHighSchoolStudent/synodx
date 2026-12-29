@@ -436,6 +436,19 @@ class DesktopPlanHooksAndHostSyncTests(unittest.TestCase):
             },
         )
         self.assertTrue(agy_inv1.get("injectSteps"))
+        # Same prompt within 30s debounce window is suppressed; distinct new prompt re-injects.
+        agy_inv_dup = evaluate_desktop_plan_hook(
+            "antigravity",
+            {
+                "hookEventName": "PreInvocation",
+                "invocationNum": 0,
+                "conversationId": "conv-1",
+                "artifactDirectoryPath": str(art_dir),
+                "workspacePaths": [str(repo)],
+                "lastUserInput": "/plan 讨论交易路由重构方案",
+            },
+        )
+        self.assertEqual(agy_inv_dup, {})
         agy_inv2 = evaluate_desktop_plan_hook(
             "antigravity",
             {
@@ -447,7 +460,7 @@ class DesktopPlanHooksAndHostSyncTests(unittest.TestCase):
                 "lastUserInput": "/plan 继续讨论架构",
             },
         )
-        self.assertEqual(agy_inv2, {})
+        self.assertTrue(agy_inv2.get("injectSteps"))
 
         # 2. Codex @Plan permission_mode == "plan"
         codex_plan = evaluate_desktop_plan_hook(

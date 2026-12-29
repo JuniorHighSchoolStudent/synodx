@@ -6,45 +6,52 @@ import hashlib
 import json
 import re
 import sys
+import time
 from collections.abc import Mapping
 from pathlib import Path
 
 from synodx.orchestration.mobile.mobile_task_executor_render import _git_text
-from synodx.orchestration.plan_review.automated_plan_review_runner import (
-    default_plan_review_ledger_path,
-)
+from synodx.orchestration.plan_review.automated_plan_review_runner import default_plan_review_ledger_path
 from synodx.orchestration.projects.onboarded_project_registry import list_registered_projects
-from synodx.orchestration.sessions.desktop_session_registration import (
-    resolve_project_plan_review_policy,
-)
+from synodx.orchestration.sessions.desktop_session_registration import resolve_project_plan_review_policy
 from synodx.policy.config.layered_config_manager import (
-    compute_effective_governance_policy_digest,
-    default_project_config_path,
-    load_effective_config,
+    compute_effective_governance_policy_digest, default_project_config_path, load_effective_config,
 )
+from synodx.runtime.io_primitives import atomic_write_compact_json
 from synodx.runtime.paths import is_reparse_point, reject_reparse_chain, resolve_project_runtime_dir
+from synodx.storage.ledgers.store_locked_json import locked_file
 from synodx.storage.ledgers.store_plan_cross_review import load_plan_review_ledger
 
 SUPPORTED_DESKTOP_HOOK_HOSTS = ("antigravity", "codex", "claude")
+ANTIGRAVITY_SAME_PROMPT_DEBOUNCE_SEC = 30
+ANTIGRAVITY_LOCK_TIMEOUT_SEC = 0.015
 _HEX40_RE = re.compile(r"^[0-9a-f]{40}$")
 _PLAN_INTENT_RE = re.compile(
     r"(?:^|\s)(?:/plan|/grill-me|/brainstorm|/write-plan|@plan)\b"
-    r"|方案|架构|设计|规划|重构|双审|拆包"
+    r"|方案|架构|设计|规划|重构|双审|拆包|拆小包|工作包|dispatch[-_ ]wave"
     r"|\b(?:architecture|architectural|design\s+plan|implementation\s+plan|refactor\s+plan|rfc|adr|multi-file)\b",
     re.IGNORECASE,
 )
+_PERF_TOPIC_RE = re.compile(
+    r"并发|波次|性能|瓶颈|调度|延迟|吞吐|\b(?:worktree|parallel|latency|throughput)\b",
+    re.IGNORECASE,
+)
+_PERF_ACTION_RE = re.compile(
+    r"优化|改造|改进|降低|减少|缩短|加速|修复|解决|拆分|切分|排查|治理"
+    r"|\b(?:improve|optimi[sz]e|refactor|implement|fix|slow|bottleneck|speed\s*up)\b",
+    re.IGNORECASE,
+)
+_SLOW_DIAG_RE = re.compile(r"为什么.{0,24}慢", re.IGNORECASE)
+_SLOW_CONTEXT_RE = re.compile(r"session|会话|任务|审核|评审", re.IGNORECASE)
+_FENCE_OPEN_RE = re.compile(r"^\s{0,3}(`{3,}|~{3,})(.*)$")
 
 
 def _extract_workspace_candidate(payload: Mapping) -> Path | None:
     ws_list = payload.get("workspacePaths")
-    if isinstance(ws_list, list) and ws_list:
-        first = ws_list[0]
-        if isinstance(first, str) and first.strip():
-            return Path(first.strip())
+    if isinstance(ws_list, list) and ws_list and isinstance(ws_list[0], str) and ws_list[0].strip():
+        return Path(ws_list[0].strip())
     cwd = payload.get("cwd")
-    if isinstance(cwd, str) and cwd.strip():
-        return Path(cwd.strip())
-    return None
+    return Path(cwd.strip()) if isinstance(cwd, str) and cwd.strip() else None
 
 
 def detect_onboarded_project_from_path(start_path: Path | None) -> tuple[Path, Path | None] | None:
@@ -87,70 +94,149 @@ def _build_plan_dual_review_directive(project_id: str, project_root: Path, polic
         f"[SynodX Onboarded Project Active: `{project_id}` ({project_root})]\n"
         f"- Dual-Review Policy: `require_plan_review={req_flag}`, `plan_cross_review_mode={mode_val}` (2 full rounds: Blind R1 + Cross-Review R2).\n"
         f"- Mandatory Architecture Discussion & Frontend Plan Mode Rules:\n"
-        f"  1. **External Prior Grounding**: For any multi-file or architectural plan discussion, you MUST reference latest community practices plus official OpenAI, Google, Anthropic, and DeepSeek technical documentation ({sources}), and record the prior comparison in the plan draft.\n"
+        f"  1. **External Prior Grounding (Pre-Proposal Gate)**: Before proposing ANY architectural optimization, multi-file refactor, or work-package plan (even in plain discussion prior to calling `coop_review_plan`), you MUST perform live lookup against latest community practices plus official OpenAI, Google, Anthropic, and DeepSeek technical documentation ({sources}) and summarize the prior comparison.\n"
         f"  2. **2-Round Cross-Family Dual Review**: Before finalizing a plan for user implementation approval, exiting Plan Mode (pass matching `plan` markdown or `plan_id` to `ExitPlanMode`), or offering a `wp_delegation` coding handshake, you MUST invoke the `synodx` MCP tool `coop_review_plan` (`project_root=\"{project_root}\"`, `author_family=\"<your_model_family>\"`, `cross_review_mode=\"{mode_val}\"`) so disjoint heterogeneous flagship models execute Round 1 Blind Review + Round 2 Cross-Review and issue `plan-approval-receipt/1`.\n"
         f"  3. **Handshake Gate**: Pass `plan_approval_receipt_path` when calling `coop_handshake_offer(kind=\"wp_delegation\")`."
     )
+
+
+def _extract_prompt_text(payload: Mapping) -> str:
+    raw = payload.get("prompt") or payload.get("lastUserInput") or payload.get("user_prompt") or ""
+    return str(raw).strip() if isinstance(raw, str) else ""
+
+
+def _strip_quoted_and_code_blocks(text: str) -> list[str]:
+    out: list[str] = []
+    fence_char, fence_len = "", 0
+    for raw_ln in text.replace("\r\n", "\n").replace("\r", "\n").splitlines():
+        if fence_char:
+            s = raw_ln.strip()
+            if len(s) >= fence_len and set(s) == {fence_char} and len(raw_ln) - len(raw_ln.lstrip(" ")) <= 3:
+                fence_char, fence_len = "", 0
+            continue
+        m = _FENCE_OPEN_RE.match(raw_ln)
+        if m and not (m.group(1)[0] == "`" and "`" in m.group(2)):
+            fence_char, fence_len = m.group(1)[0], len(m.group(1))
+            continue
+        stripped = raw_ln.strip()
+        if stripped and not stripped.startswith(">"):
+            out.append(stripped)
+    return out
+
+
+def _line_has_perf_cooccurrence(line: str) -> bool:
+    topics = list(_PERF_TOPIC_RE.finditer(line))
+    if topics:
+        actions = list(_PERF_ACTION_RE.finditer(line))
+        if any(
+            (tm.end() <= am.start() and (am.start() - tm.end()) <= 40)
+            or (am.end() <= tm.start() and (tm.start() - am.end()) <= 40)
+            for tm in topics for am in actions
+        ):
+            return True
+    return bool(_SLOW_DIAG_RE.search(line) and (topics or _SLOW_CONTEXT_RE.search(line)))
 
 
 def _is_plan_discussion_signal(payload: Mapping) -> bool:
     perm = str(payload.get("permission_mode") or payload.get("permissionMode") or "").strip().lower()
     if perm == "plan":
         return True
-    text = str(
-        payload.get("prompt")
-        or payload.get("lastUserInput")
-        or payload.get("user_prompt")
-        or ""
-    ).strip()
-    return bool(text and _PLAN_INTENT_RE.search(text))
-
-
-def _antigravity_debounced(payload: Mapping) -> bool:
-    art_dir = payload.get("artifactDirectoryPath")
-    conv_id = str(payload.get("conversationId") or "").strip()
-    if not (isinstance(art_dir, str) and art_dir.strip() and conv_id):
+    text = _extract_prompt_text(payload)
+    if not text:
         return False
-    state_file = Path(art_dir.strip()) / "scratch" / ".synodx_plan_hook_state.json"
+    return any(_PLAN_INTENT_RE.search(ln) or _line_has_perf_cooccurrence(ln) for ln in _strip_quoted_and_code_blocks(text))
+
+
+def _prompt_sha256(text: str) -> str:
+    lines = [" ".join(ln.split()) for ln in text.replace("\r\n", "\n").replace("\r", "\n").splitlines()]
+    norm = "\n".join(lines).strip()
+    return hashlib.sha256(norm.encode("utf-8")).hexdigest() if norm else ""
+
+
+def _normalize_conv_state(raw: object) -> dict:
+    if raw is True:
+        return {"last_seen_prompt_sha256": "", "last_injected_prompt_sha256": "", "last_injected_ts": 0, "count": 1}
+    if isinstance(raw, Mapping):
+        return {
+            "last_seen_prompt_sha256": str(raw.get("last_seen_prompt_sha256") or ""),
+            "last_injected_prompt_sha256": str(raw.get("last_injected_prompt_sha256") or ""),
+            "last_injected_ts": int(raw.get("last_injected_ts") or 0),
+            "count": int(raw.get("count") or 0),
+        }
+    return {"last_seen_prompt_sha256": "", "last_injected_prompt_sha256": "", "last_injected_ts": 0, "count": 0}
+
+
+def _evaluate_antigravity_turn_state(
+    entry: dict, *, is_signal: bool, prompt_sha: str, inv_num: int, now_ts: int,
+) -> tuple[bool, bool, dict]:
+    """Return (should_inject, should_persist, updated_entry)."""
+    prev_seen, prev_inj = entry["last_seen_prompt_sha256"], entry["last_injected_prompt_sha256"]
+    prev_ts, count = entry["last_injected_ts"], entry["count"]
+    if not is_signal:
+        if prompt_sha and prompt_sha != prev_seen:
+            return False, True, {**entry, "last_seen_prompt_sha256": prompt_sha}
+        return False, False, entry
+    if prompt_sha:
+        if prompt_sha != prev_inj or prev_seen != prompt_sha:
+            return True, True, {
+                "last_seen_prompt_sha256": prompt_sha, "last_injected_prompt_sha256": prompt_sha,
+                "last_injected_ts": now_ts, "count": count + 1,
+            }
+        if inv_num > 0 or (now_ts - prev_ts) < ANTIGRAVITY_SAME_PROMPT_DEBOUNCE_SEC:
+            return False, False, entry
+        return True, True, {**entry, "last_injected_ts": now_ts, "count": count + 1}
+    if inv_num == 0 and (now_ts - prev_ts) >= ANTIGRAVITY_SAME_PROMPT_DEBOUNCE_SEC:
+        return True, True, {**entry, "last_injected_ts": now_ts, "count": count + 1}
+    return False, False, entry
+
+
+def _antigravity_should_inject(payload: Mapping, *, is_signal: bool) -> bool:
+    prompt_sha = _prompt_sha256(_extract_prompt_text(payload))
+    raw_inv = payload.get("invocationNum", 0)
+    inv_num = int(raw_inv) if isinstance(raw_inv, int) and not isinstance(raw_inv, bool) else 0
+    art_raw, conv_id = payload.get("artifactDirectoryPath"), str(payload.get("conversationId") or "").strip()
+    if not (isinstance(art_raw, str) and art_raw.strip() and conv_id):
+        return is_signal and inv_num == 0
+    art_dir = Path(art_raw.strip())
+    state_file = art_dir / "scratch" / ".synodx_plan_hook_state.json"
+    lock_file = state_file.with_name(state_file.name + ".lock")
     try:
-        existing = json.loads(state_file.read_text(encoding="utf-8")) if state_file.is_file() else {}
-    except (OSError, UnicodeError, json.JSONDecodeError):
-        existing = {}
-    if isinstance(existing, dict) and existing.get(conv_id) is True:
-        return True
-    try:
-        state_file.parent.mkdir(parents=True, exist_ok=True)
-        updated = dict(existing) if isinstance(existing, dict) else {}
-        updated[conv_id] = True
-        state_file.write_text(json.dumps(updated), encoding="utf-8")
-    except OSError:
-        pass
-    return False
+        for raw_p in (art_dir, state_file, lock_file):
+            reject_reparse_chain(raw_p)
+            if is_reparse_point(raw_p):
+                raise ValueError("reparse_point_rejected")
+        with locked_file(state_file, lock_error_factory=TimeoutError, timeout_sec=ANTIGRAVITY_LOCK_TIMEOUT_SEC):
+            reject_reparse_chain(state_file)
+            if is_reparse_point(state_file):
+                raise ValueError("reparse_point_rejected")
+            existing = json.loads(state_file.read_text(encoding="utf-8")) if state_file.is_file() else {}
+            if not isinstance(existing, dict):
+                raise ValueError("corrupt_hook_state")
+            entry = _normalize_conv_state(existing.get(conv_id))
+            should_inject, should_persist, next_entry = _evaluate_antigravity_turn_state(
+                entry, is_signal=is_signal, prompt_sha=prompt_sha, inv_num=inv_num, now_ts=int(time.time()),
+            )
+            if should_persist:
+                atomic_write_compact_json(state_file, {**existing, conv_id: next_entry})
+            return should_inject
+    except (OSError, ValueError, TypeError, UnicodeError, json.JSONDecodeError, TimeoutError):
+        return is_signal
+
+
+def _extract_claude_tool_name(payload: Mapping) -> str:
+    tc = payload.get("toolCall")
+    return str(payload.get("tool_name") or payload.get("toolName") or (tc.get("name") if isinstance(tc, Mapping) else "") or "").strip()
 
 
 def _is_claude_exit_plan_mode_call(host: str, payload: Mapping) -> bool:
     if host != "claude":
         return False
     event = str(payload.get("hookEventName") or payload.get("hook_event_name") or "").strip()
-    if event not in ("PreToolUse", "PermissionRequest"):
-        return False
-    tool_name = str(
-        payload.get("tool_name")
-        or payload.get("toolName")
-        or ((payload.get("toolCall") or {}).get("name") if isinstance(payload.get("toolCall"), Mapping) else "")
-        or ""
-    ).strip()
-    return tool_name == "ExitPlanMode"
+    return event in ("PreToolUse", "PermissionRequest") and _extract_claude_tool_name(payload) == "ExitPlanMode"
 
 
 def _claude_deny(event: str, reason: str) -> dict:
-    return {
-        "hookSpecificOutput": {
-            "hookEventName": event or "PreToolUse",
-            "permissionDecision": "deny",
-            "permissionDecisionReason": reason,
-        }
-    }
+    return {"hookSpecificOutput": {"hookEventName": event or "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}}
 
 
 def _strip_frozen_stamp_body(frozen_text: str) -> str:
@@ -229,24 +315,14 @@ def _has_current_approved_plan_in_ledger(project_root: Path, payload: Mapping, e
 def _handle_antigravity_hook(event: str, payload: Mapping, directive: str) -> dict:
     if event == "SessionStart":
         return {"injectSteps": [{"systemMessage": {"systemMessage": directive}}]}
-    if event == "PreInvocation":
-        inv_num = payload.get("invocationNum", 0)
-        if inv_num == 0 and _is_plan_discussion_signal(payload) and not _antigravity_debounced(payload):
-            return {
-                "injectSteps": [{"systemMessage": {"systemMessage": directive}}],
-                "terminationBehavior": "",
-            }
+    if event == "PreInvocation" and _antigravity_should_inject(payload, is_signal=_is_plan_discussion_signal(payload)):
+        return {"injectSteps": [{"systemMessage": {"systemMessage": directive}}], "terminationBehavior": ""}
     return {}
 
 
 def _handle_codex_hook(event: str, payload: Mapping, directive: str) -> dict:
     if event == "SessionStart" or (event == "UserPromptSubmit" and _is_plan_discussion_signal(payload)):
-        return {
-            "hookSpecificOutput": {
-                "hookEventName": event,
-                "additionalContext": directive,
-            }
-        }
+        return {"hookSpecificOutput": {"hookEventName": event, "additionalContext": directive}}
     return {}
 
 
@@ -254,20 +330,9 @@ def _handle_claude_hook(
     event: str, payload: Mapping, directive: str, project_id: str, project_root: Path, policy: Mapping, effective: Mapping,
 ) -> dict:
     if event == "SessionStart" or (event == "UserPromptSubmit" and _is_plan_discussion_signal(payload)):
-        return {
-            "hookSpecificOutput": {
-                "hookEventName": event,
-                "additionalContext": directive,
-            }
-        }
+        return {"hookSpecificOutput": {"hookEventName": event, "additionalContext": directive}}
     if event in ("PreToolUse", "PermissionRequest"):
-        tool_name = str(
-            payload.get("tool_name")
-            or payload.get("toolName")
-            or ((payload.get("toolCall") or {}).get("name") if isinstance(payload.get("toolCall"), Mapping) else "")
-            or ""
-        ).strip()
-        if tool_name == "ExitPlanMode" and policy.get("trigger_for_architecture_discussion"):
+        if _extract_claude_tool_name(payload) == "ExitPlanMode" and policy.get("trigger_for_architecture_discussion"):
             try:
                 approved_now = _has_current_approved_plan_in_ledger(project_root, payload, effective)
             except Exception:
