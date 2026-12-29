@@ -76,6 +76,7 @@ def _windows_pid_alive(pid: int) -> bool:
         kernel.CloseHandle(handle)
 
 
+from synodx.runtime.io_primitives import atomic_write_bytes
 from synodx.telemetry.watchdog.headless_watchdog_helpers import _FILETIME
 
 
@@ -144,17 +145,8 @@ def _load_state(path: Path) -> dict:
 
 
 def _store_state(path: Path, state: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
     blob = json.dumps(state, ensure_ascii=False, sort_keys=True).encode("utf-8")
-    temporary = path.with_name(f".{path.name}.{os.getpid()}.{time.time_ns()}.tmp")
-    try:
-        temporary.write_bytes(blob)
-        os.replace(temporary, path)
-    finally:
-        try:
-            temporary.unlink(missing_ok=True)
-        except OSError:
-            pass
+    atomic_write_bytes(path, blob, prefix=f".{path.name}.")
 
 
 def _reap_dead_active(state: dict, *, scope_root: Path | None = None) -> bool:
