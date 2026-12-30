@@ -8,7 +8,11 @@ from __future__ import annotations
 import copy
 import json
 from pathlib import Path
-from synodx.runtime.evidence.capability_evidence_tiers import CURRENT_TIER_TAXONOMY_VERSION
+from synodx.runtime.evidence.capability_evidence_tiers import (
+    CURRENT_TIER_TAXONOMY_VERSION,
+    normalize_capability_tier,
+    resolve_item_taxonomy_version,
+)
 from synodx.policy.plan_review.plan_cross_review_policy import (
     CROSS_REVIEW_MODES,
     PLAN_APPROVAL_RECEIPT_SCHEMA,
@@ -17,6 +21,12 @@ from synodx.policy.plan_review.plan_cross_review_policy import (
     PlanCrossReviewPolicyError,
     is_advisory_seat_role,
     reject_advisory_in_formal_seat,
+)
+from synodx.policy.plan_review.routine_review_scope_policy import (
+    RoutineReviewScopePolicyError,
+    VALID_REVIEW_SCOPES,
+    allowed_tiers_for_seat,
+    resolve_record_role_min_tiers,
 )
 from synodx.storage.ledgers.store_locked_json import (
     atomic_write_json,
@@ -35,6 +45,7 @@ from synodx.storage.ledgers.store_plan_cross_review_helpers import (
     _validate_owner_resolutions,
     _validate_plan_advisory_submissions,
     _validate_plan_anchor,
+    _validate_plan_scope_fields,
     _validate_plan_submissions,
     _validate_r2_seat_roster,
     empty_plan_review_ledger,
@@ -73,6 +84,7 @@ def _validate_plan_entry(key: object, value: object) -> dict:
     r1_bundle = value.get("r1_bundle_sha256")
     if r1_bundle is not None and (not isinstance(r1_bundle, str) or not r1_bundle.strip()):
         raise _corrupt("plan_ledger_invalid_r1_bundle_sha256")
+    scoped, role_min_tiers = _validate_plan_scope_fields(value)
     r1_subs, r2_subs = _validate_plan_submissions(
         value, anchor, tainted, required, r1_bundle)
     entry = copy.deepcopy(value)
@@ -87,6 +99,8 @@ def _validate_plan_entry(key: object, value: object) -> dict:
         "r1_submissions": r1_subs,
         "r2_submissions": r2_subs,
     })
+    if scoped:
+        entry["effective_audit_role_min_tiers"] = dict(role_min_tiers)
     if "r1_bundle_sha256" in value:
         entry["r1_bundle_sha256"] = r1_bundle
     for field in ("supersedes", "superseded_by"):
@@ -95,8 +109,11 @@ def _validate_plan_entry(key: object, value: object) -> dict:
             entry[field] = link
     if "owner_resolutions" in value:
         entry["owner_resolutions"] = _validate_owner_resolutions(value)
-    if "r2_seat_roster" in value:
-        entry["r2_seat_roster"] = _validate_r2_seat_roster(value, state, required)
+    if "r2_seat_roster" in value or (scoped and (state == "r2_cross" or bool(r2_subs))):
+        entry["r2_seat_roster"] = _validate_r2_seat_roster(
+            value, state, required,
+            role_min_tiers=role_min_tiers, scoped=scoped, r2_subs=r2_subs,
+        )
     advisory = _validate_plan_advisory_submissions(
         value, anchor, required, r1_subs, r2_subs)
     if advisory is not None:
@@ -119,7 +136,9 @@ def _validate_receipt_seats(value: object, code: str) -> list[dict]:
     return seats
 
 
-def _validate_receipt_advisory_seats(value: object) -> list[dict]:
+def _validate_receipt_advisory_seats(
+    value: object, *, role_min_tiers: dict[str, str] | None = None,
+) -> list[dict]:
     code = "plan_receipt_invalid_advisory_seats"
     if not isinstance(value, list):
         raise _corrupt(code)
@@ -134,7 +153,12 @@ def _validate_receipt_advisory_seats(value: object) -> list[dict]:
         if family == "unknown":
             raise _corrupt(code)
         weight = item.get("voting_weight")
-        if item.get("capability_tier") != "tier_s1":
+        try:
+            ver = resolve_item_taxonomy_version(item, default=1)
+            norm_tier = normalize_capability_tier(item.get("capability_tier"), taxonomy_version=ver)
+        except ValueError as error:
+            raise _corrupt(code) from error
+        if norm_tier not in allowed_tiers_for_seat(seat, role_min_tiers):
             raise _corrupt(code)
         if type(weight) is not int or weight != 0:
             raise _corrupt(code)
@@ -181,8 +205,17 @@ def _validate_receipt(payload: object) -> dict:
             reject_advisory_in_formal_seat(item.get("seat"), item)
     except PlanCrossReviewPolicyError as error:
         raise _corrupt("advisory_seat_forbidden_in_formal_quorum") from error
+    if "review_scope" in payload and payload.get("review_scope") is not None:
+        if payload.get("review_scope") not in VALID_REVIEW_SCOPES:
+            raise _corrupt("plan_receipt_invalid_review_scope")
+    try:
+        role_min_tiers = resolve_record_role_min_tiers(payload)
+    except RoutineReviewScopePolicyError as error:
+        raise _corrupt("plan_receipt_invalid_review_scope") from error
     if "advisory_seats" in payload:
-        _validate_receipt_advisory_seats(payload.get("advisory_seats"))
+        _validate_receipt_advisory_seats(
+            payload.get("advisory_seats"), role_min_tiers=role_min_tiers,
+        )
     seat_families = {item["origin_family"] for item in r1_seats + r2_seats}
     if seat_families & set(tainted):
         raise _corrupt("tainted_family_overlap")

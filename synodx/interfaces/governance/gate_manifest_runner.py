@@ -258,7 +258,7 @@ def _evaluate_work_package_manifest_impl(repo_root, request_dir, py_commits, man
     _check_remediation(py_commits, author_ok, violations)
     return slice_taint
 
-def _slice_require_plan_review(repo_root, policy_path, global_config_path, violations):
+def _slice_plan_review_policy(repo_root, policy_path, global_config_path, violations):
     project_path = Path(policy_path) if policy_path is not None else None
     if project_path is not None:
         try:
@@ -267,7 +267,7 @@ def _slice_require_plan_review(repo_root, policy_path, global_config_path, viola
             policy_file_ok = False
         if not policy_file_ok:
             _flag(violations, "governance_policy_unverifiable")
-            return False
+            return False, None
     try:
         view = load_effective_config(
             Path(repo_root), global_config_path=global_config_path,
@@ -275,13 +275,18 @@ def _slice_require_plan_review(repo_root, policy_path, global_config_path, viola
     except (LayeredConfigError, OSError, ValueError, TypeError):
         if policy_path is not None:
             _flag(violations, "governance_policy_unverifiable")
-        return False
+        return False, None
     if policy_path is not None and not (
             isinstance(view, dict) and view.get("project_exists") is True):
         _flag(violations, "governance_policy_unverifiable")
-        return False
+        return False, None
     effective = view.get("effective") if isinstance(view, dict) else None
-    return isinstance(effective, dict) and effective.get("require_plan_review") is True
+    eff_dict = effective if isinstance(effective, dict) else None
+    return bool(eff_dict and eff_dict.get("require_plan_review") is True), eff_dict
+
+
+def _slice_require_plan_review(repo_root, policy_path, global_config_path, violations):
+    return _slice_plan_review_policy(repo_root, policy_path, global_config_path, violations)[0]
 
 def _evaluate_manifest_impl(repo_root, request_dir, py_commits, manifest, policy_path, violations, resolved_base, resolved_head, *, head_ts=0, now_ts=None, global_config_path=None, hooks: _GateHooks):
     isinstance(ex := manifest.get("named_exceptions") or [], (list, tuple, set)) and (hit := set(ex) & FORBIDDEN_EXPIRED_EXCEPTIONS) and _flag(violations, "expired_exception_reused", exceptions=sorted(hit))
@@ -315,10 +320,11 @@ def _evaluate_manifest_impl(repo_root, request_dir, py_commits, manifest, policy
     audit = _check_audit_seats_impl(manifest, all_rec, tainted, violations, ref_ts=ref_ts, policy=policy,
                                     request_dir=request_dir, repo_root=repo_root, hooks=hooks)
     (_check_disabled_pools_impl(policy_path, manifest, receipts + authoring_receipts, evidence, audit, violations, hooks=hooks), _check_remediation(py_commits, author_ok, violations))
-    require_plan_review = _slice_require_plan_review(
+    require_plan_review, effective = _slice_plan_review_policy(
         repo_root, policy_path, global_config_path, violations)
     _check_plan_approval_receipt_impl(manifest, request_dir, repo_root, resolved_base, tainted,
-                                      violations, require_plan_review=require_plan_review, hooks=hooks)
+                                      violations, require_plan_review=require_plan_review,
+                                      effective=effective, hooks=hooks)
     return tainted
 
 _one_line_count = lambda tree: sum(int(f == "body" and isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.If, ast.For, ast.AsyncFor, ast.While, ast.With, ast.AsyncWith, ast.Try)) and s[0].lineno == n.lineno) + sum(b.lineno == a.lineno for a, b in zip(s, s[1:])) for n, f, s in ((n, f, getattr(n, f)) for n in ast.walk(tree) for f in ("body", "orelse", "finalbody") if isinstance(getattr(n, f, None), list) and getattr(n, f)))

@@ -213,26 +213,44 @@ def _assignment_identity(assignment):
     return seat, family
 
 
-def _resolve_min_tier(seat, min_tiers):
-    if isinstance(min_tiers, dict) and seat in min_tiers:
-        raw = min_tiers.get(seat)
+def _lookup_seat_min_tier_raw(seat: str, min_tiers):
+    if not isinstance(min_tiers, dict):
+        return False, None
+    if seat in min_tiers:
+        return True, min_tiers.get(seat)
+    upper = str(seat or "").strip().upper()
+    if upper.startswith("SUP") and "SUP" in min_tiers:
+        return True, min_tiers.get("SUP")
+    if upper.startswith("REVIEW") and "REVIEW" in min_tiers:
+        return True, min_tiers.get("REVIEW")
+    return False, None
+
+
+def _resolve_min_tier(seat, min_tiers, *, min_allowed_tier: str = "tier_s1"):
+    if min_allowed_tier not in ("tier_s1", "tier_s2"):
+        _fail("invalid_min_tier")
+    found, raw = _lookup_seat_min_tier_raw(seat, min_tiers)
+    if found:
         if raw is None:
-            resolved = _default_min_tier(seat)
+            resolved = min_allowed_tier
         elif isinstance(raw, dict):
             version = _record_taxonomy_version(raw)
             resolved = _canonical_audit_tier(
                 raw.get("tier") or raw.get("capability_tier"), version=version)
         else:
-            resolved = _canonical_audit_tier(raw)
+            resolved = _canonical_audit_tier(
+                raw, version=CURRENT_TIER_TAXONOMY_VERSION)
     else:
-        resolved = _default_min_tier(seat)
-    if resolved not in AUDIT_RANK or AUDIT_RANK[resolved] < AUDIT_RANK["tier_s1"]:
+        resolved = min_allowed_tier
+    floor_rank = max(AUDIT_RANK[min_allowed_tier], AUDIT_RANK["tier_s2"])
+    if resolved not in AUDIT_RANK or AUDIT_RANK[resolved] < floor_rank:
         _fail("invalid_min_tier")
     return resolved
 
 
-def _pick_replacement(seat, candidates, tainted, occupied, min_tiers):
-    min_tier = _resolve_min_tier(seat, min_tiers)
+def _pick_replacement(seat, candidates, tainted, occupied, min_tiers, *,
+                      min_allowed_tier: str = "tier_s1"):
+    min_tier = _resolve_min_tier(seat, min_tiers, min_allowed_tier=min_allowed_tier)
     if min_tier not in AUDIT_RANK:
         _fail("invalid_min_tier")
     min_rank = AUDIT_RANK[min_tier]
@@ -265,7 +283,8 @@ def _pick_replacement(seat, candidates, tainted, occupied, min_tiers):
 def select_cross_review_seats(r1_assignments: list[dict], candidates: list[dict], *,
                               tainted_families: set[str] | frozenset[str],
                               unavailable_seats: set[str] | frozenset[str] = frozenset(),
-                              min_tiers: dict[str, str] | None = None) -> dict:
+                              min_tiers: dict[str, str] | None = None,
+                              min_allowed_tier: str = "tier_s1") -> dict:
     """Keep valid R1 seats and replace unavailable seats with disjoint capable standbys."""
     assignments = list(r1_assignments or ())
     unavailable = set(unavailable_seats or frozenset())
@@ -305,7 +324,9 @@ def select_cross_review_seats(r1_assignments: list[dict], candidates: list[dict]
             kept_seats.append(seat)
             seats_out.append(copy.deepcopy(assignment))
             continue
-        replacement = _pick_replacement(seat, pool, tainted, occupied, min_tiers)
+        replacement = _pick_replacement(
+            seat, pool, tainted, occupied, min_tiers,
+            min_allowed_tier=min_allowed_tier)
         occupied.add(replacement["origin_family"])
         replaced_seats.append(seat)
         seats_out.append(replacement)

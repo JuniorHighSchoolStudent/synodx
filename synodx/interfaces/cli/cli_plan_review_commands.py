@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 
+from synodx.interfaces.governance.verification_helpers import CORE_GATE_FILES
 from synodx.orchestration.plan_review.automated_plan_review_runner import run_automated_plan_cross_review
 from synodx.orchestration.plan_review.plan_cross_review_engine import PlanCrossReviewEngineError, check_plan_approval_gate, discover_project_config_for_plan_review, finalize_plan_review, freeze_plan_candidate, get_visible_plan_review, seal_r1_and_start_r2, start_blind_round1, submit_advisory_review, submit_r1_review, submit_r2_cross_review
 from synodx.policy.plan_review.plan_cross_review_policy import PlanCrossReviewPolicyError
@@ -34,7 +35,9 @@ def register_plan_review_subcommand(commands) -> None:
     """注册 `plan-review` 及 9 个动作；参数即契约，省略 now-ts 使用真实 UTC 秒。"""
     actions = commands.add_parser('plan-review').add_subparsers(
         dest='plan_review_action', required=True)
-    _leaf(actions, 'freeze', _LEDGER, _SPEC_FILE, _NOW, _OUTPUT)
+    _leaf(actions, 'freeze', _LEDGER, _SPEC_FILE,
+          (('--review-scope',), {'choices': ('major', 'routine'), 'default': None}),
+          _NOW, _OUTPUT)
     _leaf(actions, 'start-r1', _LEDGER, _PLAN_ID, _NOW, _OUTPUT)
     _leaf(actions, 'submit-r1', _LEDGER, _PLAN_ID, _SPEC_FILE, _NOW, _OUTPUT)
     _leaf(actions, 'submit-advisory', _LEDGER, _PLAN_ID, _SPEC_FILE, _NOW, _OUTPUT)
@@ -65,7 +68,8 @@ def register_plan_review_subcommand(commands) -> None:
           (('--write-set',), {}),
           (('--external-priors-json',), {}),
           (('--no-require-external-priors',), {'action': 'store_true'}),
-          (('--cross-review-mode',), {'choices': ('always', 'on_disagreement'), 'default': 'always'}),
+          (('--cross-review-mode',), {'choices': ('always', 'on_disagreement'), 'default': None}),
+          (('--review-scope',), {'choices': ('major', 'routine'), 'default': 'major'}),
           (('--supersedes',), {}),
           (('--probe-budget',), {'type': int}),
           (('--refresh-stale',), {'action': 'store_true'}),
@@ -101,6 +105,9 @@ def _freeze(args) -> dict:
     project_config_path = getattr(args, 'project_config_path', None)
     if project_root is None and project_config_path is None:
         project_root, project_config_path = discover_project_config_for_plan_review(args.ledger)
+    req_scope = getattr(args, 'review_scope', None)
+    if req_scope is None:
+        req_scope = spec.get('review_scope')
     return freeze_plan_candidate(
         args.ledger, plan_id=spec.get('plan_id'),
         plan_sha256=spec.get('plan_sha256'), base_commit=spec.get('base_commit'),
@@ -112,6 +119,8 @@ def _freeze(args) -> dict:
         write_set=spec.get('write_set'),
         execution_roster_intent=spec.get('execution_roster_intent'),
         cross_review_mode=spec.get('cross_review_mode'),
+        review_scope=req_scope,
+        core_gate_files=CORE_GATE_FILES if req_scope is not None else None,
         supersedes=spec.get('supersedes'), now_ts=args.now_ts,
         project_root=project_root, project_config_path=project_config_path,
     )
@@ -177,7 +186,8 @@ def _parse_external_priors_arg(raw: str | None):
 
 
 def _run_automated(args) -> dict:
-    ws = [p.strip() for p in (args.write_set or '').split(',') if p.strip()] or None
+    raw_ws = getattr(args, 'write_set', None)
+    ws = None if raw_ws is None else raw_ws.split(',')
     priors = _parse_external_priors_arg(args.external_priors_json)
     return run_automated_plan_cross_review(
         args.project_root,
@@ -191,7 +201,9 @@ def _run_automated(args) -> dict:
         write_set=ws,
         external_priors=priors,
         require_external_priors=not bool(args.no_require_external_priors),
-        cross_review_mode=args.cross_review_mode or 'always',
+        cross_review_mode=args.cross_review_mode,
+        review_scope=getattr(args, 'review_scope', 'major') or 'major',
+        core_gate_files=CORE_GATE_FILES,
         supersedes=args.supersedes,
         probe_budget=args.probe_budget,
         refresh_stale=bool(args.refresh_stale),

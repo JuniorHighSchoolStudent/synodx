@@ -215,7 +215,7 @@ class PhysicalBudgetAndPurityTests(unittest.TestCase):
         self.assertIsInstance(manager._FIELDS, frozenset)
         self.assertEqual(manager._FIELDS,
                          frozenset(manager._defaults(Path(".")).keys()) | {"mode_authorization"})
-        self.assertEqual(len(manager._FIELDS), 66)
+        self.assertEqual(len(manager._FIELDS), 67)
 
     def test_bidirectional_fresh_subprocess_imports(self):
         module_names = (

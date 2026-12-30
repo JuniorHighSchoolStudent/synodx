@@ -43,6 +43,7 @@ ALLOWED_L2_IMPORTS = frozenset({
     "synodx.policy.routing.user_selection_policy",
     "synodx.policy.routing.pool_gate_policy",
     "synodx.policy.config.config_patch_validators",
+    "synodx.policy.plan_review.routine_review_scope_policy",
 })
 FORBIDDEN_IO_ATTRS = frozenset({
     "resolve", "open", "read_text", "read_bytes", "write_text", "write_bytes", "is_file",

@@ -15,7 +15,8 @@
 | `global` | `~/.synodx/user-config.json` | 用户跨项目偏好（源池权重、排除模型、按池模型控制、默认门禁等） |
 | `project` | `<repo>/.git/synodx/project-config.json` | 项目级治理策略、法定人数、路由、按池模型控制覆写与 `PROJECT_ONLY` 专属字段 |
 
-- **严格 `PROJECT_ONLY` 字段**：`cascade_routing_policy`、`audit_capability_policy`、`pool_include_models`、`pool_preferred_models` 等声明于 `PROJECT_ONLY_CONFIG_FIELDS` 的字段仅在项目配置生效，全局配置不得越权注入。
+- **严格 `PROJECT_ONLY` 字段**：`cascade_routing_policy`、`audit_capability_policy`、`routine_package_review_policy`、`pool_include_models`、`pool_preferred_models` 等声明于 `PROJECT_ONLY_CONFIG_FIELDS` 的字段仅在项目配置生效，全局配置不得越权注入。
+- **常规小包审监策略（`routine_package_review_policy`）**：项目级声明式配置，默认 `{"enabled": true, "plan_cross_review_mode": "on_disagreement", "audit_role_min_tiers": {"REVIEW": "tier_s2", "SUP": "tier_s2"}, "max_write_set_files": 8}`；仅当显式偏离默认值时写入治理摘要（保持既有默认摘要不变），具体 6 项 fail-closed 向上升级合同见 [workflow-and-plan-review.md](collaboration/workflow-and-plan-review.md)。
 - **跨层模型控制**：`pool_model_controls` 不列入 `PROJECT_ONLY_CONFIG_FIELDS` / `GLOBAL_ONLY_CONFIG_FIELDS`，允许 `default` 基线、`global` 默认与 `project` 覆写按第 3 节的单调收紧规则合并；P1 成本均衡调优键同样允许三层声明并按第 4 节范围校验。
 - **并发安全与防漂移**：`config preview` 干跑输出选路影响；`config set` 与 `/api/v1/config/apply` 强制核验 `expected_sha256`（CAS），经 Win32 NTFS WAL 原子写入，并发冲突拒绝覆盖（对应原验收 #22）。
 - **版本冻结原则**：配置更新只作用于新 attempt，严禁篡改在途 attempt 的角色绑定、权限或模型身份（对应原验收 #1、#11、#17）。

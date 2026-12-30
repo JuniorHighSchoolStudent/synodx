@@ -16,6 +16,12 @@ from synodx.policy.plan_review.plan_cross_review_policy import (
     normalize_r2_submission,
     normalize_semantic_anchor,
 )
+from synodx.policy.plan_review.routine_review_scope_policy import (
+    RoutineReviewScopePolicyError,
+    VALID_REVIEW_SCOPES,
+    allowed_tiers_for_seat,
+    resolve_record_role_min_tiers,
+)
 
 
 PLAN_LEDGER_SCHEMA = "plan-cross-review-ledger/1"
@@ -97,10 +103,15 @@ def _validate_plan_submissions(plan: dict, anchor: dict, tainted: list[str],
     r2_raw = plan.get("r2_submissions")
     if not isinstance(r1_raw, list) or not isinstance(r2_raw, list):
         raise _corrupt("plan_ledger_invalid_submissions")
+    try:
+        role_min_tiers = resolve_record_role_min_tiers(plan)
+    except RoutineReviewScopePolicyError as error:
+        raise _corrupt("plan_ledger_invalid_review_scope") from error
     reserved = _advisory_reserved_finding_ids(plan)
     r1_normalized = []
     try:
         for item in r1_raw:
+            seat_name = item.get("seat") if isinstance(item, dict) else ""
             r1_normalized.append(normalize_r1_submission(
                 item,
                 expected_plan_sha256=anchor["plan_sha256"],
@@ -108,6 +119,7 @@ def _validate_plan_submissions(plan: dict, anchor: dict, tainted: list[str],
                 existing_submissions=r1_normalized,
                 required_seats=required,
                 reserved_finding_ids=reserved,
+                allowed_tiers=allowed_tiers_for_seat(str(seat_name or ""), role_min_tiers),
                 stamp_version=False,
             ))
     except PlanCrossReviewPolicyError as error:
@@ -129,6 +141,7 @@ def _validate_plan_submissions(plan: dict, anchor: dict, tainted: list[str],
         }
         try:
             for item in r2_raw:
+                seat_name = item.get("seat") if isinstance(item, dict) else ""
                 r2_normalized.append(normalize_r2_submission(
                     item,
                     expected_plan_sha256=anchor["plan_sha256"],
@@ -139,6 +152,7 @@ def _validate_plan_submissions(plan: dict, anchor: dict, tainted: list[str],
                     existing_r2=r2_normalized,
                     allowed_seats=required,
                     reserved_finding_ids=reserved,
+                    allowed_tiers=allowed_tiers_for_seat(str(seat_name or ""), role_min_tiers),
                     stamp_version=False,
                 ))
         except PlanCrossReviewPolicyError as error:
@@ -173,16 +187,22 @@ def _validate_plan_advisory_submissions(plan: dict, anchor: dict,
     raw = plan.get("advisory_submissions")
     if not isinstance(raw, list):
         raise _corrupt("plan_ledger_invalid_advisory_submissions")
+    try:
+        role_min_tiers = resolve_record_role_min_tiers(plan)
+    except RoutineReviewScopePolicyError as error:
+        raise _corrupt("plan_ledger_invalid_review_scope") from error
     formal_ids = _formal_finding_ids(r1, r2)
     normalized = []
     try:
         for item in raw:
+            seat_name = item.get("seat") if isinstance(item, dict) else ""
             normalized.append(normalize_advisory_submission(
                 item,
                 expected_plan_sha256=anchor["plan_sha256"],
                 existing_advisory_submissions=normalized,
                 existing_formal_finding_ids=formal_ids,
                 allowed_formal_seats=required,
+                allowed_tiers=allowed_tiers_for_seat(str(seat_name or ""), role_min_tiers),
             ))
     except PlanCrossReviewPolicyError as error:
         raise _corrupt("plan_ledger_invalid_advisory_submission") from error
@@ -213,7 +233,32 @@ def _validate_owner_resolutions(value: dict) -> list[dict]:
     return normalized
 
 
-def _validate_roster_entry(key: object, raw: object) -> dict:
+def _validate_plan_scope_fields(value: dict) -> tuple[bool, dict[str, str]]:
+    if "review_scope" not in value or value.get("review_scope") is None:
+        return False, {"REVIEW": "tier_s1", "SUP": "tier_s1"}
+    scope = value.get("review_scope")
+    if not isinstance(scope, str) or scope not in VALID_REVIEW_SCOPES:
+        raise _corrupt("plan_ledger_invalid_review_scope")
+    req_scope = value.get("requested_review_scope")
+    if req_scope is not None and (not isinstance(req_scope, str) or req_scope not in VALID_REVIEW_SCOPES):
+        raise _corrupt("plan_ledger_invalid_review_scope")
+    if "escalated_from_routine" in value and type(value.get("escalated_from_routine")) is not bool:
+        raise _corrupt("plan_ledger_invalid_review_scope")
+    esc_reason = value.get("escalation_reason")
+    if esc_reason is not None and (not isinstance(esc_reason, str) or not esc_reason.strip()):
+        raise _corrupt("plan_ledger_invalid_review_scope")
+    try:
+        role_min_tiers = resolve_record_role_min_tiers(value)
+    except RoutineReviewScopePolicyError as error:
+        raise _corrupt("plan_ledger_invalid_review_scope") from error
+    if scope == "major" and role_min_tiers != {"REVIEW": "tier_s1", "SUP": "tier_s1"}:
+        raise _corrupt("plan_ledger_invalid_review_scope")
+    return True, role_min_tiers
+
+
+def _validate_roster_entry(
+    key: object, raw: object, *, role_min_tiers: dict[str, str] | None = None, scoped: bool = False,
+) -> dict:
     code = "plan_ledger_invalid_r2_seat_roster"
     if not isinstance(key, str) or not key.strip() or not isinstance(raw, dict):
         raise _corrupt(code)
@@ -228,10 +273,14 @@ def _validate_roster_entry(key: object, raw: object) -> dict:
         normalized = normalize_capability_tier(tier, taxonomy_version=version)
     except ValueError as error:
         raise _corrupt("tier_taxonomy_version_invalid") from error
-    if normalized not in ("tier_s1", "tier_s2"):
+    allowed = allowed_tiers_for_seat(key, role_min_tiers) if scoped else ("tier_s1", "tier_s2")
+    if normalized not in allowed:
         raise _corrupt(code)
     replacement = raw.get("replacement")
     if not isinstance(replacement, bool):
+        raise _corrupt(code)
+    actor_id = raw.get("actor_id")
+    if scoped and (not isinstance(actor_id, str) or not actor_id.strip()):
         raise _corrupt(code)
     entry = copy.deepcopy(raw)
     entry.update({
@@ -241,23 +290,45 @@ def _validate_roster_entry(key: object, raw: object) -> dict:
         "tier_taxonomy_version": CURRENT_TIER_TAXONOMY_VERSION,
         "replacement": replacement,
     })
+    if isinstance(actor_id, str) and actor_id.strip():
+        entry["actor_id"] = actor_id.strip()
     return entry
 
 
-def _validate_r2_seat_roster(value: dict, state: str,
-                             required: list[str]) -> dict | None:
+def _validate_r2_seat_roster(
+    value: dict, state: str, required: list[str], *,
+    role_min_tiers: dict[str, str] | None = None, scoped: bool = False,
+    r2_subs: list[dict] | None = None,
+) -> dict | None:
+    need_roster = state == "r2_cross" or (scoped and bool(r2_subs))
     if "r2_seat_roster" not in value:
+        if scoped and need_roster:
+            raise _corrupt("plan_ledger_missing_r2_seat_roster")
         return None
     raw = value.get("r2_seat_roster")
     if raw is None:
-        if state == "r2_cross":
+        if need_roster:
             raise _corrupt("plan_ledger_missing_r2_seat_roster")
         return None
     if not isinstance(raw, dict) or set(raw) != set(required):
         raise _corrupt("plan_ledger_invalid_r2_seat_roster")
-    roster = {key: _validate_roster_entry(key, entry)
-              for key, entry in raw.items()}
+    roster = {
+        key: _validate_roster_entry(key, entry, role_min_tiers=role_min_tiers, scoped=scoped)
+        for key, entry in raw.items()
+    }
     families = [entry["origin_family"] for entry in roster.values()]
     if len(set(families)) != len(families):
         raise _corrupt("plan_ledger_duplicate_roster_family")
+    if scoped and r2_subs:
+        for sub in r2_subs:
+            seat = sub.get("seat")
+            expected = roster.get(seat)
+            sub_actor = sub.get("actor_id")
+            if (not isinstance(expected, dict)
+                    or not isinstance(sub_actor, str) or not sub_actor.strip()
+                    or sub_actor.strip() != expected.get("actor_id")
+                    or sub.get("origin_family") != expected.get("origin_family")
+                    or sub.get("capability_tier") != expected.get("capability_tier")
+                    or bool(sub.get("replacement") is True) != bool(expected.get("replacement"))):
+                raise _corrupt("plan_ledger_r2_roster_mismatch")
     return roster

@@ -299,7 +299,17 @@ def _config_view_for_args(root, args) -> dict:
         kwargs['global_config_path'] = Path(global_path)
     if policy_path is not None:
         kwargs['project_config_path'] = Path(policy_path)
-    return load_effective_config(root, **kwargs)
+    view = load_effective_config(root, **kwargs)
+    role_override = getattr(args, '_effective_audit_role_min_tiers', None)
+    if isinstance(role_override, Mapping) and role_override:
+        from synodx.runtime.evidence.capability_evidence_tiers import CURRENT_TIER_TAXONOMY_VERSION
+        sel = {
+            **(view.get('selection_policy') or {}),
+            'audit_role_min_tiers': dict(role_override),
+            'tier_taxonomy_version': CURRENT_TIER_TAXONOMY_VERSION,
+        }
+        return {**view, 'selection_policy': sel}
+    return view
 
 
 def _plan_draft_context(args) -> dict:

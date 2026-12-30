@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from pathlib import Path
 
+from synodx.interfaces.governance.verification_helpers import CORE_GATE_FILES
 from synodx.interfaces.remote.mcp_orchestration_tools import strict_silence_stdout_and_fd1
 from synodx.orchestration.plan_review.automated_plan_review_runner import (
     run_automated_plan_cross_review,
@@ -26,6 +27,7 @@ _REVIEW_PLAN_KEYS = frozenset({
     "external_priors",
     "require_external_priors",
     "cross_review_mode",
+    "review_scope",
     "supersedes",
     "audit_roles",
     "probe_budget",
@@ -52,6 +54,7 @@ def build_coop_review_plan_schema(schema_builder) -> dict:
             "external_priors": {"type": ["object", "array"]},
             "require_external_priors": flag,
             "cross_review_mode": {"type": "string", "enum": ["always", "on_disagreement"]},
+            "review_scope": {"type": "string", "enum": ["major", "routine"]},
             "supersedes": text,
             "audit_roles": strings,
             "probe_budget": {"type": "integer"},
@@ -73,7 +76,10 @@ def tool_review_plan(project_root: Path, global_path, project_path, args: Mappin
     refresh = args.get("refresh_stale", False)
     if not isinstance(refresh, bool):
         raise PlanCrossReviewEngineError("invalid_refresh_stale")
-    mode = str(args.get("cross_review_mode") or "always").strip()
+    raw_mode = args.get("cross_review_mode")
+    mode = raw_mode.strip() if isinstance(raw_mode, str) and raw_mode.strip() else None
+    raw_scope = args.get("review_scope")
+    review_scope = raw_scope.strip() if isinstance(raw_scope, str) and raw_scope.strip() else "major"
     root = Path(project_root).resolve()
     rec_out = None
     if args.get("receipt_output") is not None:
@@ -96,6 +102,8 @@ def tool_review_plan(project_root: Path, global_path, project_path, args: Mappin
             external_priors=args.get("external_priors"),
             require_external_priors=req_priors,
             cross_review_mode=mode,
+            review_scope=review_scope,
+            core_gate_files=CORE_GATE_FILES,
             supersedes=args.get("supersedes"),
             audit_roles=args.get("audit_roles"),
             probe_budget=args.get("probe_budget"),

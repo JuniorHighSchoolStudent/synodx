@@ -184,17 +184,37 @@ def _validate_task_and_policy(stage_id: str, stage_meta: Mapping, args, dc_mod) 
     prompt_text = task_path.read_text(encoding="utf-8")
     cfg_view = dc_mod._config_view_for_args(root, args)
     effective_cfg = cfg_view.get("effective") if isinstance(cfg_view, Mapping) else None
-    _resolve_wave_stage_write_set(stage_id, stage_meta, args, root, prompt_text, dc_mod, effective=effective_cfg)
+    resolved_ws = _resolve_wave_stage_write_set(
+        stage_id, stage_meta, args, root, prompt_text, dc_mod, effective=effective_cfg
+    )
     policy_digest = dc_mod.compute_effective_governance_policy_digest(effective_cfg)
     if policy_digest != stage_meta.get("policy_digest"):
         raise ValueError(f"policy_digest_mismatch:{stage_id}")
 
+    from synodx.interfaces.cli.dispatch_working_tree_scope import (
+        resolve_authoritative_plan_ledger_path,
+        resolve_expected_plan_review_requirements,
+    )
     from synodx.orchestration.plan_review.plan_cross_review_engine import check_plan_approval_gate
 
+    expected_scope, expected_tiers, expected_require_r2 = resolve_expected_plan_review_requirements(
+        effective_cfg, resolved_ws, task_trait=stage_meta.get("task_trait"), project_root=root,
+    )
+    raw_ledger_p = getattr(args, "plan_ledger_path", None)
+    explicit_ledger_p = raw_ledger_p if isinstance(raw_ledger_p, (str, Path)) else None
+    target_ledger = resolve_authoritative_plan_ledger_path(
+        root, explicit_ledger_path=explicit_ledger_p
+    )
     gate = check_plan_approval_gate(
         receipt_path=getattr(args, "plan_approval_receipt", None),
+        ledger_path=target_ledger,
+        require_ledger=True,
         plan_id=getattr(args, "plan_id", None),
         expected_plan_sha256=getattr(args, "plan_anchor_digest", None),
+        expected_review_scope=expected_scope,
+        expected_audit_role_min_tiers=expected_tiers,
+        expected_require_r2=expected_require_r2,
+        expected_write_set=resolved_ws,
     )
     if not (isinstance(gate, Mapping) and gate.get("ok") is True):
         raise ValueError(f"plan_approval_failed:{stage_id}")

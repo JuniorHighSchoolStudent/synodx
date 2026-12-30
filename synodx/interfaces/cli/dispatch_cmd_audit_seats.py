@@ -236,6 +236,12 @@ def _audit_seat_and_profile(root, args, config_view, fields, now_ts):
         probed_tier=catalog_profile.get('capability_tier'),
         pool=fields['pool'], allow_prior=False,
         probed_taxonomy_version=probed_version)
+    from synodx.policy.plan_review.routine_review_scope_policy import allowed_tiers_for_seat
+    scope_tiers = getattr(args, '_effective_audit_role_min_tiers', None)
+    allowed_scope_tiers = (
+        allowed_tiers_for_seat(fields['role'], scope_tiers)
+        if isinstance(scope_tiers, Mapping) else ('tier_s1',)
+    )
     allow_degraded = (
         fields.get('_allow_degraded_review') is True
         or _degraded_review_tier_allowed(
@@ -244,7 +250,7 @@ def _audit_seat_and_profile(root, args, config_view, fields, now_ts):
             profile_id=encode_model_key(fields['pool'], fields['model']),
             policy_digest=config_view.get('effective_policy_digest'))
     )
-    if tier != 'tier_s1' and not allow_degraded:
+    if tier not in allowed_scope_tiers and not allow_degraded:
         raise ValueError('audit_seat_tier_not_s1')
     fields['tier'] = tier
     family = catalog_profile.get('origin_family')

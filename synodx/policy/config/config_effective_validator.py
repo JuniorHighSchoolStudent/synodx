@@ -3,21 +3,125 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from pathlib import Path
 
 from synodx.runtime.evidence.capability_evidence_policy import resolve_evidence_policy
 from synodx.runtime.evidence.capability_evidence_tiers import CURRENT_TIER_TAXONOMY_VERSION
+from synodx.policy.routing.cost_quota_policy import DEFAULT_COST_BALANCE_MODE
 from synodx.policy.routing.cost_routing_policy import normalize_model_credit_multipliers
-from synodx.policy.routing.online_calibration_policy import normalize_online_calibration_policy
-from synodx.policy.config.model_selection_config_helper import binding_explicitly_targets_pool, build_selection_policy_from_effective_config, normalize_pool_model_controls, pool_control_forbids_model, resolve_effective_pool_model_controls, validate_model_control_config
+from synodx.policy.routing.online_calibration_policy import (
+    default_online_calibration_policy,
+    normalize_online_calibration_policy,
+)
+from synodx.policy.config.model_selection_config_helper import (
+    MODEL_CONTROL_DEFAULTS,
+    binding_explicitly_targets_pool,
+    build_selection_policy_from_effective_config,
+    normalize_pool_model_controls,
+    pool_control_forbids_model,
+    resolve_effective_pool_model_controls,
+    validate_model_control_config,
+)
 from synodx.policy.routing.pool_gate_policy import normalize_pool_gates
-from synodx.policy.lifecycle.long_horizon_policy import normalize_long_horizon_policy
-from synodx.policy.lifecycle.runtime_gc_policy import normalize_runtime_gc_policy
+from synodx.policy.lifecycle.long_horizon_policy import (
+    DEFAULT_LONG_HORIZON_POLICY,
+    normalize_long_horizon_policy,
+)
+from synodx.policy.lifecycle.runtime_gc_policy import (
+    default_runtime_gc_policy,
+    normalize_runtime_gc_policy,
+)
 from synodx.policy.routing.scheduler_routing_policy import normalize_scheduler_routing
-from synodx.policy.lifecycle.session_rotation_policy import normalize_session_rotation_policy
-from synodx.policy.routing.user_selection_policy import ALL_TIERS, SELECTION_POLICY_SCHEMA, normalize_audit_capability_policy, normalize_cascade_routing_policy, normalize_cost_balance_mode, normalize_pool_allowed_roles, normalize_pool_usage_weights, validate_selection_policy
+from synodx.policy.lifecycle.session_rotation_policy import (
+    DEFAULT_SESSION_ROTATION_POLICY,
+    normalize_session_rotation_policy,
+)
+from synodx.policy.plan_review.routine_review_scope_policy import (
+    default_routine_package_review_policy,
+    normalize_routine_package_review_policy,
+)
+from synodx.policy.routing.user_selection_policy import (
+    ALL_TIERS,
+    SELECTION_POLICY_SCHEMA,
+    default_audit_capability_policy,
+    default_cascade_routing_policy,
+    normalize_audit_capability_policy,
+    normalize_cascade_routing_policy,
+    normalize_cost_balance_mode,
+    normalize_pool_allowed_roles,
+    normalize_pool_usage_weights,
+    validate_selection_policy,
+)
 from synodx.policy.config.config_field_primitives import _allowed_hosts, _argv, _audit_granularities, _bool_field, _choice, _enabled_plugins, _int_low, _int_range, _limits, _paths, _plugin_configs, _port, _pricing_catalog_path, _public_prior_path, _sources, _text, _timeouts, _validate_float_policy
 from synodx.policy.config.config_patch_validators import LayeredConfigError, _degraded_fallback_tiers, _parse_layer_taxonomy_version
-from synodx.policy.config.config_schema_and_merge import _MODES, _PLAN_CROSS_REVIEW_MODES, _POLICY_ERRORS, _PREFS, _QUORUM_SHORTAGE_STRATEGIES, _invoke
+from synodx.policy.config.config_schema_and_merge import (
+    DEFAULT_ADVISORY_SEAT_COUNT,
+    DEFAULT_ADVISORY_SEATS_ENABLED,
+    DEFAULT_QUORUM_MIN_REVIEWERS,
+    DEFAULT_QUORUM_MIN_SUPERVISORS,
+    _DEFAULT_ADVISORY_PAID_COST_CAP_RATIO,
+    _DEFAULT_COST_TOLERANCE_ABS,
+    _DEFAULT_COST_TOLERANCE_RATIO,
+    _DEFAULT_DEFICIT_CLAMP_MAX,
+    _DEFAULT_DEFICIT_DECAY_HALF_LIFE_SEC,
+    _MODES,
+    _PLAN_CROSS_REVIEW_MODES,
+    _POLICY_ERRORS,
+    _PREFS,
+    _QUORUM_SHORTAGE_STRATEGIES,
+    _invoke,
+)
+
+
+def build_default_effective_config(project_id: str, *, audit_cap_factory=None) -> dict:
+    name = str(project_id or "").strip() or "project"
+    audit_cap_fn = default_audit_capability_policy if audit_cap_factory is None else audit_cap_factory
+    config = {
+        "enforce_pool_gates": True, "default_pool_enabled": True, "pool_gates": {},
+        "pool_usage_weights": {}, "pool_concurrency_limits": {}, "allowed_model_sources": None,
+        "model_credit_multipliers": {},
+        "pool_allowed_roles": {}, "cost_balance_mode": DEFAULT_COST_BALANCE_MODE,
+        "public_prior_path": None, "pricing_catalog_path": None,
+        "online_calibration_policy": default_online_calibration_policy(),
+        "audit_role_min_tiers": {"REVIEW": "tier_s1", "SUP": "tier_s1"},
+        "capability_evidence_policy": {},
+        "ranking_preference": "capability_first", "project_id": name, "mode": "observe",
+        "gate_commands": [], "protected_paths": [], "watchdog_idle_timeout_sec": 60.0,
+        "watchdog_wall_timeout_sec": 300.0,
+        "quorum_min_reviewers": DEFAULT_QUORUM_MIN_REVIEWERS,
+        "quorum_min_supervisors": DEFAULT_QUORUM_MIN_SUPERVISORS,
+        "dashboard_port": 8765, "runtime_gc_policy": default_runtime_gc_policy(),
+        "session_rotation_policy": dict(DEFAULT_SESSION_ROTATION_POLICY),
+        "long_horizon_policy": dict(DEFAULT_LONG_HORIZON_POLICY),
+        "swimlanes": [], "workflow_stages": [], "ui_mode": "expert",
+        "scheduler_routing": {"default_route": "direct_turn", "default_preferred_pool": None,
+                              "allow_auto_failover": True, "max_concurrent_projects": 2},
+        "cascade_routing_policy": default_cascade_routing_policy(),
+        "audit_capability_policy": audit_cap_fn(),
+        "routine_package_review_policy": default_routine_package_review_policy(),
+        "enabled_plugins": [], "plugin_configs": {},
+        "allowed_import_roots": [], "allowed_remote_hosts": [],
+        "probe_budget_per_dispatch": 4,
+        "allowed_audit_granularities": ["slice"],
+        "allow_manual_audit_receipts": False,
+        "require_plan_review": False,
+        "plan_cross_review_mode": "on_disagreement",
+        "audit_quorum_shortage_strategy": "strict_hold",
+        "quorum_shortage_min_reviewers": 1,
+        "quorum_shortage_min_supervisors": 1,
+        "degraded_audit_fallback_tiers": ["tier_s2"],
+        "tier_taxonomy_version": CURRENT_TIER_TAXONOMY_VERSION,
+        "advisory_seats_enabled": DEFAULT_ADVISORY_SEATS_ENABLED,
+        "advisory_seat_count": DEFAULT_ADVISORY_SEAT_COUNT,
+        "cost_tolerance_ratio": _DEFAULT_COST_TOLERANCE_RATIO,
+        "cost_tolerance_abs": _DEFAULT_COST_TOLERANCE_ABS,
+        "advisory_paid_cost_cap_ratio": _DEFAULT_ADVISORY_PAID_COST_CAP_RATIO,
+        "deficit_decay_half_life_sec": _DEFAULT_DEFICIT_DECAY_HALF_LIFE_SEC,
+        "deficit_clamp_max": _DEFAULT_DEFICIT_CLAMP_MAX,
+    }
+    config.update({key: list(value) if isinstance(value, list) else dict(value)
+                   for key, value in MODEL_CONTROL_DEFAULTS.items()})
+    return config
 
 
 def _pool_controls(value) -> dict:
@@ -110,6 +214,12 @@ def _validate_pricing_and_calibration(eff: dict) -> None:
     eff["pricing_catalog_path"] = _pricing_catalog_path(eff.get("pricing_catalog_path"))
     eff["online_calibration_policy"] = _invoke(
         normalize_online_calibration_policy, eff.get("online_calibration_policy"))
+    eff["cascade_routing_policy"] = _invoke(
+        normalize_cascade_routing_policy, eff["cascade_routing_policy"])
+    eff["audit_capability_policy"] = _invoke(
+        normalize_audit_capability_policy, eff["audit_capability_policy"])
+    eff["routine_package_review_policy"] = _invoke(
+        normalize_routine_package_review_policy, eff.get("routine_package_review_policy"))
 
 
 def _validate_effective(eff: dict, *, swimlanes_validator=None,
@@ -130,10 +240,6 @@ def _validate_effective(eff: dict, *, swimlanes_validator=None,
     eff["cost_balance_mode"] = _invoke(
         normalize_cost_balance_mode, eff["cost_balance_mode"])
     _validate_pricing_and_calibration(eff)
-    eff["cascade_routing_policy"] = _invoke(
-        normalize_cascade_routing_policy, eff["cascade_routing_policy"])
-    eff["audit_capability_policy"] = _invoke(
-        normalize_audit_capability_policy, eff["audit_capability_policy"])
     eff["runtime_gc_policy"] = _invoke(normalize_runtime_gc_policy, eff["runtime_gc_policy"])
     eff["scheduler_routing"] = _invoke(normalize_scheduler_routing, eff["scheduler_routing"])
     eff["session_rotation_policy"] = _invoke(

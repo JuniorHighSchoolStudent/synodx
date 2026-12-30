@@ -217,10 +217,19 @@ class DecompositionDynamicTests(unittest.TestCase):
                 result = dispatch_wave._validate_task_and_policy(
                     "s1", stage_meta, args, dc_mod
                 )
+                from synodx.orchestration.plan_review.automated_plan_review_runner import (
+                    default_plan_review_ledger_path,
+                )
                 gate_mock.assert_called_once_with(
                     receipt_path="receipt.json",
+                    ledger_path=default_plan_review_ledger_path(root),
+                    require_ledger=True,
                     plan_id="plan-1",
                     expected_plan_sha256=PLAN_SHA,
+                    expected_review_scope="major",
+                    expected_audit_role_min_tiers={"REVIEW": "tier_s1", "SUP": "tier_s1"},
+                    expected_require_r2=True,
+                    expected_write_set=[],
                 )
             self.assertEqual(result, (task.resolve(), root.resolve(), stage_meta["input_digest"]))
 

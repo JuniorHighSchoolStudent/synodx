@@ -21,6 +21,16 @@ from synodx.interfaces.cli.dispatch_cmd_receipt_quota import (
     _enforce_default, _load_active_cooldowns, _load_executors, _prior_pool_usage,
     _resolve_quota, _scan_project, _use_global_executor_fallbacks, _use_global_probe_fallbacks,
 )
+from synodx.interfaces.cli.dispatch_working_tree_scope import (
+    _ensure_matrix_initialized,
+    _probed_used,
+    _propagate_scope_tiers,
+    _resolve_audit_write_set,
+    _resolve_audit_write_set_with_raw,
+    resolve_working_tree_audit_scope,
+    validate_working_tree_entry_quorum,
+    validate_working_tree_result_quorum,
+)
 from synodx.orchestration.dispatch.dispatch_executor_profile import (
     DispatchProfileError, capture_git_workspace_snapshot, snapshots_content_differ,
 )
@@ -53,39 +63,6 @@ _COLD_START_SELECTION_ERRORS = frozenset({
     'audit_seat_unavailable', 'no_eligible_audit_candidate', 'insufficient_cross_family_audit_pool',
     'audit_readonly_evidence_missing', 'audit_readonly_repo_evidence_missing',
 })
-
-
-def _resolve_audit_write_set(args, root: Path) -> list[str]:
-    cli_ws = _parse_cli_write_set(args)
-    if cli_ws:
-        return cli_ws
-    actual_task = _resolve_actual_read_path(args.task_file, root)
-    prompt = load_task_prompt(actual_task)
-    extracted = _extract_packaged_write_set(prompt)
-    if not extracted:
-        raise ValueError('working_tree_write_set_required')
-    return extracted
-
-
-def _ensure_matrix_initialized(root: Path, config_view: Mapping) -> bool:
-    matrix_path = resolve_project_matrix_path(root)
-    doc = load_project_capability_matrix(root) if matrix_path.is_file() else None
-    if isinstance(doc, Mapping) and (doc.get('models') or {}):
-        return False
-    try:
-        sync_project_capability_matrix(
-            root, effective_config=dict(config_view), allow_live_probe=False,
-            use_global_fallbacks=True)
-        return True
-    except (ProjectCapabilityMatrixError, OSError, ValueError):
-        return False
-
-
-def _probed_used(pb) -> int:
-    if not isinstance(pb, Mapping):
-        return 0
-    raw = pb.get('probed_count', pb.get('used', 0))
-    return int(raw or 0) if isinstance(raw, int) and not isinstance(raw, bool) else 0
 
 
 def _maybe_promote_overflow_to_readonly(args, root: Path, config_view: Mapping,
@@ -148,11 +125,11 @@ def _invoke_seat_with_cold_start_retry(
 def _preallocate_parallel_audit_plan(
     root: Path, args, config_view: Mapping, roles: tuple[str, ...],
     authors: list[str], wave_budget: int | None,
-) -> tuple[dict[str, dict] | None, int]:
+) -> tuple[dict[str, dict] | None, int, dict]:
     formal_roles = tuple(r for r in roles if not ADVISORY_ROLE_RE.fullmatch(r))
     explicit_adv = tuple(r for r in roles if ADVISORY_ROLE_RE.fullmatch(r))
     if len(formal_roles) < 2:
-        return None, 0
+        return None, 0, {}
     caller_ro = bool((getattr(args, 'require_readonly_repo', False)
                       or getattr(args, 'require_sensitive_read_isolation', False)
                       or getattr(args, 'context_mode', None) == 'readonly_repo')
@@ -188,12 +165,12 @@ def _preallocate_parallel_audit_plan(
             **_advisory_policy_kwargs(effective),
         )
     except Exception:
-        return None, 0
+        return None, 0, {}
     pb = sel.get('probe_budget') if isinstance(sel, Mapping) else None
     used = (_probed_used(pb) if isinstance(pb, Mapping)
             else len(sel.get('probed') or ()) if isinstance(sel, Mapping) else 0)
     if not isinstance(sel, Mapping) or sel.get('ok') is not True:
-        return None, used
+        return None, used, {}
     plan = {
         str(s['role']): {
             'pool': str(s['pool']), 'model': str(s.get('model') or s['model_id']),
@@ -224,7 +201,11 @@ def _preallocate_parallel_audit_plan(
                and all(r in plan for r in explicit_adv)
                and (len([v for v in plan.values() if not v.get('is_advisory')]) == len(formal_roles)
                     or shortage_ok) else None)
-    return ok_plan, used
+    shortage_meta = (
+        {'triggered': True, 'strategy': qsr.get('strategy')}
+        if shortage_ok and isinstance(qsr, Mapping) else {}
+    )
+    return ok_plan, used, shortage_meta
 
 
 def _execute_seats(args, root: Path, config_view: Mapping, roles: tuple[str, ...],
@@ -232,14 +213,18 @@ def _execute_seats(args, root: Path, config_view: Mapping, roles: tuple[str, ...
                    anchor: Mapping, write_set: list[str],
                    base_prompt: str, wave_budget: int | None,
                    shared_budget: _OverflowBudget,
-                   dispatch_audit_fn: Callable) -> list[dict]:
+                   dispatch_audit_fn: Callable) -> tuple[list[dict], dict]:
     base_excl = [str(f).strip().lower() for f in (getattr(args, 'exclude_family', None) or ()) if str(f).strip()]
     base_formal = [str(f).strip().lower() for f in (getattr(args, 'formal_seat_family', None) or ()) if str(f).strip()]
     code_anchor = str(anchor['code_anchor'])
     caller_explicit_pb = _explicit_positive_probe_budget(args)
     is_real_fn = getattr(dispatch_audit_fn, '__name__', '') == '_dispatch_audit'
-    plan, pre_used = (_preallocate_parallel_audit_plan(root, args, config_view, roles, authors, wave_budget)
-                      if is_real_fn else (None, 0))
+    if is_real_fn:
+        pre_res = _preallocate_parallel_audit_plan(root, args, config_view, roles, authors, wave_budget)
+        plan, pre_used = pre_res[0], pre_res[1]
+        shortage_meta = pre_res[2] if len(pre_res) > 2 else {}
+    else:
+        plan, pre_used, shortage_meta = None, 0, {}
     rem_budget = None if wave_budget is None else max(0, wave_budget - pre_used)
     if plan is not None:
         active_roles = tuple(dict.fromkeys([
@@ -258,6 +243,7 @@ def _execute_seats(args, root: Path, config_view: Mapping, roles: tuple[str, ...
             s_args, raw_p, wp_p = build_working_tree_seat_args(
                 args, root, wp_id, slice_id, run_id, anchor, write_set, role,
                 base_prompt, excl, formal, locked_pool=plan.get(role, {}).get('pool'))
+            _propagate_scope_tiers(args, s_args)
             if (is_adv and bool(getattr(args, '_auto_overflow_promoted_ro', False))
                     and plan.get(role, {}).get('required_tool_access') != 'readonly_repo'):
                 s_args.audit_seat_model = plan.get(role, {}).get('model')
@@ -289,7 +275,7 @@ def _execute_seats(args, root: Path, config_view: Mapping, roles: tuple[str, ...
                     role, code, rec, raw_p, wp_p, wp_id=wp_id, code_anchor=code_anchor)
                 for role, raw_p, wp_p, fut in futures
                 for rec, code in (fut.result(),)
-            ]
+            ], shortage_meta
     seat_rows: list[dict] = []
     formal_fams = list(base_formal)
     shared_pb = _normalize_budget_state(rem_budget, None)
@@ -298,6 +284,7 @@ def _execute_seats(args, root: Path, config_view: Mapping, roles: tuple[str, ...
         s_args, raw_p, wp_p = build_working_tree_seat_args(
             args, root, wp_id, slice_id, run_id, anchor, write_set, role,
             base_prompt, excl, formal_fams)
+        _propagate_scope_tiers(args, s_args)
         if rem_budget is not None:
             s_args.probe_budget = max(0, int(shared_pb['remaining'] or 0))
             s_args._probe_budget_state = shared_pb
@@ -316,7 +303,7 @@ def _execute_seats(args, root: Path, config_view: Mapping, roles: tuple[str, ...
             norm_fam = fam.strip().lower()
             if norm_fam not in formal_fams:
                 formal_fams.append(norm_fam)
-    return seat_rows
+    return seat_rows, {}
 
 
 def run_working_tree_audit_quorum(
@@ -329,48 +316,55 @@ def run_working_tree_audit_quorum(
             or getattr(args, 'advisory_bridge_raw', None) is not None
             or getattr(args, 'ephemeral_worktree', False)):
         raise ValueError('conflicting_working_tree_audit_flags')
-    if (not getattr(args, '_audit_purpose_explicit', False)
-            and getattr(args, 'audit_purpose', 'general') in (None, 'general')):
-        args = copy.copy(args)
-        args.audit_purpose = 'diff_review'
-    root = _dispatch_root(args)
-    config_view = _config_view_for_args(root, args)
-    authors = sorted(_normalized_cli_families(getattr(args, 'author_family', None)))
+    run_base = copy.copy(args)
+    if (not getattr(run_base, '_audit_purpose_explicit', False)
+            and getattr(run_base, 'audit_purpose', 'general') in (None, 'general')):
+        run_base.audit_purpose = 'diff_review'
+    root = _dispatch_root(run_base)
+    config_view = _config_view_for_args(root, run_base)
+    authors = sorted(_normalized_cli_families(getattr(run_base, 'author_family', None)))
     if not authors:
         raise ValueError('audit_author_family_required')
-    write_set = _resolve_audit_write_set(args, root)
-    reject_working_tree_output_collision(root, write_set, getattr(args, 'receipt', None), getattr(args, 'output', None), getattr(args, 'raw_output', None), getattr(args, 'wp_audit_receipt', None))
-    base_prompt = load_task_prompt(_resolve_actual_read_path(args.task_file, root))
-    wave_budget = _resolve_probe_budget(args, config_view['effective'])
-    policy_max = int(_audit_capability_policy(config_view.get('effective'))['max_wave_overflow_reroutes'])
+    write_set, raw_ws = _resolve_audit_write_set_with_raw(run_base, root)
+    scoped_args, scoped_view, scope_res = resolve_working_tree_audit_scope(
+        run_base, config_view, write_set=write_set, raw_write_set=raw_ws, project_root=root,
+    )
+    reject_working_tree_output_collision(
+        root, write_set, getattr(scoped_args, 'receipt', None), getattr(scoped_args, 'output', None),
+        getattr(scoped_args, 'raw_output', None), getattr(scoped_args, 'wp_audit_receipt', None),
+    )
+    base_prompt = load_task_prompt(_resolve_actual_read_path(scoped_args.task_file, root))
+    wave_budget = _resolve_probe_budget(scoped_args, scoped_view['effective'])
+    policy_max = int(_audit_capability_policy(scoped_view.get('effective'))['max_wave_overflow_reroutes'])
     shared_budget = _OverflowBudget(policy_max)
     anchor_before = compute_working_tree_anchor(root, write_set)
-    validate_explicit_working_tree_anchor(getattr(args, 'code_anchor', None), anchor_before['code_anchor'],
-                                          getattr(args, 'base_commit', None), anchor_before['head_commit'])
+    validate_explicit_working_tree_anchor(
+        getattr(scoped_args, 'code_anchor', None), anchor_before['code_anchor'],
+        getattr(scoped_args, 'base_commit', None), anchor_before['head_commit'],
+    )
     run_args, overflow_rerouted = _maybe_promote_overflow_to_readonly(
-        args, root, config_view, write_set, anchor_before['code_anchor'], shared_budget)
-    matrix_auto_synced = _ensure_matrix_initialized(root, config_view)
-    roles = (tuple(_roles(args.audit_roles)) if getattr(args, 'audit_roles', None)
-             else resolve_audit_seats(config_view)[0])
+        scoped_args, root, scoped_view, write_set, anchor_before['code_anchor'], shared_budget)
+    matrix_auto_synced = _ensure_matrix_initialized(root, scoped_view)
+    explicit_roles = bool(getattr(run_args, 'audit_roles', None))
+    roles = (tuple(_roles(run_args.audit_roles)) if explicit_roles
+             else resolve_audit_seats(scoped_view)[0])
     if not roles:
         raise ValueError('audit_roles_empty')
-    if not any(not ADVISORY_ROLE_RE.fullmatch(r) for r in roles):
-        raise ValueError('formal_audit_roles_required')
-    wp_id = str(args.wp_id).strip() if isinstance(getattr(args, 'wp_id', None), str) and args.wp_id.strip() else f"WT-{int(time.time())}"
-    slice_id = str(args.slice_id).strip() if isinstance(getattr(args, 'slice_id', None), str) and args.slice_id.strip() else 'WORKING-TREE'
+    validate_working_tree_entry_quorum(scoped_view, roles, explicit_roles=explicit_roles)
+    wp_id = str(run_args.wp_id).strip() if isinstance(getattr(run_args, 'wp_id', None), str) and run_args.wp_id.strip() else f"WT-{int(time.time())}"
+    slice_id = str(run_args.slice_id).strip() if isinstance(getattr(run_args, 'slice_id', None), str) and run_args.slice_id.strip() else 'WORKING-TREE'
     run_id, repo_before = f"{int(time.time())}-{uuid.uuid4().hex[:8]}", capture_git_workspace_snapshot(root)
-    seat_rows = _execute_seats(
-        run_args, root, config_view, roles, authors, wp_id, slice_id, run_id,
+    seat_rows, shortage_meta = _execute_seats(
+        run_args, root, scoped_view, roles, authors, wp_id, slice_id, run_id,
         anchor_before, write_set, base_prompt, wave_budget, shared_budget, dispatch_audit_fn)
     anchor_after = compute_working_tree_anchor(root, write_set)
     drifted = anchor_after['working_tree_sha256'] != anchor_before['working_tree_sha256'] or snapshots_content_differ(repo_before, capture_git_workspace_snapshot(root))
-    formal_rows = [r for r in seat_rows if not ADVISORY_ROLE_RE.fullmatch(r['role'])]
-    formal_fams = [str(r['family']).strip().lower() for r in formal_rows if r.get('family')]
-    distinct_formal, author_set = sorted(set(formal_fams)), {a.lower() for a in authors}
-    family_collision = len(distinct_formal) < len(formal_fams) or bool(set(distinct_formal) & author_set)
-    all_ok = (bool(formal_rows) and not drifted and not family_collision
-              and len(distinct_formal) == len(formal_rows)
-              and all(row['ok'] for row in seat_rows))
+    quorum_ok, distinct_formal, family_collision = validate_working_tree_result_quorum(
+        scoped_view, seat_rows, authors, explicit_roles=explicit_roles,
+        shortage_triggered=bool(shortage_meta.get('triggered')),
+        shortage_strategy=shortage_meta.get('strategy'),
+    )
+    all_ok = bool(quorum_ok and not drifted)
     status = ('working_tree_drifted' if drifted
               else 'quorum_family_collision' if family_collision
               else 'passed' if all_ok
@@ -381,6 +375,11 @@ def run_working_tree_audit_quorum(
         'tier_taxonomy_version': CURRENT_TIER_TAXONOMY_VERSION,
         'status': status,
         'all_passed': all_ok,
+        'review_scope': scope_res['effective_scope'],
+        'requested_review_scope': scope_res['requested_scope'],
+        'escalated_from_routine': bool(scope_res['escalated_from_routine']),
+        'escalation_reason': scope_res['escalation_reason'],
+        'effective_audit_role_min_tiers': dict(scope_res['effective_audit_role_min_tiers']),
         'project_root': str(root),
         'wp_id': wp_id, 'slice_id': slice_id, 'run_id': run_id,
         'matrix_auto_synced': matrix_auto_synced,

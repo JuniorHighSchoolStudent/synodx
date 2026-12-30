@@ -246,7 +246,9 @@ def _verify_frozen_plan_policy_binding(
     expected_digest = compute_effective_governance_policy_digest(effective).lower()
     if len(digest_lines) != 1 or digest_lines[0] != expected_digest:
         raise RoleHandshakePolicyError("blocked_by_plan_review", "plan_policy_digest_drift")
-    if str(effective.get("plan_cross_review_mode") or "") == "always":
+    from synodx.policy.plan_review.routine_review_scope_policy import plan_requires_r2_cross_review
+
+    if plan_requires_r2_cross_review(plan_rec, effective, project_root=root):
         req_seats = set(plan_rec.get("required_seats") or ())
         r2_seats = {str(s.get("seat") or "") for s in (plan_rec.get("r2_submissions") or ()) if isinstance(s, Mapping)}
         if not req_seats or not req_seats.issubset(r2_seats):
@@ -288,6 +290,14 @@ def verify_handshake_plan_approval_gate(
     resolved_receipt = (cand if cand.is_absolute() else (root / cand)).resolve()
     target_ledger = default_plan_review_ledger_path(root)
     _read_bounded_evidence_file(root, rt_dir, str(target_ledger), "blocked_by_plan_review")
+    from synodx.policy.plan_review.routine_review_scope_policy import resolve_effective_review_scope
+
+    scope_req = resolve_effective_review_scope(
+        effective,
+        requested_scope="routine" if requested_write_set else "major",
+        raw_write_set=requested_write_set,
+        project_root=root,
+    )
     gate = check_plan_approval_gate(
         receipt_path=resolved_receipt,
         ledger_path=target_ledger,
@@ -296,6 +306,10 @@ def verify_handshake_plan_approval_gate(
         expected_plan_sha256=expected_plan_sha256,
         expected_base_commit=base_rev,
         expected_tainted_families=list(tainted_families),
+        expected_review_scope=scope_req["effective_scope"],
+        expected_audit_role_min_tiers=scope_req["effective_audit_role_min_tiers"],
+        expected_require_r2=(scope_req["effective_cross_review_mode"] == "always"),
+        expected_write_set=requested_write_set,
     )
     if gate.get("ok") is not True:
         raise RoleHandshakePolicyError(
@@ -310,8 +324,8 @@ def verify_handshake_plan_approval_gate(
     if requested_write_set:
         if not isinstance(approved_ws, list) or not approved_ws:
             raise RoleHandshakePolicyError("blocked_by_plan_review", "approved_plan_missing_write_set")
-        allowed_norm = set(normalize_writeset(approved_ws))
-        req_norm = set(normalize_writeset(requested_write_set))
+        allowed_norm = {p.casefold() for p in normalize_writeset(approved_ws)}
+        req_norm = {p.casefold() for p in normalize_writeset(requested_write_set)}
         if not req_norm.issubset(allowed_norm):
             raise RoleHandshakePolicyError("blocked_by_plan_review", "write_set_outside_approved_plan")
     return {

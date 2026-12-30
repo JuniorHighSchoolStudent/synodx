@@ -12,49 +12,33 @@ from synodx.policy.plan_review.plan_review_grounding_and_prompts import (
 )
 
 from synodx.orchestration.dispatch.dispatch_executor_profile import (
-    DispatchProfileError,
-    effective_entry,
-    evaluate_semantic_state,
-    match_executor_profile,
-    resolve_entry_for_mode,
-    semantic_failure_patterns,
-    validate_executor_model_identity,
+    DispatchProfileError, effective_entry, evaluate_semantic_state, match_executor_profile,
+    resolve_entry_for_mode, semantic_failure_patterns, validate_executor_model_identity,
 )
 from synodx.orchestration.dispatch.dispatch_seats import select_seats
-from synodx.orchestration.mobile.mobile_task_executor import (
-    load_turn_executors,
-    run_declarative_executor,
+from synodx.orchestration.mobile.mobile_task_executor import load_turn_executors, run_declarative_executor
+from synodx.orchestration.plan_review.plan_review_primitives import (
+    PlanCrossReviewEngineError, _extract_allocated_plan_seats, build_plan_review_allocation_snapshot,
 )
-from synodx.orchestration.plan_review.plan_review_primitives import PlanCrossReviewEngineError
-from synodx.orchestration.projects.project_capability_matrix import (
-    fallback_runtime_paths,
-    sync_project_capability_matrix,
-)
+from synodx.orchestration.projects.project_capability_matrix import fallback_runtime_paths, sync_project_capability_matrix
 from synodx.policy.allocator.capability_discovery_allocator import ADVISORY_ROLE_RE
-from synodx.policy.config.layered_config_manager import (
-    compute_effective_governance_policy_digest,
-    load_effective_config,
-    load_public_prior_for_config,
-)
+from synodx.policy.config.layered_config_manager import load_public_prior_for_config
+from synodx.policy.plan_review.routine_review_scope_policy import allowed_tiers_for_seat
 from synodx.policy.quorum.dispatch_quorum import resolve_audit_seats
-from synodx.policy.routing.selection_audit_and_roles import resolve_audit_capability_requirement
-from synodx.runtime.discovery.runtime_model_probe import probe_all_pools
-from synodx.runtime.evidence.capability_evidence_policy import (
-    resolve_evidence_policy,
-    with_dispatch_evidence_defaults,
+from synodx.policy.routing.pool_gate_policy import evaluate_pool_gate
+from synodx.policy.routing.selection_audit_and_roles import (
+    evaluate_pool_role_allowed, resolve_audit_capability_requirement,
 )
+from synodx.runtime.discovery.runtime_model_probe import probe_all_pools
+from synodx.runtime.evidence.capability_evidence_policy import resolve_evidence_policy, with_dispatch_evidence_defaults
 from synodx.runtime.evidence.capability_evidence_tiers import (
-    CURRENT_TIER_TAXONOMY_VERSION,
-    normalize_capability_tier,
+    CURRENT_TIER_TAXONOMY_VERSION, normalize_capability_tier, resolve_item_taxonomy_version,
 )
 from synodx.runtime.paths import resolve_project_runtime_dir
 from synodx.storage.analytics.dispatch_analytics import record_dispatch_telemetry
 from synodx.storage.ledgers.store_project_capability_matrix import (
-    ProjectCapabilityMatrixError,
-    load_project_active_cooldowns,
-    load_project_capability_matrix,
-    load_project_known_quota,
-    resolve_project_matrix_path,
+    ProjectCapabilityMatrixError, load_project_active_cooldowns, load_project_capability_matrix,
+    load_project_known_quota, resolve_project_matrix_path,
 )
 
 
@@ -108,16 +92,14 @@ def _advisory_kwargs(effective: Mapping) -> dict:
 def _discover_models_for_plan_review(
     root: Path, effective: Mapping, global_config_path: Path | None = None,
 ) -> list[dict] | None:
-    fallbacks = fallback_runtime_paths(
-        "model-probes.json", global_config_path=global_config_path, target_root=root
-    )
+    fallbacks = fallback_runtime_paths("model-probes.json", global_config_path=global_config_path, target_root=root)
     probes = probe_all_pools(root, force=False, fallback_paths=fallbacks, effective_config=dict(effective))
-    models: list[dict] = []
-    for pool, item in (probes or {}).items():
-        if isinstance(item, Mapping) and item.get("status") == "ok" and isinstance(item.get("models"), list):
-            for row in item["models"]:
-                if isinstance(row, Mapping):
-                    models.append({**row, "pool": str(row.get("pool") or pool).strip()})
+    models = [
+        {**row, "pool": str(row.get("pool") or pool).strip()}
+        for pool, item in (probes or {}).items()
+        if isinstance(item, Mapping) and item.get("status") == "ok" and isinstance(item.get("models"), list)
+        for row in item["models"] if isinstance(row, Mapping)
+    ]
     if models:
         return models
     disc_file = resolve_project_runtime_dir(root) / "discovered-models.json"
@@ -125,8 +107,7 @@ def _discover_models_for_plan_review(
         import json
         try:
             doc = json.loads(disc_file.read_text(encoding="utf-8-sig"))
-            if isinstance(doc, Mapping) and isinstance(doc.get("models"), list):
-                return list(doc["models"])
+            return list(doc["models"]) if isinstance(doc, Mapping) and isinstance(doc.get("models"), list) else None
         except Exception:
             return None
     return None
@@ -137,75 +118,59 @@ def _formal_roles_for_config(effective: Mapping, audit_roles: Sequence[str] | No
         cleaned = tuple(str(r).strip() for r in audit_roles if str(r).strip() and not ADVISORY_ROLE_RE.fullmatch(str(r).strip()))
         if len(cleaned) >= 2:
             return cleaned
-    resolved, _ = resolve_audit_seats(
-        {"effective": dict(effective)},
-        explicit_roles=None,
-    )
+    resolved, _ = resolve_audit_seats({"effective": dict(effective)}, explicit_roles=None)
     return tuple(r for r in resolved if not ADVISORY_ROLE_RE.fullmatch(r))
 
 
-def _extract_allocated_plan_seats(selection: Mapping) -> tuple[list[dict], list[dict]]:
-    if not isinstance(selection, Mapping) or selection.get("ok") is not True:
-        code = str((selection or {}).get("reason") or (selection or {}).get("code") or "insufficient_cross_family_plan_review_pool")
-        raise PlanCrossReviewEngineError("insufficient_cross_family_plan_review_pool", code)
-    formal_seats: list[dict] = []
-    for row in (selection.get("audit_seats") or ()):
-        if not isinstance(row, Mapping) or ADVISORY_ROLE_RE.fullmatch(str(row.get("role") or "")):
-            continue
-        norm_tier = normalize_capability_tier(
-            row.get("tier") or row.get("capability_tier"), taxonomy_version=CURRENT_TIER_TAXONOMY_VERSION
+def _call_plan_review_select_seats(
+    root: Path, *, effective: Mapping, selection_policy: Mapping, scanned_models,
+    executors: Sequence[Mapping], ev_policy: Mapping, formal_roles: Sequence[str],
+    tainted_families: Sequence[str], now_ts: int, refresh_stale: bool,
+    probe_budget: int, allow_probe: bool, include_advisory: bool,
+) -> dict:
+    audit_policy = effective.get("audit_capability_policy")
+    reqs = {
+        role: resolve_audit_capability_requirement(
+            role, audit_purpose="plan_review", audit_policy=audit_policy
         )
-        if norm_tier != "tier_s1":
-            raise PlanCrossReviewEngineError(
-                "insufficient_cross_family_plan_review_pool",
-                f"formal plan-review seat {row.get('role')} requires tier_s1, got {norm_tier!r}",
-            )
-        formal_seats.append({
-            "seat": str(row["role"]), "pool": str(row["pool"]),
-            "model": str(row.get("model") or row["model_id"]),
-            "origin_family": str(row.get("family") or row.get("origin_family") or "").strip().lower(),
-            "capability_tier": norm_tier, "credit_multiplier": row.get("credit_multiplier"),
-            "is_advisory": False,
-        })
-    if len(formal_seats) < 2:
-        raise PlanCrossReviewEngineError(
-            "insufficient_cross_family_plan_review_pool",
-            "at least 2 disjoint cross-family formal seats are required for plan dual-review",
-        )
-    advisory_seats = [
-        {
-            "seat": str(row["role"]), "pool": str(row["pool"]),
-            "model": str(row.get("model") or row["model_id"]),
-            "origin_family": str(row.get("family") or row.get("origin_family") or "").strip().lower(),
-            "capability_tier": normalize_capability_tier(
-                row.get("tier") or row.get("capability_tier"), taxonomy_version=CURRENT_TIER_TAXONOMY_VERSION
-            ) or "tier_e1",
-            "credit_multiplier": row.get("credit_multiplier"), "is_advisory": True,
-        }
-        for row in (selection.get("advisory_seats") or ())
-        if isinstance(row, Mapping) and ADVISORY_ROLE_RE.fullmatch(str(row.get("role") or ""))
-    ]
-    return formal_seats, advisory_seats
+        for role in formal_roles
+    }
+    req_ro = any(r.get("required_tool_access") == "readonly_repo" for r in reqs.values())
+    adv_kw = _advisory_kwargs(effective) if include_advisory else {"advisory_seats_enabled": False}
+    return select_seats(
+        root, models=scanned_models, selection_policy=selection_policy,
+        executors=executors, exec_roles=(), audit_roles=tuple(formal_roles),
+        author_families=tuple(tainted_families), now_ts=now_ts, refresh_stale=refresh_stale,
+        evidence_policy=ev_policy, quota_evidence=load_project_known_quota(root),
+        pool_concurrency_limits=effective.get("pool_concurrency_limits") or None,
+        model_credit_multipliers=effective.get("model_credit_multipliers"),
+        active_cooldowns=load_project_active_cooldowns(root, now_ts=now_ts),
+        pool_coverage_probe=allow_probe, ondemand_probe=allow_probe, eager_background_probe=False,
+        probe_budget=probe_budget if allow_probe else 0,
+        public_prior=load_public_prior_for_config(root, effective),
+        audit_role_requirements=reqs, required_tool_access="readonly_repo" if req_ro else "any",
+        **adv_kw,
+    )
 
 
 def allocate_plan_review_quorum(
-    project_root: Path,
-    *,
-    tainted_families: Sequence[str],
-    audit_roles: Sequence[str] | None = None,
-    probe_budget: int | None = None,
-    refresh_stale: bool = False,
-    now_ts: int | None = None,
-    global_config_path: Path | None = None,
-    project_config_path: Path | None = None,
+    project_root: Path, *, tainted_families: Sequence[str],
+    audit_roles: Sequence[str] | None = None, probe_budget: int | None = None,
+    refresh_stale: bool = False, now_ts: int | None = None,
+    global_config_path: Path | None = None, project_config_path: Path | None = None,
+    review_scope: str = "major", raw_write_set: object = None,
+    core_gate_files=None, cross_review_mode: str | None = None,
 ) -> dict:
-    """Select disjoint cross-family tier_s1 seats for automated R1+R2 plan review."""
+    """Select disjoint cross-family seats for automated plan review from one immutable snapshot."""
     root = Path(project_root).resolve()
     ts = int(time.time()) if now_ts is None else int(now_ts)
-    config_view = load_effective_config(
-        root, global_config_path=global_config_path, project_config_path=project_config_path
+    snap = build_plan_review_allocation_snapshot(
+        root, review_scope=review_scope, raw_write_set=raw_write_set,
+        core_gate_files=core_gate_files, cross_review_mode=cross_review_mode,
+        global_config_path=global_config_path, project_config_path=project_config_path,
     )
-    effective = config_view["effective"]
+    config_view, effective = snap["config_view"], snap["effective"]
+    role_min_tiers = snap["scope_resolution"]["effective_audit_role_min_tiers"]
     scanned_models = _discover_models_for_plan_review(root, effective, global_config_path=global_config_path)
     _ensure_matrix_synced(
         root, config_view, scanned_models=scanned_models,
@@ -216,50 +181,93 @@ def allocate_plan_review_quorum(
         raise PlanCrossReviewEngineError("plan_review_executors_missing", "no turn-executors.json configured")
     ev_policy, _ = with_dispatch_evidence_defaults(resolve_evidence_policy(effective))
     formal_roles = _formal_roles_for_config(effective, audit_roles)
-    audit_policy = effective.get("audit_capability_policy")
-    reqs = {
-        role: resolve_audit_capability_requirement(
-            role, audit_purpose="plan_review", audit_policy=audit_policy
-        )
-        for role in formal_roles
-    }
-    req_ro = any(r.get("required_tool_access") == "readonly_repo" for r in reqs.values())
     budget = effective.get("probe_budget_per_dispatch", 2) if probe_budget is None else int(probe_budget)
-    selection = select_seats(
-        root,
-        models=scanned_models,
-        selection_policy=config_view.get("selection_policy") or {},
-        executors=executors,
-        exec_roles=(),
-        audit_roles=formal_roles,
-        author_families=tuple(tainted_families),
-        now_ts=ts,
-        refresh_stale=refresh_stale,
-        evidence_policy=ev_policy,
-        quota_evidence=load_project_known_quota(root),
-        pool_concurrency_limits=effective.get("pool_concurrency_limits") or None,
-        model_credit_multipliers=effective.get("model_credit_multipliers"),
-        active_cooldowns=load_project_active_cooldowns(root, now_ts=ts),
-        pool_coverage_probe=True,
-        ondemand_probe=True,
-        eager_background_probe=False,
-        probe_budget=budget,
-        public_prior=load_public_prior_for_config(root, effective),
-        audit_role_requirements=reqs,
-        required_tool_access="readonly_repo" if req_ro else "any",
-        **_advisory_kwargs(effective),
+    selection = _call_plan_review_select_seats(
+        root, effective=effective, selection_policy=snap["scoped_selection_policy"],
+        scanned_models=scanned_models, executors=executors, ev_policy=ev_policy,
+        formal_roles=formal_roles, tainted_families=tainted_families, now_ts=ts,
+        refresh_stale=refresh_stale, probe_budget=budget, allow_probe=True, include_advisory=True,
     )
-    formal_seats, advisory_seats = _extract_allocated_plan_seats(selection)
+    formal_seats, advisory_seats = _extract_allocated_plan_seats(selection, role_min_tiers=role_min_tiers)
     return {
-        "config_view": config_view,
-        "effective": effective,
-        "policy_digest": compute_effective_governance_policy_digest(effective),
-        "evidence_policy": ev_policy,
-        "executors": executors,
-        "formal_seats": formal_seats,
-        "advisory_seats": advisory_seats,
-        "selection": selection,
+        "project_root": str(root), "now_ts": ts, "scoped_selection_policy": snap["scoped_selection_policy"],
+        "config_view": config_view, "effective": effective, "scope_resolution": snap["scope_resolution"],
+        "effective_cross_review_mode": snap["effective_cross_review_mode"],
+        "policy_digest": snap["policy_digest"], "scope_binding_digest": snap["scope_binding_digest"],
+        "evidence_policy": ev_policy, "executors": executors,
+        "scanned_models": list(scanned_models or ()),
+        "formal_seats": formal_seats, "advisory_seats": advisory_seats, "selection": selection,
     }
+
+
+def _cand_from_row(row: Mapping, failed_seat: str, allowed: tuple[str, ...], executors: Sequence[Mapping]) -> dict | None:
+    pool = str(row.get("backend_pool_id") or row.get("pool") or "").strip()
+    model = str(row.get("model_id") or row.get("model") or "").strip()
+    family = str(row.get("origin_family") or row.get("family") or "").strip().lower()
+    if not pool or not model or not family or family == "unknown":
+        return None
+    src_ver = resolve_item_taxonomy_version(row, None, default=1)
+    norm_tier = normalize_capability_tier(row.get("capability_tier") or row.get("tier"), taxonomy_version=src_ver)
+    if norm_tier not in allowed:
+        return None
+    cand = {
+        "seat": failed_seat, "pool": pool, "model": model, "actor_id": f"{pool}:{model}",
+        "origin_family": family, "capability_tier": norm_tier,
+        "tier_taxonomy_version": CURRENT_TIER_TAXONOMY_VERSION,
+        "credit_multiplier": row.get("credit_multiplier"), "is_advisory": False, "replacement": True,
+    }
+    try:
+        _resolve_readonly_runnable(executors, cand)
+    except PlanCrossReviewEngineError:
+        return None
+    return cand
+
+
+def select_r2_replacement_candidate(
+    quorum: Mapping, *, failed_seat: str,
+    occupied_families: set[str] | frozenset[str], tainted_families: Sequence[str],
+) -> dict | None:
+    """Pick one disjoint cross-family readonly standby via Scheduler eligibility rules."""
+    role_min_tiers = (quorum.get("scope_resolution") or {}).get("effective_audit_role_min_tiers")
+    allowed = allowed_tiers_for_seat(failed_seat, role_min_tiers)
+    blocked = {str(f).strip().lower() for f in (*occupied_families, *tainted_families) if str(f).strip()}
+    executors = quorum.get("executors") or ()
+    effective = quorum.get("effective") if isinstance(quorum.get("effective"), Mapping) else {}
+    scoped_policy = quorum.get("scoped_selection_policy")
+    root_raw = quorum.get("project_root")
+    if root_raw and isinstance(scoped_policy, Mapping) and isinstance(quorum.get("evidence_policy"), Mapping):
+        sel = _call_plan_review_select_seats(
+            Path(root_raw), effective=effective, selection_policy=scoped_policy,
+            scanned_models=quorum.get("scanned_models"), executors=executors,
+            ev_policy=quorum["evidence_policy"], formal_roles=(failed_seat,),
+            tainted_families=tuple(sorted(blocked)),
+            now_ts=int(quorum.get("now_ts") or time.time()),
+            refresh_stale=False, probe_budget=0, allow_probe=False, include_advisory=False,
+        )
+        assigned = ((sel.get("allocation") or {}).get("audit_assignments") or {}).get(failed_seat)
+        if not isinstance(assigned, Mapping):
+            return None
+        return _cand_from_row(assigned, failed_seat, allowed, executors)
+    sel = quorum.get("selection") if isinstance(quorum.get("selection"), Mapping) else {}
+    pool_rows = list(quorum.get("scanned_models") or ())
+    for key in ("selected_profiles", "classified_candidates", "advisory_seats"):
+        rows = sel.get(key)
+        if isinstance(rows, Sequence) and not isinstance(rows, (str, bytes)):
+            pool_rows.extend(r for r in rows if isinstance(r, Mapping))
+    for row in pool_rows:
+        if not isinstance(row, Mapping) or row.get("available") is False or row.get("quota_exhausted") is True:
+            continue
+        pool = str(row.get("backend_pool_id") or row.get("pool") or "").strip()
+        family = str(row.get("origin_family") or row.get("family") or "").strip().lower()
+        if not pool or not family or family in blocked:
+            continue
+        if effective and (not evaluate_pool_gate(pool, effective)["allowed"]
+                          or not evaluate_pool_role_allowed(pool, failed_seat, effective)):
+            continue
+        cand = _cand_from_row(row, failed_seat, allowed, executors)
+        if cand is not None:
+            return cand
+    return None
 
 
 def _resolve_readonly_runnable(executors: Sequence[Mapping], seat: Mapping) -> dict:
@@ -344,35 +352,48 @@ def build_automated_review_summary(
     finalized: Mapping,
 ) -> dict:
     approved = finalized["state"] == "approved" and finalized.get("receipt") is not None
+    sr = quorum.get("scope_resolution") if isinstance(quorum.get("scope_resolution"), Mapping) else {}
+    tiers = dict(sr.get("effective_audit_role_min_tiers") or {"REVIEW": "tier_s1", "SUP": "tier_s1"})
+    seat_row = lambda s: {"seat": s["seat"], "pool": s["pool"], "model": s["model"], "origin_family": s["origin_family"]}
     return {
-        "schema": AUTOMATED_PLAN_REVIEW_RECEIPT_SCHEMA,
-        "ok": approved,
-        "approved": approved,
-        "project_id": project_id,
-        "plan_id": pid,
-        "state": finalized["state"],
-        "cross_review_mode": effective_mode,
-        "rounds_executed": 2 if sealed.get("r2_triggered") else 1,
-        "plan_sha256": plan_sha,
-        "base_commit": resolved_base,
-        "plan_source_file": plan_rel,
-        "frozen_plan_path": str(frozen_file),
-        "ledger_path": str(target_ledger),
+        "schema": AUTOMATED_PLAN_REVIEW_RECEIPT_SCHEMA, "ok": approved, "approved": approved,
+        "project_id": project_id, "plan_id": pid, "state": finalized["state"],
+        "review_scope": sr.get("effective_scope", "major"),
+        "requested_review_scope": sr.get("requested_scope", "major"),
+        "escalated_from_routine": bool(sr.get("escalated_from_routine", False)),
+        "escalation_reason": sr.get("escalation_reason"),
+        "effective_audit_role_min_tiers": tiers,
+        "cross_review_mode": effective_mode, "rounds_executed": 2 if sealed.get("r2_triggered") else 1,
+        "plan_sha256": plan_sha, "base_commit": resolved_base, "plan_source_file": plan_rel,
+        "frozen_plan_path": str(frozen_file), "ledger_path": str(target_ledger),
         "approval_receipt_path": str(target_receipt) if approved else None,
-        "tainted_families": tainted,
-        "external_priors": priors,
-        "formal_seats": [
-            {"seat": s["seat"], "pool": s["pool"], "model": s["model"], "origin_family": s["origin_family"]}
-            for s in quorum["formal_seats"]
-        ],
-        "advisory_seats": [
-            {"seat": s["seat"], "pool": s["pool"], "model": s["model"], "origin_family": s["origin_family"]}
-            for s in quorum["advisory_seats"]
-        ],
+        "tainted_families": tainted, "external_priors": priors,
+        "formal_seats": [seat_row(s) for s in quorum["formal_seats"]],
+        "advisory_seats": [seat_row(s) for s in quorum["advisory_seats"]],
         "r1_bundle_sha256": sealed["r1_bundle_sha256"],
         "r1_verdicts": {s["seat"]: s["verdict"] for s in r1_subs},
         "r2_verdicts": {s["seat"]: s["verdict"] for s in r2_subs},
         "advisory_verdicts": {s["seat"]: s["verdict"] for s in adv_subs},
-        "convergence": finalized["convergence"],
-        "approval_receipt": finalized["receipt"],
+        "convergence": finalized["convergence"], "approval_receipt": finalized["receipt"],
     }
+
+
+def _prepare_frozen_plan_run(
+    root: Path, pid: str, raw_plan: str, priors: Mapping, quorum: Mapping,
+    ledger_path: Path | None, receipt_output: Path | None, supersedes: str | None,
+    write_set: Sequence[str] | None, *, default_ledger_fn, confine_fn, stamp_fn,
+    load_prior_fn, emit_fn, format_fn,
+) -> tuple[str, str, bytes, str, Path, Path, dict | None, list[str]]:
+    project_id = str(quorum["effective"].get("project_id") or root.name)
+    stamped_plan, stamped_bytes, plan_sha = stamp_fn(raw_plan, quorum["policy_digest"], priors)
+    raw_ledger = Path(ledger_path) if ledger_path is not None else default_ledger_fn(root)
+    target_ledger = confine_fn(root, raw_ledger, "invalid_ledger_path")
+    prior_ctx = load_prior_fn(target_ledger, supersedes)
+    emit_fn(format_fn(pid, quorum, prior_ctx))
+    default_rec = resolve_project_runtime_dir(root) / "plan-reviews" / pid / "plan-approval-receipt.json"
+    raw_receipt = Path(receipt_output) if receipt_output is not None else default_rec
+    target_receipt = confine_fn(root, raw_receipt, "invalid_receipt_path")
+    ws_clean = list((quorum.get("scope_resolution") or {}).get("normalized_write_set") or ())
+    if not ws_clean and write_set is not None:
+        ws_clean = [str(p).strip() for p in write_set if isinstance(p, str) and str(p).strip()]
+    return project_id, stamped_plan, stamped_bytes, plan_sha, target_ledger, target_receipt, prior_ctx, ws_clean

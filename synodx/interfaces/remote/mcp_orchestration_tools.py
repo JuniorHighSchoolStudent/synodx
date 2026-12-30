@@ -12,12 +12,29 @@ from pathlib import Path
 from types import SimpleNamespace
 
 __all__ = (
+    'build_coop_review_working_tree_schema',
     'resolve_mcp_target_project',
     'strict_silence_stdout_and_fd1',
     'tool_self_host_status',
     'tool_review_working_tree',
     'tool_verify_changed',
 )
+
+
+def build_coop_review_working_tree_schema(schema_builder) -> dict:
+    text, flag = {'type': 'string'}, {'type': 'boolean'}
+    strings = {'type': 'array', 'items': text}
+    return schema_builder(
+        {
+            'author_family': text, 'write_set': strings, 'task_file': text,
+            'task_markdown': text, 'trellis_task': text, 'audit_roles': text,
+            'audit_purpose': text, 'context_mode': text,
+            'review_scope': {'type': 'string', 'enum': ['major', 'routine']},
+            'wp_id': text, 'slice_id': text, 'refresh_stale': flag,
+            'require_readonly_repo': flag,
+        },
+        ('author_family', 'write_set'),
+    )
 
 
 def resolve_mcp_target_project(
@@ -168,6 +185,9 @@ def _build_review_namespace(project_root: Path, global_path, project_path,
         ephemeral_worktree=False,
         working_tree=False,
         working_tree_audit=True,
+        review_scope=(args.get('review_scope').strip()
+                      if isinstance(args.get('review_scope'), str) and args.get('review_scope').strip()
+                      else 'major'),
         verify_cmd=None,
         commit_work=False,
         commit_message=None,

@@ -8,6 +8,9 @@ from collections.abc import Mapping
 from synodx.runtime.evidence.capability_evidence_tiers import ALLOWED_DEGRADED_AUDIT_TIERS, CURRENT_TIER_TAXONOMY_VERSION, normalize_capability_tier, parse_tier_taxonomy_version
 from synodx.policy.routing.cost_routing_policy import normalize_model_credit_multipliers
 from synodx.policy.config.model_selection_config_helper import MODEL_DICT_FIELDS
+from synodx.policy.plan_review.routine_review_scope_policy import (
+    normalize_routine_package_review_policy,
+)
 from synodx.policy.routing.user_selection_policy import ALL_TIERS
 
 _DEGRADED_FALLBACK_TIERS = ALLOWED_DEGRADED_AUDIT_TIERS
@@ -16,7 +19,7 @@ _DICT_FIELDS = ("pool_gates", "pool_usage_weights", "pool_concurrency_limits",
                "model_credit_multipliers", "pool_allowed_roles",
                "runtime_gc_policy", "scheduler_routing", "session_rotation_policy",
                "long_horizon_policy", "cascade_routing_policy", "audit_capability_policy",
-               "online_calibration_policy",
+               "online_calibration_policy", "routine_package_review_policy",
                "plugin_configs", "pool_model_controls", *MODEL_DICT_FIELDS)
 _PRUNE_DELTA_DICT_FIELDS = (
     "pool_gates", "pool_usage_weights", "pool_concurrency_limits",
@@ -132,6 +135,11 @@ def _normalize_layer_tier_fields(raw: Mapping, *, invoke_validator) -> dict:
         normalized["model_credit_multipliers"] = invoke_validator(
             lambda v: normalize_model_credit_multipliers(v, taxonomy_version=ver),
             normalized["model_credit_multipliers"],
+        )
+    if "routine_package_review_policy" in normalized:
+        normalized["routine_package_review_policy"] = invoke_validator(
+            lambda v: normalize_routine_package_review_policy(v, taxonomy_version=ver),
+            normalized["routine_package_review_policy"],
         )
     if "tier_taxonomy_version" in normalized:
         normalized["tier_taxonomy_version"] = CURRENT_TIER_TAXONOMY_VERSION
@@ -258,6 +266,18 @@ def _apply_mapping(
                 ranks = _merge_trait_min_ranks(merged.get(sub), sub_val)
                 if ranks:
                     merged[sub] = ranks
+                else:
+                    merged.pop(sub, None)
+            elif (key == "routine_package_review_policy" and sub == "audit_role_min_tiers"
+                    and isinstance(sub_val, Mapping)):
+                nested = dict(merged.get(sub)) if isinstance(merged.get(sub), Mapping) else {}
+                _apply_tier_value_mapping(
+                    nested, sub_val, patch_ver,
+                    error_code="routine_package_review_policy_invalid",
+                    require_all_tiers=False,
+                )
+                if nested:
+                    merged[sub] = nested
                 else:
                     merged.pop(sub, None)
             elif sub_val is None:

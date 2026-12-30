@@ -9,6 +9,10 @@ from synodx.runtime.evidence.capability_evidence_policy import resolve_evidence_
 from synodx.policy.allocator.capability_discovery_allocator import allocate_diverse_topology
 from synodx.runtime.evidence.capability_evidence_tiers import CURRENT_TIER_TAXONOMY_VERSION, normalize_capability_tier
 from synodx.policy.routing.pool_gate_policy import normalize_pool_gates
+from synodx.policy.plan_review.routine_review_scope_policy import (
+    default_routine_package_review_policy,
+    normalize_routine_package_review_policy,
+)
 from synodx.policy.routing.user_selection_policy import apply_user_selection_policy, default_audit_capability_policy, normalize_audit_capability_policy
 from synodx.policy.config.config_alignment import EFFECTIVE_CONFIG_VIEW_SCHEMA
 from synodx.policy.config.config_field_primitives import _audit_granularities, _bool_field, _choice, _int_low, _int_range
@@ -88,6 +92,12 @@ def _governance_payload(source: Mapping) -> dict:
         normalize_audit_capability_policy, source.get("audit_capability_policy"))
     if cap_policy != default_audit_capability_policy():
         payload["audit_capability_policy"] = cap_policy
+    routine_policy = _invoke(
+        normalize_routine_package_review_policy,
+        source.get("routine_package_review_policy"),
+    )
+    if routine_policy != default_routine_package_review_policy():
+        payload["routine_package_review_policy"] = routine_policy
     return payload
 
 

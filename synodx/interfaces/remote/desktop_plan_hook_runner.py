@@ -261,7 +261,9 @@ def _verify_frozen_candidate(project_root: Path, pid: str, rec: Mapping, effecti
     ]
     if len(digests) != 1 or digests[0] != exp_digest:
         return None
-    if str(effective.get("plan_cross_review_mode") or "") == "always":
+    from synodx.interfaces.governance.verification_helpers import CORE_GATE_FILES
+    from synodx.policy.plan_review.routine_review_scope_policy import plan_requires_r2_cross_review
+    if plan_requires_r2_cross_review(rec, effective, core_gate_files=CORE_GATE_FILES, project_root=project_root):
         req_seats = set(rec.get("required_seats") or ())
         r2_seats = {str(s.get("seat") or "") for s in (rec.get("r2_submissions") or ()) if isinstance(s, Mapping)}
         if not req_seats or not req_seats.issubset(r2_seats):

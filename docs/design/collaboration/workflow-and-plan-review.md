@@ -3,7 +3,7 @@
 - **范围**：承接原 `docs/design.md` §8.5（工作流推荐、协同设计与多方评审）、`plan-review` 编码前置跨家族门禁合同与 §11 判据 #31、#32、#33、#34。
 - **维护责任 / 权威**：从属 [docs/design.md](../../design.md#85-工作流推荐协同设计与多方评审) 与 [AGENTS.md](../../../AGENTS.md)，由协作评审层维护者更新。
 - **状态**：有效（`plan-review` 引擎与门禁已实现；通用 `workflow-design` 自动化推荐模板持续演进）。
-- **来源**：`synodx/orchestration/plan_review/{plan_cross_review_engine,automated_plan_review_runner,automated_plan_review_seats}.py`、`synodx/policy/plan_review/{plan_cross_review_policy,plan_review_grounding_and_prompts}.py`、`synodx/interfaces/remote/mcp_plan_review_tools.py`、`synodx/storage/ledgers/store_plan_cross_review.py`。
+- **来源**：`synodx/orchestration/plan_review/{plan_cross_review_engine,automated_plan_review_runner,automated_plan_review_seats}.py`、`synodx/policy/plan_review/{plan_cross_review_policy,plan_review_grounding_and_prompts,routine_review_scope_policy}.py`、`synodx/interfaces/cli/dispatch_working_tree_scope.py`、`synodx/interfaces/remote/mcp_plan_review_tools.py`、`synodx/storage/ledgers/store_plan_cross_review.py`。
 
 ## 1. 编码前置方案交叉评审引擎（`plan-review`，`implemented`）
 
@@ -22,9 +22,15 @@ freeze (semantic-anchor/1) → start-r1 → Blind R1 (独立盲审) → seal-r1
   - **已导入项目默认开启**：`onboard` 生成项目配置默认设置 `require_plan_review: true` 与 `plan_cross_review_mode: "always"`（默认跑满 **R1 独立盲审 + R2 交叉互评** 两轮）。
   - **五大外部技术先验硬门禁（`validate_architecture_external_priors`）**：架构方案讨论与双审强制核验 `community`（社区最新实践）、`openai`、`google`、`anthropic`、`deepseek` 五类最新官方技术文档/先验对标，缺失一律 fail-closed 拒 `missing_architecture_external_priors`；Prompt 采用共享静态前缀对齐 KV Prefix-Cache 并跨边界剥离原始 `<think>` 块。
   - **自动选席与两轮收敛（`automated_plan_review_runner.py`）**：自动排除起草者 `author_family`，经 `allocate_plan_review_quorum` 分配至少 2 席两两异族的只读 `tier_s1` 旗舰席位（支持 `advisory_plus_1r1s` 附 0 票权顾问），并发完成 `freeze → R1 盲审 → seal-r1 → R2 交叉质询 → finalize` 并落盘 `plan-approval-receipt/1` 与 `automated-plan-cross-review-receipt/1`。
+- **常规小包风险分级审查（`review_scope ∈ {"major", "routine"}`，`routine_review_scope_policy.py`）**：
+  - **显式分级**：入口默认 `review_scope="major"`（强制 `always` + 双角色 `tier_s1`）；仅当显式声明 `review_scope="routine"` 且通过全部 6 项门禁时，才生效 `on_disagreement` 并按 `effective_audit_role_min_tiers`（默认 `tier_s2`）释放异族 `tier_s2` 席位。
+  - **6 项 fail-closed 向上升级**：策略禁用、原始 `write_set` 缺失或含空/越界路径、去重文件数超过 `max_write_set_files`（默认 `8`）、命中 `protected_paths` 或核心门禁集合（`CORE_GATE_FILES ∪ DEFAULT_CORE_GATE_PATHS`）时，自动升级至 `major` 并记录 `escalated_from_routine` / `escalation_reason`。
+  - **外部先验归因**：风险基线与路径裁剪思想参考 Google Small CLs、GitHub CODEOWNERS 与 NIST SP 800-53 / SP 800-53B；数值阈值、双轮跨家族与回执签名规则为 SynodX 本地治理合同。
+  - **冻结一致、CAS 原子补席与全消费方防降级**：冻结时按 `global_config -> project_config -> ledger` 锁序复验 `compute_review_scope_binding_digest`（含 `protected_paths` 与 `core_gate_files`）防配置漂移；新作用域 R2 初始/替补名册持久化 `actor_id` 并在锁内原子核验防并发覆写；普通 `dispatch`、`dispatch_wave_validation`、`gate_plan_and_policy` 与 `handshake_evidence_verifier` 统一消费权威账本并核验 `expected_review_scope`、`expected_audit_role_min_tiers`、`expected_write_set` 子集及 `major` 完整 R2。
 - **物理子包分工**：
   - L4 编排层：`synodx/orchestration/plan_review/{plan_review_primitives,plan_review_roster_and_receipt,plan_review_gate_checker,automated_plan_review_seats,automated_plan_review_runner}.py`；
-  - L2 策略层：`synodx/policy/plan_review/{plan_review_policy_primitives,plan_review_submissions,plan_review_r2_submissions,plan_review_convergence,plan_review_visibility_and_seats,plan_review_grounding_and_prompts}.py`（源模块保留完整兼容门面）。
+  - L2 策略层：`synodx/policy/plan_review/{plan_review_policy_primitives,plan_review_submissions,plan_review_r2_submissions,plan_review_convergence,plan_review_visibility_and_seats,plan_review_grounding_and_prompts,routine_review_scope_policy}.py`（源模块保留完整兼容门面）；
+  - L6 消费与工作区审监作用域：`synodx/interfaces/cli/dispatch_working_tree_scope.py`。
 
 ## 2. 工作流推荐、业务解耦与多方发布条件（§8.5）
 

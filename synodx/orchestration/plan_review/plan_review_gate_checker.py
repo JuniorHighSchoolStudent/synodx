@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 import copy
 from pathlib import Path
 
 from synodx.policy.plan_review.plan_cross_review_policy import PLAN_APPROVAL_RECEIPT_SCHEMA, VALID_ADVISORY_VERDICTS, is_advisory_seat_role
+from synodx.policy.plan_review.routine_review_scope_policy import (
+    allowed_tiers_for_seat,
+    resolve_record_role_min_tiers,
+)
 from synodx.storage.ledgers.store_locked_json import canonical_digest
 from synodx.storage.ledgers.store_plan_cross_review import PlanCrossReviewCorruptError, PlanCrossReviewLockError, load_plan_approval_receipt, load_plan_review_ledger
-from synodx.orchestration.plan_review.plan_review_primitives import PlanCrossReviewEngineError, _formal_seat_tier_ok, _validate_formal_submission_tiers, _validate_r2_roster_tiers
+from synodx.orchestration.plan_review.plan_review_primitives import PlanCrossReviewEngineError, _formal_seat_tier_ok, _normalized_roster_tier, _validate_formal_submission_tiers, _validate_r2_roster_tiers
+from synodx.orchestration.plan_review.plan_review_roster_and_receipt import _check_plan_record_bindings_extra
 
 
 def _blocked(reason: str, plan_id: str | None = None) -> dict:
@@ -97,6 +103,7 @@ def _validate_gate_formal_seats(receipt: dict, pid: str | None):
     if not isinstance(r1_seats, list) or not isinstance(r2_seats, list):
         return None, _blocked("tainted_family_overlap", pid)
     seat_families = set()
+    role_min_tiers = resolve_record_role_min_tiers(receipt)
     for item in list(r1_seats) + list(r2_seats):
         if (not isinstance(item, dict)
                 or not isinstance(item.get("origin_family"), str)
@@ -107,7 +114,8 @@ def _validate_gate_formal_seats(receipt: dict, pid: str | None):
                 or item.get("advisory_only") is True
                 or (type(weight) is int and weight == 0)):
             return None, _blocked("advisory_seat_forbidden_in_formal_quorum", pid)
-        if not _formal_seat_tier_ok(item):
+        allowed = allowed_tiers_for_seat(str(item.get("seat") or ""), role_min_tiers)
+        if not _formal_seat_tier_ok(item, allowed_tiers=allowed):
             return None, _blocked("formal_seat_tier_not_s1", pid)
         seat_families.add(item["origin_family"].strip())
     return seat_families, None
@@ -119,16 +127,21 @@ def _validate_gate_advisory_seats(receipt: dict, pid: str | None) -> dict | None
     value = receipt.get("advisory_seats")
     if not isinstance(value, list):
         return _blocked("plan_receipt_invalid_advisory_seats", pid)
+    role_min_tiers = resolve_record_role_min_tiers(receipt)
     for item in value:
         if not isinstance(item, dict):
             return _blocked("plan_receipt_invalid_advisory_seats", pid)
         seat = item.get("seat")
         family = item.get("origin_family")
         weight = item.get("voting_weight")
+        try:
+            norm_tier = _normalized_roster_tier(item)
+        except PlanCrossReviewEngineError:
+            return _blocked("plan_receipt_invalid_advisory_seats", pid)
         if (not is_advisory_seat_role(seat)
                 or not isinstance(family, str) or not family.strip()
                 or family.strip() == "unknown"
-                or item.get("capability_tier") != "tier_s1"
+                or norm_tier not in allowed_tiers_for_seat(str(seat or ""), role_min_tiers)
                 or type(weight) is not int or weight != 0
                 or item.get("advisory_only") is not True
                 or item.get("verdict") not in VALID_ADVISORY_VERDICTS):
@@ -205,12 +218,46 @@ def _validate_gate_receipt(
     }
 
 
+def _check_plan_record_bindings(
+    record: dict | None,
+    receipt: dict,
+    plan_id: str,
+    *,
+    expected_review_scope: str | None = None,
+    expected_write_set: object = None,
+    expected_audit_role_min_tiers: Mapping[str, str] | None = None,
+    expected_require_r2: bool | None = None,
+    allow_legacy_unbound_plan: bool = False,
+) -> dict | None:
+    if record is not None:
+        blocked = _validate_record_formal_tiers(record, plan_id)
+        if blocked is not None:
+            return blocked
+        blocked = _validate_ledger_hash_bindings(record, receipt, plan_id)
+        if blocked is not None:
+            return blocked
+    err = _check_plan_record_bindings_extra(
+        record, receipt, plan_id,
+        expected_review_scope=expected_review_scope,
+        expected_write_set=expected_write_set,
+        expected_audit_role_min_tiers=expected_audit_role_min_tiers,
+        expected_require_r2=expected_require_r2,
+        allow_legacy_unbound_plan=allow_legacy_unbound_plan,
+    )
+    return _blocked(err, plan_id) if err is not None else None
+
+
 def _check_receipt_ledger(
     ledger_path: object,
     plan_id: str,
     receipt: dict,
     *,
     require_ledger: bool,
+    expected_review_scope: str | None = None,
+    expected_write_set: object = None,
+    expected_audit_role_min_tiers: Mapping[str, str] | None = None,
+    expected_require_r2: bool | None = None,
+    allow_legacy_unbound_plan: bool = False,
 ) -> dict | None:
     if not isinstance(ledger_path, (str, Path)) or not str(ledger_path).strip():
         return _blocked("plan_ledger_missing_or_unverifiable", plan_id)
@@ -231,10 +278,14 @@ def _check_receipt_ledger(
         record, plan_id, receipt["receipt_digest"])
     if blocked is not None:
         return blocked
-    blocked = _validate_record_formal_tiers(record, plan_id)
-    if blocked is not None:
-        return blocked
-    return _validate_ledger_hash_bindings(record, receipt, plan_id)
+    return _check_plan_record_bindings(
+        record, receipt, plan_id,
+        expected_review_scope=expected_review_scope,
+        expected_write_set=expected_write_set,
+        expected_audit_role_min_tiers=expected_audit_role_min_tiers,
+        expected_require_r2=expected_require_r2,
+        allow_legacy_unbound_plan=allow_legacy_unbound_plan,
+    )
 
 
 def check_plan_approval_gate(
@@ -247,6 +298,11 @@ def check_plan_approval_gate(
     expected_base_commit: str | None = None,
     expected_tainted_families: object = None,
     expected_audit_families: object = None,
+    expected_review_scope: str | None = None,
+    expected_write_set: object = None,
+    expected_audit_role_min_tiers: Mapping[str, str] | None = None,
+    expected_require_r2: bool | None = None,
+    allow_legacy_unbound_plan: bool = False,
 ) -> dict:
     """Fail-closed approval check before coding dispatch."""
     pid = plan_id.strip() if isinstance(plan_id, str) and plan_id.strip() else None
@@ -256,6 +312,13 @@ def check_plan_approval_gate(
         "expected_tainted_families": expected_tainted_families,
         "expected_audit_families": expected_audit_families,
     }
+    bind_kwargs = {
+        "expected_review_scope": expected_review_scope,
+        "expected_write_set": expected_write_set,
+        "expected_audit_role_min_tiers": expected_audit_role_min_tiers,
+        "expected_require_r2": expected_require_r2,
+        "allow_legacy_unbound_plan": allow_legacy_unbound_plan,
+    }
     if receipt_path is not None:
         if not isinstance(receipt_path, (str, Path)) or not str(receipt_path).strip():
             return _blocked("plan_receipt_missing", pid)
@@ -264,26 +327,27 @@ def check_plan_approval_gate(
         except (PlanCrossReviewCorruptError, PlanCrossReviewLockError, OSError, ValueError) as exc:
             return _blocked(str(exc) or "plan_receipt_invalid", pid)
         result = _validate_gate_receipt(
-            receipt,
-            fallback_plan_id=pid,
-            expected_plan_id=pid,
-            **gate_kwargs,
-        )
+            receipt, fallback_plan_id=pid, expected_plan_id=pid, **gate_kwargs)
         if not result.get("ok"):
             return result
         check_pid = result["plan_id"]
         target_ledger = ledger_path
-        if target_ledger is None:
+        if target_ledger is None and not require_ledger:
             sibling = Path(receipt_path).parent / "plan-cross-review-ledger.json"
             if sibling.exists():
                 target_ledger = sibling
         if target_ledger is not None:
             blocked = _check_receipt_ledger(
-                target_ledger, check_pid, receipt, require_ledger=require_ledger)
+                target_ledger, check_pid, receipt,
+                require_ledger=require_ledger, **bind_kwargs)
             if blocked is not None:
                 return blocked
         elif require_ledger:
             return _blocked("plan_ledger_missing_or_unverifiable", check_pid)
+        else:
+            blocked = _check_plan_record_bindings(None, receipt, check_pid, **bind_kwargs)
+            if blocked is not None:
+                return blocked
         return result
     if ledger_path is not None:
         if pid is None:
@@ -304,23 +368,16 @@ def check_plan_approval_gate(
             reason = "plan_not_found" if plan_entry is None else "plan_receipt_missing"
             return _blocked(reason, pid)
         result = _validate_gate_receipt(
-            receipt,
-            fallback_plan_id=pid,
-            expected_plan_id=pid,
-            **gate_kwargs,
-        )
+            receipt, fallback_plan_id=pid, expected_plan_id=pid, **gate_kwargs)
         if not result.get("ok"):
             return result
         if (isinstance(plan_entry, dict)
-                and plan_entry.get("approval_receipt_digest")
-                != result["receipt_digest"]):
+                and plan_entry.get("approval_receipt_digest") != result["receipt_digest"]):
             return _blocked("plan_superseded_or_not_approved", pid)
-        if isinstance(plan_entry, dict):
-            blocked = _validate_record_formal_tiers(plan_entry, pid)
-            if blocked is not None:
-                return blocked
-            blocked = _validate_ledger_hash_bindings(plan_entry, receipt, pid)
-            if blocked is not None:
-                return blocked
+        blocked = _check_plan_record_bindings(
+            plan_entry if isinstance(plan_entry, dict) else None,
+            receipt, pid, **bind_kwargs)
+        if blocked is not None:
+            return blocked
         return result
     return _blocked("plan_receipt_missing", pid)

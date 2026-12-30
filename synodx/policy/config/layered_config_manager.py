@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 import json
 import os
 from collections.abc import Mapping
@@ -9,22 +10,18 @@ from pathlib import Path
 
 from synodx.runtime.evidence.capability_evidence_tiers import CURRENT_TIER_TAXONOMY_VERSION
 from synodx.policy.routing.cost_quota_policy import CostQuotaPolicyError, DEFAULT_COST_BALANCE_MODE, load_public_prior
-from synodx.policy.routing.online_calibration_policy import default_online_calibration_policy
 from synodx.storage.ledgers.layered_config_persistence import persist_config_scope
 from synodx.policy.config.model_selection_config_helper import MODEL_CONTROL_DEFAULTS, build_selection_policy_from_effective_config
 from synodx.runtime.paths import resolve_project_runtime_dir
 from synodx.orchestration.projects.project_swimlane_topology import ProjectSwimlaneError, validate_swimlane_declarations
-from synodx.policy.lifecycle.long_horizon_policy import DEFAULT_LONG_HORIZON_POLICY
 from synodx.policy.config.layered_config_mode_auth import apply_mode_authorization_guard, enforce_patch_mode_auth, merge_legacy_non_mode_layer, read_base_layer_for_patch, resolve_authoritative_project_config_path
-from synodx.policy.lifecycle.runtime_gc_policy import default_runtime_gc_policy
-from synodx.policy.lifecycle.session_rotation_policy import DEFAULT_SESSION_ROTATION_POLICY
 from synodx.storage.ledgers.store_locked_json import locked_file
-from synodx.policy.routing.user_selection_policy import default_audit_capability_policy, default_cascade_routing_policy
 from synodx.policy.config.config_alignment import EFFECTIVE_CONFIG_VIEW_SCHEMA, _ALIGNMENT_IDENTITY_FIELDS, _ALIGNMENT_PROBE_FIELDS, build_config_alignment_preview_from_inputs
 from synodx.policy.config.config_patch_validators import LayeredConfigError, _DEGRADED_FALLBACK_TIERS, _DICT_FIELDS, _PRUNE_DELTA_DICT_FIELDS, _apply_patch, _changed, _degraded_fallback_tiers, _finite, _merge_trait_min_ranks, _normalize_layer_tier_fields, _parse_layer_taxonomy_version, _prune_project_redundant_overrides as _prune_overrides, _subvalue_matches_global
 from synodx.policy.config.config_schema_and_merge import GLOBAL_USER_CONFIG_SCHEMA, PROJECT_COOP_CONFIG_SCHEMA, GLOBAL_ONLY_SECURITY_FIELDS, _GLOBAL_ONLY_SECURITY_FIELDS, PROJECT_ONLY_CONFIG_FIELDS, GLOBAL_ONLY_CONFIG_FIELDS, _PLUGIN_ID_RE, _HOST_LABEL_RE, _HOST_CHARS, _POLICY_ERRORS, _HOLD_ERRORS, _SOURCES, _MODES, _PREFS, _AUDIT_GRANULARITIES, _PLAN_CROSS_REVIEW_MODES, _QUORUM_SHORTAGE_STRATEGIES, _DEFAULT_PLAN_CROSS_REVIEW_MODE, _DEFAULT_QUORUM_SHORTAGE_STRATEGY, DEFAULT_QUORUM_MIN_REVIEWERS, DEFAULT_QUORUM_MIN_SUPERVISORS, DEFAULT_ADVISORY_SEATS_ENABLED, DEFAULT_ADVISORY_SEAT_COUNT, _DEFAULT_COST_TOLERANCE_RATIO, _DEFAULT_COST_TOLERANCE_ABS, _DEFAULT_ADVISORY_PAID_COST_CAP_RATIO, _DEFAULT_DEFICIT_DECAY_HALF_LIFE_SEC, _DEFAULT_DEFICIT_CLAMP_MAX, _IN_FLIGHT, _GOVERNANCE_DIGEST_KEYS, _FIELDS, _digest, _canonical_digest, _merge_denylist, _merge_pool_denylists, _gate_enabled_flag, _merge_pool_control_entry, _dedup_control_models, _merge_pool_model_controls, _merge_pool_gates, _merge_cascade_policy_layer, _project_gate_lock, _project_relaxes_gate, _merge_layer, _invoke, _prune_project_redundant_overrides, _validate_scope_fields, shortage_advisory_allowed, _mark_advisory_explicit
 from synodx.policy.config.config_field_primitives import _limits, _sources, _token, _argv, _rel, _paths, _timeouts, _int_low, _int_range, _port, _text, _choice, _public_prior_path, _float_range, _validate_float_policy, _plugin_id, _enabled_plugins, _plugin_configs, _audit_granularities, _bool_field, _has_control_chars, _valid_hostname, _allowed_hosts
-from synodx.policy.config.config_effective_validator import _pool_controls, _binding_pool_model, _bound_forbidden_models, _validate_pool_control_conflicts, _legacy_control_conflicts, _selection_policy, _validate_effective
+from synodx.policy.routing.selection_audit_and_roles import default_audit_capability_policy
+from synodx.policy.config.config_effective_validator import build_default_effective_config, _pool_controls, _binding_pool_model, _bound_forbidden_models, _validate_pool_control_conflicts, _legacy_control_conflicts, _selection_policy, _validate_effective
 from synodx.policy.config.config_governance_digest import _governance_payload, _advisory_policy_values, resolve_advisory_and_shortage_policy, compute_effective_governance_policy_digest, _allocation, _preview_body, attach_preview_allocation, _dump_scope, _sanitize_cross_field_probe
 
 
@@ -38,52 +35,10 @@ def default_project_config_path(project_root: Path) -> Path:
 
 
 def _defaults(project_root: Path) -> dict:
-    name = Path(project_root).resolve().name or "project"
-    config = {
-        "enforce_pool_gates": True, "default_pool_enabled": True, "pool_gates": {},
-        "pool_usage_weights": {}, "pool_concurrency_limits": {}, "allowed_model_sources": None,
-        "model_credit_multipliers": {},
-        "pool_allowed_roles": {}, "cost_balance_mode": DEFAULT_COST_BALANCE_MODE,
-        "public_prior_path": None, "pricing_catalog_path": None,
-        "online_calibration_policy": default_online_calibration_policy(),
-        "audit_role_min_tiers": {"REVIEW": "tier_s1", "SUP": "tier_s1"},
-        "capability_evidence_policy": {},
-        "ranking_preference": "capability_first", "project_id": name, "mode": "observe",
-        "gate_commands": [], "protected_paths": [], "watchdog_idle_timeout_sec": 60.0,
-        "watchdog_wall_timeout_sec": 300.0,
-        "quorum_min_reviewers": DEFAULT_QUORUM_MIN_REVIEWERS,
-        "quorum_min_supervisors": DEFAULT_QUORUM_MIN_SUPERVISORS,
-        "dashboard_port": 8765, "runtime_gc_policy": default_runtime_gc_policy(),
-        "session_rotation_policy": dict(DEFAULT_SESSION_ROTATION_POLICY),
-        "long_horizon_policy": dict(DEFAULT_LONG_HORIZON_POLICY),
-        "swimlanes": [], "workflow_stages": [], "ui_mode": "expert",
-        "scheduler_routing": {"default_route": "direct_turn", "default_preferred_pool": None,
-                              "allow_auto_failover": True, "max_concurrent_projects": 2},
-        "cascade_routing_policy": default_cascade_routing_policy(),
-        "audit_capability_policy": default_audit_capability_policy(),
-        "enabled_plugins": [], "plugin_configs": {},
-        "allowed_import_roots": [], "allowed_remote_hosts": [],
-        "probe_budget_per_dispatch": 4,
-        "allowed_audit_granularities": ["slice"],
-        "allow_manual_audit_receipts": False,
-        "require_plan_review": False,
-        "plan_cross_review_mode": "on_disagreement",
-        "audit_quorum_shortage_strategy": "strict_hold",
-        "quorum_shortage_min_reviewers": 1,
-        "quorum_shortage_min_supervisors": 1,
-        "degraded_audit_fallback_tiers": ["tier_s2"],
-        "tier_taxonomy_version": CURRENT_TIER_TAXONOMY_VERSION,
-        "advisory_seats_enabled": DEFAULT_ADVISORY_SEATS_ENABLED,
-        "advisory_seat_count": DEFAULT_ADVISORY_SEAT_COUNT,
-        "cost_tolerance_ratio": _DEFAULT_COST_TOLERANCE_RATIO,
-        "cost_tolerance_abs": _DEFAULT_COST_TOLERANCE_ABS,
-        "advisory_paid_cost_cap_ratio": _DEFAULT_ADVISORY_PAID_COST_CAP_RATIO,
-        "deficit_decay_half_life_sec": _DEFAULT_DEFICIT_DECAY_HALF_LIFE_SEC,
-        "deficit_clamp_max": _DEFAULT_DEFICIT_CLAMP_MAX,
-    }
-    config.update({key: list(value) if isinstance(value, list) else dict(value)
-                   for key, value in MODEL_CONTROL_DEFAULTS.items()})
-    return config
+    return build_default_effective_config(
+        Path(project_root).resolve().name or "project",
+        audit_cap_factory=default_audit_capability_policy,
+    )
 
 
 def _read_layer(path: Path, schema: str) -> tuple[dict, str | None]:
@@ -304,6 +259,32 @@ def _same_lock_path(first: Path, second: Path) -> bool:
     left = os.path.normcase(os.path.abspath(str(first.resolve(strict=False))))
     right = os.path.normcase(os.path.abspath(str(second.resolve(strict=False))))
     return left == right
+
+
+@contextmanager
+def locked_config_read_scope(
+    project_root: Path,
+    *,
+    global_config_path: Path | None = None,
+    project_config_path: Path | None = None,
+):
+    """Acquire config locks in global -> project order matching apply_config_patch."""
+    _root, g_path, p_path = _locate(project_root, global_config_path, project_config_path)
+    lock_err = lambda: LayeredConfigError("config_lock_failed")
+    g_lockable = g_path.parent.is_dir()
+    p_lockable = p_path.parent.is_dir() and not _same_lock_path(g_path, p_path)
+    if g_lockable and p_lockable:
+        with locked_file(g_path, lock_error_factory=lock_err):
+            with locked_file(p_path, lock_error_factory=lock_err):
+                yield
+    elif g_lockable:
+        with locked_file(g_path, lock_error_factory=lock_err):
+            yield
+    elif p_lockable:
+        with locked_file(p_path, lock_error_factory=lock_err):
+            yield
+    else:
+        yield
 
 
 def apply_config_patch(project_root: Path, patch: Mapping, *, target_scope: str = "project",

@@ -192,9 +192,19 @@ class DispatchWaveDecompositionPatchPenetrationTests(unittest.TestCase):
                     mock.patch("synodx.orchestration.plan_review.plan_cross_review_engine.check_plan_approval_gate",
                                return_value={"ok": True}) as gate:
                 result = val._validate_task_and_policy("s1", stage_meta, args, dc)
+                from synodx.orchestration.plan_review.automated_plan_review_runner import (
+                    default_plan_review_ledger_path,
+                )
                 gate.assert_called_once_with(
-                    receipt_path="receipt.json", plan_id="plan-1",
+                    receipt_path="receipt.json",
+                    ledger_path=default_plan_review_ledger_path(root),
+                    require_ledger=True,
+                    plan_id="plan-1",
                     expected_plan_sha256="a" * 64,
+                    expected_review_scope="major",
+                    expected_audit_role_min_tiers={"REVIEW": "tier_s1", "SUP": "tier_s1"},
+                    expected_require_r2=True,
+                    expected_write_set=[],
                 )
             self.assertEqual(result, (task.resolve(), root.resolve(),
                                       stage_meta["input_digest"]))

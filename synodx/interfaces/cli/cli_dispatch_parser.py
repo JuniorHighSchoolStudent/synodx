@@ -57,6 +57,9 @@ def register_dispatch_subcommand(commands) -> None:
                          help='anchor single-seat audit against uncommitted working-tree write-set bytes')
     command.add_argument('--working-tree-audit', action='store_true', default=False,
                          help='run multi-seat cross-family audit quorum against uncommitted working-tree write-set')
+    command.add_argument('--review-scope', choices=('major', 'routine'),
+                         default='major', action=_ExplicitChoiceAction,
+                         help='risk-tiered review scope (major=always+S1, routine=on_disagreement+S2)')
     command.add_argument('--verify-cmd', default=None,
                          help='verification command forwarded to packaged-patch executor')
     command.add_argument('--commit-work', action='store_true',

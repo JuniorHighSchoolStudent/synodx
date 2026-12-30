@@ -22,6 +22,7 @@ from synodx.policy.lifecycle.long_horizon_policy import LongHorizonPolicyError
 from synodx.policy.lifecycle.runtime_gc_policy import RuntimeGcPolicyError
 from synodx.policy.routing.scheduler_routing_policy import SchedulerRoutingError
 from synodx.policy.lifecycle.session_rotation_policy import SessionRotationPolicyError
+from synodx.policy.plan_review.routine_review_scope_policy import RoutineReviewScopePolicyError
 from synodx.policy.routing.user_selection_policy import SelectionPolicyError
 from synodx.policy.config.config_patch_validators import LayeredConfigError, _DICT_FIELDS, _merge_trait_min_ranks, _prune_project_redundant_overrides as _prune_overrides
 
@@ -41,7 +42,8 @@ PROJECT_ONLY_CONFIG_FIELDS: frozenset[str] = frozenset({
     "gate_commands", "protected_paths", "swimlanes", "workflow_stages",
     "scheduler_routing", "session_rotation_policy", "long_horizon_policy",
     "mode_authorization", "cascade_routing_policy",
-    "audit_capability_policy", "project_id", "mode",
+    "audit_capability_policy", "routine_package_review_policy",
+    "project_id", "mode",
 })
 GLOBAL_ONLY_CONFIG_FIELDS: frozenset[str] = frozenset({
     "allowed_import_roots", "allowed_remote_hosts", "dashboard_port",
@@ -50,7 +52,7 @@ GLOBAL_ONLY_CONFIG_FIELDS: frozenset[str] = frozenset({
 _PLUGIN_ID_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
 _HOST_LABEL_RE = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 _HOST_CHARS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789.-")
-_POLICY_ERRORS = (SelectionPolicyError, PoolGatePolicyError, CapabilityEvidencePolicyError, CostRoutingPolicyError, OnlineCalibrationPolicyError, RuntimeGcPolicyError, SchedulerRoutingError, SessionRotationPolicyError, LongHorizonPolicyError)
+_POLICY_ERRORS = (SelectionPolicyError, PoolGatePolicyError, CapabilityEvidencePolicyError, CostRoutingPolicyError, OnlineCalibrationPolicyError, RuntimeGcPolicyError, SchedulerRoutingError, SessionRotationPolicyError, LongHorizonPolicyError, RoutineReviewScopePolicyError)
 _HOLD_ERRORS = (AllocationHoldError, SelectionPolicyError, PoolGatePolicyError, ValueError)
 _SOURCES = frozenset({"official", "custom"})
 _MODES = frozenset({"observe", "active"})
@@ -98,6 +100,7 @@ _FIELDS: frozenset[str] = frozenset({
     "probe_budget_per_dispatch", "project_id",
     "protected_paths", "public_prior_path", "quorum_min_reviewers",
     "quorum_min_supervisors", "quorum_shortage_min_reviewers",
+    "routine_package_review_policy",
     "quorum_shortage_min_supervisors", "ranking_preference",
     "require_plan_review", "role_model_bindings", "runtime_gc_policy",
     "scheduler_routing", "session_rotation_policy", "swimlanes",

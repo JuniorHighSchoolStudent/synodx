@@ -16,6 +16,8 @@ from synodx.orchestration.dispatch.ephemeral_worktree import open_ephemeral_work
 from synodx.orchestration.dispatch.working_tree_audit import reject_working_tree_output_collision
 
 from synodx.interfaces.cli.dispatch_cmd_constants import (
+    _extract_packaged_write_set,
+    _extract_packaged_write_set_raw,
     _resolve_probe_budget,
     _resolve_work_workspace,
 )
@@ -87,6 +89,20 @@ from synodx.interfaces.cli.dispatch_cmd_escalation_prep import (
 )
 
 
+def _apply_prompt_write_set_fallback(args, receipt, task_prompt, resolved_ws):
+    if resolved_ws is not None:
+        return resolved_ws, resolved_ws
+    raw_prompt_ws = _extract_packaged_write_set_raw(task_prompt)
+    prompt_ws = _extract_packaged_write_set(task_prompt)
+    plan_ws = list(raw_prompt_ws) if raw_prompt_ws else None
+    if prompt_ws:
+        resolved_ws = list(prompt_ws)
+        receipt['declared_write_set'] = list(resolved_ws)
+        receipt['declared_write_set_source'] = 'task_prompt'
+        setattr(args, '_resolved_declared_write_set', list(resolved_ws))
+    return resolved_ws, plan_ws
+
+
 def _dispatch(args) -> tuple[dict, int]:
     root = _dispatch_root(args)
     if args.sync_matrix:
@@ -120,13 +136,22 @@ def _dispatch(args) -> tuple[dict, int]:
         materials, receipt, cli_ws, trellis_ws, cascade_policy)
     if hold_result is not None:
         return hold_result
+    resolved_ws, plan_ws = _apply_prompt_write_set_fallback(
+        args, receipt, task_prompt, resolved_ws)
     if (not getattr(args, 'working_tree_audit', False)
             and effective.get('mode') != 'active'):
         hold = {'code': 'project_observe_only', 'message': 'project_observe_only',
                 'gaps': ['project_observe_only']}
         return {**receipt, 'status': 'hold', 'hold': hold}, 1
     package_floor, eligible_roles = floors
-    plan_id, plan_anchor_digest = _resolve_approved_plan_binding(root, args)
+    from synodx.interfaces.cli.dispatch_working_tree_scope import (
+        verify_ordinary_dispatch_plan_approval,
+    )
+    plan_id, plan_anchor_digest, plan_hold = verify_ordinary_dispatch_plan_approval(
+        root, args, effective, plan_ws, task_trait=trait,
+    )
+    if plan_hold is not None:
+        return {**receipt, 'status': 'hold', 'hold': plan_hold}, 1
     quota, quota_info = _resolve_quota(args, root)
     _receipt_extras(receipt, policy, quota_info)
     prior_usage, prior_audit, usage_source = _prior_pool_usage(args, root)

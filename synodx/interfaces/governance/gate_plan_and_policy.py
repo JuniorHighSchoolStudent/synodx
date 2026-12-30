@@ -1,27 +1,19 @@
 """Plan approval and policy context helpers for dispatch governance gate."""
 
 import os
-
 import re
-
 from pathlib import Path
 
-
 from synodx.policy.config.layered_config_manager import LayeredConfigError, compute_effective_governance_policy_digest, load_effective_config
-
 from synodx.orchestration.plan_review.plan_cross_review_engine import check_plan_approval_gate
-
 from synodx.policy.routing.pool_gate_policy import PoolGatePolicyError, disabled_pools_from_policy
-
 from synodx.interfaces.governance.gate_material_digest import _GateHooks
-
 from synodx.interfaces.governance.gate_shortage_snapshot import _flag, _resolve_ref, _sha256
-
 from synodx.interfaces.governance.gate_taint_and_bridge import _seat_entries, _seat_pools
 
 
 def _check_plan_approval_receipt_impl(manifest, request_dir, repo_root, resolved_base, tainted,
-                                      violations, *, require_plan_review=False, hooks):
+                                      violations, *, require_plan_review=False, effective=None, hooks):
     if "plan_approval_receipt_path" not in manifest:
         if require_plan_review:
             _flag(violations, "blocked_by_plan_review", reason="missing_plan_approval_receipt")
@@ -42,13 +34,24 @@ def _check_plan_approval_receipt_impl(manifest, request_dir, repo_root, resolved
         return
     resolved = _resolve_ref(request_dir, repo_root, manifest.get("plan_approval_receipt_path"))
     expected_base = resolved_base if re.fullmatch(r"[0-9a-f]{40}", resolved_base or "") else None
+    from synodx.interfaces.cli.dispatch_working_tree_scope import (
+        resolve_expected_plan_review_requirements,
+        resolve_manifest_write_set,
+    )
+    declared_ws, scope_ws = resolve_manifest_write_set(manifest, violations, flag_fn=_flag)
+    always_mode = isinstance(effective, dict) and effective.get("plan_cross_review_mode") == "always"
+    if declared_ws is not None or require_plan_review or always_mode:
+        expected_scope, expected_tiers, expected_require_r2 = resolve_expected_plan_review_requirements(
+            effective, scope_ws, project_root=repo_root,
+        )
+    else:
+        expected_scope, expected_tiers, expected_require_r2 = None, {"REVIEW": "tier_s1", "SUP": "tier_s1"}, None
     gate_result = check_plan_approval_gate(
-        receipt_path=resolved,
-        ledger_path=resolved_ledger,
-        require_ledger=True,
-        expected_plan_sha256=plan_sha,
-        expected_base_commit=expected_base,
-        expected_tainted_families=tainted,
+        receipt_path=resolved, ledger_path=resolved_ledger, require_ledger=True,
+        expected_plan_sha256=plan_sha, expected_base_commit=expected_base,
+        expected_tainted_families=tainted, expected_review_scope=expected_scope,
+        expected_audit_role_min_tiers=expected_tiers, expected_require_r2=expected_require_r2,
+        expected_write_set=scope_ws, allow_legacy_unbound_plan=(declared_ws is None),
     )
     if not gate_result.get("ok"):
         _flag(violations, "blocked_by_plan_review", reason=gate_result.get("reason"))
@@ -218,7 +221,7 @@ def _check_plan_file_and_policy_impl(repo_root, request_dir, manifest, effective
     elif effective_digest is not None and values[0] != effective_digest:
         _flag(violations, "plan_policy_digest_mismatch")
 
-def _check_wp_plan_approval_impl(request_dir, repo_root, manifest, resolved_base, violations, *, hooks):
+def _check_wp_plan_approval_impl(request_dir, repo_root, manifest, resolved_base, violations, *, effective=None, hooks):
     receipt_ref = manifest.get("plan_approval_receipt_path")
     if not (isinstance(receipt_ref, str) and receipt_ref.strip()):
         _flag(violations, "blocked_by_plan_review", reason="missing_plan_approval_receipt")
@@ -237,9 +240,21 @@ def _check_wp_plan_approval_impl(request_dir, repo_root, manifest, resolved_base
         _flag(violations, "blocked_by_plan_review", reason="plan_ledger_missing_or_unverifiable")
         return
     expected_base = resolved_base if re.fullmatch(r"[0-9a-f]{40}", resolved_base or "") else None
+    from synodx.interfaces.cli.dispatch_working_tree_scope import (
+        resolve_expected_plan_review_requirements,
+        resolve_manifest_write_set,
+    )
+    declared_ws, scope_ws = resolve_manifest_write_set(manifest, violations, flag_fn=_flag)
+    expected_scope, expected_tiers, expected_require_r2 = resolve_expected_plan_review_requirements(
+        effective, scope_ws, project_root=repo_root,
+    )
     result = check_plan_approval_gate(
         receipt_path=resolved_receipt, ledger_path=resolved_ledger, require_ledger=True,
-        expected_plan_sha256=plan_sha, expected_base_commit=expected_base)
+        expected_plan_sha256=plan_sha, expected_base_commit=expected_base,
+        expected_review_scope=expected_scope, expected_audit_role_min_tiers=expected_tiers,
+        expected_require_r2=expected_require_r2, expected_write_set=scope_ws,
+        allow_legacy_unbound_plan=(declared_ws is None),
+    )
     if not result.get("ok"):
         _flag(violations, "blocked_by_plan_review", reason=result.get("reason"))
 
@@ -324,8 +339,8 @@ def _prepare_wp_context_impl(repo_root, request_dir, manifest, policy_path, viol
         repo_root, manifest, policy_path, global_config_path, violations, hooks=hooks)
     _check_policy_tracked_impl(repo_root, policy_path, resolved_base, resolved_head, violations, view=view, hooks=hooks)
     _check_plan_file_and_policy_impl(repo_root, request_dir, manifest, digest, violations, hooks=hooks)
-    _check_wp_plan_approval_impl(request_dir, repo_root, manifest, resolved_base, violations, hooks=hooks)
     effective = view["effective"] if isinstance(view, dict) and isinstance(view.get("effective"), dict) else None
+    _check_wp_plan_approval_impl(request_dir, repo_root, manifest, resolved_base, violations, effective=effective, hooks=hooks)
     try:
         disabled = _wp_disabled_pools(manifest, effective, _observed_pools(manifest, (), ()))
     except (PoolGatePolicyError, ValueError, TypeError, KeyError):

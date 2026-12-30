@@ -8,8 +8,21 @@ existing callers keep the exact same symbol identities.
 from __future__ import annotations
 
 import copy
+import hashlib
+import re
 from pathlib import Path
-from synodx.runtime.evidence.capability_evidence_tiers import CURRENT_TIER_TAXONOMY_VERSION
+from synodx.orchestration.mobile.mobile_task_executor_render import _git_text
+from synodx.policy.quorum.role_handshake_policy import validate_no_raw_cot_text
+from synodx.runtime.paths import resolve_project_runtime_dir
+from synodx.runtime.evidence.capability_evidence_tiers import (
+    AUDIT_RANK,
+    CURRENT_TIER_TAXONOMY_VERSION,
+)
+from synodx.policy.plan_review.routine_review_scope_policy import (
+    allowed_tiers_for_seat,
+    expand_seat_min_tiers,
+    resolve_record_role_min_tiers,
+)
 from synodx.orchestration.plan_review.plan_review_gate_checker import (
     _blocked,
     _check_receipt_ledger,
@@ -25,6 +38,7 @@ from synodx.orchestration.plan_review.plan_review_gate_checker import (
 from synodx.orchestration.plan_review.plan_review_primitives import (
     PlanCrossReviewEngineError,
     _canonical_roster_tier_for_write,
+    _confine_project_output_path,
     _formal_seat_tier_ok,
     _normalized_roster_tier,
     _now_ts,
@@ -38,11 +52,13 @@ from synodx.orchestration.plan_review.plan_review_primitives import (
 )
 from synodx.orchestration.plan_review.plan_review_roster_and_receipt import (
     _advisory_reserved_finding_ids,
+    _apply_r2_replacement_mutation,
     _build_approval_receipt,
     _formal_finding_ids,
     _r1_roster_assignments,
     _receipt_advisory_seat_refs,
     _receipt_seat_refs,
+    _resolve_roster_actor_id,
     _roster_assignment,
     _validate_r2_roster_claim,
 )
@@ -81,6 +97,8 @@ def register_r2_replacement_seat(
     failed_seat: str,
     candidates: list[dict],
     role_min_tiers: dict[str, str] | None = None,
+    expected_actor_id: str | None = None,
+    expected_origin_family: str | None = None,
     now_ts: int | None = None,
 ) -> dict:
     """Authorize one R2 replacement seat and atomically update the roster."""
@@ -91,31 +109,11 @@ def register_r2_replacement_seat(
 
     def _mutate(ledger: dict) -> dict:
         _, plan = _require_plan(ledger, plan_id)
-        if plan["state"] != "r2_cross":
-            raise PlanCrossReviewEngineError("plan_not_in_r2_cross")
-        roster = plan.get("r2_seat_roster")
-        if not isinstance(roster, dict) or seat not in roster:
-            raise PlanCrossReviewEngineError("r2_seat_roster_missing")
-        assignments = [
-            _roster_assignment(key, entry) for key, entry in roster.items()
-        ]
-        selected = select_cross_review_seats(
-            assignments,
-            list(candidates),
-            tainted_families=set(plan["tainted_families"]),
-            unavailable_seats={seat},
-            min_tiers=role_min_tiers,
+        roster = _apply_r2_replacement_mutation(
+            plan, seat, list(candidates), role_min_tiers=role_min_tiers,
+            expected_actor_id=expected_actor_id,
+            expected_origin_family=expected_origin_family,
         )
-        replacement = next(
-            item for item in selected["seats"] if item["seat"] == seat)
-        roster[seat] = {
-            "seat": seat,
-            "origin_family": replacement["origin_family"],
-            "capability_tier": _canonical_roster_tier_for_write(
-                replacement, strict_tier_s1=True),
-            "tier_taxonomy_version": CURRENT_TIER_TAXONOMY_VERSION,
-            "replacement": True,
-        }
         return copy.deepcopy(roster)
 
     _, result = mutate_plan_review_ledger(ledger_path, _mutate)
@@ -142,7 +140,8 @@ def submit_r2_cross_review(
         roster = plan.get("r2_seat_roster")
         if not isinstance(roster, dict):
             raise PlanCrossReviewEngineError("r2_seat_roster_missing")
-        _validate_r2_roster_claim(roster, submission)
+        scoped = plan.get("review_scope") is not None
+        _validate_r2_roster_claim(roster, submission, scoped=scoped)
         known_finding_ids = {
             finding["finding_id"]: item["seat"]
             for item in plan["r1_submissions"]
@@ -152,6 +151,8 @@ def submit_r2_cross_review(
             item["seat"]: item["origin_family"]
             for item in plan["r1_submissions"]
         }
+        seat_name = submission.get("seat") if isinstance(submission, dict) else ""
+        role_min_tiers = resolve_record_role_min_tiers(plan)
         normalized = normalize_r2_submission(
             submission,
             expected_plan_sha256=plan["anchor"]["plan_sha256"],
@@ -162,8 +163,9 @@ def submit_r2_cross_review(
             existing_r2=plan["r2_submissions"],
             allowed_seats=plan["required_seats"],
             reserved_finding_ids=_advisory_reserved_finding_ids(plan),
+            allowed_tiers=allowed_tiers_for_seat(str(seat_name or ""), role_min_tiers),
         )
-        _validate_r2_roster_claim(roster, normalized)
+        _validate_r2_roster_claim(roster, normalized, scoped=scoped)
         normalized["submitted_at"] = ts
         plan["r2_submissions"].append(normalized)
         return copy.deepcopy(normalized)
@@ -186,12 +188,15 @@ def submit_advisory_review(
         _, plan = _require_plan(ledger, plan_id)
         if plan["state"] not in ("frozen", "r1_blind", "r2_cross"):
             raise PlanCrossReviewEngineError("plan_not_open_for_advisory")
+        seat_name = submission.get("seat") if isinstance(submission, dict) else ""
+        role_min_tiers = resolve_record_role_min_tiers(plan)
         normalized = normalize_advisory_submission(
             submission,
             expected_plan_sha256=plan["anchor"]["plan_sha256"],
             existing_advisory_submissions=plan.get("advisory_submissions") or [],
             existing_formal_finding_ids=_formal_finding_ids(plan),
             allowed_formal_seats=plan["required_seats"],
+            allowed_tiers=allowed_tiers_for_seat(str(seat_name or ""), role_min_tiers),
         )
         normalized["submitted_at"] = ts
         advisories = plan.setdefault("advisory_submissions", [])
@@ -242,6 +247,14 @@ def finalize_plan_review(
                 )
         _validate_formal_submission_tiers(plan)
         _validate_r2_roster_tiers(plan)
+        if plan.get("review_scope") is not None and (
+            plan["state"] == "r2_cross" or bool(plan.get("r2_submissions"))
+        ):
+            roster = plan.get("r2_seat_roster")
+            if not isinstance(roster, dict) or set(roster) != set(plan["required_seats"]):
+                raise PlanCrossReviewEngineError("r2_seat_roster_missing")
+            for sub in plan.get("r2_submissions") or ():
+                _validate_r2_roster_claim(roster, sub, scoped=True)
         if owner_resolutions is not None:
             existing = plan.get("owner_resolutions")
             base = list(existing) if isinstance(existing, list) else []
@@ -350,3 +363,31 @@ def get_visible_plan_review(
 
 
 install_facade_bridge(__name__, (_plan_cross_review_engine_helpers,))
+
+_HEX40_RE = re.compile(r"^[0-9a-f]{40}$")
+MAX_PLAN_MARKDOWN_BYTES = 262_144
+
+
+def _resolve_base_commit(root: Path, explicit_base: str | None) -> str:
+    if isinstance(explicit_base, str) and explicit_base.strip():
+        cand = explicit_base.strip().lower()
+        if not _HEX40_RE.fullmatch(cand) or cand == "0" * 40:
+            raise PlanCrossReviewEngineError("invalid_base_commit")
+        return cand
+    head = _git_text(root, ["rev-parse", "HEAD"]).strip().lower()
+    if _HEX40_RE.fullmatch(head) and head != "0" * 40:
+        return head
+    raise PlanCrossReviewEngineError("invalid_base_commit", "unable to resolve valid 40-hex git HEAD")
+
+
+def _load_plan_text(root: Path, plan_markdown: str | None, plan_file: str | Path | None) -> tuple[str, str | None]:
+    if isinstance(plan_file, (str, Path)) and str(plan_file).strip():
+        target = _confine_project_output_path(root, Path(str(plan_file).strip()), "invalid_plan_file")
+        if not target.is_file():
+            raise PlanCrossReviewEngineError("invalid_plan_file")
+        text = target.read_text(encoding="utf-8-sig")
+        rel = target.resolve().relative_to(root).as_posix()
+        return validate_no_raw_cot_text(text, "plan_file", max_bytes=MAX_PLAN_MARKDOWN_BYTES), rel
+    if isinstance(plan_markdown, str) and plan_markdown.strip():
+        return validate_no_raw_cot_text(plan_markdown, "plan_markdown", max_bytes=MAX_PLAN_MARKDOWN_BYTES), None
+    raise PlanCrossReviewEngineError("plan_markdown_or_plan_file_required")

@@ -128,11 +128,11 @@ def _packaged_rel(raw) -> str | None:
     return rel
 
 
-def _extract_packaged_write_set(prompt: str) -> list[str]:
-    """Read the declared write-set section; unsafe or non-relative paths are dropped."""
+def _extract_packaged_write_set_raw(prompt: str) -> list[str]:
+    """Read raw backticked tokens from the declared write-set section before filtering."""
     if not isinstance(prompt, str):
         return []
-    write_set = []
+    tokens: list[str] = []
     active = False
     for line in prompt.splitlines():
         if _PACKAGED_HEADER_RE.match(line):
@@ -143,9 +143,19 @@ def _extract_packaged_write_set(prompt: str) -> list[str]:
         if not active or not _PACKAGED_BULLET_RE.match(line):
             continue
         for raw in _BACKTICK_RE.findall(line):
-            rel = _packaged_rel(raw)
-            if rel is not None and rel not in write_set:
-                write_set.append(rel)
+            val = raw.strip()
+            if val and val not in tokens:
+                tokens.append(val)
+    return tokens
+
+
+def _extract_packaged_write_set(prompt: str) -> list[str]:
+    """Read the declared write-set section; unsafe or non-relative paths are dropped."""
+    write_set: list[str] = []
+    for raw in _extract_packaged_write_set_raw(prompt):
+        rel = _packaged_rel(raw)
+        if rel is not None and rel not in write_set:
+            write_set.append(rel)
     return write_set
 
 

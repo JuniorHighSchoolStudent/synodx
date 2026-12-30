@@ -89,6 +89,7 @@ export const TIER_BEARING_CONFIG_KEYS = new Set([
   'model_credit_multipliers',
   'audit_role_min_tiers',
   'degraded_audit_fallback_tiers',
+  'routine_package_review_policy',
 ]);
 
 /** Attach explicit integer tier_taxonomy_version: 2 whenever a tier-bearing field is patched. */
@@ -138,6 +139,7 @@ export const PROJECT_ONLY_CONFIG_FIELDS = new Set([
   'mode_authorization',
   'cascade_routing_policy',
   'audit_capability_policy',
+  'routine_package_review_policy',
   'project_id',
   'mode',
 ]);

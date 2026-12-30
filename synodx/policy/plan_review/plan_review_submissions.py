@@ -86,6 +86,7 @@ def normalize_r1_submission(submission: dict, *, expected_plan_sha256: str,
                             existing_submissions: list[dict],
                             required_seats: tuple[str, ...] | list[str],
                             reserved_finding_ids: set[str] | frozenset[str] = (),
+                            allowed_tiers: tuple[str, ...] | list[str] = _AUDITOR_TIERS,
                             stamp_version: bool = True) -> dict:
     """Validate one blind R1 submission against quorum and taint policy."""
     if not isinstance(submission, dict):
@@ -96,7 +97,8 @@ def normalize_r1_submission(submission: dict, *, expected_plan_sha256: str,
     if seat not in allowed:
         _fail("invalid_seat")
     tier = _record_audit_tier(submission)
-    if tier not in _AUDITOR_TIERS:
+    tier_set = tuple(allowed_tiers or _AUDITOR_TIERS)
+    if tier not in tier_set:
         _fail("insufficient_auditor_capability_tier")
     family = _require_text(submission.get("origin_family"), "invalid_origin_family")
     if family == "unknown":
@@ -157,6 +159,7 @@ def normalize_advisory_submission(
     existing_advisory_submissions: list[dict],
     existing_formal_finding_ids: set[str] | frozenset[str] = (),
     allowed_formal_seats: tuple[str, ...] | list[str] | set[str] | frozenset[str] = (),
+    allowed_tiers: tuple[str, ...] | list[str] = _AUDITOR_TIERS,
 ) -> dict:
     """Validate one 0-vote advisory submission without formal quorum authority."""
     if not isinstance(submission, dict):
@@ -165,7 +168,8 @@ def normalize_advisory_submission(
     formal_seats = {str(item).strip() for item in (allowed_formal_seats or ())}
     if not is_advisory_seat_role(seat) or seat in formal_seats:
         _fail("invalid_advisory_seat")
-    if _record_audit_tier(submission) != "tier_s1":
+    tier = _record_audit_tier(submission)
+    if tier not in tuple(allowed_tiers or _AUDITOR_TIERS):
         _fail("insufficient_advisory_capability_tier")
     family = _require_text(submission.get("origin_family"), "invalid_origin_family")
     if family == "unknown":
@@ -210,7 +214,7 @@ def normalize_advisory_submission(
         "seat": seat,
         "origin_family": family,
         "actor_id": actor_id,
-        "capability_tier": "tier_s1",
+        "capability_tier": tier,
         "tier_taxonomy_version": CURRENT_TIER_TAXONOMY_VERSION,
         "plan_sha256": submission.get("plan_sha256"),
         "verdict": verdict,

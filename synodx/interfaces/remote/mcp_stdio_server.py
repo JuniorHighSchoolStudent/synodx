@@ -9,7 +9,7 @@ from pathlib import Path
 
 from synodx.interfaces.remote.mcp_handshake_tools import tool_handshake_inbox, tool_handshake_offer, tool_handshake_transition, tool_handshake_wait, tool_session_preflight, tool_session_register, tool_session_rotate, tool_trellis_status
 from synodx.interfaces.remote.mcp_long_horizon_tools import long_horizon_mcp_catalog
-from synodx.interfaces.remote.mcp_orchestration_tools import resolve_mcp_target_project, tool_review_working_tree, tool_self_host_status, tool_verify_changed
+from synodx.interfaces.remote.mcp_orchestration_tools import build_coop_review_working_tree_schema, resolve_mcp_target_project, tool_review_working_tree, tool_self_host_status, tool_verify_changed
 from synodx.interfaces.remote.mcp_plan_review_tools import build_coop_review_plan_schema, tool_review_plan
 from synodx.runtime.paths import resolve_project_runtime_dir
 
@@ -261,10 +261,7 @@ def _catalog():
         ("coop_review_plan", "Run 2-round (Blind R1 + Cross-Review R2) cross-family architecture plan review with external-prior grounding.",
          build_coop_review_plan_schema(_schema), tool_review_plan),
         ("coop_review_working_tree", "Run multi-seat cross-family audit quorum on uncommitted write_set changes.",
-         _schema({"author_family": text, "write_set": strings, "task_file": text, "task_markdown": text,
-                  "trellis_task": text, "audit_roles": text, "audit_purpose": text, "context_mode": text,
-                  "wp_id": text, "slice_id": text, "refresh_stale": flag, "require_readonly_repo": flag},
-                 ("author_family", "write_set")), tool_review_working_tree),
+         build_coop_review_working_tree_schema(_schema), tool_review_working_tree),
         ("coop_verify_changed", "Run incremental AST-impacted verification and governance gates.", _schema({"base_ref": text, "test_modules": strings}), tool_verify_changed),
         ("coop_session_register", "Register a Desktop session with interaction_mode, returning one-time rotation_auth_token.",
          _schema({"session_id": text, "pool": text, "model": text, "interaction_mode": imode, "permission_set": text,

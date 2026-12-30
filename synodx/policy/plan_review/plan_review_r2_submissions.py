@@ -142,6 +142,7 @@ def normalize_r2_submission(submission: dict, *, expected_plan_sha256: str,
                             existing_r2: list[dict],
                             allowed_seats: tuple[str, ...] | list[str],
                             reserved_finding_ids: set[str] | frozenset[str] = (),
+                            allowed_tiers: tuple[str, ...] | list[str] = _AUDITOR_TIERS,
                             stamp_version: bool = True) -> dict:
     """Validate one R2 cross-review submission, family continuity and cross-examinations."""
     if not isinstance(submission, dict):
@@ -152,7 +153,7 @@ def normalize_r2_submission(submission: dict, *, expected_plan_sha256: str,
     if seat not in seats:
         _fail("invalid_seat")
     tier = _record_audit_tier(submission)
-    if tier not in _AUDITOR_TIERS:
+    if tier not in tuple(allowed_tiers or _AUDITOR_TIERS):
         _fail("insufficient_auditor_capability_tier")
     family = _require_text(submission.get("origin_family"), "invalid_origin_family")
     if family == "unknown":
