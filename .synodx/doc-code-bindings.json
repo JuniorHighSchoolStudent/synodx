@@ -88,7 +88,7 @@
       "required_headings": [
         "根据配置清单与能力推荐"
       ],
-      "doc_sha256": "9bacf0a638bef2fe4ff8e9bed2319b3736332358e88ef58b8e6c6491082c32f5",
+      "doc_sha256": "ce2b9f6b3f9d1bd111a977bab804e703882989268523751fe040cbd1f061a41b",
       "bound_code_paths": [
         "synodx/orchestration/dispatch/acp_exec_bridge.py",
         "synodx/orchestration/dispatch/dispatch_executor_profile.py",

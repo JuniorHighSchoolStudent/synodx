@@ -24,20 +24,34 @@ from synodx.runtime.acp.acp_path_safety import (
 )
 
 
+DEFAULT_MAX_READONLY_TOOL_CALLS = 12
+DEFAULT_MAX_READONLY_RETURN_BYTES = 262144
+MAX_CONSECUTIVE_READONLY_BUDGET_DENIALS = 3
+
+
 def _new_turn_stats() -> dict[str, Any]:
     return {
         "telemetry_complete": False,
         "tool_calls_count": 0,
         "readonly_tool_calls": 0,
+        "readonly_return_bytes": 0,
+        "readonly_budget_consumed_calls": 0,
         "mutating_tool_calls": 0,
         "denied_tool_calls": 0,
         "denied_mutating_tool_calls": 0,
         "denied_sensitive_read_calls": 0,
+        "denied_readonly_budget_calls": 0,
         "denied_sensitive_paths": [],
         "denied_outside_paths": [],
         "post_tool_reply_present": False,
         "pre_tool_text": "",
         "compaction_count": 0,
+        "readonly_budget_exhausted": False,
+        "readonly_return_truncated": False,
+        "readonly_budget_circuit_broken": False,
+        "consecutive_readonly_budget_denials": 0,
+        "readonly_call_budget_enforcement": "unconfigured",
+        "readonly_byte_budget_enforcement": "unconfigured",
     }
 
 
@@ -62,6 +76,28 @@ def _decrement_stat(stats: dict[str, Any] | None, key: str, amount: int = 1) -> 
 
 def _is_positive_int(value: Any) -> bool:
     return type(value) is int and value >= 1
+
+
+def normalize_readonly_budget_limit(value: Any) -> int | None:
+    if value is None:
+        return None
+    if type(value) is int and value >= 0:
+        return value
+    raise ValueError("invalid_readonly_budget_limit")
+
+
+def record_readonly_budget_denial_stats(stats: dict[str, Any] | None, *, exhausted: bool) -> bool:
+    _increment_stat(stats, "denied_tool_calls")
+    _increment_stat(stats, "denied_readonly_budget_calls")
+    if stats is None:
+        return False
+    if exhausted:
+        stats["readonly_budget_exhausted"] = True
+    _increment_stat(stats, "consecutive_readonly_budget_denials")
+    if _nonneg_count(stats.get("consecutive_readonly_budget_denials")) > MAX_CONSECUTIVE_READONLY_BUDGET_DENIALS:
+        stats["readonly_budget_circuit_broken"] = True
+        return True
+    return False
 
 
 def client_capabilities_for_policy(permission_policy: str) -> dict[str, Any]:
