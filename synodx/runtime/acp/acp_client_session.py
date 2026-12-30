@@ -19,8 +19,10 @@ from synodx.runtime.acp.acp_usage_catalog import (
     _new_turn_stats,
     _nonneg_count,
     client_capabilities_for_policy,
+    normalize_readonly_budget_limit,
     parse_acp_model_catalog,
 )
+from synodx.runtime.acp.acp_client_transport import _validate_cancel_drain_timeout
 from synodx.runtime.acp.acp_config_events import (
     _extract_config_value,
     _find_config_id,
@@ -321,18 +323,33 @@ class AcpClientSessionMixin:
             _increment_stat(stats, "compaction_count")
 
     def run_prompt(
-        self,
-        session_id: str,
-        prompt_text: str,
-        *,
+        self, session_id: str, prompt_text: str, *,
         permission_policy: str = "deny_all",
-        idle_timeout_sec: float = 120.0,
-        wall_timeout_sec: float = 480.0,
+        idle_timeout_sec: float = 120.0, wall_timeout_sec: float = 480.0,
         usage_method: str | None = None,
         on_heartbeat: Callable[[float], None] | None = None,
+        max_readonly_tool_calls: int | None = None,
+        max_readonly_return_bytes: int | None = None,
+        prior_readonly_tool_calls: int = 0,
+        prior_readonly_return_bytes: int = 0,
+        cancel_drain_timeout_sec: float = 1.5,
     ) -> dict[str, Any]:
+        max_calls = normalize_readonly_budget_limit(max_readonly_tool_calls)
+        max_bytes = normalize_readonly_budget_limit(max_readonly_return_bytes)
+        prior_calls = normalize_readonly_budget_limit(prior_readonly_tool_calls)
+        prior_bytes = normalize_readonly_budget_limit(prior_readonly_return_bytes)
+        if prior_calls is None or prior_bytes is None:
+            raise ValueError("invalid_readonly_budget_limit")
+        drain_sec = _validate_cancel_drain_timeout(cancel_drain_timeout_sec)
+        turn_gen = self._begin_prompt_breaker_generation()
         stats = _new_turn_stats()
         state = self._build_turn_state(stats, session_id, permission_policy)
+        self._init_turn_readonly_budget(
+            state, permission_policy=permission_policy,
+            max_calls=max_calls, max_bytes=max_bytes,
+            prior_calls=prior_calls, prior_bytes=prior_bytes,
+            turn_gen=turn_gen, cancel_drain_timeout_sec=drain_sec,
+        )
         self._active_turn = state
         usage = state["usage"]
         try:
@@ -345,6 +362,8 @@ class AcpClientSessionMixin:
                 on_notification=self._on_prompt_notification,
                 on_heartbeat=on_heartbeat,
                 cancel_session_id=session_id,
+                cancel_drain_timeout_sec=drain_sec,
+                turn_gen=turn_gen,
             )
             if isinstance(response, Mapping):
                 usage.observe_turn_or_rpc(response.get("usage"))
