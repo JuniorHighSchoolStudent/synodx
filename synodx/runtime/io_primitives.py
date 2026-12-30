@@ -99,11 +99,24 @@ def _fsync_parent_dir(directory: Path) -> None:
             os.close(dir_fd)
 
 
-def atomic_write_bytes(path: Path | str, data: bytes, *, prefix: str = ".atomic-") -> None:
+def atomic_write_bytes(
+    path: Path | str,
+    data: bytes,
+    *,
+    prefix: str = ".atomic-",
+    temp_dir: Path | str | None = None,
+) -> None:
     """``mkstemp`` + full write + ``fsync`` + ``os.replace``; cleans temp on error."""
     target = Path(path)
+    if temp_dir is not None:
+        if isinstance(temp_dir, str) and not temp_dir.strip():
+            raise ValueError("temp_dir_empty")
+        tmp_parent = Path(temp_dir)
+        tmp_parent.mkdir(parents=True, exist_ok=True)
+    else:
+        tmp_parent = target.parent
     target.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(dir=os.fspath(target.parent), prefix=prefix, suffix=".tmp")
+    fd, tmp_name = tempfile.mkstemp(dir=os.fspath(tmp_parent), prefix=prefix, suffix=".tmp")
     closed = False
     try:
         with os.fdopen(fd, "wb") as stream:
