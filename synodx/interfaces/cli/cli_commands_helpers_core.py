@@ -39,11 +39,6 @@ PRODUCT_COMMANDS = ('discover', 'allocate', 'pool-gate', 'project-status', 'watc
 from synodx.policy.allocator.allocator_shortage_policy import P1_OBJECTIVE_POLICY_KEYS
 
 _P1_ALLOCATION_KEYS = P1_OBJECTIVE_POLICY_KEYS
-_ALLOWED_ACP_EXEC_VALUE_ERRORS = frozenset({
-    'invalid_readonly_budget_limit',
-    'invalid_cancel_drain_timeout',
-    'invalid_permission_policy',
-})
 
 
 def _execute_acp_exec(args):
@@ -122,8 +117,13 @@ def _execute_acp_exec(args):
         )
     except ValueError as exc:
         code = str(exc).strip()
+        allowed = (
+            'invalid_readonly_budget_limit',
+            'invalid_cancel_drain_timeout',
+            'invalid_permission_policy',
+        )
         return _emit_acp_policy_error(
-            code if code in _ALLOWED_ACP_EXEC_VALUE_ERRORS else 'invalid_acp_exec_argument',
+            code if code in allowed else 'invalid_acp_exec_argument',
         )
     _emit_json(result)
     return _acp_result_exit(result)

@@ -19,7 +19,7 @@
         "synodx/interfaces/governance/doc_truth_auditor.py",
         "synodx/interfaces/governance/verification.py"
       ],
-      "bound_code_digest": "949faf7a58d39c1e7dbb19761d19da92fafb8f69f93164cd3ac77ccaa5672306"
+      "bound_code_digest": "408b2fec4d3fb4fa52424e32c0c82c50c74b668f528e15e3f0388be9b2582b39"
     },
     {
       "doc_slot": "readme_navigation",
@@ -36,12 +36,12 @@
         "使用规则、发布门禁与许可证",
         "文档与深入阅读导航"
       ],
-      "doc_sha256": "f9fc351a04fa760315c801101d4f4a7c5427ded7698a63575594cc0bdd8095f9",
+      "doc_sha256": "46d30b346472cb8791399248ab796bfd314a743ee06f26c637b3de10aeb73e4e",
       "bound_code_paths": [
         "synodx/interfaces/cli/cli.py",
         "synodx/interfaces/cli/cli_commands.py"
       ],
-      "bound_code_digest": "1682699fbdbbcc33d8805182d107571aaed7b4c98aca0c78d91e00e3433d4595"
+      "bound_code_digest": "68842c2d1f6140713f871cfb9b69f4e0eb5c380fec7a0229a775f59bd87fc2da"
     },
     {
       "doc_slot": "design_contract",
@@ -57,7 +57,7 @@
         "7.6.1 关键受治文档全生命周期管理合同",
         "13. 研究来源与当前交付边界"
       ],
-      "doc_sha256": "4bc564008dbe11b3d0e674e89ccd526edbe8ad9e963178dd8327cbb4fa7b5c69",
+      "doc_sha256": "3d56274107c138a1161c3a7d79198b49dd26dbe4800e51ea4d83e7f6d864161f",
       "bound_code_paths": [
         "synodx/interfaces/governance/arch_layer_catalog.py"
       ],
@@ -74,7 +74,7 @@
         "受管产品切片矩阵",
         "历史交付入口"
       ],
-      "doc_sha256": "f9bc5e4c62d680c71fd5910a96861b761047939b2fcd5c92fa843f050f1de699",
+      "doc_sha256": "eadd00605591bee9d5b1b7baee601c6577d5e0e863410d7febba965b5ccd017e",
       "bound_code_paths": [
         "synodx/interfaces/governance/collaboration_status_projector.py",
         "synodx/interfaces/governance/doc_truth_auditor.py"
@@ -88,7 +88,7 @@
       "required_headings": [
         "根据配置清单与能力推荐"
       ],
-      "doc_sha256": "269a96a90a3fec90473d7fac28ef0a673b6fa1c8fef9fda2a959355d53d28b57",
+      "doc_sha256": "74294584eeb01c4cdba47c497fc98549a573e00763d35a54901dcd637846726e",
       "bound_code_paths": [
         "synodx/orchestration/dispatch/acp_exec_bridge.py",
         "synodx/orchestration/dispatch/dispatch_executor_profile.py",
@@ -102,7 +102,7 @@
       "path": "docs/diagrams/index.html",
       "owner_role": "visual_aid_owner",
       "required_headings": [],
-      "doc_sha256": "33b122f13a77edaf4ab069226b6360b6d2a980e236fbd960d3f8cd95afa9dfa6",
+      "doc_sha256": "ba0ad5b37a9b782b74cf0ed229dde042b0c91afb8071712db94e96ec2379bbd0",
       "bound_code_paths": [
         "synodx/interfaces/governance/arch_layer_catalog.py",
         "synodx/interfaces/governance/doc_hygiene_auditor.py",
@@ -139,7 +139,7 @@
       "path": "docs/diagrams/06-multi-agent-dag-and-watchdog.svg",
       "owner_role": "visual_aid_owner",
       "required_headings": [],
-      "doc_sha256": "41069317755f8cb0c88ec964949020adb7cd131deae3924925d24016f93cf83c",
+      "doc_sha256": "ba2b707c4ec8bf8b0ffde7e72ed45c44f06fb9cb40cd63d27047ee0c75bc27d0",
       "bound_code_paths": [
         "synodx/interfaces/governance/doc_hygiene_auditor.py",
         "synodx/interfaces/governance/doc_truth_auditor.py",
@@ -171,7 +171,7 @@
         "synodx/interfaces/cli/cli.py",
         "synodx/interfaces/remote/mcp_stdio_server.py"
       ],
-      "bound_code_digest": "01afec8d827e4e696eb586b8cfcd5c0894db085423618bf2df37c816b1550289"
+      "bound_code_digest": "617e90e21f3e6c604389d68043153ebbb89d044acc2bb0442a37dede4d8aa11c"
     },
     {
       "doc_slot": "changelog",
@@ -185,7 +185,7 @@
         "synodx/interfaces/governance/doc_hygiene_auditor.py",
         "synodx/interfaces/governance/verification.py"
       ],
-      "bound_code_digest": "48d6eb7752e083f7f98b0626dfdaeef2f4def8735c900654ae4c015057d52ae0"
+      "bound_code_digest": "8816f72cc35634cd8a9354f11f2ce0969b2690d74d81ed6136652fc8c61e91aa"
     },
     {
       "doc_slot": "roadmap_archive",
@@ -387,7 +387,7 @@
         "synodx/interfaces/governance/code_size_and_bloat_gate.py",
         "synodx/interfaces/governance/verification.py"
       ],
-      "bound_code_digest": "920927273d8f18788b0120f8295f59202d4363626d7eb8562ab1b02ca4d7e3f9"
+      "bound_code_digest": "f4f0f88adf6e575eebbf25f9da5184efad534c74c321fa198812129096f3e124"
     },
     {
       "doc_slot": "design_console_index",
@@ -506,12 +506,12 @@
         "2. 变更域路由与 Fail-Closed 铁律",
         "3. 分支治理、钩子启用与 Playwright 边界"
       ],
-      "doc_sha256": "24a6dfa0009d172014e3974bc81f0cfbdc7842de42f5f05f343a19983f233e97",
+      "doc_sha256": "b084644a8a8ffd93e1c5a54f38011c53c335e04fd40c90370d5357083d4df8a6",
       "bound_code_paths": [
         "synodx/interfaces/governance/verification.py",
         "synodx/interfaces/governance/verify_change_routing.py"
       ],
-      "bound_code_digest": "601430808064a5497a89ddb89189f630a4937afaa59af241e8e04ab588647762"
+      "bound_code_digest": "9bc97d539736e3616a2f85470a5ee9aab613b4e3b8b45d19b8f580e218f4de7d"
     }
   ]
 }

@@ -2,8 +2,8 @@
 
 - **范围**：定义 SynodX 的四级验证分层（L0 本地提交 → L1 PR 增量 → L2 主线全量与浏览器 E2E → L3 发版前跨仓联调）、变更域路由规则、Git 钩子与分支保护纪律。
 - **维护责任 / 权威**：从属 [docs/design.md](../../design.md#761-关键受治文档全生命周期管理合同) 与 [AGENTS.md](../../../AGENTS.md#质量门禁)，由工程质量与 CI 维护者更新。
-- **状态**：有效（已由 `synodx/interfaces/governance/verification.py`、`synodx/interfaces/governance/verify_change_routing.py`、`.githooks/` 与 `.github/workflows/ci.yml` 实现并实测）。
-- **来源**：`synodx/interfaces/governance/verification.py`、`synodx/interfaces/governance/verify_change_routing.py`、`.github/workflows/ci.yml`。
+- **状态**：有效（已由 `synodx/interfaces/governance/verification.py`、`synodx/interfaces/governance/verify_change_routing.py`、`synodx/interfaces/governance/verify_shard_runner.py`、`.githooks/` 与 `.github/workflows/ci.yml` 实现并实测）。
+- **来源**：`synodx/interfaces/governance/verification.py`、`synodx/interfaces/governance/verify_change_routing.py`、`synodx/interfaces/governance/verify_shard_runner.py`、`.github/workflows/ci.yml`。
 
 ---
 
@@ -24,7 +24,7 @@
 
 | 变更域 | 识别规则 | 实际执行路径 | `VERIFY_MODE` |
 |---|---|---|---|
-| **核心门禁变更** | 触及 `CORE_GATE_FILES`（`verification.py`、`verify_change_routing.py`、`cli.py`、`arch_layer_catalog.py`、`pyproject.toml` 等） | 强制回退完整 `verify --full`（禁止跳过） | `full_fallback` |
+| **核心门禁变更** | 触及 `CORE_GATE_FILES`（`verification.py`、`verify_change_routing.py`、`verify_shard_runner.py`、`headless_watchdog_helpers.py`、`cli.py`、`arch_layer_catalog.py`、`pyproject.toml` 等） | 强制回退完整 `verify --full`（即使联用 `--changed --modules` 亦不可绕过） | `full_fallback` |
 | **无改动 / 纯文档与配置** | 仅改 `README.md`、`AGENTS.md`、`CHANGELOG.md`、`docs/**`、`examples/**`、`.synodx/doc-*.json`、`.github/**`、`.githooks/**` | 秒级执行 `doc_governance_checks`（链接/锚点/六层/绑定/防膨胀/CLI 覆盖）+ `git diff --check` | `no_changes` / `docs_only` |
 | **纯前端与静态产物** | 仅改 `frontend/**`、`synodx/dashboard_static/**`（可混纯文档） | 运行前端壳契约单测（`tests.test_dashboard_shell_and_bubble`）+ `doc_governance_checks` + `git diff --check`（CI 同时跑完整 `npm run build` 同步比对） | `frontend_incremental` |
 | **Python 模块或测试** | 改 `synodx/**/*.py` 或 `tests/**/*.py`（可混文档/前端） | 递归构建全六层子包相对导入 AST 反向依赖图，仅跑受影响测试集（混前端时并入前端契约测试）+ 全治理门禁 | `changed` |
@@ -38,3 +38,5 @@
 2. **主线分支保护（`main`）**：禁止绕过 PR 直接推送未经验证的改动；PR 合入必须通过 `Frontend Build & Asset Sync`、`Build Wheel/Sdist & Hygiene Audit` 及 `Incremental Verify (windows-latest)`（高风险或核心门禁 PR 加贴 `full-ci` 标签提前触发 L2）。`ubuntu-latest` 上的 Python 测试矩阵当前因 POSIX 文件围栏待适配（`unsupported_platform_fencing`）标为非阻断可观测信号，待 Linux 围栏切片收口后晋升为硬阻断。
 3. **零运行依赖与 Playwright 隔离**：`pyproject.toml` 永久维持 `dependencies = []`；Playwright + Chromium 仅在 CI 的独立 `playwright-e2e` job 或开发者本地测试环境中安装，绝不写入核心包运行依赖。
 4. **验证真实性红线**：严禁以 `--no-verify` 规避失败门禁，也不得仅凭 CI 文件存在宣称验证通过；所有合入与发版结论必须绑定实际执行记录。
+5. **多进程分片并行与回退契约（`-j`/`--jobs`、`SYNODX_VERIFY_JOBS`）**：`verify`（`--full`、`--changed`、`--modules`）默认解析 `min(8, max(1, os.cpu_count()))` 个分片并可通过 `-j`/`--jobs` 或 `SYNODX_VERIFY_JOBS` 指定正整数（非法值返回退出码 `2`）。Windows 经 `python -I -S -B` 启动隔离 worker 并在 `go\n` 握手前绑定匿名 Win32 Job Object，独立隔离 `HOME`/`TEMP` 并注入 `SYNODX_VERIFY_JOBS=1` 防递归。
+6. **诚实并行度与安全串行回退**：POSIX、非平凡 `__init__.py`、自定义 `load_tests`、不支持嵌套 Job（未放行分片且全部空闲进程证明回收）及外部仓全空套件均输出 `VERIFY_SHARD_FALLBACK=<reason>` 并回退串行，同时如实打印 `VERIFY_REQUESTED_JOBS` 与 `VERIFY_JOBS`。

@@ -1,5 +1,6 @@
 """Extracted submodule ``headless_watchdog_helpers`` from ``headless_subprocess_watchdog.py``."""
 
+import contextlib
 import ctypes
 import math
 import os
@@ -19,21 +20,12 @@ from synodx.telemetry.watchdog.headless_isolation_policy import (
 
 
 _is_link = is_link_or_reparse
-
-
 _sha256 = sha256_file
-
-
 _diff_protected = diff_protected_paths
-
-
 _LIVENESS_MODES = frozenset({"stdout_stream", "process_activity", "wall_only"})
-
-
 _ACTIVITY_UNKNOWN = object()
-
-
 _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+_JOB_KILL_ON_CLOSE = 0x2000
 
 
 class WatchdogExecutionError(RuntimeError):
@@ -54,10 +46,7 @@ def _managed_tempdir(prefix):
                 shutil.rmtree(path)
                 break
             except OSError:
-                if attempt == 4:
-                    shutil.rmtree(path, ignore_errors=True)
-                else:
-                    time.sleep(0.03)
+                shutil.rmtree(path, ignore_errors=True) if attempt == 4 else time.sleep(0.03)
 
 
 def _resolve_paths(cwd, scratch, artifact_arg):
@@ -265,3 +254,146 @@ class _PROCESSENTRY32W(ctypes.Structure):
                 ("th32ModuleID", ctypes.c_ulong), ("cntThreads", ctypes.c_ulong),
                 ("th32ParentProcessID", ctypes.c_ulong), ("pcPriClassBase", ctypes.c_long),
                 ("dwFlags", ctypes.c_ulong), ("szExeFile", ctypes.c_wchar * 260))
+
+
+class _JOB_BASIC_LIMIT(ctypes.Structure):
+    _fields_ = (("PerProcessUserTimeLimit", ctypes.c_longlong), ("PerJobUserTimeLimit", ctypes.c_longlong),
+                ("LimitFlags", ctypes.c_uint32), ("MinimumWorkingSetSize", ctypes.c_size_t),
+                ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", ctypes.c_uint32),
+                ("Affinity", ctypes.c_size_t), ("PriorityClass", ctypes.c_uint32),
+                ("SchedulingClass", ctypes.c_uint32))
+
+
+class _JOB_EXT_LIMIT(ctypes.Structure):
+    _fields_ = (("BasicLimitInformation", _JOB_BASIC_LIMIT), ("IoInfo", _IO_COUNTERS),
+                ("ProcessMemoryLimit", ctypes.c_size_t), ("JobMemoryLimit", ctypes.c_size_t),
+                ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t))
+
+
+class _JOB_BASIC_ACCT(ctypes.Structure):
+    _fields_ = (("TotalUserTime", ctypes.c_longlong), ("TotalKernelTime", ctypes.c_longlong),
+                ("ThisPeriodTotalUserTime", ctypes.c_longlong), ("ThisPeriodTotalKernelTime", ctypes.c_longlong),
+                ("TotalPageFaultCount", ctypes.c_uint32), ("TotalProcesses", ctypes.c_uint32),
+                ("ActiveProcesses", ctypes.c_uint32), ("TotalTerminatedProcesses", ctypes.c_uint32))
+
+
+def _win32_job_kernel(k32=None):
+    if k32 is not None:
+        return k32
+    k, vp, u32, ci = ctypes.windll.kernel32, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int
+    for name, argtypes, restype in (
+        ("CreateJobObjectW", (vp, ctypes.c_wchar_p), vp), ("SetInformationJobObject", (vp, ci, vp, u32), ci),
+        ("AssignProcessToJobObject", (vp, vp), ci), ("TerminateJobObject", (vp, u32), ci),
+        ("QueryInformationJobObject", (vp, ci, vp, u32, vp), ci), ("CloseHandle", (vp,), ci),
+    ):
+        fn = getattr(k, name)
+        fn.argtypes, fn.restype = argtypes, restype
+    return k
+
+
+def create_and_assign_win32_job(proc, *, k32=None) -> int | None:
+    if os.name != "nt" and k32 is None:
+        return None
+    kernel = _win32_job_kernel(k32)
+    handle = kernel.CreateJobObjectW(None, None)
+    if not handle:
+        return None
+    transferred = False
+    try:
+        info = _JOB_EXT_LIMIT()
+        info.BasicLimitInformation.LimitFlags = _JOB_KILL_ON_CLOSE
+        if not kernel.SetInformationJobObject(handle, 9, ctypes.byref(info), ctypes.sizeof(info)):
+            return None
+        proc_handle = getattr(proc, "_handle", None)
+        if not proc_handle or not kernel.AssignProcessToJobObject(handle, int(proc_handle)):
+            return None
+        transferred = True
+        return int(handle)
+    finally:
+        if not transferred:
+            kernel.CloseHandle(handle)
+
+
+def reap_win32_job(handle, *, k32=None, wait_sec: float = 1.0) -> bool:
+    if not handle:
+        return False
+    kernel = _win32_job_kernel(k32)
+    try:
+        if not kernel.TerminateJobObject(handle, 1):
+            return False
+        deadline, acct = time.monotonic() + max(0.05, float(wait_sec)), _JOB_BASIC_ACCT()
+        while True:
+            queried = kernel.QueryInformationJobObject(
+                handle, 1, ctypes.byref(acct), ctypes.sizeof(acct), None)
+            if queried and acct.ActiveProcesses == 0:
+                return True
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.02)
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def merge_reap_outcome(
+    entry_key, active_lock, reap_outcomes, *, worker_index, stop_proven, cleanup_error, idle_reap_proven=None,
+) -> dict:
+    with active_lock:
+        prev = reap_outcomes.get(entry_key)
+        errors = list(prev.get("cleanup_errors") or []) if prev is not None else []
+        if cleanup_error and cleanup_error not in errors:
+            errors.append(cleanup_error)
+        next_stop = bool(stop_proven) if prev is None else (bool(prev["stop_proven"]) and bool(stop_proven))
+        prev_idle = None if prev is None else prev.get("idle_reap_proven")
+        next_idle = prev_idle if idle_reap_proven is None else (
+            bool(idle_reap_proven) if prev_idle is None else (bool(prev_idle) and bool(idle_reap_proven)))
+        merged = {
+            "worker_index": worker_index if prev is None else prev.get("worker_index", worker_index),
+            "stop_proven": next_stop, "idle_reap_proven": next_idle,
+            "cleanup_errors": errors, "cleanup_error": "; ".join(errors) or None,
+        }
+        reap_outcomes[entry_key] = merged
+        return dict(merged)
+
+
+def claim_and_reap_process_entry(
+    entry_key, active_lock, active_entries, reap_outcomes, *, job_reaper=None, terminate_fn=None,
+) -> tuple[bool, bool | None, str | None]:
+    with active_lock:
+        entry = active_entries.get(entry_key)
+        if entry is None or entry.get("claimed"):
+            return (False, None, None)
+        entry["claimed"], entry["state"] = True, "claimed"
+        active_entries.pop(entry_key, None)
+    proc, jh, attach_failed = entry["proc"], entry.get("job_handle"), bool(entry.get("attach_failed"))
+    reaper = reap_win32_job if job_reaper is None else job_reaper
+    term = terminate_process_tree if terminate_fn is None else terminate_fn
+    stop_proven, idle_reap_proven, cleanup_error = False, None, None
+    try:
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            if getattr(proc, "stdin", None) is not None:
+                proc.stdin.close()
+                if jh is None and proc.poll() is None:
+                    proc.wait(timeout=0.5)
+        ok_step = bool(reaper(jh)) if jh is not None else bool(term(proc, graceful_sec=0.0)[1])
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            if proc.poll() is None:
+                proc.wait(timeout=1.0)
+        reaped = bool(ok_step and proc.poll() is not None)
+        if jh is not None:
+            stop_proven, cleanup_error = reaped, (None if reaped else "job_reap_unproven")
+        elif attach_failed:
+            stop_proven, idle_reap_proven = False, reaped
+            cleanup_error = "job_attach_failed" if reaped else "job_attach_failed; idle_reap_unproven"
+        else:
+            stop_proven, cleanup_error = reaped, (None if reaped else "process_tree_reap_unproven")
+    except Exception as exc:
+        stop_proven, idle_reap_proven = False, (False if attach_failed else None)
+        cleanup_error = f"{'job_attach_failed; ' if attach_failed else 'reap_exception:'}{type(exc).__name__}: {exc}"
+    finally:
+        merged = merge_reap_outcome(
+            entry_key, active_lock, reap_outcomes, worker_index=entry.get("worker_index"),
+            stop_proven=stop_proven, cleanup_error=cleanup_error, idle_reap_proven=idle_reap_proven,
+        )
+        if entry.get("done_event") is not None:
+            entry["done_event"].set()
+    return (True, merged["stop_proven"], merged["cleanup_error"])

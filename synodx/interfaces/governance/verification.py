@@ -206,7 +206,7 @@ def _source_limits_for_files(root: Path, rel_paths: Sequence[str]) -> list[str]:
     return failures
 
 
-def _run_unittest_modules(root: Path, test_modules: Sequence[str]) -> bool:
+def _run_unittest_modules_serial(root: Path, test_modules: Sequence[str]) -> bool:
     from synodx import REPO_ROOT
     repo_root = REPO_ROOT.resolve()
     with _isolated_test_home():
@@ -234,14 +234,38 @@ def _run_unittest_modules(root: Path, test_modules: Sequence[str]) -> bool:
         return proc.returncode == 0
 
 
-def _delegate_full_fallback(root: Path, reason: str, impact: dict | None = None) -> tuple[bool, dict]:
+def _run_unittest_modules(root: Path, test_modules: Sequence[str], *, jobs: int = 1) -> tuple[bool, int]:
+    if jobs > 1 and os.name == 'nt' and len(test_modules) > 1:
+        from synodx.interfaces.governance.verify_change_routing import check_module_sharding_eligibility
+        from synodx.interfaces.governance.verify_shard_runner import run_sharded_unittest_modules, shard_extra_env
+        fb = check_module_sharding_eligibility(root, test_modules)
+        if fb is not None:
+            print(f'VERIFY_SHARD_FALLBACK={fb}')
+            return _run_unittest_modules_serial(root, test_modules), 1
+        meta: dict = {}
+        ok, _ = run_sharded_unittest_modules(
+            root, test_modules, jobs=jobs, mode='modules', extra_env=shard_extra_env(), collect_meta=meta,
+        )
+        if meta.get('fallback_reason') == 'job_assign_unproven':
+            print('VERIFY_SHARD_FALLBACK=job_assign_unproven')
+            return _run_unittest_modules_serial(root, test_modules), 1
+        return ok, min(jobs, len(test_modules))
+    return _run_unittest_modules_serial(root, test_modules), 1
+
+
+def _delegate_full_fallback(
+    root: Path, reason: str, impact: dict | None = None, *, jobs: int | None = None,
+) -> tuple[bool, dict]:
     from synodx import REPO_ROOT
     print(f'VERIFY_MODE=full_fallback REASON={reason}')
     repo_root = REPO_ROOT.resolve()
     if root.resolve() == repo_root:
-        rc = verify()
+        rc = verify(root=root, jobs=jobs)
         return (rc == 0, {'mode': 'full_fallback', 'reason': reason, 'impact': impact})
-    return (False, {'mode': 'full_fallback', 'reason': reason, 'impact': impact})
+    if reason in ('git_diff_failed', 'ast_parse_error'):
+        return (False, {'mode': 'full_fallback', 'reason': reason, 'impact': impact})
+    rc = verify(root=root, jobs=jobs)
+    return (rc == 0, {'mode': 'full_fallback', 'reason': reason, 'impact': impact})
 
 
 def _finalize_gate_only_verification(
@@ -273,21 +297,29 @@ def run_changed_verification(
     base_ref: str | None = None,
     explicit_modules: Sequence[str] | None = None,
     include_changed: bool | None = None,
+    jobs: int | None = None,
 ) -> tuple[bool, dict]:
-    from synodx.interfaces.governance.verify_change_routing import classify_changed_domains
+    from synodx.interfaces.governance.verify_change_routing import (
+        classify_changed_domains,
+        resolve_verify_jobs,
+    )
 
+    requested_jobs = resolve_verify_jobs(jobs)
     root = Path(root)
     if include_changed is None:
         include_changed = (explicit_modules is None or base_ref is not None)
     explicit_list = [m.strip() for m in (explicit_modules or ()) if m and m.strip()]
     changed_files: list[str] = []
-    impact: dict = {'changed_files': [], 'impacted_modules': [], 'test_modules': [], 'fallback_full': False, 'reason': None}
+    impact: dict = {
+        'changed_files': [], 'impacted_modules': [], 'test_modules': [],
+        'fallback_full': False, 'reason': None,
+    }
     extra_domain_tests: list[str] = []
     mode_label = 'changed'
     if include_changed:
         changed_files, git_err = discover_changed_files(root, base_ref=base_ref)
         if git_err is not None:
-            return _delegate_full_fallback(root, git_err)
+            return _delegate_full_fallback(root, git_err, jobs=requested_jobs)
         routing = classify_changed_domains(root, changed_files, core_gate_files=CORE_GATE_FILES)
         domain = routing['domain']
         extra_domain_tests = list(routing['frontend_tests'])
@@ -297,24 +329,23 @@ def run_changed_verification(
             if extra_domain_tests or explicit_list:
                 mode_label = 'frontend_incremental'
             else:
-                return _finalize_gate_only_verification(root, mode='frontend_gate_only', changed_files=changed_files)
+                return _finalize_gate_only_verification(
+                    root, mode='frontend_gate_only', changed_files=changed_files,
+                )
         elif domain == 'core_gate':
-            if not explicit_list:
-                return _delegate_full_fallback(root, 'core_gate_changed')
+            return _delegate_full_fallback(root, 'core_gate_changed', jobs=requested_jobs)
         elif domain in ('python', 'unknown'):
             ast_inputs = routing['python_files'] + routing['unknown_files']
             impact = resolve_impacted_test_modules(root, ast_inputs)
             reason = impact.get('reason')
-            if reason == 'ast_parse_error':
-                return _delegate_full_fallback(root, reason, impact)
-            if impact['fallback_full'] and not (
-                explicit_list and reason in ('core_gate_changed', 'no_mapped_tests')
-            ):
-                return _delegate_full_fallback(root, reason, impact)
+            if reason in ('ast_parse_error', 'core_gate_changed'):
+                return _delegate_full_fallback(root, reason, impact, jobs=requested_jobs)
+            if impact['fallback_full'] and not (explicit_list and reason == 'no_mapped_tests'):
+                return _delegate_full_fallback(root, reason, impact, jobs=requested_jobs)
     test_modules = list(dict.fromkeys([*impact['test_modules'], *extra_domain_tests, *explicit_list]))
     if not test_modules:
-        return _delegate_full_fallback(root, 'no_mapped_tests', impact)
-    tests_ok = _run_unittest_modules(root, test_modules)
+        return _delegate_full_fallback(root, 'no_mapped_tests', impact, jobs=requested_jobs)
+    tests_ok, effective_jobs = _run_unittest_modules(root, test_modules, jobs=requested_jobs)
     failures = _source_limits_for_files(root, changed_files)
     failures.extend(doc_governance_checks(root))
     diff = subprocess.run(
@@ -326,14 +357,41 @@ def run_changed_verification(
         print(f'FAIL: {message}')
     print(f'VERIFY_MODE={mode_label}')
     print(f'IMPACTED_TEST_COUNT={len(test_modules)}')
+    print(f'VERIFY_REQUESTED_JOBS={requested_jobs}')
+    print(f'VERIFY_JOBS={effective_jobs}')
     print(f'CODE_ANCHOR_COMMIT={_git_head_commit(root)}')
     passed = tests_ok and not failures
     return passed, {
-        'mode': mode_label,
-        'test_modules': test_modules,
-        'changed_files': changed_files,
-        'failures': failures,
+        'mode': mode_label, 'test_modules': test_modules, 'changed_files': changed_files,
+        'failures': failures, 'requested_jobs': requested_jobs, 'effective_jobs': effective_jobs,
     }
+
+
+def run_serial_discover(
+    target_root: Path, repo_root: Path, collect_meta: dict | None, *, unittest_mod=None,
+) -> bool:
+    um = unittest if unittest_mod is None else unittest_mod
+    if target_root.resolve() == repo_root:
+        suite = um.defaultTestLoader.discover(
+            str(target_root / 'tests'), top_level_dir=str(target_root),
+        )
+        if collect_meta is None:
+            return um.TextTestRunner(verbosity=2).run(suite).wasSuccessful()
+        from synodx.interfaces.governance.verify_change_routing import RecordingTestResult
+        result = um.TextTestRunner(verbosity=2, resultclass=RecordingTestResult).run(suite)
+        collect_meta.update({
+            'tests_run': result.testsRun, 'skipped': len(result.skipped),
+            'failures': len(result.failures), 'errors': len(result.errors),
+            'outcomes': list(result.recorded_outcomes),
+        })
+        return result.wasSuccessful()
+    env = dict(os.environ)
+    env['PYTHONPATH'] = str(target_root)
+    proc = subprocess.run(
+        [sys.executable, '-B', '-m', 'unittest', 'discover', '-s', 'tests', '-t', '.'],
+        cwd=target_root, env=env,
+    )
+    return proc.returncode == 0
 
 
 install_facade_bridge(__name__, (_verification_helpers,))

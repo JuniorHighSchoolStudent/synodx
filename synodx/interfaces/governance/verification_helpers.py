@@ -275,63 +275,79 @@ def _git_head_commit(root: Path) -> str:
 
 @contextlib.contextmanager
 def _isolated_test_home():
-    real_renderer = (Path.home() / '.agents' / 'skills' / 'archify'
-                     / 'renderers' / 'workflow' / 'render-workflow.mjs')
-    keys = ('HOME', 'USERPROFILE', 'SYNODX_REGISTRY_PATH',
+    from synodx.interfaces.governance.verify_shard_runner import default_archify_renderer
+    renderer = default_archify_renderer()
+    keys = ('HOME', 'USERPROFILE', 'SYNODX_REGISTRY_PATH', 'SYNODX_VERIFY_JOBS',
             'ARCHIFY_WORKFLOW_RENDERER', 'TEMP', 'TMP', 'TMPDIR',
             'PYTHONUTF8', 'PYTHONIOENCODING')
     original = {key: os.environ.get(key) for key in keys}
     prev_tempdir = tempfile.tempdir
     with tempfile.TemporaryDirectory(
-            prefix='synodx-verify-home-',
-            ignore_cleanup_errors=True) as temp_dir:
+            prefix='synodx-verify-home-', ignore_cleanup_errors=True) as temp_dir:
         try:
             base = Path(temp_dir).resolve()
-            home = base / 'home'
-            tmp_dir = base / 'tmp'
+            home, tmp_dir = base / 'home', base / 'tmp'
             home.mkdir()
             tmp_dir.mkdir()
-            os.environ['HOME'] = str(home)
-            os.environ['USERPROFILE'] = str(home)
-            os.environ['SYNODX_REGISTRY_PATH'] = str(base / 'registry.json')
-            os.environ['TEMP'] = str(tmp_dir)
-            os.environ['TMP'] = str(tmp_dir)
-            os.environ['TMPDIR'] = str(tmp_dir)
-            os.environ['PYTHONUTF8'] = '1'
-            os.environ['PYTHONIOENCODING'] = 'utf-8'
+            os.environ.update({
+                'HOME': str(home), 'USERPROFILE': str(home),
+                'SYNODX_REGISTRY_PATH': str(base / 'registry.json'),
+                'SYNODX_VERIFY_JOBS': '1', 'TEMP': str(tmp_dir),
+                'TMP': str(tmp_dir), 'TMPDIR': str(tmp_dir),
+                'PYTHONUTF8': '1', 'PYTHONIOENCODING': 'utf-8',
+            })
             tempfile.tempdir = str(tmp_dir)
-            if not os.environ.get('ARCHIFY_WORKFLOW_RENDERER') and real_renderer.is_file():
-                os.environ['ARCHIFY_WORKFLOW_RENDERER'] = str(real_renderer)
+            if renderer:
+                os.environ['ARCHIFY_WORKFLOW_RENDERER'] = renderer
             yield base
         finally:
             tempfile.tempdir = prev_tempdir
             for key, value in original.items():
-                if value is None:
-                    os.environ.pop(key, None)
-                else:
-                    os.environ[key] = value
+                os.environ.pop(key, None) if value is None else os.environ.__setitem__(key, value)
 
 
-def verify(root: Path | None = None):
+def verify(root: Path | None = None, *, jobs: int | None = None, collect_meta: dict | None = None):
     from synodx import REPO_ROOT
+    from synodx.interfaces.governance.verify_change_routing import (
+        discover_verify_test_files, resolve_verify_jobs,
+    )
+    from synodx.interfaces.governance.verification import run_serial_discover
+    from synodx.interfaces.governance.verify_shard_runner import (
+        run_sharded_unittest_modules, shard_extra_env,
+    )
+
     repo_root = REPO_ROOT.resolve()
     target_root = Path(root) if root is not None else repo_root
+    has_env = bool(os.environ.get('SYNODX_VERIFY_JOBS'))
+    requested_jobs = resolve_verify_jobs(jobs) if (jobs is not None or has_env) else 1
+    extra_env, effective_jobs = shard_extra_env(), 1
     with _isolated_test_home():
-        if target_root.resolve() == repo_root:
-            suite = unittest.defaultTestLoader.discover(
-                str(target_root / 'tests'), top_level_dir=str(target_root),
-            )
-            result = unittest.TextTestRunner(verbosity=2).run(suite)
-            tests_ok = result.wasSuccessful()
-        else:
-            env = dict(os.environ)
-            env['PYTHONPATH'] = str(target_root)
-            proc = subprocess.run(
-                [sys.executable, '-B', '-m', 'unittest', 'discover', '-s', 'tests', '-t', '.'],
-                cwd=target_root,
-                env=env,
-            )
-            tests_ok = proc.returncode == 0
+        ran_sharded = False
+        if requested_jobs > 1:
+            files, fb = discover_verify_test_files(target_root)
+            if fb is not None:
+                print(f'VERIFY_SHARD_FALLBACK={fb}')
+            elif len(files) > 1:
+                meta: dict = {}
+                tests_ok, _ = run_sharded_unittest_modules(
+                    target_root, files, jobs=requested_jobs, mode='discover',
+                    extra_env=extra_env, collect_meta=meta,
+                )
+                ext_empty = (
+                    target_root.resolve() != repo_root and tests_ok
+                    and meta.get('tests_run', 0) == 0 and meta.get('skipped', 0) == 0
+                    and meta.get('failures', 0) == 0 and meta.get('errors', 0) == 0
+                )
+                if meta.get('fallback_reason') == 'job_assign_unproven':
+                    print('VERIFY_SHARD_FALLBACK=job_assign_unproven')
+                elif ext_empty:
+                    print('VERIFY_SHARD_FALLBACK=external_empty_suite')
+                else:
+                    ran_sharded, effective_jobs = True, min(requested_jobs, len(files))
+                    if collect_meta is not None:
+                        collect_meta.update(meta)
+        if not ran_sharded:
+            tests_ok = run_serial_discover(target_root, repo_root, collect_meta, unittest_mod=unittest)
     failures, targets = source_limits(target_root)
     failures.extend(doc_governance_checks(target_root))
     diff = subprocess.run(
@@ -345,6 +361,8 @@ def verify(root: Path | None = None):
     for message in failures:
         print(f'FAIL: {message}')
     passed = tests_ok and not failures
+    print(f'VERIFY_REQUESTED_JOBS={requested_jobs}')
+    print(f'VERIFY_JOBS={effective_jobs}')
     print(f'CODE_ANCHOR_COMMIT={_git_head_commit(target_root)}')
     print(f"Verification {'passed' if passed else 'failed'}: {len(failures)} gate failures")
     return 0 if passed else 1
@@ -354,6 +372,8 @@ CORE_GATE_FILES = frozenset({
     'synodx/interfaces/governance/verification.py',
     'synodx/interfaces/governance/verification_helpers.py',
     'synodx/interfaces/governance/verify_change_routing.py',
+    'synodx/interfaces/governance/verify_shard_runner.py',
+    'synodx/telemetry/watchdog/headless_watchdog_helpers.py',
     'synodx/interfaces/governance/semantic_ssot_gate.py',
     'synodx/interfaces/governance/code_size_and_bloat_gate.py',
     'synodx/interfaces/governance/arch_doc_sync_auditor.py',

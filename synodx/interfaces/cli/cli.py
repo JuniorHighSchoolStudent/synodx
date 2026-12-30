@@ -33,6 +33,7 @@ def parser():
     verify_parser.add_argument('--modules', default=None)
     verify_parser.add_argument('--full', action='store_true')
     verify_parser.add_argument('--root', type=Path, default=None)
+    verify_parser.add_argument('-j', '--jobs', type=int, default=None)
     register_product_subcommands(commands)
     return root
 
@@ -91,9 +92,11 @@ def _execute_store(args, store):
 def _execute_verify(args):
     if args.full and (args.changed or args.modules or args.base):
         raise ValueError('--full cannot be combined with --changed, --modules, or --base')
+    from synodx.interfaces.governance.verify_change_routing import resolve_verify_jobs
+    requested_jobs = resolve_verify_jobs(args.jobs)
     if args.full or not (args.changed or args.modules or args.base):
         from synodx.interfaces.governance.verification import verify
-        return verify(root=args.root)
+        return verify(root=args.root, jobs=requested_jobs)
     from synodx import REPO_ROOT
     from synodx.interfaces.governance.verification import run_changed_verification
     repo_root = args.root if args.root is not None else REPO_ROOT
@@ -106,6 +109,7 @@ def _execute_verify(args):
         base_ref=args.base,
         explicit_modules=explicit_modules,
         include_changed=bool(args.changed or args.base),
+        jobs=requested_jobs,
     )
     return 0 if passed else 1
 
