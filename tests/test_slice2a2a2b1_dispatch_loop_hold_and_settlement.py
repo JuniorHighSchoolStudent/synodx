@@ -170,15 +170,20 @@ class Slice2A2a2B1DispatchLoopHoldTests(unittest.TestCase):
                     self.assertEqual(len(published['failover_attempts']), 1)
 
     def test_ac1_payloadless_exception_outcome_not_intercepted_and_recovery_continue_preserved(self) -> None:
-        exc = ValueError('overflow_to_readonly_repo_blocked')
-        exc.code = 'overflow_to_readonly_repo_blocked'  # type: ignore[attr-defined]
-        exc._process_spawned = False  # type: ignore[attr-defined]
-        exc_outcome = awe._audit_exception_outcome(
-            {'profile_id': 'p-a:m-a', 'pool': 'p-a', 'model_id': 'm-a', 'origin_family': 'openai-gpt'},
-            1, 'final.json', 'disp-exc', exc, 5, {}, {},
-        )
+        payloadless_outcome = {
+            'profile_id': 'p-a:m-a',
+            'pool': 'p-a',
+            'model_id': 'm-a',
+            'origin_family': 'openai-gpt',
+            'status': 'failed',
+            'error_code': 'overflow_to_readonly_repo_blocked',
+            'reason': 'dispatch_exception:ValueError:overflow_to_readonly_repo_blocked',
+            'process_spawned': False,
+            'receipt': 'final.json',
+            'dispatch_id': 'disp-exc',
+        }
         state = _wp_state()
-        fut = _done_future(exc_outcome)
+        fut = _done_future(payloadless_outcome)
         active_profiles = {'p-a:m-a'}
         active_pools = {'p-a': 1}
         isolated: set[str] = set()

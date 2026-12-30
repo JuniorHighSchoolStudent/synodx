@@ -103,6 +103,27 @@ def _physical_audit_identity(exc: BaseException, attempt_idx: int) -> tuple[dict
     return physical, attempt_idx
 
 
+def _persist_exception_hold_receipt(
+    outcome: dict[str, Any],
+    staging_paths: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Persist an exception-path hold receipt atomically; fail closed with sentinel on OSError."""
+    if outcome.get('status') != 'hold':
+        return outcome
+    staging_receipt = staging_paths.get('receipt') if isinstance(staging_paths, Mapping) else None
+    payload = outcome.get('payload')
+    if isinstance(staging_receipt, Path) and isinstance(payload, Mapping):
+        try:
+            _atomic_write_new_json(staging_receipt, dict(payload))
+        except OSError as exc:
+            return {
+                **outcome, 'status': 'failed', 'receipt': '', 'payload': None,
+                'reason': f'hold_receipt_persist_failed:{type(exc).__name__}',
+                '_hold_persist_failed': True,
+            }
+    return outcome
+
+
 def _audit_exception_outcome(
     meta: Mapping[str, Any],
     attempt_idx: int,
@@ -112,17 +133,25 @@ def _audit_exception_outcome(
     duration_ms: int,
     staging_paths: Mapping[str, Any],
     final_paths: Mapping[str, Any],
+    *,
+    wave_id: str | None = None,
+    logical_audit_id: str | None = None,
 ) -> dict[str, Any]:
-    """Build a failed seat outcome bound to the physical telemetry identity."""
+    """Build a failed or pre-spawn hold seat outcome bound to physical identity."""
     physical, outcome_attempt = _physical_audit_identity(exc, attempt_idx)
+    normalized_attempt = _audit_outcome_attempt_index(outcome_attempt, None)
     physical_dispatch_id = physical.get('dispatch_id') or fallback_dispatch_id
-    extra = {}
+    extra: dict[str, Any] = {}
     for src, dst in (('attempt_started_ts_ms', 'started_at_ms'),
                      ('attempt_finished_ts_ms', 'finished_at_ms')):
         value = physical.get(src)
         if (isinstance(value, (int, float)) and not isinstance(value, bool)
                 and value >= 0):
             extra[dst] = value
+    if wave_id:
+        extra['wave_id'] = wave_id
+    if logical_audit_id:
+        extra['logical_audit_id'] = logical_audit_id
     raw_ps = getattr(exc, '_process_spawned', None)
     process_spawned = raw_ps if type(raw_ps) is bool else None
     exc_code = getattr(exc, 'code', None)
@@ -130,16 +159,60 @@ def _audit_exception_outcome(
         exc_code.strip() if isinstance(exc_code, str) and exc_code.strip()
         else type(exc).__name__
     )
-    return {
-        **_audit_seat_outcome(
-            meta, outcome_attempt, None, status='failed', receipt=final_receipt,
+    if error_code == 'overflow_to_readonly_repo_blocked' and process_spawned is False:
+        hold_payload: dict[str, Any] = {
+            'status': 'hold',
+            'error_code': 'overflow_to_readonly_repo_blocked',
+            'reason': 'overflow_to_readonly_repo_blocked',
+            'process_spawned': False,
+            'dispatch_id': physical_dispatch_id,
+            'attempt_index': normalized_attempt,
+            'execution': {
+                'error_code': 'overflow_to_readonly_repo_blocked',
+                'process_spawned': False,
+                'duration_ms': duration_ms,
+            },
+            **{k: extra[k] for k in ('wave_id', 'logical_audit_id', 'started_at_ms', 'finished_at_ms') if k in extra},
+        }
+        base = _audit_seat_outcome(
+            meta, normalized_attempt, hold_payload, status='hold',
+            receipt=final_receipt, reason='overflow_to_readonly_repo_blocked',
+            payload=hold_payload, dispatch_id=physical_dispatch_id,
+            error_code='overflow_to_readonly_repo_blocked',
+            duration_ms=duration_ms, **extra)
+    else:
+        base = _audit_seat_outcome(
+            meta, normalized_attempt, None, status='failed', receipt=final_receipt,
             reason=f'dispatch_exception:{type(exc).__name__}:{exc}',
             dispatch_id=physical_dispatch_id,
-            error_code=error_code, duration_ms=duration_ms, **extra),
-        'process_spawned': process_spawned,
+            error_code=error_code, duration_ms=duration_ms, **extra)
+    return {
+        **base, 'process_spawned': process_spawned,
+        '_staging_paths': staging_paths, '_final_paths': final_paths,
+    }
+
+
+def _staged_outcome(
+    meta: Mapping[str, Any],
+    attempt_idx: int,
+    raw_payload: Any,
+    *,
+    staging_paths: Mapping[str, Any],
+    final_paths: Mapping[str, Any],
+    wave_id: str | None,
+    logical_audit_id: str | None,
+    **kwargs: Any,
+) -> dict[str, Any]:
+    outcome = {
+        **_audit_seat_outcome(meta, attempt_idx, raw_payload, **kwargs),
         '_staging_paths': staging_paths,
         '_final_paths': final_paths,
     }
+    if wave_id and not outcome.get('wave_id'):
+        outcome['wave_id'] = wave_id
+    if logical_audit_id and not outcome.get('logical_audit_id'):
+        outcome['logical_audit_id'] = logical_audit_id
+    return outcome
 
 
 def _execute_single_audit(
@@ -182,59 +255,46 @@ def _execute_single_audit(
         payload, code = dc._dispatch_audit(adapted_req)
     except Exception as exc:
         duration_ms = max(0, int((time.time_ns() - started_ns) / 1_000_000))
-        return _audit_exception_outcome(
+        return _persist_exception_hold_receipt(_audit_exception_outcome(
             meta, attempt_idx, final_receipt, fallback_dispatch_id, exc,
-            duration_ms, staging_paths, final_paths)
-    staging_receipt = staging_paths['receipt']
+            duration_ms, staging_paths, final_paths,
+            wave_id=wave_id, logical_audit_id=logical_audit_id), staging_paths)
+    common = dict(
+        staging_paths=staging_paths, final_paths=final_paths,
+        wave_id=wave_id, logical_audit_id=logical_audit_id,
+    )
     if not isinstance(payload, Mapping):
         duration_ms = max(0, int((time.time_ns() - started_ns) / 1_000_000))
-        return {
-            **_audit_seat_outcome(
-                meta, attempt_idx, None, status='failed', receipt=final_receipt,
-                reason=f'dispatch_failed:code={code}', error_code='dispatch_failed',
-                dispatch_id=fallback_dispatch_id, duration_ms=duration_ms),
-            '_staging_paths': staging_paths,
-            '_final_paths': final_paths,
-        }
+        return _staged_outcome(
+            meta, attempt_idx, None, status='failed', receipt=final_receipt,
+            reason=f'dispatch_failed:code={code}', error_code='dispatch_failed',
+            dispatch_id=fallback_dispatch_id, duration_ms=duration_ms, **common)
     payload_copy = dict(payload)
-    _atomic_write_new_json(staging_receipt, payload_copy)
+    _atomic_write_new_json(staging_paths['receipt'], payload_copy)
     ps_extra = (
         {'process_spawned': payload_copy['process_spawned']}
         if type(payload_copy.get('process_spawned')) is bool else {}
     )
     if code != 0:
-        return {
-            **_audit_seat_outcome(
-                meta, attempt_idx, payload_copy, status='failed',
-                receipt=final_receipt, reason=f'dispatch_failed:code={code}',
-                payload=payload_copy, dispatch_id=fallback_dispatch_id,
-                error_code=_payload_error_code(payload_copy),
-                duration_ms=_payload_duration_ms(payload_copy)),
-            **ps_extra,
-            '_staging_paths': staging_paths,
-            '_final_paths': final_paths,
-        }
+        return _staged_outcome(
+            meta, attempt_idx, payload_copy, status='failed',
+            receipt=final_receipt, reason=f'dispatch_failed:code={code}',
+            payload=payload_copy, dispatch_id=fallback_dispatch_id,
+            error_code=_payload_error_code(payload_copy),
+            duration_ms=_payload_duration_ms(payload_copy), **ps_extra, **common)
     ok, reason = _verify_audit_receipts(wp_id, role, seat, exec_req, payload)
     if not ok:
-        return {
-            **_audit_seat_outcome(
-                meta, attempt_idx, payload_copy, status='failed',
-                receipt=final_receipt, reason=reason, payload=payload_copy,
-                dispatch_id=fallback_dispatch_id,
-                error_code=_payload_error_code(payload_copy) or reason,
-                duration_ms=_payload_duration_ms(payload_copy)),
-            **ps_extra,
-            '_staging_paths': staging_paths,
-            '_final_paths': final_paths,
-        }
+        return _staged_outcome(
+            meta, attempt_idx, payload_copy, status='failed',
+            receipt=final_receipt, reason=reason, payload=payload_copy,
+            dispatch_id=fallback_dispatch_id,
+            error_code=_payload_error_code(payload_copy) or reason,
+            duration_ms=_payload_duration_ms(payload_copy), **ps_extra, **common)
     verdict = _read_wp_audit_verdict(exec_req) if cda.ADVISORY_ROLE_RE.fullmatch(role) else None
-    return {
-        **_audit_seat_outcome(
-            meta, attempt_idx, payload_copy, status='completed',
-            receipt=final_receipt, reason='', verdict=verdict, payload=payload_copy),
-        '_staging_paths': staging_paths,
-        '_final_paths': final_paths,
-    }
+    return _staged_outcome(
+        meta, attempt_idx, payload_copy, status='completed',
+        receipt=final_receipt, reason='', verdict=verdict,
+        payload=payload_copy, **common)
 
 
 def _read_wp_audit_verdict(req: Any) -> str | None:

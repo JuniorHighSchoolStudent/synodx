@@ -124,7 +124,13 @@ def _atomic_write_new_json(target: Path, payload: Mapping) -> None:
     fd, tmp_name = tempfile.mkstemp(prefix=".receipt_", suffix=".tmp", dir=str(target.parent))
     tmp_path = Path(tmp_name)
     try:
-        os.write(fd, raw)
+        view = memoryview(raw)
+        written = 0
+        while written < len(view):
+            chunk = os.write(fd, view[written:])
+            if chunk <= 0:
+                raise OSError('short_write_zero_progress')
+            written += chunk
         os.fsync(fd)
         os.close(fd)
         fd = -1
