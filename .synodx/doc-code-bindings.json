@@ -88,14 +88,14 @@
       "required_headings": [
         "根据配置清单与能力推荐"
       ],
-      "doc_sha256": "686f9034d98dbe448f8cfbd89602e0722de12ddae1b175226b0122819e58d8b8",
+      "doc_sha256": "269a96a90a3fec90473d7fac28ef0a673b6fa1c8fef9fda2a959355d53d28b57",
       "bound_code_paths": [
         "synodx/orchestration/dispatch/acp_exec_bridge.py",
         "synodx/orchestration/dispatch/dispatch_executor_profile.py",
         "synodx/telemetry/watchdog/headless_subprocess_watchdog.py",
         "synodx/runtime/discovery/runtime_environment_discovery.py"
       ],
-      "bound_code_digest": "7dc88df1930ce350609b1fb74c998adb48ecf480b8189fc945b5f3dd5562c5e4"
+      "bound_code_digest": "e355cb161722e3b3a4f89660dc7e79a6b0ff356f654b40a3bf4475fd93d413ef"
     },
     {
       "doc_slot": "architecture_diagrams",
@@ -467,7 +467,7 @@
         "synodx/interfaces/remote/desktop_hook_directives.py",
         "synodx/interfaces/cli/cli_desktop_collab_helpers.py"
       ],
-      "bound_code_digest": "4bacce0366940bc3dffdcde06d7d1fd2287198b50b946c4c9d4cf60685a1ef1b"
+      "bound_code_digest": "bf8654f7067cc4e35cd6ff672a926a616a1b9ea00556687cefeb80b55347f348"
     },
     {
       "doc_slot": "design_analytics_trace",

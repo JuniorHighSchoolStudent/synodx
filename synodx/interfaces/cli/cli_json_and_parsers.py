@@ -151,6 +151,14 @@ def _register_acp_exec(commands):
     command.add_argument('--command-timeout', type=float, default=30.0)
     command.add_argument('--capacity-retries', type=int, default=1)
     command.add_argument('--capacity-backoff-sec', type=float, default=5.0)
+    command.add_argument(
+        '--max-readonly-tool-calls', type=int, default=None,
+        help='max client-mediated readonly tool calls (enforced only under --permission-policy allow_readonly; allow_all/deny_all report unconfigured)',
+    )
+    command.add_argument(
+        '--max-readonly-return-bytes', type=int, default=None,
+        help='max client fs/read_text_file UTF-8 return bytes (enforced only under --permission-policy allow_readonly; allow_all/deny_all report unconfigured)',
+    )
     command.add_argument('--heartbeat-stderr', action='store_true')
     command.add_argument('backend_command', nargs=argparse.REMAINDER)
 

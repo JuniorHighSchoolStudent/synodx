@@ -7,6 +7,7 @@ import os
 import time
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
+from synodx.runtime.acp.acp_client_transport import _validate_cancel_drain_timeout
 from synodx.runtime.acp.acp_stdio_client import (
     ACP_PROTOCOL_VERSION,
     AcpStdioClient,
@@ -14,6 +15,7 @@ from synodx.runtime.acp.acp_stdio_client import (
     parse_acp_model_catalog,
     parse_config_options_catalog,
 )
+from synodx.runtime.acp.acp_usage_catalog import normalize_readonly_budget_limit
 from synodx.runtime.execution.process_env_policy import validate_blocked_env_keys
 
 
@@ -176,13 +178,93 @@ def _string_list(value: Any) -> list[str]:
     return [item for item in value if isinstance(item, str)]
 
 
+def _snapshot_client_turn_stats(client: Any) -> dict[str, Any] | None:
+    if client is None:
+        return None
+    try:
+        raw = getattr(client, "last_turn_stats", None)
+        return dict(raw) if isinstance(raw, Mapping) else None
+    except Exception:
+        return None
+
+
+def _run_prompt_accepts_budget(client: Any, budget_keys: Sequence[str]) -> bool:
+    try:
+        parameters = inspect.signature(client.run_prompt).parameters
+    except (TypeError, ValueError):
+        return False
+    if any(param.kind is inspect.Parameter.VAR_KEYWORD for param in parameters.values()):
+        return True
+    return all(key in parameters for key in budget_keys)
+
+
+def _invoke_run_prompt_with_budget(
+    client: Any,
+    session_id: str | None,
+    prompt: str,
+    *,
+    base_kwargs: Mapping[str, Any],
+    budget_kwargs: Mapping[str, Any],
+) -> Any:
+    if budget_kwargs and not _run_prompt_accepts_budget(client, tuple(budget_kwargs)):
+        raise AcpTransportError(
+            "unsupported_readonly_budget",
+            "client.run_prompt does not support readonly budget arguments",
+            retryable=False,
+        )
+    try:
+        return client.run_prompt(session_id, prompt, **base_kwargs, **budget_kwargs)
+    except TypeError as exc:
+        msg = str(exc).casefold()
+        if budget_kwargs and (
+            "unexpected keyword" in msg or any(k.casefold() in msg for k in budget_kwargs)
+        ):
+            raise AcpTransportError("unsupported_readonly_budget", str(exc), retryable=False) from exc
+        raise
+
+
+def _has_verified_budget_accounting(
+    stats_snapshot: Mapping[str, Any] | None,
+    *,
+    permission_policy: str,
+    max_calls: int | None,
+    max_bytes: int | None,
+) -> bool:
+    if permission_policy != "allow_readonly" or (max_calls is None and max_bytes is None):
+        return True
+    if not isinstance(stats_snapshot, dict):
+        return False
+    if max_calls is not None:
+        calls = stats_snapshot.get("readonly_budget_consumed_calls")
+        if type(calls) is not int or calls < 0:
+            return False
+        if stats_snapshot.get("readonly_call_budget_enforcement") != "client_mediated_permission_and_fs":
+            return False
+    if max_bytes is not None:
+        rbytes = stats_snapshot.get("readonly_return_bytes")
+        if type(rbytes) is not int or rbytes < 0:
+            return False
+        if stats_snapshot.get("readonly_byte_budget_enforcement") != "client_fs_return_bytes_only":
+            return False
+        if not isinstance(stats_snapshot.get("readonly_budget_exhausted"), bool):
+            return False
+        if not isinstance(stats_snapshot.get("readonly_return_truncated"), bool):
+            return False
+    return True
+
+
 def _envelope_telemetry(
     client: Any,
     turn: Mapping[str, Any] | None,
     reply_text: str,
+    *,
+    stats_snapshot: Any = _OMITTED,
 ) -> dict[str, Any]:
-    raw_stats = getattr(client, "last_turn_stats", None)
-    stats = raw_stats if isinstance(raw_stats, Mapping) else {}
+    if stats_snapshot is _OMITTED:
+        raw_stats = getattr(client, "last_turn_stats", None)
+        stats: Mapping[str, Any] = raw_stats if isinstance(raw_stats, Mapping) else {}
+    else:
+        stats = stats_snapshot if isinstance(stats_snapshot, Mapping) else {}
     turn_map = turn if isinstance(turn, Mapping) else {}
 
     def pick_int(name: str) -> int:
@@ -190,17 +272,25 @@ def _envelope_telemetry(
             return _nonneg_int(stats.get(name))
         return _nonneg_int(turn_map.get(name))
 
+    def pick_bool(name: str) -> bool:
+        val = stats.get(name)
+        if isinstance(val, bool):
+            return val
+        tval = turn_map.get(name)
+        return tval if isinstance(tval, bool) else False
+
+    def pick_enforcement(name: str) -> str:
+        val = stats.get(name)
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+        tval = turn_map.get(name)
+        return tval.strip() if isinstance(tval, str) and tval.strip() else "unconfigured"
+
     tool_calls_count = pick_int("tool_calls_count")
-    telemetry_complete = stats.get("telemetry_complete")
-    if not isinstance(telemetry_complete, bool):
-        turn_complete = turn_map.get("telemetry_complete")
-        telemetry_complete = turn_complete if isinstance(turn_complete, bool) else False
+    telemetry_complete = pick_bool("telemetry_complete")
     post_tool_reply_present = stats.get("post_tool_reply_present")
     if not isinstance(post_tool_reply_present, bool):
-        if tool_calls_count == 0:
-            post_tool_reply_present = bool(reply_text)
-        else:
-            post_tool_reply_present = False
+        post_tool_reply_present = bool(reply_text) if tool_calls_count == 0 else False
     pre_tool_text = stats.get("pre_tool_text", "")
     if not isinstance(pre_tool_text, str):
         pre_tool_text = ""
@@ -217,6 +307,15 @@ def _envelope_telemetry(
         "post_tool_reply_present": post_tool_reply_present,
         "pre_tool_text": pre_tool_text,
         "compaction_count": pick_int("compaction_count"),
+        "readonly_return_bytes": pick_int("readonly_return_bytes"),
+        "readonly_budget_consumed_calls": pick_int("readonly_budget_consumed_calls"),
+        "denied_readonly_budget_calls": pick_int("denied_readonly_budget_calls"),
+        "consecutive_readonly_budget_denials": pick_int("consecutive_readonly_budget_denials"),
+        "readonly_budget_exhausted": pick_bool("readonly_budget_exhausted"),
+        "readonly_return_truncated": pick_bool("readonly_return_truncated"),
+        "readonly_budget_circuit_broken": pick_bool("readonly_budget_circuit_broken"),
+        "readonly_call_budget_enforcement": pick_enforcement("readonly_call_budget_enforcement"),
+        "readonly_byte_budget_enforcement": pick_enforcement("readonly_byte_budget_enforcement"),
     }
 
 
@@ -227,11 +326,12 @@ def _build_acp_envelope(
     outcome: Mapping[str, Any],
     turn: Mapping[str, Any] | None = None,
     stderr_tail: str | None = None,
+    stats_snapshot: Any = _OMITTED,
 ) -> dict[str, Any]:
     parsed = outcome if isinstance(outcome, Mapping) else {}
     usage = parsed.get("usage")
     reply_text = str(parsed.get("reply_text") or "")
-    telemetry = _envelope_telemetry(client, turn, reply_text)
+    telemetry = _envelope_telemetry(client, turn, reply_text, stats_snapshot=stats_snapshot)
     if stderr_tail is None:
         stderr_tail = getattr(client, "stderr_tail", "") or ""
     envelope: dict[str, Any] = {

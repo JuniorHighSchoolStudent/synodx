@@ -39,6 +39,11 @@ PRODUCT_COMMANDS = ('discover', 'allocate', 'pool-gate', 'project-status', 'watc
 from synodx.policy.allocator.allocator_shortage_policy import P1_OBJECTIVE_POLICY_KEYS
 
 _P1_ALLOCATION_KEYS = P1_OBJECTIVE_POLICY_KEYS
+_ALLOWED_ACP_EXEC_VALUE_ERRORS = frozenset({
+    'invalid_readonly_budget_limit',
+    'invalid_cancel_drain_timeout',
+    'invalid_permission_policy',
+})
 
 
 def _execute_acp_exec(args):
@@ -87,27 +92,39 @@ def _execute_acp_exec(args):
                     'error_code': 'prompt_missing',
                     'error_message': str(exc)})
         return 2
-    result = run_acp_turn(
-        backend_command,
-        prompt=prompt,
-        cwd=args.workspace,
-        model=args.model,
-        effort=args.effort,
-        session_mode=args.session_mode,
-        permission_policy=args.permission_policy,
-        session_meta=session_meta,
-        session_info_method=args.session_info_method,
-        usage_method=args.usage_method,
-        permission_log_filter=args.permission_log_filter,
-        idle_timeout_sec=args.idle_timeout,
-        wall_timeout_sec=args.wall_timeout,
-        command_timeout_sec=args.command_timeout,
-        capacity_retries=args.capacity_retries,
-        capacity_backoff_sec=args.capacity_backoff_sec,
-        env=env,
-        blocked_env_keys=blocked_env_keys,
-        heartbeat_stream=sys.stderr if args.heartbeat_stderr else None,
-    )
+    budget_kw = {}
+    if getattr(args, 'max_readonly_tool_calls', None) is not None:
+        budget_kw['max_readonly_tool_calls'] = args.max_readonly_tool_calls
+    if getattr(args, 'max_readonly_return_bytes', None) is not None:
+        budget_kw['max_readonly_return_bytes'] = args.max_readonly_return_bytes
+    try:
+        result = run_acp_turn(
+            backend_command,
+            prompt=prompt,
+            cwd=args.workspace,
+            model=args.model,
+            effort=args.effort,
+            session_mode=args.session_mode,
+            permission_policy=args.permission_policy,
+            session_meta=session_meta,
+            session_info_method=args.session_info_method,
+            usage_method=args.usage_method,
+            permission_log_filter=args.permission_log_filter,
+            idle_timeout_sec=args.idle_timeout,
+            wall_timeout_sec=args.wall_timeout,
+            command_timeout_sec=args.command_timeout,
+            capacity_retries=args.capacity_retries,
+            capacity_backoff_sec=args.capacity_backoff_sec,
+            env=env,
+            blocked_env_keys=blocked_env_keys,
+            heartbeat_stream=sys.stderr if args.heartbeat_stderr else None,
+            **budget_kw,
+        )
+    except ValueError as exc:
+        code = str(exc).strip()
+        return _emit_acp_policy_error(
+            code if code in _ALLOWED_ACP_EXEC_VALUE_ERRORS else 'invalid_acp_exec_argument',
+        )
     _emit_json(result)
     return _acp_result_exit(result)
 

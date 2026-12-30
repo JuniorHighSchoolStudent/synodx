@@ -23,8 +23,13 @@ from synodx.orchestration.dispatch.acp_exec_bridge_helpers import (
     ENVELOPE_SCHEMA,
     _build_acp_client,
     _build_acp_envelope,
+    _has_verified_budget_accounting,
+    _invoke_run_prompt_with_budget,
+    _snapshot_client_turn_stats,
     _transport_failure_outcome,
+    _validate_cancel_drain_timeout,
     _validate_policy,
+    normalize_readonly_budget_limit,
     PROBE_SCHEMA,
     ALLOWED_PERMISSION_POLICIES,
     run_acp_model_probe,
@@ -113,6 +118,54 @@ def _turn_outcome(
     }
 
 
+def _budget_prompt_kwargs(
+    *,
+    max_calls: int | None,
+    max_bytes: int | None,
+    prior_calls: int,
+    prior_bytes: int,
+    drain_timeout: float,
+) -> dict[str, Any]:
+    if (
+        max_calls is None and max_bytes is None
+        and prior_calls <= 0 and prior_bytes <= 0 and drain_timeout == 1.5
+    ):
+        return {}
+    return {
+        "max_readonly_tool_calls": max_calls,
+        "max_readonly_return_bytes": max_bytes,
+        "prior_readonly_tool_calls": prior_calls,
+        "prior_readonly_return_bytes": prior_bytes,
+        "cancel_drain_timeout_sec": drain_timeout,
+    }
+
+
+def _enforce_budget_accounting_error(
+    err: AcpTransportError,
+    stats_snapshot: dict[str, Any] | None,
+    *,
+    entered_prompt: bool,
+    permission_policy: str,
+    max_calls: int | None,
+    max_bytes: int | None,
+) -> AcpTransportError:
+    if (
+        entered_prompt and permission_policy == "allow_readonly"
+        and (max_calls is not None or max_bytes is not None)
+        and err.fault_kind == "capacity_exhausted" and err.retryable is True
+        and not _has_verified_budget_accounting(
+            stats_snapshot, permission_policy=permission_policy,
+            max_calls=max_calls, max_bytes=max_bytes,
+        )
+    ):
+        return AcpTransportError(
+            "readonly_budget_accounting_unverified",
+            f"capacity_exhausted without verified readonly budget accounting: {err}",
+            retryable=False, diagnostic=err.diagnostic,
+        )
+    return err
+
+
 def _single_acp_attempt(
     backend_argv: Sequence[str],
     *,
@@ -133,6 +186,11 @@ def _single_acp_attempt(
     blocked_env_keys: Sequence[str],
     heartbeat_stream: Any,
     client_factory: Callable[..., Any],
+    max_readonly_tool_calls: int | None = None,
+    max_readonly_return_bytes: int | None = None,
+    prior_readonly_tool_calls: int = 0,
+    prior_readonly_return_bytes: int = 0,
+    cancel_drain_timeout_sec: float = 1.5,
 ) -> dict[str, Any]:
     started = time.monotonic()
     try:
@@ -145,41 +203,49 @@ def _single_acp_attempt(
     observed_model: str | None = None
     observed_effort: str | None = None
     session_id: str | None = None
+    entered_prompt = False
     try:
         client.start()
         _initialize_client(
-            client,
-            permission_policy=permission_policy,
-            timeout_sec=command_timeout_sec,
+            client, permission_policy=permission_policy, timeout_sec=command_timeout_sec,
         )
         opened = client.open_session(cwd, session_meta=session_meta, timeout_sec=command_timeout_sec)
         session_id = opened.get("sessionId")
         observed_model, observed_effort = client.configure_session(
-            session_id,
-            model=model,
-            effort=effort,
-            session_mode=session_mode,
-            session_info_method=session_info_method,
-            timeout_sec=command_timeout_sec,
+            session_id, model=model, effort=effort, session_mode=session_mode,
+            session_info_method=session_info_method, timeout_sec=command_timeout_sec,
         )
-        turn = client.run_prompt(
-            session_id,
-            prompt,
-            permission_policy=permission_policy,
-            idle_timeout_sec=idle_timeout_sec,
-            wall_timeout_sec=wall_timeout_sec,
-            usage_method=usage_method,
-            on_heartbeat=_heartbeat_writer(heartbeat_stream),
+        base_kw = {
+            "permission_policy": permission_policy, "idle_timeout_sec": idle_timeout_sec,
+            "wall_timeout_sec": wall_timeout_sec, "usage_method": usage_method,
+            "on_heartbeat": _heartbeat_writer(heartbeat_stream),
+        }
+        budget_kw = _budget_prompt_kwargs(
+            max_calls=max_readonly_tool_calls, max_bytes=max_readonly_return_bytes,
+            prior_calls=prior_readonly_tool_calls, prior_bytes=prior_readonly_return_bytes,
+            drain_timeout=cancel_drain_timeout_sec,
         )
+        entered_prompt = True
+        turn = _invoke_run_prompt_with_budget(
+            client, session_id, prompt, base_kwargs=base_kw, budget_kwargs=budget_kw,
+        )
+        stats_snapshot = _snapshot_client_turn_stats(client)
         outcome = _turn_outcome(turn, observed_model, observed_effort, session_id)
-        return _build_acp_envelope(client, started, outcome=outcome, turn=turn)
+        return _build_acp_envelope(
+            client, started, outcome=outcome, turn=turn, stats_snapshot=stats_snapshot,
+        )
     except AcpTransportError as err:
+        stats_snapshot = _snapshot_client_turn_stats(client)
+        err = _enforce_budget_accounting_error(
+            err, stats_snapshot, entered_prompt=entered_prompt,
+            permission_policy=permission_policy,
+            max_calls=max_readonly_tool_calls, max_bytes=max_readonly_return_bytes,
+        )
         outcome = _transport_failure_outcome(err, observed_model, observed_effort, session_id)
         return _build_acp_envelope(
-            client,
-            started,
-            outcome=outcome,
+            client, started, outcome=outcome,
             stderr_tail=err.diagnostic or client.stderr_tail,
+            stats_snapshot=stats_snapshot,
         )
     finally:
         client.close()
@@ -208,33 +274,59 @@ def run_acp_turn(
     heartbeat_stream: Any = None,
     client_factory: Callable[..., Any] = AcpStdioClient,
     sleep_fn: Callable[[float], None] = time.sleep,
+    max_readonly_tool_calls: int | None = None,
+    max_readonly_return_bytes: int | None = None,
+    cancel_drain_timeout_sec: float = 1.5,
 ) -> dict[str, Any]:
     """Run one ACP turn with safe backoff retries on transient capacity exhaustion."""
     policy = _validate_policy(permission_policy)
+    max_calls = normalize_readonly_budget_limit(max_readonly_tool_calls)
+    max_bytes = normalize_readonly_budget_limit(max_readonly_return_bytes)
+    drain_timeout = _validate_cancel_drain_timeout(cancel_drain_timeout_sec)
     retries = max(0, int(capacity_retries))
     backoff = max(0.0, float(capacity_backoff_sec))
     last: dict[str, Any] = {}
+    cum_calls = cum_bytes = cum_denied_budget = 0
+    any_exhausted = any_truncated = sticky_byte_exhausted = False
     for attempt in range(retries + 1):
+        eff_prior_bytes = max_bytes if (sticky_byte_exhausted and max_bytes is not None) else cum_bytes
         result = _single_acp_attempt(
-            backend_argv,
-            prompt=prompt,
-            cwd=cwd,
-            model=model,
-            effort=effort,
-            session_mode=session_mode,
-            permission_policy=policy,
-            session_meta=session_meta,
-            session_info_method=session_info_method,
-            usage_method=usage_method,
-            permission_log_filter=permission_log_filter,
-            idle_timeout_sec=idle_timeout_sec,
-            wall_timeout_sec=wall_timeout_sec,
-            command_timeout_sec=command_timeout_sec,
-            env=env,
-            blocked_env_keys=blocked_env_keys,
-            heartbeat_stream=heartbeat_stream,
+            backend_argv, prompt=prompt, cwd=cwd, model=model, effort=effort,
+            session_mode=session_mode, permission_policy=policy,
+            session_meta=session_meta, session_info_method=session_info_method,
+            usage_method=usage_method, permission_log_filter=permission_log_filter,
+            idle_timeout_sec=idle_timeout_sec, wall_timeout_sec=wall_timeout_sec,
+            command_timeout_sec=command_timeout_sec, env=env,
+            blocked_env_keys=blocked_env_keys, heartbeat_stream=heartbeat_stream,
             client_factory=client_factory,
+            max_readonly_tool_calls=max_calls, max_readonly_return_bytes=max_bytes,
+            prior_readonly_tool_calls=cum_calls, prior_readonly_return_bytes=eff_prior_bytes,
+            cancel_drain_timeout_sec=drain_timeout,
         )
+        cum_calls += result["readonly_budget_consumed_calls"]
+        cum_bytes += result["readonly_return_bytes"]
+        cum_denied_budget += result["denied_readonly_budget_calls"]
+        any_exhausted = any_exhausted or bool(result["readonly_budget_exhausted"])
+        any_truncated = any_truncated or bool(result["readonly_return_truncated"])
+        ambiguous_stop = False
+        if policy == "allow_readonly" and max_bytes is not None:
+            if result["readonly_return_truncated"] is True or cum_bytes >= max_bytes:
+                sticky_byte_exhausted = True
+            elif (
+                not sticky_byte_exhausted and result["readonly_budget_exhausted"] is True
+                and cum_bytes < max_bytes and (max_calls is None or cum_calls < max_calls)
+            ):
+                ambiguous_stop = True
+        result["readonly_budget_consumed_calls"] = cum_calls
+        result["readonly_return_bytes"] = cum_bytes
+        result["denied_readonly_budget_calls"] = cum_denied_budget
+        result["readonly_budget_exhausted"] = any_exhausted
+        result["readonly_return_truncated"] = any_truncated
+        if (
+            ambiguous_stop and result.get("fault_kind") == "capacity_exhausted"
+            and result.get("retryable") is True
+        ):
+            result["retryable"] = False
         result["attempts"] = attempt + 1
         last = result
         can_retry = (
@@ -242,6 +334,7 @@ def run_acp_turn(
             and result.get("fault_kind") == "capacity_exhausted"
             and result.get("retryable") is True
             and result.get("mutating_tool_calls", 0) == 0
+            and not ambiguous_stop
             and attempt < retries
         )
         if not can_retry:
