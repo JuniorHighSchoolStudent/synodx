@@ -68,7 +68,9 @@ class ArchDocSyncAuditorTests(unittest.TestCase):
             preview_config_patch,
         )
 
-        with tempfile.TemporaryDirectory() as tmp:
+        from tests._owner_auth_helper import isolated_owner_key, test_mode_auth
+
+        with tempfile.TemporaryDirectory() as tmp, isolated_owner_key(Path(tmp)) as key_path:
             home_cfg = Path(tmp) / "global-user-config.json"
             reg_path = Path(tmp) / "onboarded-projects.json"
             repo = Path(tmp) / "target-repo"
@@ -99,12 +101,14 @@ class ArchDocSyncAuditorTests(unittest.TestCase):
                 require_cas=False,
                 global_config_path=home_cfg,
             )
+            pid = p1["next_effective"]["project_id"]
             apply_config_patch(
                 repo,
                 {"mode": "active"},
                 target_scope="project",
                 require_cas=False,
                 global_config_path=home_cfg,
+                owner_proof=test_mode_auth(repo, pid, key_path=key_path),
             )
             self.assertFalse((repo / "coordination").exists())
             eff = load_effective_config(repo, global_config_path=home_cfg)["effective"]

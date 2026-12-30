@@ -65,9 +65,14 @@ def make_project(root: Path, *, audit_families=5, executor_script=None,
               'quorum_min_supervisors': 2}
     if project_config:
         config.update(project_config)
-    (root / 'coordination').mkdir(exist_ok=True)
-    (root / 'coordination' / 'project-config.json').write_text(
-        json.dumps({'schema': 'project-coop-config/1', **config}), encoding='utf-8')
+    payload = {'schema': 'project-coop-config/1', **config}
+    if payload.get('mode') == 'observe':
+        (base / 'project-config.json').write_text(
+            json.dumps(payload), encoding='utf-8')
+    else:
+        from tests._owner_auth_helper import write_active_test_config
+        write_active_test_config(root, payload, config_path=base / 'project-config.json',
+                                 project_id=str(config.get('project_id') or 'sample'))
 
 
 def write_quota_evidence(root: Path, *, audit_families=5) -> str:
@@ -105,6 +110,8 @@ class DispatchCliTests(unittest.TestCase):
         )
         env_patch.start()
         self.addCleanup(env_patch.stop)
+        from tests._owner_auth_helper import bind_testcase_owner_key
+        bind_testcase_owner_key(self, self.root)
         self.parser = argparse.ArgumentParser()
         register_product_subcommands(
             self.parser.add_subparsers(dest='command', required=True))
@@ -215,7 +222,7 @@ class DispatchCliTests(unittest.TestCase):
         source = receipt['quorum']['config_source']['quorum_min_reviewers']
         self.assertEqual(source['layer'], 'project')
         self.assertEqual(source['sha256'], hashlib.sha256(
-            (self.root / 'coordination' / 'project-config.json').read_bytes()
+            (self.root / '.git' / 'synodx' / 'project-config.json').read_bytes()
         ).hexdigest())
         self.assertEqual([row['role'] for row in receipt['seats']['audit']],
                          ['REVIEW-1', 'REVIEW-2', 'SUP-1'])

@@ -453,7 +453,7 @@ class CliAndArchitectureTests(unittest.TestCase):
                    if isinstance(action, argparse._SubParsersAction)]
         self.assertEqual(len(actions), 1)
         live = set(actions[0].choices)
-        self.assertEqual(len(KNOWN_CLI_SUBCOMMANDS), 31)
+        self.assertEqual(len(KNOWN_CLI_SUBCOMMANDS), 32)
         self.assertEqual(live, set(KNOWN_CLI_SUBCOMMANDS))
         analytics = actions[0].choices['analytics']
         dests = {action.dest for action in analytics._actions}

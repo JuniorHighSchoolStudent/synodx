@@ -27,8 +27,17 @@ from synodx.orchestration.dispatch.dispatch_seats import select_seats
 from synodx.orchestration.mobile.mobile_task_executor_render import validate_executor_env
 from synodx.runtime.execution.process_env_policy import fold_env_key, validate_blocked_env_keys
 from synodx.policy.routing.user_selection_policy import validate_selection_policy
+from tests._owner_auth_helper import clear_module_owner_key, set_module_owner_key
 from tests.test_dispatch_command import make_project, seed_evidence, write_quota_evidence
 from tests.test_dispatch_wave import _receipt, _wave_case
+
+
+def setUpModule():
+    set_module_owner_key(__name__)
+
+
+def tearDownModule():
+    clear_module_owner_key(__name__)
 
 _NOW = 12345
 _BUDGET = 4
@@ -440,7 +449,7 @@ class PrepareDispatchWaveTests(unittest.TestCase):
         # 选席过程中有效治理配置漂移：prepare 必须在给出候选前拒绝，零派发。
         from synodx.policy.config.layered_config_manager import compute_effective_governance_policy_digest as real_digest
         self._project()
-        config_path = self.root / 'coordination' / 'project-config.json'
+        config_path = self.root / '.git' / 'synodx' / 'project-config.json'
 
         def drifting_select(*args, **kwargs):
             result = select_seats(*args, **kwargs)

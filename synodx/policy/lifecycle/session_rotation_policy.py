@@ -14,11 +14,11 @@ MIN_RECOMMENDED_COMPACTION_RATIO = 0.60
 MIN_RECOMMENDED_SESSION_TURNS = 24
 
 DEFAULT_SESSION_ROTATION_POLICY = {
-    "enabled": False,
+    "enabled": True,
     "rotate_on_stage_boundary": True,
     "max_session_wall_sec": 3600,
     "max_session_turns": 24,
-    "max_context_ratio": 0.80,
+    "max_context_ratio": 0.75,
     "stall_convergence_threshold": 3,
 }
 

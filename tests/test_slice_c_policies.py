@@ -41,8 +41,8 @@ class SessionRotationPolicyTests(unittest.TestCase):
     def test_defaults_and_partial_normalization(self):
         defaults = normalize_session_rotation_policy()
         self.assertEqual(defaults, DEFAULT_SESSION_ROTATION_POLICY)
-        defaults["enabled"] = True
-        self.assertFalse(DEFAULT_SESSION_ROTATION_POLICY["enabled"])
+        defaults["enabled"] = False
+        self.assertTrue(DEFAULT_SESSION_ROTATION_POLICY["enabled"])
         custom = normalize_session_rotation_policy({
             "enabled": True,
             "max_context_ratio": 0.5,
@@ -99,7 +99,7 @@ class SessionRotationPolicyTests(unittest.TestCase):
             "context_ratio": 0.99,
         }
         checkpoint = {"status": "stalled", "consecutive_zero_delta": 99}
-        for policy in (None, {"enabled": False}):
+        for policy in ({"enabled": False},):
             with self.subTest(policy=policy):
                 result = evaluate_rotation_trigger(metrics, checkpoint, policy)
                 self.assertEqual(result, {
@@ -108,6 +108,9 @@ class SessionRotationPolicyTests(unittest.TestCase):
                     "policy_enabled": False,
                     "idle_skipped": False,
                 })
+        default_result = evaluate_rotation_trigger(metrics, checkpoint, None)
+        self.assertTrue(default_result["policy_enabled"])
+        self.assertTrue(default_result["should_rotate"])
 
     def test_non_active_sessions_are_idle_skipped(self):
         policy = {"enabled": True}
@@ -148,7 +151,7 @@ class SessionRotationPolicyTests(unittest.TestCase):
         policy = {"enabled": True}
         below = evaluate_rotation_trigger(
             {"status": "active", "wall_sec": 3599.9, "turns": 23,
-             "context_ratio": 0.799},
+             "context_ratio": 0.749},
             None, policy)
         self.assertEqual(below["reasons"], [])
         wall = evaluate_rotation_trigger(
@@ -158,7 +161,7 @@ class SessionRotationPolicyTests(unittest.TestCase):
             {"status": "active", "turns": 24}, None, policy)
         self.assertEqual(turns["reasons"], ["turn_count_limit"])
         ratio = evaluate_rotation_trigger(
-            {"status": "active", "context_ratio": 0.80}, None, policy)
+            {"status": "active", "context_ratio": 0.75}, None, policy)
         self.assertEqual(ratio["reasons"], ["context_ratio_limit"])
         combined = evaluate_rotation_trigger(
             {"status": "active", "wall_sec": 3600, "turns": 24,

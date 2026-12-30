@@ -174,7 +174,14 @@ def _run_r1_wave(
                 project_id=project_id, plan_id=plan_id, round_label="R1", now_ts=ts,
                 executor_runner=executor_runner,
             )
-            parsed = parse_plan_r1_reply(out["reply_text"], seat=seat["seat"], is_advisory=seat["is_advisory"])
+            try:
+                parsed = parse_plan_r1_reply(out["reply_text"], seat=seat["seat"], is_advisory=seat["is_advisory"])
+            except PlanCrossReviewPolicyError as parse_err:
+                if not seat["is_advisory"]:
+                    raise
+                return seat, prompt, out["reply_text"], {
+                    "advisory_parse_error": getattr(parse_err, "code", str(parse_err)),
+                }
             return seat, prompt, out["reply_text"], parsed
         return run_seat_with_progress("R1", seat, _exec)
 
@@ -190,6 +197,14 @@ def _run_r1_wave(
         raw_sha = hashlib.sha256(raw_reply.encode("utf-8")).hexdigest()
         actor_id = f"{seat['pool']}:{seat['model']}"
         if seat["is_advisory"]:
+            if "advisory_parse_error" in parsed:
+                advisory_subs.append({
+                    "seat": seat["seat"], "origin_family": seat["origin_family"],
+                    "actor_id": actor_id, "capability_tier": seat["capability_tier"],
+                    "voting_weight": 0, "advisory_only": True,
+                    "verdict": "UNAVAILABLE", "error": parsed["advisory_parse_error"],
+                })
+                continue
             sub = submit_advisory_review(
                 ledger_path, plan_id=plan_id, now_ts=ts,
                 submission={
@@ -363,8 +378,10 @@ def run_automated_plan_cross_review(
         )
         if sealed.get("r2_triggered") else []
     )
+    stall_rounds = int(((quorum["effective"].get("long_horizon_policy") or {}).get("max_review_stall_rounds")) or 3)
     finalized = finalize_plan_review(
-        target_ledger, plan_id=pid, receipt_path=target_receipt, owner_resolutions=owner_resolutions, now_ts=ts
+        target_ledger, plan_id=pid, receipt_path=target_receipt, owner_resolutions=owner_resolutions, now_ts=ts,
+        max_review_stall_rounds=stall_rounds,
     )
     emit_plan_review_progress(
         f"finalized plan_id={pid} state={finalized['state']} "
@@ -377,5 +394,7 @@ def run_automated_plan_cross_review(
         priors=priors, quorum=quorum, sealed=sealed, r1_subs=r1_subs, r2_subs=r2_subs,
         adv_subs=adv_subs, finalized=finalized,
     )
+    if isinstance(finalized.get("stall_evaluation"), Mapping):
+        summary_doc["stall_evaluation"] = dict(finalized["stall_evaluation"])
     atomic_write_json(artifact_dir / "automated-plan-review-receipt.json", summary_doc, prefix=".auto-plan-rev-")
     return summary_doc

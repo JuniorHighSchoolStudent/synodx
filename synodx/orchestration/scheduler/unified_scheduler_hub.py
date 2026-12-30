@@ -59,6 +59,7 @@ from synodx.orchestration.scheduler.scheduler_hub_helpers import (
     _Project,
 )
 from synodx.orchestration.scheduler.scheduler_hub_rotation import SchedulerHubRotationMixin
+from synodx.orchestration.scheduler.scheduler_hub_staged_reconcile import SchedulerHubStagedReconcileMixin
 
 from synodx.orchestration.scheduler.unified_scheduler_hub_policy_mixin import (
     UnifiedSchedulerHubPolicyMixin,
@@ -70,13 +71,18 @@ from synodx.orchestration.scheduler import (
 from synodx.runtime.facade_bridge import install_facade_bridge
 
 
-class UnifiedSchedulerHub(UnifiedSchedulerHubPolicyMixin, SchedulerHubRotationMixin):
+class UnifiedSchedulerHub(UnifiedSchedulerHubPolicyMixin, SchedulerHubRotationMixin, SchedulerHubStagedReconcileMixin):
 
     def __init__(self, primary_root, *, registry_path=None, state_dir=None, project_entries=None, executor_fn=None, event_sink=None, poll_interval_sec: float = 0.2,
                  revision_fn=None, config_paths: dict | None = None, enable_distributed_lease: bool = False, lease_ttl_sec: float = 15.0, instance_id: str | None = None, owner_create_time_ns: int | None = None, platform_name: str | None = None,
                  priority_queue_policy=None, stop_proof_fn=None,
-                 context_window_resolver=None):
+                 context_window_resolver=None, session_ledger_path=None):
         self._primary, self._state_dir, self._registry_path = Path(primary_root), state_dir, registry_path
+        self._session_ledger_path = Path(session_ledger_path) if session_ledger_path is not None else None
+        self._reconcile_state_lock = threading.Lock()
+        self._pending_staged_reconcile: dict[str, dict] = {}
+        self._reconcile_in_progress: set[str] = set()
+        self._reconcile_max_items = 32
         self._executor_fn, self._event_sink = executor_fn, event_sink
         self._stop_proof_fn = stop_proof_fn
         self._context_window_resolver = context_window_resolver
@@ -100,6 +106,8 @@ class UnifiedSchedulerHub(UnifiedSchedulerHubPolicyMixin, SchedulerHubRotationMi
             if self._distributed_lease:
                 self._acquire_lease(project)
             project.bridge.start()
+        # Happens-before edge: initial bounded chunk per authoritative ledger completes BEFORE thread starts.
+        self._run_startup_staged_reconcile()
         self._stop_event.clear()
         self._running = True
         if self._thread is None or not self._thread.is_alive():
@@ -139,6 +147,7 @@ class UnifiedSchedulerHub(UnifiedSchedulerHubPolicyMixin, SchedulerHubRotationMi
         return self._require(project_root).bridge.cancel_turn(turn_id, reason=reason)
 
     def tick_once(self) -> dict:
+        self._run_pending_staged_reconcile_step()
         with self._lock:
             primary_cfg = self._effective()
             if primary_cfg is None:
@@ -263,12 +272,11 @@ class UnifiedSchedulerHub(UnifiedSchedulerHubPolicyMixin, SchedulerHubRotationMi
         return {"schema": HUB_SCHEMA, "running": bool(self._running), "processed_count": self._processed, "project_count": len(projects), "projects": [self._project_row(p) for p in projects if p]}
 
     def _project_row(self, project: _Project) -> dict:
-        isolation, source = self.active_isolation(project.root), (self._effective(project.project_id, "provenance") or {}).get("mode")
-        layer = source.get("layer") if isinstance(source, dict) else source
-        saved = (self._effective(project.project_id) or {}).get("mode") if layer != "default" else None
+        isolation = self.active_isolation(project.root)
+        saved = (self._effective(project.project_id) or {}).get("mode")
         lease = self._leases.get(project.project_id)
         row_lease = {"enabled": True, "instance_id": self._instance_id, "epoch": lease.get("epoch"), "lease_expires_at": lease.get("lease_expires_at")} if self._distributed_lease and lease is not None else {"enabled": bool(self._distributed_lease), "epoch": None}
-        return {"project_id": project.project_id, "project_root": str(project.root), "config_path": str(project.config_path) if project.config_path else None, "execution_mode": str(saved or project.mode), "bridge": project.bridge.status(), "worktree_isolated": isolation is not None, "isolation": isolation, "latched_code": self._latched.get(project.project_id, ""), "busy": bool(self._busy.get(project.project_id)), "lease": row_lease}
+        return {"project_id": project.project_id, "project_root": str(project.root), "config_path": str(project.config_path) if project.config_path else None, "execution_mode": str(saved or "observe"), "bridge": project.bridge.status(), "worktree_isolated": isolation is not None, "isolation": isolation, "latched_code": self._latched.get(project.project_id, ""), "busy": bool(self._busy.get(project.project_id)), "lease": row_lease}
 
     def active_isolation(self, project_root) -> dict | None:
         try:

@@ -15,7 +15,7 @@ _DICT_FIELDS = ("pool_gates", "pool_usage_weights", "pool_concurrency_limits",
                "audit_role_min_tiers", "capability_evidence_policy",
                "model_credit_multipliers", "pool_allowed_roles",
                "runtime_gc_policy", "scheduler_routing", "session_rotation_policy",
-               "cascade_routing_policy", "audit_capability_policy",
+               "long_horizon_policy", "cascade_routing_policy", "audit_capability_policy",
                "online_calibration_policy",
                "plugin_configs", "pool_model_controls", *MODEL_DICT_FIELDS)
 _PRUNE_DELTA_DICT_FIELDS = (

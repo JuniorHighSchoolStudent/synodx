@@ -54,6 +54,7 @@ from synodx.policy.plan_review.plan_cross_review_policy import (
     select_cross_review_seats,
     validate_state_transition,
 )
+from synodx.policy.plan_review.plan_review_stall import evaluate_plan_review_stall
 from synodx.storage.ledgers.store_plan_cross_review import (
     load_plan_review_ledger,
     mutate_plan_review_ledger,
@@ -208,6 +209,7 @@ def finalize_plan_review(
     receipt_path: str | Path | None = None,
     owner_resolutions: list[dict] | None = None,
     now_ts: int | None = None,
+    max_review_stall_rounds: int = 3,
 ) -> dict:
     """Evaluate convergence, transition to terminal state, and emit receipt if approved."""
     ts = _now_ts(now_ts)
@@ -250,6 +252,9 @@ def finalize_plan_review(
         plan["state"] = target_state
         plan["finalized_at"] = ts
         plan["convergence"] = conv
+        stall_eval = evaluate_plan_review_stall(
+            ledger["plans"], key, max_review_stall_rounds=max_review_stall_rounds)
+        plan["stall_evaluation"] = stall_eval
         receipt = None
         if target_state == "approved":
             receipt = _build_approval_receipt(key, plan, conv, ts)
@@ -259,6 +264,7 @@ def finalize_plan_review(
             "plan_id": key,
             "state": plan["state"],
             "convergence": copy.deepcopy(conv),
+            "stall_evaluation": copy.deepcopy(stall_eval),
             "receipt": copy.deepcopy(receipt) if receipt is not None else None,
         }
 
@@ -288,6 +294,37 @@ def supersede_plan_review(
         plan["superseded_by"] = next_plan_id
         plan["superseded_at"] = ts
         return copy.deepcopy(plan)
+
+    _, result = mutate_plan_review_ledger(ledger_path, _mutate)
+    return result
+
+
+def resume_stalled_plan_review(
+    ledger_path: str | Path,
+    *,
+    plan_id: str,
+    actor_id: str,
+    reason: str,
+    now_ts: int | None = None,
+) -> dict:
+    """Append an owner-authenticated stall-breaker resume record (no in-band bypass)."""
+    clean_actor = _require_text(actor_id, "invalid_actor_id")
+    clean_reason = _require_text(reason, "invalid_resume_reason")
+    ts = _now_ts(now_ts)
+
+    def _mutate(ledger: dict) -> dict:
+        key, plan = _require_plan(ledger, plan_id)
+        entry = {"actor_id": clean_actor, "reason": clean_reason, "resumed_at": ts}
+        resumes = plan.setdefault("owner_stall_resumes", [])
+        resumes.append(entry)
+        if isinstance(plan.get("stall_evaluation"), dict):
+            plan["stall_evaluation"] = {
+                **plan["stall_evaluation"],
+                "convergence_stalled": False,
+                "escalation_required": False,
+                "resumed_by": clean_actor,
+            }
+        return {"plan_id": key, "owner_stall_resumes": copy.deepcopy(resumes)}
 
     _, result = mutate_plan_review_ledger(ledger_path, _mutate)
     return result

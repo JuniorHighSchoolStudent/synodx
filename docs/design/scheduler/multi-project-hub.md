@@ -8,7 +8,10 @@
 ## 1. `scheduler_routing` 与单实例多项目枢纽
 
 - **三层配置 `scheduler_routing`**：`scheduler_routing_policy.py`（Layer 2 纯裁定，0 条 Layer ≥3 导入）声明 4 键：`default_route`（`direct_turn` / `approval_gated`）、`default_preferred_pool`、`allow_auto_failover: bool`、`max_concurrent_projects: int ∈ [1..8]`（默认 `2`，主项目全局生效 `effective_scope: "hub_primary"`，约束同时活跃项目数而非单池并发）。未知子键 fail-closed 报 `scheduler_routing_unknown_field`。
-- **权限与只读门禁**：将项目 `mode` 从 `observe` 升为 `active` 须 `owner` 鉴权（`403 owner_required`）。`observe` 项目禁止 `work`（`project_observe_only`），`ask` 强制要求执行器声明 `declared_readonly: true`（未声明拒 `executor_readonly_not_declared`）。
+- **权限与只读门禁**：将项目 `mode` 从 `observe` 升为 `active` 或重复设置 `"active"` 须 `owner` 鉴权并签发 `owner-mode-authorization/1`（`403 owner_required` / `owner_authorization_required`）；`mode_authorization` 不可直接补丁修改（`mode_authorization_immutable`）。`observe` 项目禁止 `work`（`project_observe_only`），`ask` 强制要求执行器声明 `declared_readonly: true`（未声明拒 `executor_readonly_not_declared`）。
+- **暂存提交释放与 Hub 启动有界补扫**：可写与只读意图入队前均暂存 `intent_pending_commit`；
+  - 暂存期审批动作 `allow_once`/`allow_session` 返 `409 turn_pending_intent_commit`，保留 `deny`；
+  - `consume_one_session_intent`（含终态重放）、`consume_pending_session_intents`（消费 `_commit_decisions` 返回的匹配集合）与 `UnifiedSchedulerHub.start` + `tick_once`（`source_ledger_path` 与 `target_project_id` 分离，启动首轮早于 `_thread.start()`，叶锁 `_reconcile_state_lock` 串行化）复用 `_release_committed_staged_turn`。
 - **三态源池规范化**：`POST /api/v1/scheduler/dispatch` 区分省略/`__follow_default__`（继承默认偏好池 `pool_pinned=False`）、`"auto"`（按权重选路）与显式 `<pool_id>`（前置拒非法池名 `invalid_pool_id` 并置 `pool_pinned=True`）。
 - **对称双约束池容量、跨项目公平欠额与字节逃生阀**：`UnifiedSchedulerHub` 强制 `total_active(pool) < hub_pool_limit` 且 `project_active(project_id, pool) < project_pool_limit`；在 `max_concurrent_projects` 竞争下按跨项目累计派发欠额注入有界虚拟等待（`fairness_wait_bonus_sec`）配合 HRRN 消除单项目垄断；
   - 主动会话轮换除上下文 Token 比例（推荐逃生阀区间 `>= 0.60`，过早轮换触发 `early_compaction_sawtooth_risk` 诊断）外，同步核验请求字节上限（默认 24 MiB `DEFAULT_SAFE_REQUEST_BYTE_CAP` < 30 MB API 极限，超限触发 `request_byte_limit`）；

@@ -189,8 +189,8 @@ class BootstrapCliTests(unittest.TestCase):
         actions = [action for action in cli.parser()._actions
                    if isinstance(action, argparse._SubParsersAction)]
         self.assertEqual(len(actions), 1)
-        self.assertEqual(len(actions[0].choices), 31)
-        self.assertEqual(len(PRODUCT_COMMANDS), 23)
+        self.assertEqual(len(actions[0].choices), 32)
+        self.assertEqual(len(PRODUCT_COMMANDS), 24)
         self.assertIn("audit-wave", PRODUCT_COMMANDS)
         code, raw, _ = _run_cli([
             "analytics", "--project-root", str(self.root),

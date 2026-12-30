@@ -144,25 +144,33 @@ def _load_wp_policy_impl(repo_root, manifest, policy_path, global_config_path, v
     return view, digest, allow_manual, quorum
 
 def _check_policy_tracked_impl(repo_root, policy_path, resolved_base, resolved_head, violations, *, view=None, hooks):
-    resolved = None
+    root_resolved = Path(repo_root).resolve()
+    candidates = []
     if isinstance(view, dict) and view.get("project_exists") is True:
         project_path = view.get("project_path")
         if isinstance(project_path, str) and project_path:
-            resolved = Path(project_path)
-    if resolved is None:
-        resolved = _resolve_policy_path(repo_root, policy_path)
-    if resolved is None:
-        return
-    try:
-        rel = resolved.resolve().relative_to(Path(repo_root).resolve()).as_posix()
-    except (OSError, ValueError):
-        return
-    if hooks.run_git(repo_root, ["ls-files", "--error-unmatch", "--", rel]) is None:
-        return
-    diff = hooks.run_git(
-        repo_root, ["diff", "--name-only", f"{resolved_base}..{resolved_head}", "--", rel])
-    if diff is None or diff.strip():
-        _flag(violations, "policy_modified_in_slice", path=rel)
+            candidates.append(Path(project_path))
+    resolved = _resolve_policy_path(repo_root, policy_path)
+    if resolved is not None:
+        candidates.append(resolved)
+    if policy_path is None:
+        candidates.append(root_resolved / "coordination" / "project-config.json")
+        candidates.append(root_resolved / ".synodx" / "project-config.json")
+    seen: set[str] = set()
+    for candidate in candidates:
+        try:
+            rel = candidate.resolve().relative_to(root_resolved).as_posix()
+        except (OSError, ValueError):
+            continue
+        if rel in seen:
+            continue
+        seen.add(rel)
+        if hooks.run_git(repo_root, ["ls-files", "--error-unmatch", "--", rel]) is None:
+            continue
+        diff = hooks.run_git(
+            repo_root, ["diff", "--name-only", f"{resolved_base}..{resolved_head}", "--", rel])
+        if diff is None or diff.strip():
+            _flag(violations, "policy_modified_in_slice", path=rel)
 
 def _plan_policy_values(text):
     values = []

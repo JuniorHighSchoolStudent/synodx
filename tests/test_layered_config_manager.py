@@ -10,6 +10,7 @@ from pathlib import Path
 
 from synodx.policy.config.layered_config_manager import EFFECTIVE_CONFIG_VIEW_SCHEMA, GLOBAL_USER_CONFIG_SCHEMA, PROJECT_COOP_CONFIG_SCHEMA, LayeredConfigError, _PRUNE_DELTA_DICT_FIELDS, _prune_project_redundant_overrides, _subvalue_matches_global, apply_config_patch, compute_effective_governance_policy_digest, default_global_config_path, default_project_config_path, load_effective_config, preview_config_patch
 from synodx.policy.routing.pool_gate_policy import evaluate_pool_gate
+from tests._owner_auth_helper import isolated_owner_key, test_mode_auth
 
 
 def _write(path: Path, payload: dict) -> None:
@@ -68,8 +69,11 @@ class LayeredConfigManagerTests(unittest.TestCase):
         self.home = Path(self._tmp.name) / "home"
         self.global_path = self.home / ".synodx" / "user-config.json"
         self.project_path = self.root / "coordination" / "project-config.json"
+        self._key_ctx = isolated_owner_key(Path(self._tmp.name))
+        self.owner_key_path = self._key_ctx.__enter__()
 
     def tearDown(self):
+        self._key_ctx.__exit__(None, None, None)
         self._tmp.cleanup()
 
     def _load(self, project_path=None):
@@ -96,6 +100,7 @@ class LayeredConfigManagerTests(unittest.TestCase):
         })
         _write(self.project_path, {
             "schema": PROJECT_COOP_CONFIG_SCHEMA, "mode": "active",
+            "mode_authorization": test_mode_auth(self.root, "sample-repo", key_path=self.owner_key_path),
             "pool_gates": {"pool-beta": False},
             "pool_usage_weights": {"pool-beta": 3, "pool-gamma": 2},
             "gate_commands": [["python", "-m", "unittest"]],
@@ -106,13 +111,19 @@ class LayeredConfigManagerTests(unittest.TestCase):
         self.assertEqual(default_global_config_path(self.home), self.global_path)
         nested = self.root / "nested"
         nested.mkdir()
+        syn_cfg = nested / ".synodx" / "project-config.json"
         coord = nested / "coordination" / "project-config.json"
-        self.assertEqual(default_project_config_path(nested), coord)
-        obs = nested / ".git" / "synodx" / "project-config.json"
-        _write(obs, {"mode": "active"})
-        self.assertEqual(default_project_config_path(nested), obs)
+        self.assertEqual(default_project_config_path(nested), syn_cfg)
         _write(coord, {"mode": "observe"})
         self.assertEqual(default_project_config_path(nested), coord)
+        _write(syn_cfg, {"mode": "observe"})
+        self.assertEqual(default_project_config_path(nested), syn_cfg)
+        git_nested = self.root / "git-nested"
+        (git_nested / ".git").mkdir(parents=True)
+        git_coord = git_nested / "coordination" / "project-config.json"
+        git_obs = git_nested / ".git" / "synodx" / "project-config.json"
+        _write(git_coord, {"mode": "active"})
+        self.assertEqual(default_project_config_path(git_nested), git_obs)
         view = self._load()
         self.assertEqual(view["schema"], EFFECTIVE_CONFIG_VIEW_SCHEMA)
         self.assertEqual(view["effective"]["project_id"], "sample-repo")
@@ -185,7 +196,8 @@ class LayeredConfigManagerTests(unittest.TestCase):
             self._apply({"mode": "active"}, expected_sha256="ab" * 32)
         self.assertEqual(stale.exception.code, "config_cas_conflict")
         self.assertFalse(self.project_path.exists())
-        first = self._apply({"mode": "active"}, expected_sha256=None)
+        proof = test_mode_auth(self.root, "sample-repo", key_path=self.owner_key_path)
+        first = self._apply({"mode": "active"}, expected_sha256=None, owner_proof=proof)
         digest = hashlib.sha256(self.project_path.read_bytes()).hexdigest()
         self.assertEqual(first["applied_sha256"], digest)
         self.assertEqual(first["effective_config"]["effective"]["mode"], "active")
@@ -398,6 +410,7 @@ class LayeredConfigManagerTests(unittest.TestCase):
             _write(cfg, {
                 "schema": PROJECT_COOP_CONFIG_SCHEMA,
                 "mode": "active",
+                "mode_authorization": test_mode_auth(wt, wt.name, key_path=self.owner_key_path),
                 "pool_usage_weights": {"pool-alpha": 4.0},
             })
             self.assertEqual(default_project_config_path(wt), cfg.resolve())
@@ -575,6 +588,7 @@ class LayeredConfigManagerTests(unittest.TestCase):
         _write(self.project_path, {
             "schema": PROJECT_COOP_CONFIG_SCHEMA,
             "mode": "active",
+            "mode_authorization": test_mode_auth(self.root, "sample-repo", key_path=self.owner_key_path),
             "pool_gates": {"pool-alpha": False},
             "pool_usage_weights": {"pool-alpha": 5.0},
         })

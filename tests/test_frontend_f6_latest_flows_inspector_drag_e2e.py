@@ -442,20 +442,7 @@ class TestF6InspectorAndDragPlaywrightE2E(_SandboxServerMixin, unittest.TestCase
         self._assert_pan_and_minimap(page)
         self._assert_clean(mon)
 
-    def test_telemetry_only_project_workbench_pulse_wave_focus_and_minimap_sparkline(self) -> None:
-        # B3 check first: while formal manifest task exists, filtering formal tasks to 0 must NOT switch to waves
-        pre_page = self._new_page()
-        pre_mon = self._monitors(pre_page)
-        self._open_flow(pre_page)
-        pre_page.wait_for_selector('[data-testid="f1-task-item"]', state="visible")
-        pre_page.fill('[data-testid="f1-task-search"]', "no-such-formal-task-xyz")
-        self.assertTrue(self._wait_until(
-            pre_page, lambda: pre_page.locator('[data-testid="f1-task-item"]').count() == 0))
-        self.assertEqual(pre_page.locator('[data-testid="f7-wave-item"]').count(), 0)
-        self.assertNotIn("正式清单任务 0 项", pre_page.locator("main").inner_text())
-        self._assert_clean(pre_mon)
-
-        # Set up project B to verify cross-project switch clears zoomed wave focus (B2)
+    def _seed_telemetry_only_project_b(self, now_sec: float) -> None:
         root_b = self.sandbox / "proj-beta"
         cfg_b = root_b / "coordination" / "project-config.json"
         (root_b / ".git").mkdir(parents=True, exist_ok=True)
@@ -467,7 +454,6 @@ class TestF6InspectorAndDragPlaywrightE2E(_SandboxServerMixin, unittest.TestCase
             import shutil
             shutil.rmtree(req_root)
         runtime = resolve_project_runtime_dir(self.root_a)
-        now_sec = time.time()
         base_ms = int((now_sec - 3900) * 1000)
         lines = [
             json.dumps({
@@ -509,6 +495,43 @@ class TestF6InspectorAndDragPlaywrightE2E(_SandboxServerMixin, unittest.TestCase
             }),
         ]) + "\n", encoding="utf-8")
 
+    def _assert_viewer_zero_fill_redaction(self) -> None:
+        v_page = self._new_page()
+        v_mon = self._monitors(v_page)
+        def redact_snapshot(route) -> None:
+            resp = route.fetch()
+            body = resp.json()
+            body.pop("slice_task_summary", None)
+            body["redacted"] = True
+            body["viewer"] = True
+            body["cost_summary"] = {"total_count": 3}
+            route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
+        v_page.route("**/api/v1/snapshot*", redact_snapshot)
+        v_page.goto(self.base + "/?project=" + _PROJECT_A, wait_until="domcontentloaded")
+        v_pulse = v_page.locator('[data-testid="f7-workbench-telemetry-pulse"]')
+        v_pulse.wait_for(state="visible")
+        v_text = v_pulse.inner_text()
+        self.assertIn("总计 3 Span", v_text)
+        self.assertIn("执行派发：未知 · 跨家族审监：未知", v_text)
+        self.assertNotIn("跨家族审监 0 席", v_text)
+        self._assert_clean(v_mon)
+
+    def test_telemetry_only_project_workbench_pulse_wave_focus_and_minimap_sparkline(self) -> None:
+        # B3 check first: while formal manifest task exists, filtering formal tasks to 0 must NOT switch to waves
+        pre_page = self._new_page()
+        pre_mon = self._monitors(pre_page)
+        self._open_flow(pre_page)
+        pre_page.wait_for_selector('[data-testid="f1-task-item"]', state="visible")
+        pre_page.fill('[data-testid="f1-task-search"]', "no-such-formal-task-xyz")
+        self.assertTrue(self._wait_until(
+            pre_page, lambda: pre_page.locator('[data-testid="f1-task-item"]').count() == 0))
+        self.assertEqual(pre_page.locator('[data-testid="f7-wave-item"]').count(), 0)
+        self.assertNotIn("正式清单任务 0 项", pre_page.locator("main").inner_text())
+        self._assert_clean(pre_mon)
+
+        # Set up project B to verify cross-project switch clears zoomed wave focus (B2)
+        self._seed_telemetry_only_project_b(time.time())
+
         page = self._new_page()
         mon = self._monitors(page)
         # Seed stale trace_task/trace_run query params to ensure panorama CTA clears them (B2)
@@ -547,25 +570,7 @@ class TestF6InspectorAndDragPlaywrightE2E(_SandboxServerMixin, unittest.TestCase
         self._assert_clean(mon)
 
         # Viewer zero-fill redaction check: missing slice_task_summary must never invent 0 audit calls
-        v_page = self._new_page()
-        v_mon = self._monitors(v_page)
-        def redact_snapshot(route) -> None:
-            resp = route.fetch()
-            body = resp.json()
-            body.pop("slice_task_summary", None)
-            body["redacted"] = True
-            body["viewer"] = True
-            body["cost_summary"] = {"total_count": 3}
-            route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
-        v_page.route("**/api/v1/snapshot*", redact_snapshot)
-        v_page.goto(self.base + "/?project=" + _PROJECT_A, wait_until="domcontentloaded")
-        v_pulse = v_page.locator('[data-testid="f7-workbench-telemetry-pulse"]')
-        v_pulse.wait_for(state="visible")
-        v_text = v_pulse.inner_text()
-        self.assertIn("总计 3 Span", v_text)
-        self.assertIn("执行派发：未知 · 跨家族审监：未知", v_text)
-        self.assertNotIn("跨家族审监 0 席", v_text)
-        self._assert_clean(v_mon)
+        self._assert_viewer_zero_fill_redaction()
 
 
 if __name__ == "__main__":

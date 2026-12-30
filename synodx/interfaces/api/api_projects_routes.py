@@ -34,7 +34,24 @@ def _registered_projects(handler, allowed: tuple[str, ...] | None) -> list[dict]
     return [entry for entry in entries if entry.get("project_id") in allowed]
 
 
-def _public_project(entry: Mapping, *, viewer: bool, is_primary: bool) -> dict:
+def _live_effective_mode(entry: Mapping, state: Mapping | None) -> str:
+    target = entry.get("target_root")
+    if not target or not Path(str(target)).is_dir():
+        return "observe"
+    cfg = state.get("config") if isinstance(state, Mapping) and isinstance(state.get("config"), Mapping) else {}
+    primary = Path(str(state.get("root"))).resolve() if isinstance(state, Mapping) and state.get("root") else None
+    is_primary = primary is not None and Path(str(target)).resolve() == primary
+    p_cfg = cfg.get("project_config_path") if is_primary else (Path(entry["config_path"]) if entry.get("config_path") else None)
+    try:
+        view = load_effective_config(
+            Path(str(target)), global_config_path=cfg.get("global_config_path"),
+            project_config_path=p_cfg)
+        return str((view.get("effective") or {}).get("mode") or "observe")
+    except (LayeredConfigError, OSError, ValueError, TypeError):
+        return "observe"
+
+
+def _public_project(entry: Mapping, *, viewer: bool, is_primary: bool, state: Mapping | None = None) -> dict:
     target = entry.get("target_root")
     healthy = entry.get("healthy")
     if not isinstance(healthy, bool):
@@ -42,7 +59,7 @@ def _public_project(entry: Mapping, *, viewer: bool, is_primary: bool) -> dict:
     return {
         "project_id": entry.get("project_id"),
         "display_name": str(entry.get("display_name") or entry.get("project_id") or ""),
-        "mode": str(entry.get("mode") or "observe"),
+        "mode": _live_effective_mode(entry, state),
         "healthy": healthy,
         "is_primary": bool(is_primary),
         "target_root": None if viewer else target,
@@ -65,7 +82,8 @@ def _projects_get(handler, viewer: bool, allowed: tuple[str, ...] | None, select
     primary_root = str(Path(primary_raw).resolve()) if primary_raw else None
     projects = [
         _public_project(entry, viewer=viewer, is_primary=(
-            entry.get("target_root") == primary_root or (primary_root is None and index == 0)))
+            entry.get("target_root") == primary_root or (primary_root is None and index == 0)),
+            state=state)
         for index, entry in enumerate(entries)
     ]
     visible_ids = {item["project_id"] for item in projects}
@@ -140,7 +158,8 @@ def _workspace_overview_get(handler, viewer: bool, allowed: tuple[str, ...] | No
     primary_root = str(Path(primary_raw).resolve()) if primary_raw else None
     projects = [
         _public_project(entry, viewer=viewer, is_primary=(
-            entry.get("target_root") == primary_root or (primary_root is None and index == 0)))
+            entry.get("target_root") == primary_root or (primary_root is None and index == 0)),
+            state=state)
         for index, entry in enumerate(entries)
     ]
     active = next((item for item in projects if item["project_id"] == selector), None)

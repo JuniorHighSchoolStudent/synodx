@@ -313,16 +313,29 @@ def _git_init_repo(repo: Path) -> None:
         check=True, capture_output=True)
 
 
+def setUpModule():
+    from tests._owner_auth_helper import set_module_owner_key
+    set_module_owner_key(__name__)
+
+
+def tearDownModule():
+    from tests._owner_auth_helper import clear_module_owner_key
+    clear_module_owner_key(__name__)
+
+
 def _write_project_config(root: Path, extra: dict | None = None) -> Path:
-    path = root / "coordination" / "project-config.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
+    from tests._owner_auth_helper import write_active_test_config
     payload = {
         "schema": "project-coop-config/1", "project_id": "proj-test",
         "enforce_pool_gates": False, "default_pool_enabled": True,
     }
     payload.update(extra or {})
-    path.write_text(json.dumps(payload), encoding="utf-8")
-    return path
+    if payload.get("mode") == "observe":
+        path = root / "coordination" / "project-config.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(payload), encoding="utf-8")
+        return path
+    return write_active_test_config(root, payload, project_id=str(payload.get("project_id") or "proj-test"))
 
 
 class TelemetryProjectIdentityTests(unittest.TestCase):
@@ -569,6 +582,7 @@ class TelemetryProducerRegressionTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         (self.root / ".git").mkdir()
+        _write_project_config(self.root)
 
     def test_cli_escalation_block_finalizes_telemetry(self) -> None:
         task = self.root / "task.md"
@@ -1838,7 +1852,7 @@ class TaskSummaryActivityEvidenceTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.state = self.root / "state"
-        self.config_path = _write_project_config(self.root, {"project_id": "proj-r"})
+        self.config_path = _write_project_config(self.root, {"project_id": "proj-r", "mode": "observe"})
         self.global_path = self.root / "missing-global.json"
 
     def _append_raw(self, row: dict) -> None:

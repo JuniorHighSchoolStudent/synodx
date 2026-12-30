@@ -127,7 +127,8 @@ class TestSquadPresetPolicyAndDualCAS(unittest.TestCase):
             self.assertFalse(keys & GLOBAL_ONLY_CONFIG_FIELDS)
             self.assertNotIn("pool_gates", keys)
             self.assertNotIn("pool_usage_weights", keys)
-        with tempfile.TemporaryDirectory() as tmp:
+        from tests._owner_auth_helper import isolated_owner_key, test_mode_auth
+        with tempfile.TemporaryDirectory() as tmp, isolated_owner_key(Path(tmp)) as key_path:
             root = Path(tmp) / "proj"
             root.mkdir()
             g_path = Path(tmp) / "global.json"
@@ -143,6 +144,7 @@ class TestSquadPresetPolicyAndDualCAS(unittest.TestCase):
                 expected_sha256=view["project_sha256"],
                 expected_effective_digest=view["effective_digest"],
                 global_config_path=g_path, project_config_path=p_path,
+                owner_proof=test_mode_auth(root, view["effective"]["project_id"], key_path=key_path),
             )
             eff = applied["effective_config"]["effective"]
             self.assertFalse(eff["pool_gates"]["pool-disabled"]["enabled"])
@@ -239,7 +241,8 @@ class TestSquadPresetPolicyAndDualCAS(unittest.TestCase):
             self.assertEqual(p_path.read_bytes(), before_bytes)
 
     def test_concurrent_dual_lock_global_and_project_apply(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
+        from tests._owner_auth_helper import isolated_owner_key, test_mode_auth
+        with tempfile.TemporaryDirectory() as tmp, isolated_owner_key(Path(tmp)) as key_path:
             root = Path(tmp) / "proj"
             root.mkdir()
             g_path = Path(tmp) / "global.json"
@@ -255,6 +258,10 @@ class TestSquadPresetPolicyAndDualCAS(unittest.TestCase):
                 errors: dict[str, Exception] = {}
                 results: dict[str, dict] = {}
                 target_preset = "balanced_delivery" if idx % 2 == 0 else "observe_audit"
+                proof = (
+                    test_mode_auth(root, view["effective"]["project_id"], key_path=key_path)
+                    if target_preset == "balanced_delivery" else None
+                )
 
                 def _run_global(port_val: int, exp_sha: str | None) -> None:
                     try:
@@ -267,7 +274,7 @@ class TestSquadPresetPolicyAndDualCAS(unittest.TestCase):
                     except Exception as exc:  # pragma: no cover - asserted below
                         errors["global"] = exc
 
-                def _run_project(preset_name: str, exp_sha: str | None, exp_dig: str) -> None:
+                def _run_project(preset_name: str, exp_sha: str | None, exp_dig: str, mode_proof) -> None:
                     try:
                         barrier.wait(timeout=5.0)
                         results["project"] = apply_config_patch(
@@ -275,6 +282,7 @@ class TestSquadPresetPolicyAndDualCAS(unittest.TestCase):
                             expected_sha256=exp_sha,
                             expected_effective_digest=exp_dig,
                             global_config_path=g_path, project_config_path=p_path,
+                            owner_proof=mode_proof,
                         )
                     except Exception as exc:
                         errors["project"] = exc
@@ -284,7 +292,7 @@ class TestSquadPresetPolicyAndDualCAS(unittest.TestCase):
                 )
                 t_project = threading.Thread(
                     target=_run_project,
-                    args=(target_preset, view["project_sha256"], view["effective_digest"]),
+                    args=(target_preset, view["project_sha256"], view["effective_digest"], proof),
                 )
                 t_global.start()
                 t_project.start()

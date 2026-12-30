@@ -13,6 +13,7 @@ from synodx.interfaces.cli.cli_docs_commands import execute_docs_subcommand
 from synodx.interfaces.cli.cli_gc_commands import execute_gc_subcommand
 from synodx.interfaces.cli.cli_import_commands import execute_import_subcommand
 from synodx.interfaces.cli.cli_inbox_commands import execute_inbox_subcommand
+from synodx.interfaces.cli.cli_lookback_commands import execute_lookback_command
 from synodx.interfaces.cli.cli_mobile_commands import MOBILE_COMMANDS, execute_mobile_subcommand
 from synodx.interfaces.cli.cli_plan_review_commands import execute_plan_review_subcommand
 from synodx.interfaces.cli.cli_pool_gate_commands import (
@@ -293,7 +294,8 @@ def execute_product_subcommand(args) -> int:
                 'import-sources': execute_import_subcommand,
                 'inbox': execute_inbox_subcommand,
                 'patch-apply-exec': _execute_patch_apply_exec,
-                'acp-exec': _execute_acp_exec}
+                'acp-exec': _execute_acp_exec,
+                'lookback': execute_lookback_command}
     return handlers[args.command](args)
 
 

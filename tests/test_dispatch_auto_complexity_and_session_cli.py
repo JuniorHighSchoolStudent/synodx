@@ -185,6 +185,8 @@ def _strict_package(wp_id, trait='adapter_integration', depends_on=(),
 
 def _write_escalation_project(root, *, e3_unsupported=False):
     (root / '.git').mkdir(parents=True, exist_ok=True)
+    from tests._owner_auth_helper import write_active_test_config
+    write_active_test_config(root)
     (root / 'task.md').write_text(_TASK, encoding='utf-8')
     e3 = {'pool': 'pool-e3', 'model_id': 'model-e3', 'modes': ['work'],
           'argv_template': [sys.executable, '-c', 'pass']}
@@ -200,6 +202,8 @@ class DispatchAndSessionCliE2ETests(unittest.TestCase):
         self._temp = tempfile.TemporaryDirectory()
         self.addCleanup(self._temp.cleanup)
         self.root = Path(self._temp.name)
+        from tests._owner_auth_helper import bind_testcase_owner_key
+        bind_testcase_owner_key(self, self.root)
         self.fake_home = self.root / '_isolated_home'
         self.fake_home.mkdir(parents=True, exist_ok=True)
         env_patch = mock.patch.dict(os.environ, {
@@ -602,6 +606,8 @@ class DispatchAndSessionCliE2ETests(unittest.TestCase):
     def test_real_dispatch_registers_launch_and_bound_stop_proof_escalates(self):
         root = self.root / 'real-b1'
         (root / '.git').mkdir(parents=True, exist_ok=True)
+        from tests._owner_auth_helper import write_active_test_config
+        write_active_test_config(root)
         (root / 'task.md').write_text(_TASK, encoding='utf-8')
         e3 = root / 'e3.py'
         e3.write_text(
@@ -1019,6 +1025,8 @@ class DispatchWorkPackageAndPlanDraftTests(unittest.TestCase):
         self._temp = tempfile.TemporaryDirectory()
         self.addCleanup(self._temp.cleanup)
         self.root = Path(self._temp.name)
+        from tests._owner_auth_helper import bind_testcase_owner_key
+        bind_testcase_owner_key(self, self.root)
         self.fake_home = self.root / '_isolated_home'
         self.fake_home.mkdir(parents=True, exist_ok=True)
         env_patch = mock.patch.dict(os.environ, {
@@ -1773,7 +1781,7 @@ class DispatchWorkPackageAndPlanDraftTests(unittest.TestCase):
         self.assertEqual(code, 1, receipt)
         self.assertEqual(receipt['hold']['code'], 'trellis_plugin_disabled')
 
-        cfg = self.root / 'coordination' / 'project-config.json'
+        cfg = self.root / '.git' / 'synodx' / 'project-config.json'
         data = json.loads(cfg.read_text(encoding='utf-8'))
         data['enabled_plugins'] = ['project_spec.trellis']
         cfg.write_text(json.dumps(data), encoding='utf-8')

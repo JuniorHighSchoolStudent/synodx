@@ -707,6 +707,9 @@ class AuthorityBoundaryRegressionTests(unittest.TestCase):
         return task_prompt, composed
 
     def _capture_run(self, root, composed, *, auth_prompt):
+        from tests._owner_auth_helper import bind_testcase_owner_key, write_active_test_config
+        bind_testcase_owner_key(self, root)
+        write_active_test_config(root)
         seen = {}
 
         def fake_executor(runnable, prompt_text, exec_root, *, evidence_policy):

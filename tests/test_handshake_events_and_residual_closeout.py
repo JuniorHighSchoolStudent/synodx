@@ -58,13 +58,17 @@ def _init_active_git_repo(root: Path) -> str:
     head = subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], text=True).strip()
     rt = resolve_project_runtime_dir(root)
     rt.mkdir(parents=True, exist_ok=True)
-    (rt / "project-config.json").write_text(
-        json.dumps({"project_id": "proj-notify", "mode": "active"}), encoding="utf-8"
-    )
+    from tests._owner_auth_helper import write_active_test_config
+    write_active_test_config(root, {"project_id": "proj-notify"}, config_path=rt / "project-config.json", project_id="proj-notify")
     return head
 
 
 class HandshakeEventAndResidualCloseoutTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._owner_tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._owner_tmp.cleanup)
+        from tests._owner_auth_helper import bind_testcase_owner_key
+        bind_testcase_owner_key(self, Path(self._owner_tmp.name))
     def test_n01_concurrent_event_wakeup_mcp_transport_and_replay_dedup(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()

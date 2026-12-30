@@ -51,10 +51,10 @@ def _dispatch(state: Path, paused: bool) -> None:
 
 
 def _allow_pools(root: Path) -> None:
+    from tests._owner_auth_helper import write_active_test_config
     dest = root / "coordination" / "project-config.json"
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_text(json.dumps({"schema": "project-coop-config/1", "enforce_pool_gates": False,
-                                "default_pool_enabled": True}), encoding="utf-8")
+    write_active_test_config(root, {"schema": "project-coop-config/1", "enforce_pool_gates": False,
+                                    "default_pool_enabled": True}, config_path=dest)
 
 
 def _write_executor(path: Path, argv: list[str], **extra) -> None:
@@ -195,6 +195,8 @@ class BridgeLoopTests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory(prefix="turn-bridge-")
         self.root = Path(self._tmp.name)
+        from tests._owner_auth_helper import bind_testcase_owner_key
+        bind_testcase_owner_key(self, self.root)
         self.state = self.root / "state"
         self.exec_path = self.root / "executors.json"
         _allow_pools(self.root)

@@ -272,6 +272,12 @@ def post_import_remote_project(handler):
         return
     repo_url, dest_parent = body.get('repo_url'), body.get('dest_parent')
     dest_name = body.get('dest_name')
+    if 'mode' in body and body.get('mode') != 'observe':
+        if body.get('mode') == 'active':
+            _send_error(handler, 403, 'initial_onboard_must_be_observe')
+        else:
+            _send_error(handler, 400, 'invalid_mode')
+        return
     if not isinstance(repo_url, str) or not repo_url.strip():
         _send_error(handler, 400, 'repo_url_required')
         return

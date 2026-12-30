@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from synodx.interfaces.governance.collaboration_doc_governance import DocGovernanceError
 from synodx.interfaces.governance.governed_doc_lifecycle import APPLIED_SCHEMA, apply_doc_amendment, propose_doc_amendment, replace_markdown_section, verify_doc_amendment_quorum
-from synodx.policy.config.layered_config_manager import GLOBAL_USER_CONFIG_SCHEMA, PROJECT_COOP_CONFIG_SCHEMA, _canonical_digest, compute_effective_governance_policy_digest, load_effective_config
+from synodx.policy.config.layered_config_manager import GLOBAL_USER_CONFIG_SCHEMA, PROJECT_COOP_CONFIG_SCHEMA, _canonical_digest, compute_effective_governance_policy_digest, default_project_config_path, load_effective_config
 
 
 def _write_layer(path, schema, body):
@@ -27,7 +27,7 @@ def _config_view(root, *, reviewers=None, supervisors=None,
     """
     root = Path(root)
     global_path = root / 'isolated-global.json'
-    project_path = root / 'coordination' / 'project-config.json'
+    project_path = default_project_config_path(root)
     if global_reviewers is not None or global_supervisors is not None:
         body = {}
         if global_reviewers is not None:

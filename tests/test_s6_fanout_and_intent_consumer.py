@@ -236,9 +236,11 @@ class IntentConsumerTests(unittest.TestCase):
         self._submit("readonly")
         with mock.patch.object(session_intent_consumer, "_commit_decisions", lambda *a, **k: None):
             first = self._consume()
-        self.assertFalse(first["enqueued"][0]["deduplicated"])
+        # R12 REVIEW-1-R1-1: uncommitted staged turns are NOT reported enqueued or woken.
+        self.assertEqual(first["enqueued"], [])
+        self.assertEqual(len(self.hub.waked), 0)
         self.assertEqual(load_session_ledger(self.ledger)["intents"][0]["status"], "pending_scheduler")
-        turn_id = first["enqueued"][0]["turn_id"]
+        turn_id = mobile_task_turn_store.list_task_turns(self.root)[0]["turn_id"]
         second = self._consume()
         self.assertTrue(second["enqueued"][0]["deduplicated"])
         self.assertEqual(second["enqueued"][0]["turn_id"], turn_id)

@@ -70,6 +70,12 @@ def _validate_ledger_hash_bindings(
     if (isinstance(anchor, dict) and anchor_digest is not None
             and anchor_digest != canonical_digest(anchor)):
         return _blocked("anchor_digest_mismatch", plan_id)
+    binding = receipt.get("domain_role_binding")
+    if isinstance(binding, dict) and binding:
+        from synodx.policy.config.domain_role_pack_policy import canonical_domain_role_binding_digest
+        expected = receipt.get("domain_role_binding_digest")
+        if expected is not None and expected != canonical_domain_role_binding_digest(binding):
+            return _blocked("domain_role_binding_digest_mismatch", plan_id)
     return None
 
 

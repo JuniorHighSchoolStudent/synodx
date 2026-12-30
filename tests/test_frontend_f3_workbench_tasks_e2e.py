@@ -38,6 +38,7 @@ _ENV_KEYS = (
     "SYNODX_WATCHDOG_TELEMETRY_PATH",
     "SYNODX_DASHBOARD_SERVICE_PATH",
     "SYNODX_DASHBOARD_UI",
+    "SYNODX_OWNER_ELEVATION_KEY_PATH",
 )
 _SENSITIVE_PATHS = ("/api/v1/inbox", "/api/v1/voice/intakes", "/api/v1/voice/capabilities")
 _TRACE_TASK_TITLE = "工作台联动 · 精确任务时间线验收"
@@ -278,22 +279,27 @@ class _SandboxServerMixin:
         os.environ.pop("SYNODX_DASHBOARD_UI", None)
         self.global_path = self.sandbox / "global.json"
         _write_json(self.global_path, {"schema": "user-global-config/1"})
+        from tests._owner_auth_helper import write_active_test_config
+        from synodx.policy.config.owner_elevation_guard import OWNER_KEY_ENV, ensure_owner_key
+        self._owner_key_path = self.sandbox / "test-owner-elevation-key.json"
+        ensure_owner_key(key_path=self._owner_key_path)
+        os.environ[OWNER_KEY_ENV] = str(self._owner_key_path)
         self.root_a = self.sandbox / _PROJECT_A
-        self.cfg_a = self.root_a / "coordination" / "project-config.json"
-        _write_json(self.cfg_a, {
-            "schema": "project-coop-config/1", "project_id": _PROJECT_A, "mode": "active",
-        })
-        self.registry_path = self.sandbox / "registry.json"
         self.head_a = _init_git_repo(self.root_a)
+        self.cfg_a = self.root_a / ".git" / "synodx" / "project-config.json"
+        write_active_test_config(self.root_a, {
+            "schema": "project-coop-config/1", "project_id": _PROJECT_A,
+        }, config_path=self.cfg_a, project_id=_PROJECT_A, key_path=self._owner_key_path)
+        self.registry_path = self.sandbox / "registry.json"
         register_onboarded_project(
             _PROJECT_A, self.root_a, self.cfg_a, "active", 0, registry_path=self.registry_path)
         if register_two:
             self.root_b = self.sandbox / _PROJECT_B
-            self.cfg_b = self.root_b / "coordination" / "project-config.json"
-            _write_json(self.cfg_b, {
-                "schema": "project-coop-config/1", "project_id": _PROJECT_B, "mode": "active",
-            })
             self.head_b = _init_git_repo(self.root_b)
+            self.cfg_b = self.root_b / ".git" / "synodx" / "project-config.json"
+            write_active_test_config(self.root_b, {
+                "schema": "project-coop-config/1", "project_id": _PROJECT_B,
+            }, config_path=self.cfg_b, project_id=_PROJECT_B, key_path=self._owner_key_path)
             register_onboarded_project(
                 _PROJECT_B, self.root_b, self.cfg_b, "active", 0,
                 registry_path=self.registry_path)
@@ -1343,6 +1349,14 @@ class FrontendF3WorkbenchTasksE2ETests(
         git_dir = self.root_b / ".git"
         if git_dir.exists():
             git_dir.rename(self.root_b / ".git-disabled")
+        from tests._owner_auth_helper import write_active_test_config
+        non_git_cfg = self.root_b / ".synodx" / "project-config.json"
+        write_active_test_config(self.root_b, {
+            "schema": "project-coop-config/1", "project_id": _PROJECT_B,
+        }, config_path=non_git_cfg, project_id=_PROJECT_B, key_path=self._owner_key_path)
+        register_onboarded_project(
+            _PROJECT_B, self.root_b, non_git_cfg, "active", 0,
+            registry_path=self.registry_path)
         status, snapshot = self._http(f"/api/v1/snapshot?project={_PROJECT_B}")
         self.assertEqual(status, 200, snapshot)
         effective = (snapshot.get("config_view") or {}).get("effective") or {}

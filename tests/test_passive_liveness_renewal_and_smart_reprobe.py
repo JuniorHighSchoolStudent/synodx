@@ -87,8 +87,10 @@ def _setup_work_project(root: Path, *, script_text=_GOOD_WORK_SCRIPT,
                       'quorum_min_reviewers': 3, 'quorum_min_supervisors': 2}
     if config:
         project_config.update(config)
-    config_path = root / 'coordination' / 'project-config.json'
-    _write_json(config_path, project_config)
+    config_path = root / '.git' / 'synodx' / 'project-config.json'
+    from tests._owner_auth_helper import write_active_test_config
+    write_active_test_config(root, project_config, config_path=config_path,
+                             project_id=str(project_config.get('project_id') or 'sample'))
     return script, profile, config_path
 
 
@@ -114,8 +116,10 @@ def _setup_audit_project(root: Path, *, script_text=_GOOD_AUDIT_SCRIPT,
                       'quorum_min_reviewers': 3, 'quorum_min_supervisors': 2}
     if config:
         project_config.update(config)
-    config_path = root / 'coordination' / 'project-config.json'
-    _write_json(config_path, project_config)
+    config_path = root / '.git' / 'synodx' / 'project-config.json'
+    from tests._owner_auth_helper import write_active_test_config
+    write_active_test_config(root, project_config, config_path=config_path,
+                             project_id=str(project_config.get('project_id') or 'sample'))
     return script, profile, config_path, executors_path
 
 
@@ -146,7 +150,9 @@ def _setup_escalation_project(root: Path):
     _write_json(base / 'turn-executors.json', {'executors': profiles})
     project_config = {'schema': 'project-coop-config/1', 'project_id': 'sample',
                       'quorum_min_reviewers': 3, 'quorum_min_supervisors': 2}
-    _write_json(root / 'coordination' / 'project-config.json', project_config)
+    from tests._owner_auth_helper import write_active_test_config
+    write_active_test_config(root, project_config,
+                             config_path=base / 'project-config.json', project_id='sample')
     return script_e3, script_e2
 
 
@@ -182,9 +188,10 @@ def _setup_unified_clock_escalation_project(root: Path) -> str:
     ]
     _write_json(base / 'discovered-models.json', {'models': models})
     _write_json(base / 'turn-executors.json', {'executors': profiles})
-    _write_json(root / 'coordination' / 'project-config.json',
-                {'schema': 'project-coop-config/1', 'project_id': 'sample',
-                 'quorum_min_reviewers': 3, 'quorum_min_supervisors': 2})
+    from tests._owner_auth_helper import write_active_test_config
+    write_active_test_config(root, {'schema': 'project-coop-config/1', 'project_id': 'sample',
+                                    'quorum_min_reviewers': 3, 'quorum_min_supervisors': 2},
+                             config_path=base / 'project-config.json', project_id='sample')
     quota = root / 'quota.json'
     _write_json(quota, [
         {'pool': 'pool-a', 'model': 'model-a', 'quota_exhausted': False,
@@ -207,6 +214,8 @@ class _EvidenceCase(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.root = Path(self._tmp.name)
+        from tests._owner_auth_helper import bind_testcase_owner_key
+        bind_testcase_owner_key(self, self.root)
         self.home = self.root / '_home'
         self.home.mkdir()
         patcher = mock.patch.dict(
@@ -1504,6 +1513,8 @@ class KeywordAcceptanceRegressionTests(_EvidenceCase):
         seat = {'pool': 'generic-exec', 'model': 'generic-model',
                 'role': 'EXEC-E1'}
         root = self._fresh_root()
+        from tests._owner_auth_helper import write_active_test_config
+        write_active_test_config(root)
         with mock.patch.object(dc, 'match_executor_profile',
                                return_value=object()), \
              mock.patch.object(

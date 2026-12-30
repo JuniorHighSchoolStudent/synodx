@@ -178,6 +178,18 @@ def redact_snapshot_for_viewer(snapshot: dict) -> dict:
         data.get("bootstrap_eval"))
     data["trellis_context"] = redact_trellis_context_for_viewer(
         data.get("trellis_context"))
+    if isinstance(data.get("lookback_summary"), dict):
+        lb = data["lookback_summary"]
+        data["lookback_summary"] = {
+            "schema": copy.deepcopy(lb.get("schema")),
+            "status": copy.deepcopy(lb.get("status")),
+            "mode": copy.deepcopy(lb.get("mode")),
+            "principle_alignment": copy.deepcopy(
+                (lb.get("principle_alignment") or {}).get("overall")
+                if isinstance(lb.get("principle_alignment"), dict) else None
+            ),
+            "finding_count": len(lb.get("findings") or ()),
+        }
     data["viewer"] = True
     data["redacted"] = True
     data["snapshot_revision_digest"] = _digest(data)

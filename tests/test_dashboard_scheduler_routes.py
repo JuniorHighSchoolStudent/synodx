@@ -38,9 +38,17 @@ class SchedulerRouteTests(unittest.TestCase):
         self.root.mkdir()
         self._git('init', '-q')
         (self.root / 'README.md').write_text('# proj\n', encoding='utf-8')
-        self.config = self.root / 'coordination' / 'project-config.json'
-        self.config.parent.mkdir(parents=True)
-        self.config.write_text(json.dumps({'schema': 'project-coop-config/1', 'mode': 'active', 'enforce_pool_gates': False, 'default_pool_enabled': True, 'scheduler_routing': {'default_preferred_pool': 'pool-b'}}), encoding='utf-8')
+        self._key_ctx = None
+        self.config = self.root / '.git' / 'synodx' / 'project-config.json'
+        self.config.parent.mkdir(parents=True, exist_ok=True)
+        from tests._owner_auth_helper import isolated_owner_key, test_mode_auth
+        self._key_ctx = isolated_owner_key(Path(self.temp.name))
+        self.owner_key_path = self._key_ctx.__enter__()
+        self.config.write_text(json.dumps({
+            'schema': 'project-coop-config/1', 'project_id': 'sched-proj', 'mode': 'active',
+            'mode_authorization': test_mode_auth(self.root, 'sched-proj', key_path=self.owner_key_path),
+            'enforce_pool_gates': False, 'default_pool_enabled': True,
+            'scheduler_routing': {'default_preferred_pool': 'pool-b'}}), encoding='utf-8')
         self._write_executors(self.root)
         self.registry = self.root / 'registry.json'
         register_onboarded_project('sched-proj', self.root, self.config, 'active', 0, registry_path=self.registry)
@@ -60,6 +68,8 @@ class SchedulerRouteTests(unittest.TestCase):
             self.server.server_close()
         if self.thread is not None:
             self.thread.join(timeout=5)
+        if self._key_ctx is not None:
+            self._key_ctx.__exit__(None, None, None)
         self.temp.cleanup()
         self.outside.cleanup()
 
@@ -129,7 +139,12 @@ class SchedulerRouteTests(unittest.TestCase):
         self.assertEqual((status, json.loads(raw)['error']), (409, 'revision_conflict'))
 
     def test_follow_default_and_explicit_pool_digest_conflict(self):
-        self.config.write_text(json.dumps({'schema': 'project-coop-config/1', 'mode': 'active', 'enforce_pool_gates': False, 'default_pool_enabled': True, 'scheduler_routing': {'default_preferred_pool': 'pool-a'}}), encoding='utf-8')
+        from tests._owner_auth_helper import test_mode_auth
+        self.config.write_text(json.dumps({
+            'schema': 'project-coop-config/1', 'project_id': 'sched-proj', 'mode': 'active',
+            'mode_authorization': test_mode_auth(self.root, 'sched-proj', key_path=self.owner_key_path),
+            'enforce_pool_gates': False, 'default_pool_enabled': True,
+            'scheduler_routing': {'default_preferred_pool': 'pool-a'}}), encoding='utf-8')
         self._start()
         base = {'prompt': 'p', 'route': 'direct_turn', 'mode': 'ask', 'idempotency_key': 'k-pool', 'expected_revision': self._live()}
         self.assertEqual(self.request('/api/v1/scheduler/dispatch', {**base, 'requested_pool': '__follow_default__'}, SESSION)[0], 200)

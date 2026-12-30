@@ -52,6 +52,16 @@ from tests.test_dispatch_auto_complexity_and_session_cli import (
 )
 from tests.test_dispatch_command import make_project
 
+
+def setUpModule():
+    from tests._owner_auth_helper import set_module_owner_key
+    set_module_owner_key(__name__)
+
+
+def tearDownModule():
+    from tests._owner_auth_helper import clear_module_owner_key
+    clear_module_owner_key(__name__)
+
 _AUDIT_FAMILIES = ('fam-a1', 'fam-a2', 'fam-a3', 'fam-a4')
 
 
@@ -954,12 +964,13 @@ class LinkedWorktreeTelemetryAndCircuitTests(unittest.TestCase):
             _git(main_repo, 'worktree', 'add', '-b', 'wt-branch', str(wt_repo))
             try:
                 self.assertTrue((wt_repo / '.git').is_file())
-                cfg_src = main_repo / 'coordination' / 'project-config.json'
+                cfg_src = main_repo / '.git' / 'synodx' / 'project-config.json'
                 cfg_obj = json.loads(cfg_src.read_text(encoding='utf-8'))
                 cfg_obj.pop('project_id', None)
-                cfg_dst = wt_repo / 'coordination' / 'project-config.json'
-                cfg_dst.parent.mkdir(parents=True, exist_ok=True)
-                cfg_dst.write_text(json.dumps(cfg_obj), encoding='utf-8')
+                from tests._owner_auth_helper import test_mode_auth
+                cfg_obj['mode'] = 'active'
+                cfg_obj['mode_authorization'] = test_mode_auth(wt_repo, wt_repo.name)
+                cfg_src.write_text(json.dumps(cfg_obj), encoding='utf-8')
                 pid_write = resolve_telemetry_project_id(wt_repo)
                 for idx in range(5):
                     record_dispatch_telemetry(
@@ -1565,6 +1576,13 @@ class TestR1AuditRegressions(unittest.TestCase):
             root = Path(td)
             _init_git_repo(root)
             quota, models = _setup_cascade_project(root, include_e1=False)
+            from synodx.policy.config.owner_elevation_guard import issue_owner_mode_authorization
+            cfg_p = root / '.git' / 'synodx' / 'project-config.json'
+            cfg_d = json.loads(cfg_p.read_text(encoding='utf-8'))
+            cfg_d['mode_authorization'] = issue_owner_mode_authorization(
+                root, project_id=str(cfg_d.get('project_id') or 'proj-cf'),
+                actor_id='test-owner', now_ts=1000)
+            cfg_p.write_text(json.dumps(cfg_d), encoding='utf-8')
             for pool, model in (('pool-e3', 'model-e3'), ('pool-e2', 'model-e2')):
                 record_evidence(
                     root, pool=pool, model=model,
@@ -1654,12 +1672,13 @@ class TestR1AuditRegressions(unittest.TestCase):
             wt_repo = Path(tmp) / 'wt1'
             _git(main_repo, 'worktree', 'add', '-b', 'wt-branch', str(wt_repo))
             try:
-                cfg_src = main_repo / 'coordination' / 'project-config.json'
+                cfg_src = main_repo / '.git' / 'synodx' / 'project-config.json'
                 cfg_obj = json.loads(cfg_src.read_text(encoding='utf-8'))
                 cfg_obj.pop('project_id', None)
-                cfg_dst = wt_repo / 'coordination' / 'project-config.json'
-                cfg_dst.parent.mkdir(parents=True, exist_ok=True)
-                cfg_dst.write_text(json.dumps(cfg_obj), encoding='utf-8')
+                from tests._owner_auth_helper import test_mode_auth
+                cfg_obj['mode'] = 'active'
+                cfg_obj['mode_authorization'] = test_mode_auth(wt_repo, wt_repo.name)
+                cfg_src.write_text(json.dumps(cfg_obj), encoding='utf-8')
                 args = argparse.Namespace(
                     project_root=str(wt_repo), policy=None, executors=None,
                     quota_evidence=None, prior_pool_usage=None, audit_roles=None,

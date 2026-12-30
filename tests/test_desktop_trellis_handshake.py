@@ -41,6 +41,16 @@ from synodx.storage.ledgers.store_role_handshakes import (
 )
 
 
+def setUpModule() -> None:
+    from tests._owner_auth_helper import set_module_owner_key
+    set_module_owner_key(__name__)
+
+
+def tearDownModule() -> None:
+    from tests._owner_auth_helper import clear_module_owner_key
+    clear_module_owner_key(__name__)
+
+
 def _register_demo_sessions(repo: Path, head: str) -> None:
     s_ledger = default_session_ledger_path(repo)
     fp = {"context_fingerprint": "a" * 64, "skill_bindings_digest": "b" * 64}
@@ -87,13 +97,29 @@ def _init_git_repo_with_trellis(base: Path, *, mode: str = "active") -> tuple[Pa
 
     rt_dir = repo / ".git" / "synodx"
     rt_dir.mkdir(parents=True, exist_ok=True)
-    (rt_dir / "project-config.json").write_bytes(
-        (json.dumps({
-            "schema": "project-coop-config/1", "project_id": "demo-proj", "mode": mode,
-            "enabled_plugins": ["project_spec.trellis"],
-            "audit_quorum_shortage_strategy": "advisory_plus_1r1s",
-        }) + "\n").encode("utf-8")
-    )
+    cfg_payload = {
+        "schema": "project-coop-config/1", "project_id": "demo-proj", "mode": mode,
+        "enabled_plugins": ["project_spec.trellis"],
+        "audit_quorum_shortage_strategy": "advisory_plus_1r1s",
+    }
+    if mode == "active":
+        from tests._owner_auth_helper import write_active_test_config
+        from synodx.policy.config.owner_elevation_guard import OWNER_KEY_ENV, ensure_owner_key
+        env_key = os.environ.get(OWNER_KEY_ENV)
+        if not env_key or not Path(env_key).is_file():
+            key_path = base / "test-owner-elevation-key.json"
+            ensure_owner_key(key_path=key_path)
+            write_active_test_config(repo, cfg_payload, config_path=rt_dir / "project-config.json",
+                                     project_id="demo-proj", key_path=key_path)
+            # Only note: callers using TestCase should call bind_testcase_owner_key.
+            os.environ[OWNER_KEY_ENV] = str(key_path)
+        else:
+            write_active_test_config(repo, cfg_payload, config_path=rt_dir / "project-config.json",
+                                     project_id="demo-proj", key_path=Path(env_key))
+    else:
+        (rt_dir / "project-config.json").write_bytes(
+            (json.dumps(cfg_payload) + "\n").encode("utf-8")
+        )
     (rt_dir / "discovered-models.json").write_bytes(
         (json.dumps({"models": [
             {"pool": "claude-pool", "model_id": "claude-opus-4-6", "origin_family": "anthropic-claude"},
@@ -574,6 +600,10 @@ class DesktopTrellisHandshakeAcceptanceTests(unittest.TestCase):
     def test_b08_trellis_successor_rework_revokes_downstream_unlock(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo, head = _init_git_repo_with_trellis(Path(tmp))
+            cfg_path = repo / ".git" / "synodx" / "project-config.json"
+            cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+            cfg["session_rotation_policy"] = {"enabled": False}
+            cfg_path.write_text(json.dumps(cfg) + "\n", encoding="utf-8")
             wp1_v1 = handle_mcp_request({
                 "jsonrpc": "2.0", "id": 1, "method": "tools/call",
                 "params": {"name": "coop_handshake_offer", "arguments": {

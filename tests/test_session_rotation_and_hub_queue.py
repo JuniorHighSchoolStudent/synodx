@@ -41,6 +41,16 @@ from synodx.storage.ledgers.store_session_thread_ledger import SessionThreadLedg
 from synodx.orchestration.scheduler.unified_scheduler_hub import UnifiedSchedulerHub
 
 PLAN_SHA = "a" * 64
+
+
+def setUpModule():
+    from tests._owner_auth_helper import set_module_owner_key
+    set_module_owner_key(__name__)
+
+
+def tearDownModule():
+    from tests._owner_auth_helper import clear_module_owner_key
+    clear_module_owner_key(__name__)
 BASE_COMMIT = "b" * 40
 WS_HEAD = "c" * 40
 ROTATION_ID = "rot-test-1"
@@ -163,14 +173,14 @@ def _legacy_rotation_resolver():
 
 
 def _write_rotation_test_config(root, *, readonly=False):
+    from tests._owner_auth_helper import write_active_test_config
     config_dir = root / "coordination"
-    config_dir.mkdir(parents=True, exist_ok=True)
-    (config_dir / "project-config.json").write_text(json.dumps({
+    write_active_test_config(root, {
         "schema": "project-coop-config/1", "enforce_pool_gates": False,
-        "default_pool_enabled": True, "pool_usage_weights": {}, "mode": "active",
+        "default_pool_enabled": True, "pool_usage_weights": {},
         "scheduler_routing": {"default_route": "direct_turn", "default_preferred_pool": None,
                               "allow_auto_failover": False, "max_concurrent_projects": 2},
-    }), encoding="utf-8")
+    }, config_path=config_dir / "project-config.json")
     runtime = resolve_project_runtime_dir(root)
     runtime.mkdir(parents=True, exist_ok=True)
     rows = [{"pool": "pool-a", "model_id": "m-a", "modes": ["ask", "work"],
@@ -407,7 +417,8 @@ def _hub_project(base: Path, name: str, priority_class: str, *, max_projects=4):
                               "allow_auto_failover": False, "max_concurrent_projects": max_projects},
     }
     config_path = root / "coordination" / "project-config.json"
-    config_path.write_text(json.dumps(config), encoding="utf-8")
+    from tests._owner_auth_helper import write_active_test_config
+    write_active_test_config(root, config, config_path=config_path, project_id=name)
     rows = [{"pool": "pool-a", "model_id": "m-a", "modes": ["ask", "work"],
              "declared_readonly": True, "argv_template": [sys.executable, "-c", "pass"],
              "skip_which_check": True}]
@@ -427,7 +438,8 @@ def _wire_hub_rotation_project(env: _RotationEnv, *, project_id="hub-rot"):
                               "allow_auto_failover": False, "max_concurrent_projects": 2},
     }
     cfg_path = env.root / "coordination" / "project-config.json"
-    cfg_path.write_text(json.dumps(config), encoding="utf-8")
+    from tests._owner_auth_helper import write_active_test_config
+    write_active_test_config(env.root, config, config_path=cfg_path, project_id=project_id)
     rows = [{"pool": "pool-a", "model_id": "m-a", "modes": ["ask", "work"],
              "declared_readonly": True, "argv_template": [sys.executable, "-c", "pass"],
              "skip_which_check": True}]
@@ -2748,11 +2760,11 @@ class LaunchRecordForwardingTests(unittest.TestCase):
 
     def test_bridge_passes_attempt_launch_record_to_executor(self):
         root = self.root / "project"
-        (root / "coordination").mkdir(parents=True)
-        (root / "coordination" / "project-config.json").write_text(json.dumps({
+        from tests._owner_auth_helper import write_active_test_config
+        write_active_test_config(root, {
             "schema": "project-coop-config/1", "enforce_pool_gates": False,
-            "default_pool_enabled": True, "mode": "active",
-        }), encoding="utf-8")
+            "default_pool_enabled": True,
+        }, config_path=root / "coordination" / "project-config.json")
         rows = [{"pool": "pool-a", "model_id": "m-a", "modes": ["ask", "work"],
                  "declared_readonly": True, "argv_template": [sys.executable, "-c", "pass"],
                  "skip_which_check": True}]

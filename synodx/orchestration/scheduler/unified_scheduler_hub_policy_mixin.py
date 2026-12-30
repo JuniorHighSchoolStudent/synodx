@@ -39,7 +39,7 @@ class UnifiedSchedulerHubPolicyMixin:
             return
         project = _Project()
         project.project_id, project.root = project_id, Path(str(raw))
-        project.mode, project.config_path = str(entry.get("mode") or "active"), entry.get("config_path") or None
+        project.mode, project.config_path = str(entry.get("mode") or "observe"), entry.get("config_path") or None
         project.bridge, self._projects[project_id] = self._bridge(project), project
 
     def register_project(self, entry: dict) -> bool:

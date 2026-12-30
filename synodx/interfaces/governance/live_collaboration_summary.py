@@ -138,10 +138,13 @@ def summarize_live_multi_agent_collaboration(project_root: Path | str) -> dict:
     ledger_alerts: list[dict] = []
     sess_view = _summarize_sessions_dimension(s_path, families, pools, ledger_alerts)
     hs_view = _summarize_handshakes_dimension(h_path, ledger_alerts)
+    from synodx.orchestration.sessions.session_chain_service import summarize_session_chains
+    chain_view = summarize_session_chains(root)
     has_live = (
         sess_view["active_count"] > 0
         or hs_view["active_count"] > 0
         or sess_view["pending_relay_reservations"] > 0
+        or chain_view.get("hold_count", 0) > 0
     )
     status = "degraded" if ledger_alerts else ("active" if has_live else "ready")
     return {
@@ -154,4 +157,5 @@ def summarize_live_multi_agent_collaboration(project_root: Path | str) -> dict:
         "pools": sorted(pools),
         "desktop_sessions": sess_view,
         "handshakes": hs_view,
+        "session_chains": chain_view,
     }

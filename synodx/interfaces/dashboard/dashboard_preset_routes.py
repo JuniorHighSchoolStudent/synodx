@@ -211,11 +211,20 @@ def _apply_preset_locked(handler, actor, body, preset_id, patch,
                 "quorum_feasibility": feasibility,
             }, None, feasibility, False
         infeasible_ack = True
+    owner_proof = None
+    if isinstance(patch, Mapping) and patch.get("mode") == "active":
+        from synodx.policy.config.owner_elevation_guard import issue_owner_mode_authorization
+        eff_pid = str(patch.get("project_id") or eff["project_id"])
+        owner_proof = issue_owner_mode_authorization(
+            root, project_id=eff_pid,
+            actor_id=str(actor.get("actor_id") or "local-owner"),
+        )
     applied = apply_dashboard_config(
         root, patch, target_scope="project",
         expected_sha256=exp_sha,
         expected_effective_digest=exp_digest,
         primary_root=state["root"],
+        owner_proof=owner_proof,
         **cfg,
     )
     return 200, None, applied, feasibility, infeasible_ack

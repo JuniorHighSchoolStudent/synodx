@@ -46,7 +46,7 @@ KNOWN_CLI_SUBCOMMANDS = (
     'discover', 'allocate', 'pool-gate', 'project-status', 'watched-exec', 'docs', 'gc',
     'config', 'onboard', 'dashboard', 'mcp', 'pair', 'relay', 'voice', 'dispatch',
     'audit-wave', 'import-sources', 'inbox', 'session', 'plan-review', 'analytics',
-    'patch-apply-exec', 'acp-exec',
+    'patch-apply-exec', 'acp-exec', 'lookback',
 )
 
 
@@ -154,10 +154,13 @@ def run_repository_doc_audit(
     deprecated_ui = audit_deprecated_api_ui_references(
         root, deprecated_map=DEPRECATED_API_MAP)
     coord_bloat = audit_coordination_request_bloat(root)
+    from synodx.telemetry.bootstrap.lookback_plugin import run_fast_three_principles_check
+    tp = run_fast_three_principles_check(root) if (root / 'synodx').is_dir() else None
     code_governance_gate = {
-        'ok': bool(size_bloat['ok']) and bool(semantic_ssot['ok']),
+        'ok': bool(size_bloat['ok']) and bool(semantic_ssot['ok']) and (tp is None or tp['principle_audit']['overall'] != 'drift'),
         'size_and_bloat': size_bloat,
         'semantic_ssot': semantic_ssot,
+        'three_principles_audit': tp['principle_audit'] if tp is not None else None,
         'deprecated_api_ui_warnings': deprecated_ui,
         'coordination_bloat_warnings': coord_bloat,
     }

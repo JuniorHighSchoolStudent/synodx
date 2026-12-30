@@ -335,3 +335,25 @@ def _run_plan_review_route(handler, body, selector) -> dict:
         "state": result.get("state"), "approved": result.get("approved"),
     })
     return result
+
+
+def _resume_stalled_plan_review_route(handler, body, selector) -> dict:
+    from synodx.orchestration.plan_review.plan_cross_review_engine import resume_stalled_plan_review
+    actor = _require_owner(handler)
+    payload, chosen = _read_body(handler, body, selector)
+    plan_id = str(payload.get("plan_id") or "").strip()
+    reason = str(payload.get("reason") or "").strip()
+    if not plan_id or not reason:
+        raise SessionRouteError("plan_id_and_reason_required", 400)
+    root, _entry, _cfg, project_id = _target(handler, chosen)
+    try:
+        resumed = resume_stalled_plan_review(
+            _plan_ledger_path(root), plan_id=plan_id,
+            actor_id=str(actor.get("actor_id") or "owner"), reason=reason,
+        )
+    except PlanCrossReviewEngineError as exc:
+        raise SessionRouteError(exc.code, 409) from None
+    publish_cursor(handler, "plan_review_stall_resumed", {
+        "project_id": project_id, "plan_id": plan_id,
+    })
+    return {"ok": True, "project_id": project_id, **resumed}

@@ -10,6 +10,7 @@ from synodx.policy.routing.cost_routing_policy import normalize_model_credit_mul
 from synodx.policy.routing.online_calibration_policy import normalize_online_calibration_policy
 from synodx.policy.config.model_selection_config_helper import binding_explicitly_targets_pool, build_selection_policy_from_effective_config, normalize_pool_model_controls, pool_control_forbids_model, resolve_effective_pool_model_controls, validate_model_control_config
 from synodx.policy.routing.pool_gate_policy import normalize_pool_gates
+from synodx.policy.lifecycle.long_horizon_policy import normalize_long_horizon_policy
 from synodx.policy.lifecycle.runtime_gc_policy import normalize_runtime_gc_policy
 from synodx.policy.routing.scheduler_routing_policy import normalize_scheduler_routing
 from synodx.policy.lifecycle.session_rotation_policy import normalize_session_rotation_policy
@@ -137,6 +138,8 @@ def _validate_effective(eff: dict, *, swimlanes_validator=None,
     eff["scheduler_routing"] = _invoke(normalize_scheduler_routing, eff["scheduler_routing"])
     eff["session_rotation_policy"] = _invoke(
         normalize_session_rotation_policy, eff["session_rotation_policy"])
+    eff["long_horizon_policy"] = _invoke(
+        normalize_long_horizon_policy, eff.get("long_horizon_policy"))
     eff["allowed_model_sources"] = _sources(eff["allowed_model_sources"])
     eff["enabled_plugins"] = _enabled_plugins(eff["enabled_plugins"])
     eff["plugin_configs"] = _plugin_configs(eff["plugin_configs"])

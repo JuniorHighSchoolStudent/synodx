@@ -51,10 +51,11 @@ class FailoverReportingTests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory(prefix="failover-report-")
         self.root, self.state, self.exec_path = Path(self._tmp.name), Path(self._tmp.name) / "state", Path(self._tmp.name) / "executors.json"
+        from tests._owner_auth_helper import bind_testcase_owner_key, write_active_test_config
+        bind_testcase_owner_key(self, self.root)
         cfg = self.root / "coordination" / "project-config.json"
-        cfg.parent.mkdir(parents=True, exist_ok=True)
-        cfg.write_text(json.dumps({"schema": "project-coop-config/1", "enforce_pool_gates": False,
-                                   "default_pool_enabled": True, "pool_usage_weights": {}}), encoding="utf-8")
+        write_active_test_config(self.root, {"schema": "project-coop-config/1", "enforce_pool_gates": False,
+                                             "default_pool_enabled": True, "pool_usage_weights": {}}, config_path=cfg)
 
     def tearDown(self):
         self._tmp.cleanup()
@@ -97,7 +98,8 @@ class FailoverReportingTests(unittest.TestCase):
 
     def test_turn_exec_tier_routes_lowest_credit_across_failover(self):
         cfg = self.root / "coordination" / "project-config.json"
-        cfg.write_text(json.dumps({
+        from tests._owner_auth_helper import write_active_test_config
+        write_active_test_config(self.root, {
             "schema": "project-coop-config/1", "enforce_pool_gates": False,
             "default_pool_enabled": True, "pool_usage_weights": {},
             "model_tier_overrides": {"model-pool-a": "tier_e2",
@@ -105,7 +107,7 @@ class FailoverReportingTests(unittest.TestCase):
                                      "model-pool-c": "tier_e3"},
             "model_credit_multipliers": {"model-pool-a": 0.5,
                                           "model-pool-b": 0.2,
-                                          "model-pool-c": 0.01}}), encoding="utf-8")
+                                          "model-pool-c": 0.01}}, config_path=cfg)
         saved, _events, fake = self._run([_fail(), _ok("tier reply")], exec_tier="tier_e2")
         self.assertEqual([call["resolved_model"] for call in fake.calls],
                          ["model-pool-b", "model-pool-a"])

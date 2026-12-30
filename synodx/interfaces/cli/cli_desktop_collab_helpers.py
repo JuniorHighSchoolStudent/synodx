@@ -20,6 +20,12 @@ from synodx.interfaces.remote.mcp_handshake_tools import (
     tool_session_rotate,
 )
 
+from synodx.interfaces.remote.mcp_long_horizon_tools import (
+    tool_handoff_pack,
+    tool_session_chain_arm,
+    tool_session_chain_watch,
+)
+
 DESKTOP_SESSION_ACTIONS = frozenset({
     "desktop-preflight",
     "desktop-register",
@@ -30,6 +36,9 @@ DESKTOP_SESSION_ACTIONS = frozenset({
     "handshake-inbox",
     "handshake-transition",
     "handshake-wait",
+    "handoff-pack",
+    "chain-arm",
+    "chain-watch",
 })
 
 
@@ -43,6 +52,85 @@ def _load_json_file(path: Path | None):
     if path is None:
         return None
     return json.loads(Path(path).read_text(encoding="utf-8-sig"))
+
+
+def _register_long_horizon_session_actions(actions) -> None:
+    hp = actions.add_parser("handoff-pack")
+    hp.add_argument("--project", type=Path, required=True)
+    hp.add_argument("--kind", choices=("handoff_continuation", "review_request", "session_summary"), default="handoff_continuation")
+    hp.add_argument("--to-role", default="implementer")
+    hp.add_argument("--summary", required=True)
+    hp.add_argument("--write-set")
+    hp.add_argument("--tainted-families")
+    hp.add_argument("--handshake-id")
+    hp.add_argument("--idempotency-key")
+    hp.add_argument("--baseline-commit")
+    hp.add_argument("--spec", type=Path)
+    hp.add_argument("--output", type=Path)
+
+    ca = actions.add_parser("chain-arm")
+    ca.add_argument("--project", type=Path, required=True)
+    ca.add_argument("--upstream-handshake-id", required=True)
+    ca.add_argument("--target-to-role", default="implementer")
+    ca.add_argument("--summary", required=True)
+    ca.add_argument("--write-set")
+    ca.add_argument("--hop", type=int, default=1)
+    ca.add_argument("--max-chain-hops", type=int, default=4)
+    ca.add_argument("--ttl-sec", type=int, default=3600)
+    ca.add_argument("--chain-id")
+    ca.add_argument("--host-adapter-id")
+    ca.add_argument("--upstream-session-id")
+    ca.add_argument("--output", type=Path)
+
+    cw = actions.add_parser("chain-watch")
+    cw.add_argument("--project", type=Path, required=True)
+    cw.add_argument("--chain-id", required=True)
+    cw.add_argument("--timeout-sec", type=float, default=30.0)
+    cw.add_argument("--poll-interval-sec", type=float, default=0.2)
+    cw.add_argument("--protocol-terminal", action="store_true")
+    cw.add_argument("--upstream-failed", action="store_true")
+    cw.add_argument("--require-host-idle", action="store_true")
+    cw.add_argument("--quiet-elapsed-sec", type=float, default=0.0)
+    cw.add_argument("--quiet-window-sec", type=float, default=5.0)
+    cw.add_argument("--output", type=Path)
+
+
+def _execute_long_horizon_session_action(act: str, root: Path, args) -> dict:
+    if act == "handoff-pack":
+        spec = _load_json_file(args.spec) if args.spec is not None else {}
+        payload = _compact_args({
+            "kind": spec.get("kind", args.kind), "to_role": spec.get("to_role", args.to_role),
+            "summary": spec.get("summary", args.summary),
+            "write_set": spec.get("write_set", _csv_list(args.write_set)),
+            "tainted_author_families": spec.get("tainted_author_families", _csv_list(args.tainted_families)),
+            "artifact_refs": spec.get("artifact_refs"),
+            "stage_exit_predicates": spec.get("stage_exit_predicates"),
+            "trellis_pin": spec.get("trellis_pin"),
+            "handshake_id": spec.get("handshake_id", args.handshake_id),
+            "idempotency_key": spec.get("idempotency_key", args.idempotency_key),
+            "baseline_commit": spec.get("baseline_commit", args.baseline_commit),
+        })
+        return tool_handoff_pack(root, None, None, payload)
+    if act == "chain-arm":
+        payload = _compact_args({
+            "upstream_handshake_id": args.upstream_handshake_id,
+            "target_to_role": args.target_to_role, "summary": args.summary,
+            "write_set": _csv_list(args.write_set), "hop": args.hop,
+            "max_chain_hops": args.max_chain_hops, "ttl_sec": args.ttl_sec,
+            "chain_id": args.chain_id, "host_adapter_id": args.host_adapter_id,
+            "upstream_session_id": args.upstream_session_id,
+        })
+        return tool_session_chain_arm(root, None, None, payload)
+    payload = _compact_args({
+        "chain_id": args.chain_id, "timeout_sec": args.timeout_sec,
+        "poll_interval_sec": args.poll_interval_sec,
+        "protocol_terminal": bool(args.protocol_terminal),
+        "upstream_failed_or_blocked": bool(args.upstream_failed),
+        "require_host_idle": bool(args.require_host_idle),
+        "quiet_elapsed_sec": args.quiet_elapsed_sec,
+        "quiet_window_sec": args.quiet_window_sec,
+    })
+    return tool_session_chain_watch(root, None, None, payload)
 
 
 def register_desktop_collab_session_actions(actions) -> None:
@@ -127,6 +215,7 @@ def register_desktop_collab_session_actions(actions) -> None:
     hs.add_argument("--hosts", default="antigravity,codex,claude")
     hs.add_argument("--dry-run", action="store_true")
     hs.add_argument("--output", type=Path)
+    _register_long_horizon_session_actions(actions)
 
 
 def _compact_args(mapping: dict) -> dict:
@@ -197,6 +286,8 @@ def execute_desktop_collab_session_action(args) -> dict:
             "poll_interval_sec": args.poll_interval_sec,
         })
         return tool_handshake_wait(root, None, None, payload)
+    if act in ("handoff-pack", "chain-arm", "chain-watch"):
+        return _execute_long_horizon_session_action(act, root, args)
     spec = _load_json_file(args.spec)
     if not isinstance(spec, dict):
         raise ValueError("expected a JSON object in --spec")

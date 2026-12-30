@@ -738,6 +738,8 @@ class DispatchVerifyCommandTests(unittest.TestCase):
     def setUp(self):
         _setUp_wave_env(self)
         self.project = Path(self.root)
+        from tests._owner_auth_helper import bind_testcase_owner_key
+        bind_testcase_owner_key(self, self.project)
         home = self.project / "_home"
         home.mkdir(exist_ok=True)
         env = mock.patch.dict(

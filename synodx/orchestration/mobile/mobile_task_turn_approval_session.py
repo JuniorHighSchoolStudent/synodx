@@ -128,6 +128,9 @@ def _transition(turns_dir, *, turn_id, action, actor_id, actor_role, live_revisi
                     or (isinstance(rotation_check, dict)
                         and rotation_check.get("reference") not in (None, turn.get("prompt")))):
                 raise ApprovalError("rotation_evidence_drifted", status_code=409)
+        if (action in ("allow_once", "allow_session")
+                and turn.get("pause_reason") == "intent_pending_commit"):
+            raise ApprovalError("turn_pending_intent_commit", status_code=409)
         if action == "allow_session":
             return _apply_session_grant(turns_dir, turn_id, turn, actor_id, live_revision, stamp,
                                         approval_digest, update_turn, grant_options)

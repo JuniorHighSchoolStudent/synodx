@@ -206,11 +206,12 @@ class EffortSlotTests(unittest.TestCase):
 class BridgeFenceAndScanTests(GrantCase):
     def setUp(self):
         super().setUp()
+        from tests._owner_auth_helper import bind_testcase_owner_key, write_active_test_config
+        bind_testcase_owner_key(self, self.root)
         cfg = self.root / "coordination" / "project-config.json"
-        cfg.parent.mkdir(parents=True, exist_ok=True)
-        cfg.write_text(json.dumps({
+        write_active_test_config(self.root, {
             "schema": "project-coop-config/1", "enforce_pool_gates": False,
-            "default_pool_enabled": True, "pool_usage_weights": {}}), encoding="utf-8")
+            "default_pool_enabled": True, "pool_usage_weights": {}}, config_path=cfg)
         self.exec_path = self.root / "executors.json"
         self.exec_path.write_text(json.dumps([{
             "pool": "pool-a", "model_id": "model-a", "modes": ["ask", "work"],

@@ -44,6 +44,9 @@ class DispatchAutoEscalationTests(unittest.TestCase):
         self.addCleanup(self._temp.cleanup)
         self.root = Path(self._temp.name)
         (self.root / '.git').mkdir()
+        from tests._owner_auth_helper import bind_testcase_owner_key, write_active_test_config
+        bind_testcase_owner_key(self, self.root)
+        write_active_test_config(self.root)
         self.task = self.root / 'task.md'
         self.task.write_text(_TASK, encoding='utf-8')
         self.executors = self.root / 'executors.json'

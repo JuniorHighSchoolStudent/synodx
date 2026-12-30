@@ -27,8 +27,13 @@ def _write_config(path: Path, **overrides) -> None:
     config = {"schema": "project-coop-config/1", "mode": "active",
               "enforce_pool_gates": False, "default_pool_enabled": True}
     config.update(overrides)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(config), encoding="utf-8")
+    if config.get("mode") == "active":
+        from tests._owner_auth_helper import write_active_test_config
+        root = path.parent.parent if path.parent.name == "coordination" else path.parent
+        write_active_test_config(root, config, config_path=path)
+    else:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(config), encoding="utf-8")
 
 
 def _project(base: Path, name: str, *, pools=("pool-a",), **config) -> dict:
@@ -58,6 +63,8 @@ class CoreRegressionR4Tests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory(prefix="hub-r3-")
         self.base = Path(self._tmp.name)
+        from tests._owner_auth_helper import bind_testcase_owner_key
+        bind_testcase_owner_key(self, self.base)
         fake_home = self.base / "_home"
         fake_home.mkdir(exist_ok=True)
         env = {"HOME": str(fake_home), "USERPROFILE": str(fake_home),

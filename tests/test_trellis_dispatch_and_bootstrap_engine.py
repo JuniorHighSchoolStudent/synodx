@@ -36,6 +36,16 @@ from tests.test_work_package_governance_gate import (
 )
 
 
+def setUpModule():
+    from tests._owner_auth_helper import set_module_owner_key
+    set_module_owner_key(__name__)
+
+
+def tearDownModule():
+    from tests._owner_auth_helper import clear_module_owner_key
+    clear_module_owner_key(__name__)
+
+
 def _sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -80,11 +90,12 @@ def _make_trellis_project(root: Path) -> None:
     _write(root, ".trellis/tasks/task-1/implement.jsonl",
            json.dumps({"wp_id": "WP-1"}) + "\n"
            + json.dumps({"wp_id": "WP-2"}) + "\n")
-    _write_json_doc(root, "coordination/project-config.json", {
-        "schema": "project-coop-config/1",
-        "project_id": "trellis-demo",
-        "enabled_plugins": ["project_spec.trellis"],
-    })
+    if not (root / ".git" / "synodx" / "project-config.json").is_file():
+        _write_json_doc(root, "coordination/project-config.json", {
+            "schema": "project-coop-config/1",
+            "project_id": "trellis-demo",
+            "enabled_plugins": ["project_spec.trellis"],
+        })
 
 
 class TrellisDispatchContextTests(unittest.TestCase):

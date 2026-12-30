@@ -111,9 +111,28 @@ def _stored_entry(project_id: str, target_root: Path, config_path: Path, mode: s
     }
 
 
+def _verified_registry_mode(project_id: str, target_root: Path, config_path: Path, mode: str) -> str:
+    if mode != "active":
+        return "observe"
+    cfg = Path(config_path)
+    if not cfg.is_file():
+        return "observe"
+    try:
+        from synodx.policy.config.owner_elevation_guard import validate_persisted_mode_authorization
+        raw = json.loads(cfg.read_text(encoding="utf-8-sig"))
+        if not isinstance(raw, dict):
+            return "observe"
+        ok, _reason = validate_persisted_mode_authorization(
+            target_root, raw, project_id=project_id, config_path=cfg)
+        return "active" if ok else "observe"
+    except (OSError, UnicodeError, ValueError):
+        return "observe"
+
+
 def register_onboarded_project(project_id: str, target_root: Path, config_path: Path, mode: str, dashboard_port: int = 8765, *, registry_path: Path | None = None) -> dict:
     reg = _registry_file(registry_path)
-    entry = _stored_entry(project_id, target_root, config_path, mode, dashboard_port)
+    verified_mode = _verified_registry_mode(project_id, target_root, config_path, mode)
+    entry = _stored_entry(project_id, target_root, config_path, verified_mode, dashboard_port)
     with registry_file_lock(reg):
         projects = _load_projects(reg)
         projects[project_id] = entry

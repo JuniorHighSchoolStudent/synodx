@@ -124,7 +124,8 @@ def make_dashboard_server(project_root: Path, port: int = 8765, *, global_config
     hub = UnifiedSchedulerHub(Path(project_root), registry_path=registry_path, executor_fn=turn_executor_fn,
                               event_sink=lambda et, pl: _publish_server_event(server, et, pl),
                               revision_fn=live_revision, config_paths=config,
-                              stop_proof_fn=issue_bound_stop_proof)
+                              stop_proof_fn=issue_bound_stop_proof,
+                              session_ledger_path=server.coop_state.get('session_ledger_path'))
     server.coop_state['scheduler_hub'] = hub
     server.coop_state['task_bridge'] = HubBridgeProxy(hub, Path(project_root))
     if auto_start_task_bridge:
@@ -166,11 +167,13 @@ def _maybe_open_browser(url: str, open_browser: bool, delay_sec: float = 0.0) ->
 def _primary_registration_defaults(resolved: Path, explicit_cfg, registry_path):
     entries = list_registered_projects(registry_path=registry_path, primary_root=resolved)
     existing = next((item for item in entries if Path(item['target_root']).resolve() == resolved), {})
-    if explicit_cfg:
-        return explicit_cfg, existing.get('mode') or 'observe'
-    if existing.get('config_path'):
-        return Path(existing['config_path']), existing.get('mode') or 'observe'
-    return default_project_config_path(resolved), 'observe'
+    cfg_path = explicit_cfg or (Path(existing['config_path']) if existing.get('config_path') else default_project_config_path(resolved))
+    try:
+        from synodx.policy.config.layered_config_manager import load_effective_config
+        eff_mode = str(load_effective_config(resolved, project_config_path=cfg_path)['effective'].get('mode') or 'observe')
+    except Exception:
+        eff_mode = 'observe'
+    return cfg_path, eff_mode
 
 
 def _run_dashboard_server(server, resolved, pid, port, cfg_for_reg, mode_for_reg, auto_gc_interval_sec, registry_path, open_browser):

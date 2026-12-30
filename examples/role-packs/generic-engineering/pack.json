@@ -1,0 +1,64 @@
+{
+  "schema": "domain-role-pack/1",
+  "pack_id": "generic-engineering",
+  "version": "1.0.0",
+  "display_name": "Generic Engineering Role Pack (Non-Authoritative Example)",
+  "roles": [
+    {
+      "role_id": "eng.implementer",
+      "title": "Scoped Implementer",
+      "slot_kind": "implementer",
+      "permission_ceiling": "workspace_write",
+      "min_tier": "tier_e2",
+      "interaction_modes": ["code"],
+      "mandate_axes": ["minimal_diff", "declared_write_set", "unit_verification"],
+      "out_of_scope": ["unrelated_refactors", "global_host_config_edits"],
+      "spec_refs": [],
+      "skill_refs": [],
+      "path_globs": ["src/*", "tests/*"],
+      "task_traits": ["feature", "bugfix"]
+    },
+    {
+      "role_id": "eng.correctness_reviewer",
+      "title": "Correctness & Invariants Reviewer",
+      "slot_kind": "reviewer",
+      "permission_ceiling": "readonly",
+      "min_tier": "tier_s1",
+      "interaction_modes": ["review"],
+      "mandate_axes": ["contract_correctness", "failure_recovery", "concurrency_safety"],
+      "out_of_scope": ["style_nitpicks", "speculative_rewrites"],
+      "spec_refs": [],
+      "skill_refs": [],
+      "path_globs": ["src/*"],
+      "task_traits": ["architecture", "concurrency"]
+    },
+    {
+      "role_id": "eng.governance_supervisor",
+      "title": "Security & Governance Supervisor",
+      "slot_kind": "supervisor",
+      "permission_ceiling": "readonly",
+      "min_tier": "tier_s1",
+      "interaction_modes": ["review"],
+      "mandate_axes": ["fail_closed_auth", "ssot_boundaries", "verification_truth"],
+      "out_of_scope": ["feature_expansion", "direct_code_edits"],
+      "spec_refs": [],
+      "skill_refs": [],
+      "path_globs": ["*"],
+      "task_traits": ["security", "governance"]
+    },
+    {
+      "role_id": "eng.simplicity_advisor",
+      "title": "Simplicity & Scope Advisor",
+      "slot_kind": "advisor",
+      "permission_ceiling": "readonly",
+      "min_tier": "tier_s2",
+      "interaction_modes": ["discuss", "plan", "review"],
+      "mandate_axes": ["thin_kernel", "pluggable_soft_plugins", "intra_task_freedom"],
+      "out_of_scope": ["formal_veto", "blocking_daily_slices"],
+      "spec_refs": [],
+      "skill_refs": [],
+      "path_globs": ["*"],
+      "task_traits": ["architecture"]
+    }
+  ]
+}

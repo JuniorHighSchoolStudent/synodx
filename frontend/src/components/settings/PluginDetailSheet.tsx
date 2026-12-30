@@ -29,6 +29,16 @@ const PLUGIN_CATALOG: Record<string, PluginCatalogEntry> = {
     description: '校验文档链接、体积上限与代码契约绑定一致性（可选软门禁）',
     tags: ['治理门禁', '可选'],
   },
+  'domain_roles.pack': {
+    title: '业务领域角色包',
+    description: '按项目加载零品牌硬编码的领域角色定位、正交评审透镜与反越界清单（支持全局复用 + 项目覆写）',
+    tags: ['领域角色', '可插拔'],
+  },
+  'builtin.long_horizon_lookback': {
+    title: '长程回头看五轴质量审计',
+    description: '在里程碑与长程终局执行跨面契约、实盘对账、三原则防腐蚀与自举实证核验',
+    tags: ['质量治理', '只读'],
+  },
 };
 
 export function resolvePluginCatalog(pluginId: string): PluginCatalogEntry {

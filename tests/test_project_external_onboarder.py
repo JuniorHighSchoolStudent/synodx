@@ -13,6 +13,7 @@ from synodx.orchestration.projects.onboarded_project_registry import list_regist
 from synodx.orchestration.scheduler.owner_intent_gateway import resolve_mobile_sync_dir
 from synodx.orchestration.projects.project_external_onboarder import ONBOARDING_RECEIPT_SCHEMA, PROJECT_SNAPSHOT_SCHEMA, ExternalOnboardingError, import_remote_project, inspect_allowed_project, inspect_external_project, onboard_external_project
 from synodx.orchestration.projects.project_swimlane_topology import PROJECT_WORKFLOW_SCHEMA, _explicit as explicit_swimlane_workflow, build_project_swimlane_topology
+from tests._owner_auth_helper import isolated_owner_key, test_mode_auth
 
 def _git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
@@ -52,6 +53,9 @@ class ExternalProjectOnboarderTest(unittest.TestCase):
         self._saved_registry = os.environ.get("SYNODX_REGISTRY_PATH")
         os.environ["SYNODX_REGISTRY_PATH"] = str(self.registry)
         self.addCleanup(self._restore_registry_env)
+        self._key_ctx = isolated_owner_key(self.root)
+        self.owner_key_path = self._key_ctx.__enter__()
+        self.addCleanup(lambda: self._key_ctx.__exit__(None, None, None))
 
     def _restore_registry_env(self) -> None:
         if self._saved_registry is None:
@@ -183,34 +187,32 @@ class ExternalProjectOnboarderTest(unittest.TestCase):
         repo = self._repo("active-sample")
         (repo / "go.mod").write_text("module sample\n", encoding="utf-8")
         _commit_all(repo)
-        receipt = onboard_external_project(repo, mode="active")
-        self.assertFalse(receipt["zero_tracked_tree_pollution"])
+        proof = test_mode_auth(repo, "active-sample", key_path=self.owner_key_path)
+        receipt = onboard_external_project(repo, mode="active", owner_proof=proof)
+        self.assertTrue(receipt["zero_tracked_tree_pollution"])
+        self.assertEqual(_status(repo), "")
         self.assertEqual(receipt["mode"], "active")
-        cfg = repo / "coordination" / "project-config.json"
-        snap = repo / "coordination" / "project-snapshot.json"
+        cfg = repo / ".git" / "synodx" / "project-config.json"
+        snap = repo / ".git" / "synodx" / "project-snapshot.json"
         self.assertEqual(_load(cfg)["gate_commands"], [["go", "test", "./..."]])
         self.assertEqual(_load(snap)["project_id"], "active-sample")
-        journal = repo / "coordination" / ".runtime" / "onboard_wal" / "intents.json"
-        intents = _load(journal)
-        committed = [item for item in intents.values() if item.get("status") == "committed"]
-        rels = {item["rel_path"] for item in committed}
-        self.assertIn("coordination/project-config.json", rels)
-        self.assertIn("coordination/project-snapshot.json", rels)
         with self.assertRaises(ExternalOnboardingError) as ctx:
-            onboard_external_project(repo, mode="active", reuse_existing=False)
+            onboard_external_project(repo, mode="active", reuse_existing=False, owner_proof=proof)
         self.assertEqual(ctx.exception.code, "already_onboarded")
-        reused = onboard_external_project(repo, mode="active")
+        reused = onboard_external_project(repo, mode="active", owner_proof=proof)
         self.assertEqual((reused["onboarding_status"], reused["config_preserved"]), ("reused_existing", True))
-        updated = onboard_external_project(repo, mode="active", force_update=True, project_id="  pool-alpha  ")
+        proof_renamed = test_mode_auth(repo, "pool-alpha", key_path=self.owner_key_path)
+        updated = onboard_external_project(repo, mode="active", force_update=True, project_id="  pool-alpha  ", owner_proof=proof_renamed)
         self.assertEqual((updated["onboarding_status"], updated["config_preserved"], updated["project_id"]), ("force_updated", False, "pool-alpha"))
         self.assertEqual(_load(cfg)["project_id"], "pool-alpha")
-        self.assertGreater(len(_load(journal)), len(intents))
+        self.assertEqual(_status(repo), "")
 
     def test_state_dir_and_plain_tree_locations(self) -> None:
         repo = self._repo("state-sample")
         _commit_all(repo)
         state = self.root / "external-state"
-        receipt = onboard_external_project(repo, mode="active", state_dir=state)
+        proof = test_mode_auth(repo, "state-sample", key_path=self.owner_key_path)
+        receipt = onboard_external_project(repo, mode="active", state_dir=state, owner_proof=proof)
         self.assertTrue(receipt["zero_tracked_tree_pollution"])
         self.assertEqual(_status(repo), "")
         self.assertTrue((state / "project-config.json").is_file())

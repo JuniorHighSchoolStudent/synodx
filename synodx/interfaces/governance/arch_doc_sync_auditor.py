@@ -248,38 +248,37 @@ def _audit_subpackage_topology(root: Path, *, policy_enabled: bool) -> list[dict
 
 
 def extract_mcp_tool_names(root: Path) -> list[str]:
-    """Statically extract ``coop_*`` MCP tool names from ``mcp_stdio_server.py``."""
-    mcp_path = root / "synodx" / "interfaces" / "remote" / "mcp_stdio_server.py"
-    if not mcp_path.is_file():
-        return []
-    try:
-        tree = ast.parse(mcp_path.read_text(encoding="utf-8-sig"), filename=str(mcp_path))
-    except (OSError, UnicodeError, SyntaxError):
-        return []
+    """Statically extract ``coop_*`` MCP tool names from MCP catalog modules."""
+    remote_dir = root / "synodx" / "interfaces" / "remote"
     names: set[str] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.FunctionDef) and node.name == "_catalog":
-            for child in ast.walk(node):
-                if (isinstance(child, ast.Tuple) and len(child.elts) >= 2
-                        and isinstance(child.elts[0], ast.Constant)
-                        and isinstance(child.elts[0].value, str)
-                        and child.elts[0].value.startswith("coop_")):
-                    names.add(child.elts[0].value)
+    for fname, fn_name in (("mcp_stdio_server.py", "_catalog"),
+                           ("mcp_long_horizon_tools.py", "long_horizon_mcp_catalog")):
+        mcp_path = remote_dir / fname
+        if not mcp_path.is_file():
+            continue
+        try:
+            tree = ast.parse(mcp_path.read_text(encoding="utf-8-sig"), filename=str(mcp_path))
+        except (OSError, UnicodeError, SyntaxError):
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.FunctionDef) and node.name == fn_name:
+                names.update(
+                    child.elts[0].value for child in ast.walk(node)
+                    if isinstance(child, ast.Tuple) and len(child.elts) >= 2
+                    and isinstance(child.elts[0], ast.Constant)
+                    and isinstance(child.elts[0].value, str)
+                    and child.elts[0].value.startswith("coop_")
+                )
     return sorted(names)
 
 
 def _audit_mcp_doc_coverage(root: Path, *, policy_enabled: bool) -> list[dict]:
-    if not policy_enabled:
-        return []
-    tools = extract_mcp_tool_names(root)
-    if not tools:
+    if not policy_enabled or not (tools := extract_mcp_tool_names(root)):
         return []
     readme_path = root / "README.md"
     readme_text = readme_path.read_text(encoding="utf-8", errors="replace") if readme_path.is_file() else ""
-    design_files = [
-        *([root / "docs" / "design.md"] if (root / "docs" / "design.md").is_file() else []),
-        *(sorted((root / "docs" / "design").rglob("*.md")) if (root / "docs" / "design").is_dir() else []),
-    ]
+    design_files = ([root / "docs" / "design.md"] if (root / "docs" / "design.md").is_file() else []) + (
+        sorted((root / "docs" / "design").rglob("*.md")) if (root / "docs" / "design").is_dir() else [])
     design_texts = [md.read_text(encoding="utf-8", errors="replace") for md in design_files]
     combined_design = "\n".join(design_texts)
     violations: list[dict] = []

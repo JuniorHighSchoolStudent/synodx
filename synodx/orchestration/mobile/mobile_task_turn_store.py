@@ -61,11 +61,24 @@ def _turn_path(directory: Path, turn_id: str) -> Path:
     return path
 
 def _read_turn(path: Path, strict_corrupt: bool = False) -> dict | None:
-    if not path.is_file():
+    import stat as _stat
+    try:
+        st = path.stat()
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    except OSError as exc:
+        if strict_corrupt:
+            raise TaskTurnError("turn_record_corrupt", status_code=500) from exc
+        return None
+    if not _stat.S_ISREG(st.st_mode):
         return None
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, json.JSONDecodeError):
+    except OSError as exc:
+        if strict_corrupt:
+            raise TaskTurnError("turn_record_corrupt", status_code=500) from exc
+        return None
+    except (UnicodeError, json.JSONDecodeError):
         if strict_corrupt:
             raise TaskTurnError("turn_record_corrupt", status_code=500) from None
         return None

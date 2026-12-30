@@ -97,34 +97,41 @@ class _FakeDashboardServer:
         return None
 def _run_serve_case(reused: bool):
     with tempfile.TemporaryDirectory() as tmp:
+        from tests._owner_auth_helper import isolated_owner_key, write_active_test_config
         base, root = Path(tmp), Path(tmp) / "proj"
         root.mkdir()
         custom = root / "custom-project.json"
-        custom.write_text("{}", encoding="utf-8")
-        store = {"proj": {"project_id": "proj", "target_root": str(root.resolve()),
-                          "config_path": str(custom.resolve()), "mode": "active", "dashboard_port": 8765}}
-        calls = []
-        def fake_list(*, registry_path=None, primary_root=None):
-            return [dict(store["proj"])]
-        def fake_register(pid, target_root, config_path, mode, dashboard_port=8765, *, registry_path=None):
-            calls.append((Path(target_root).resolve(), Path(config_path).resolve(), mode, dashboard_port))
-            store[pid] = {"project_id": pid, "target_root": str(Path(target_root).resolve()),
-                          "config_path": str(Path(config_path).resolve()), "mode": mode, "dashboard_port": dashboard_port}
-            return store[pid]
-        def fake_make(project_root, port, **kwargs):
-            return _FakeDashboardServer(4321 if port == 0 else port), "tok"
-        with mock.patch.object(dashboard_server, "list_registered_projects", fake_list), \
-                mock.patch.object(dashboard_server, "register_onboarded_project", fake_register), \
-                mock.patch.object(dashboard_server, "make_dashboard_server", fake_make), \
-                mock.patch.object(dashboard_server, "probe_coop_dashboard_api", return_value=reused):
-            binding = dashboard_server.serve_dashboard(root, port=8765 if reused else 0,
-                                                       registry_path=base / "reg.json", auto_gc_interval_sec=300.0)
+        with isolated_owner_key(base):
+            write_active_test_config(root, {"project_id": "proj"}, config_path=custom, project_id="proj")
+            store = {"proj": {"project_id": "proj", "target_root": str(root.resolve()),
+                              "config_path": str(custom.resolve()), "mode": "active", "dashboard_port": 8765}}
+            calls = []
+            def fake_list(*, registry_path=None, primary_root=None):
+                return [dict(store["proj"])]
+            def fake_register(pid, target_root, config_path, mode, dashboard_port=8765, *, registry_path=None):
+                calls.append((Path(target_root).resolve(), Path(config_path).resolve(), mode, dashboard_port))
+                store[pid] = {"project_id": pid, "target_root": str(Path(target_root).resolve()),
+                              "config_path": str(Path(config_path).resolve()), "mode": mode, "dashboard_port": dashboard_port}
+                return store[pid]
+            def fake_make(project_root, port, **kwargs):
+                return _FakeDashboardServer(4321 if port == 0 else port), "tok"
+            with mock.patch.object(dashboard_server, "list_registered_projects", fake_list), \
+                    mock.patch.object(dashboard_server, "register_onboarded_project", fake_register), \
+                    mock.patch.object(dashboard_server, "make_dashboard_server", fake_make), \
+                    mock.patch.object(dashboard_server, "probe_coop_dashboard_api", return_value=reused):
+                binding = dashboard_server.serve_dashboard(root, port=8765 if reused else 0,
+                                                           registry_path=base / "reg.json", auto_gc_interval_sec=300.0)
         return store, calls, binding
 def _write_project_files(root: Path, mode: str = "active") -> Path:
     cfg = root / "coordination" / "project-config.json"
     cfg.parent.mkdir(parents=True)
-    cfg.write_text(json.dumps({"schema": "project-coop-config/1", "mode": mode,
-                               "enforce_pool_gates": False, "default_pool_enabled": True}), encoding="utf-8")
+    body = {"schema": "project-coop-config/1", "mode": mode,
+            "enforce_pool_gates": False, "default_pool_enabled": True}
+    if mode == "active":
+        from tests._owner_auth_helper import write_active_test_config
+        write_active_test_config(root, body, config_path=cfg)
+    else:
+        cfg.write_text(json.dumps(body), encoding="utf-8")
     exe = root / ".synodx" / "turn-executors.json"
     exe.parent.mkdir(parents=True)
     row = {"pool": "local", "modes": ["ask", "work"], "argv_template": ["python", "-c", "pass"],
@@ -150,32 +157,34 @@ class ClosureRegressionTests(unittest.TestCase):
             self.assertEqual((binding["reused_running_server"], binding["server_running"]), (reused, True))
     def test_m10_legacy_turns_and_voice_follow_live_effective_mode(self):
         with tempfile.TemporaryDirectory() as tmp:
+            from tests._owner_auth_helper import isolated_owner_key
             base, root = Path(tmp), Path(tmp) / "proj"
             root.mkdir()
-            cfg = _write_project_files(root, "active")
-            registry = base / "registry.json"
-            register_onboarded_project("m10-proj", root, cfg, "observe", 0, registry_path=registry)
-            server, _token = make_dashboard_server(root, port=0, session_token="tok", registry_path=registry,
-                                                   global_config_path=base / "global-missing.json")
-            thread = threading.Thread(target=server.serve_forever, daemon=True)
-            thread.start()
-            url = "http://127.0.0.1:%s" % server.server_port
-            voice = {"raw_transcript": "voice work", "submit_as_help_request": True,
-                     "dispatch_turn": True, "mode": "work", "title": "Voice work"}
-            try:
-                status, raw = _post_json(url, "/api/v1/turns", {"prompt": "active work", "mode": "work"}, "tok")
-                self.assertEqual(status, 200, raw)
-                status, raw = _post_json(url, "/api/v1/voice/intake", voice, "tok")
-                self.assertEqual(status, 200, raw)
-                cfg.write_text("{broken", encoding="utf-8")
-                for path, body in (("/api/v1/turns", {"prompt": "broken", "mode": "work"}),
-                                   ("/api/v1/voice/intake", voice)):
-                    status, raw = _post_json(url, path, body, "tok")
-                    self.assertEqual((status, json.loads(raw).get("error")), (500, "config_unavailable"))
-            finally:
-                server.coop_state["task_bridge"].stop(timeout_sec=3)
-                server.shutdown()
-                server.server_close()
-                thread.join(timeout=5)
+            with isolated_owner_key(base):
+                cfg = _write_project_files(root, "active")
+                registry = base / "registry.json"
+                register_onboarded_project("m10-proj", root, cfg, "observe", 0, registry_path=registry)
+                server, _token = make_dashboard_server(root, port=0, session_token="tok", registry_path=registry,
+                                                       global_config_path=base / "global-missing.json")
+                thread = threading.Thread(target=server.serve_forever, daemon=True)
+                thread.start()
+                url = "http://127.0.0.1:%s" % server.server_port
+                voice = {"raw_transcript": "voice work", "submit_as_help_request": True,
+                         "dispatch_turn": True, "mode": "work", "title": "Voice work"}
+                try:
+                    status, raw = _post_json(url, "/api/v1/turns", {"prompt": "active work", "mode": "work"}, "tok")
+                    self.assertEqual(status, 200, raw)
+                    status, raw = _post_json(url, "/api/v1/voice/intake", voice, "tok")
+                    self.assertEqual(status, 200, raw)
+                    cfg.write_text("{broken", encoding="utf-8")
+                    for path, body in (("/api/v1/turns", {"prompt": "broken", "mode": "work"}),
+                                       ("/api/v1/voice/intake", voice)):
+                        status, raw = _post_json(url, path, body, "tok")
+                        self.assertEqual((status, json.loads(raw).get("error")), (500, "config_unavailable"))
+                finally:
+                    server.coop_state["task_bridge"].stop(timeout_sec=3)
+                    server.shutdown()
+                    server.server_close()
+                    thread.join(timeout=5)
 if __name__ == "__main__":
     unittest.main()

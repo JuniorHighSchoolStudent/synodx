@@ -18,6 +18,7 @@ from synodx.policy.routing.cost_routing_policy import CostRoutingPolicyError
 from synodx.policy.routing.online_calibration_policy import OnlineCalibrationPolicyError
 from synodx.policy.config.model_selection_config_helper import normalize_pool_model_controls
 from synodx.policy.routing.pool_gate_policy import PoolGatePolicyError
+from synodx.policy.lifecycle.long_horizon_policy import LongHorizonPolicyError
 from synodx.policy.lifecycle.runtime_gc_policy import RuntimeGcPolicyError
 from synodx.policy.routing.scheduler_routing_policy import SchedulerRoutingError
 from synodx.policy.lifecycle.session_rotation_policy import SessionRotationPolicyError
@@ -38,7 +39,8 @@ PROJECT_ONLY_CONFIG_FIELDS: frozenset[str] = frozenset({
     "pool_allowed_roles", "pool_include_models", "pool_preferred_models",
     "allowed_audit_granularities", "allow_manual_audit_receipts",
     "gate_commands", "protected_paths", "swimlanes", "workflow_stages",
-    "scheduler_routing", "session_rotation_policy", "cascade_routing_policy",
+    "scheduler_routing", "session_rotation_policy", "long_horizon_policy",
+    "mode_authorization", "cascade_routing_policy",
     "audit_capability_policy", "project_id", "mode",
 })
 GLOBAL_ONLY_CONFIG_FIELDS: frozenset[str] = frozenset({
@@ -48,7 +50,7 @@ GLOBAL_ONLY_CONFIG_FIELDS: frozenset[str] = frozenset({
 _PLUGIN_ID_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
 _HOST_LABEL_RE = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 _HOST_CHARS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789.-")
-_POLICY_ERRORS = (SelectionPolicyError, PoolGatePolicyError, CapabilityEvidencePolicyError, CostRoutingPolicyError, OnlineCalibrationPolicyError, RuntimeGcPolicyError, SchedulerRoutingError, SessionRotationPolicyError)
+_POLICY_ERRORS = (SelectionPolicyError, PoolGatePolicyError, CapabilityEvidencePolicyError, CostRoutingPolicyError, OnlineCalibrationPolicyError, RuntimeGcPolicyError, SchedulerRoutingError, SessionRotationPolicyError, LongHorizonPolicyError)
 _HOLD_ERRORS = (AllocationHoldError, SelectionPolicyError, PoolGatePolicyError, ValueError)
 _SOURCES = frozenset({"official", "custom"})
 _MODES = frozenset({"observe", "active"})
@@ -88,7 +90,7 @@ _FIELDS: frozenset[str] = frozenset({
     "degraded_audit_fallback_tiers", "enabled_plugins",
     "enforce_pool_gates", "exclude_families", "exclude_model_prefixes",
     "exclude_models", "gate_commands", "include_families", "include_models",
-    "mode", "model_credit_multipliers", "model_tier_overrides",
+    "mode", "mode_authorization", "long_horizon_policy", "model_credit_multipliers", "model_tier_overrides",
     "online_calibration_policy", "plan_cross_review_mode", "plugin_configs",
     "pool_allowed_roles", "pool_concurrency_limits", "pool_exclude_models",
     "pool_gates", "pool_include_models", "pool_model_controls",

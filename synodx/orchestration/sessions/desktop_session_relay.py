@@ -7,6 +7,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from synodx.orchestration.projects.project_capability_matrix import load_model_metadata_index
+from synodx.orchestration.sessions.handoff_pack_service import attach_rotation_pack_specs, verify_rotation_packs_for_records
 from synodx.orchestration.sessions.handshake_evidence_verifier import (
     resolve_live_git_head, resolve_relay_manifest_path, reverify_trellis_pin, verify_disk_artifacts,
 )
@@ -213,6 +214,7 @@ def reconcile_pending_desktop_rotations(
             act = s_rec["pending_grant_activation"]
             activate_reserved_successor_on_handshakes(h_ledger, next_session_id=str(s_rec["session_id"]), from_session_id=str(act["from_session_id"]), origin_family=str(act["origin_family"]))
 
+    verify_rotation_packs_for_records(h_path, pend_rot)
     mutate_handshake_ledger(h_path, _fixup, timeout_sec=timeout_sec)
     for s_rec in pend_rot:
         s_rec["rotation_completed"] = True
@@ -324,13 +326,14 @@ def rotate_desktop_session(
         sum_excerpt, _ = _truncate_utf8_clean(clean_sum, 1024)
         intent = {
             "rotation_id": rot_id, "idempotency_key": idem, "intent_fingerprint": intent_fp,
-            "old_session_id": old_sid, "next_session_id": next_sid,
+            "old_session_id": old_sid, "next_session_id": next_sid, "head_commit": head,
             "writer_stopped_attested": bool(writer_stopped_attested),
             "self_authenticated_cutover": bool(not actor_is_owner or writer_stopped_attested),
             "claim_to_relay_hid": claim_to_relay, "fenced_hids": fenced_hids,
             "summary_excerpt": sum_excerpt, "artifact_refs": checked_refs,
             "effective_policy_digest": policy_digest, "created_at": ts,
         }
+        attach_rotation_pack_specs(root, eff, h_path, intent, summary=clean_sum, artifact_refs=checked_refs)
         old_rec.update(status="superseded", superseded_by=next_sid, superseded_at=ts,
                        pending_rotation_intent=intent, rotation_completed=False, relay_packet=packet)
         s_ledger["rotation_reservations"][next_sid] = {

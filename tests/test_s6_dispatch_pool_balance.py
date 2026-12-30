@@ -145,6 +145,8 @@ class DispatchCliMatrixTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
+        from tests._owner_auth_helper import bind_testcase_owner_key
+        bind_testcase_owner_key(self, self.root)
         patcher = mock.patch('synodx.runtime.evidence.capability_evidence_store.global_evidence_store_path',
                              return_value=self.root / 'global-evidence' / 'evidence.json')
         patcher.start()
@@ -158,12 +160,12 @@ class DispatchCliMatrixTests(unittest.TestCase):
         (base / 'discovered-models.json').write_text(json.dumps({'models': _models()}), encoding='utf-8')
         (base / 'turn-executors.json').write_text(
             json.dumps({'executors': _executors(_models())}), encoding='utf-8')
-        (self.root / 'coordination').mkdir(exist_ok=True)
         config = {'project_id': project_id, 'quorum_min_reviewers': 3,
                   'quorum_min_supervisors': 2, 'pool_usage_weights': weights,
                   'model_credit_multipliers': {'tier_e2': 0.8}}
-        (self.root / 'coordination' / 'project-config.json').write_text(
-            json.dumps({'schema': 'project-coop-config/1', **config}), encoding='utf-8')
+        from tests._owner_auth_helper import write_active_test_config
+        write_active_test_config(self.root, {'schema': 'project-coop-config/1', **config},
+                                 config_path=base / 'project-config.json', project_id=project_id)
         self.task = self.root / 'task.md'
         self.task.write_text('请实现功能。', encoding='utf-8')
         sync_project_capability_matrix(self.root, now_ts=_NOW, use_global_fallbacks=False)
@@ -212,8 +214,10 @@ class DispatchCliMatrixTests(unittest.TestCase):
                   'advisory_seats_enabled': True,
                   'pool_usage_weights': {'codebuddy-pool': 4.0, 'doubao-pool': 2.0, 'codex-chatgpt-pool': 2.0},
                   'model_credit_multipliers': {'tier_e2': 0.2, 'tier_s1': 0.8}}
-        (cfg_path := self.root / 'coordination' / 'project-config.json').parent.mkdir(parents=True, exist_ok=True)
-        cfg_path.write_text(json.dumps({'schema': 'project-coop-config/1', **config}), encoding='utf-8')
+        from tests._owner_auth_helper import write_active_test_config
+        cfg_path = self.root / '.git' / 'synodx' / 'project-config.json'
+        write_active_test_config(self.root, {'schema': 'project-coop-config/1', **config},
+                                 config_path=cfg_path, project_id='live-audit')
         self.task = self.root / 'task.md'
         self.task.write_text('请实现功能。', encoding='utf-8')
         sync_project_capability_matrix(self.root, now_ts=_NOW, use_global_fallbacks=False)
@@ -279,11 +283,13 @@ class MobileBridgeMatrixTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root, self.state = Path(self.temp.name), Path(self.temp.name) / 'state'
-        (self.root / 'coordination').mkdir(parents=True, exist_ok=True)
-        (self.root / 'coordination' / 'project-config.json').write_text(json.dumps({
+        from tests._owner_auth_helper import bind_testcase_owner_key, write_active_test_config
+        bind_testcase_owner_key(self, self.root)
+        write_active_test_config(self.root, {
             'schema': 'project-coop-config/1', 'project_id': 'mobile', 'enforce_pool_gates': False,
             'default_pool_enabled': True,
-            'pool_usage_weights': {'codebuddy-pool': 1.0, 'doubao-pool': 1.0}}), encoding='utf-8')
+            'pool_usage_weights': {'codebuddy-pool': 1.0, 'doubao-pool': 1.0}},
+            config_path=self.root / 'coordination' / 'project-config.json', project_id='mobile')
         self.executors = self.root / 'executors.json'
         self.executors.write_text(json.dumps([
             {'pool': pool, 'model_id': model, 'modes': ['ask', 'work'],

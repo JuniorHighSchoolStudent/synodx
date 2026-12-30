@@ -14,6 +14,8 @@ from synodx.storage.ledgers.layered_config_persistence import persist_config_sco
 from synodx.policy.config.model_selection_config_helper import MODEL_CONTROL_DEFAULTS, build_selection_policy_from_effective_config
 from synodx.runtime.paths import resolve_project_runtime_dir
 from synodx.orchestration.projects.project_swimlane_topology import ProjectSwimlaneError, validate_swimlane_declarations
+from synodx.policy.lifecycle.long_horizon_policy import DEFAULT_LONG_HORIZON_POLICY
+from synodx.policy.config.layered_config_mode_auth import apply_mode_authorization_guard, enforce_patch_mode_auth, merge_legacy_non_mode_layer, read_base_layer_for_patch, resolve_authoritative_project_config_path
 from synodx.policy.lifecycle.runtime_gc_policy import default_runtime_gc_policy
 from synodx.policy.lifecycle.session_rotation_policy import DEFAULT_SESSION_ROTATION_POLICY
 from synodx.storage.ledgers.store_locked_json import locked_file
@@ -32,14 +34,7 @@ def default_global_config_path(home_dir: Path | None = None) -> Path:
 
 
 def default_project_config_path(project_root: Path) -> Path:
-    root = Path(project_root)
-    coord_cfg = root / "coordination" / "project-config.json"
-    if coord_cfg.is_file():
-        return coord_cfg
-    obs_cfg = resolve_project_runtime_dir(root) / "project-config.json"
-    if obs_cfg.is_file():
-        return obs_cfg
-    return coord_cfg
+    return resolve_authoritative_project_config_path(project_root)
 
 
 def _defaults(project_root: Path) -> dict:
@@ -60,6 +55,7 @@ def _defaults(project_root: Path) -> dict:
         "quorum_min_supervisors": DEFAULT_QUORUM_MIN_SUPERVISORS,
         "dashboard_port": 8765, "runtime_gc_policy": default_runtime_gc_policy(),
         "session_rotation_policy": dict(DEFAULT_SESSION_ROTATION_POLICY),
+        "long_horizon_policy": dict(DEFAULT_LONG_HORIZON_POLICY),
         "swimlanes": [], "workflow_stages": [], "ui_mode": "expert",
         "scheduler_routing": {"default_route": "direct_turn", "default_preferred_pool": None,
                               "allow_auto_failover": True, "max_concurrent_projects": 2},
@@ -148,8 +144,8 @@ def _compose(project_root: Path, global_raw: Mapping, project_raw: Mapping):
     return _validate(_mark_advisory_explicit(effective, global_raw, project_raw)), provenance
 
 
-def _view(root, g_path, p_path, g_sha, p_sha, effective, provenance) -> dict:
-    return {
+def _view(root, g_path, p_path, g_sha, p_sha, effective, provenance, downgrade_reason=None) -> dict:
+    view = {
         "schema": EFFECTIVE_CONFIG_VIEW_SCHEMA, "project_root": str(root.resolve()),
         "global_path": str(g_path), "project_path": str(p_path),
         "global_exists": g_path.is_file(), "project_exists": p_path.is_file(),
@@ -157,6 +153,9 @@ def _view(root, g_path, p_path, g_sha, p_sha, effective, provenance) -> dict:
         "provenance": provenance, "selection_policy": _selection_policy(effective),
         "effective_digest": _canonical_digest(effective),
     }
+    if downgrade_reason is not None:
+        view["mode_downgrade_reason"] = downgrade_reason
+    return view
 
 
 def _locate(project_root, global_config_path, project_config_path):
@@ -167,12 +166,19 @@ def _locate(project_root, global_config_path, project_config_path):
 
 
 def load_effective_config(project_root: Path, *, global_config_path: Path | None = None,
-                          project_config_path: Path | None = None) -> dict:
+                          project_config_path: Path | None = None,
+                          owner_key_path: Path | None = None) -> dict:
     root, g_path, p_path = _locate(project_root, global_config_path, project_config_path)
     global_raw, g_sha = _read_layer(g_path, GLOBAL_USER_CONFIG_SCHEMA)
     project_raw, p_sha = _read_layer(p_path, PROJECT_COOP_CONFIG_SCHEMA)
+    project_raw, legacy_reason = merge_legacy_non_mode_layer(
+        root, project_raw, explicit_project_config=project_config_path is not None,
+        authoritative_exists=p_sha is not None, target_path=p_path,
+        reader=_read_layer, schema=PROJECT_COOP_CONFIG_SCHEMA)
     effective, provenance = _compose(root, global_raw, project_raw)
-    return _view(root, g_path, p_path, g_sha, p_sha, effective, provenance)
+    effective, provenance, auth_reason = apply_mode_authorization_guard(
+        root, project_raw, effective, provenance, config_path=p_path, owner_key_path=owner_key_path)
+    return _view(root, g_path, p_path, g_sha, p_sha, effective, provenance, auth_reason or legacy_reason)
 
 
 def read_project_layer_config(project_root: Path, *,
@@ -206,6 +212,8 @@ def preview_config_patch(project_root: Path, patch: Mapping, *, target_scope: st
         raise LayeredConfigError("invalid_target_scope")
     if not isinstance(patch, Mapping) or not patch:
         raise LayeredConfigError("empty_config_patch")
+    if "mode_authorization" in patch:
+        raise LayeredConfigError("mode_authorization_immutable")
     schema = GLOBAL_USER_CONFIG_SCHEMA if target_scope == "global" else PROJECT_COOP_CONFIG_SCHEMA
     if "schema" in patch and patch["schema"] not in (None, schema):
         raise LayeredConfigError("invalid_config_schema")
@@ -214,9 +222,8 @@ def preview_config_patch(project_root: Path, patch: Mapping, *, target_scope: st
     current = load_effective_config(root, global_config_path=g_path, project_config_path=p_path)
     t_path = g_path if target_scope == "global" else p_path
     base_sha = current["global_sha256"] if target_scope == "global" else current["project_sha256"]
-    updated = _apply_patch(
-        _scope_body(t_path, schema), patch,
-        allowed_fields=_FIELDS, invoke_validator=_invoke)
+    base_layer = read_base_layer_for_patch(root, t_path, target_scope=target_scope, explicit_project_config=(project_config_path is not None), reader=_scope_body, schema=schema)
+    updated = _apply_patch(base_layer, patch, allowed_fields=_FIELDS, invoke_validator=_invoke)
     if target_scope == "project":
         _validate_scope_fields(updated, "project")
         global_body = _scope_body(g_path, GLOBAL_USER_CONFIG_SCHEMA)
@@ -235,6 +242,8 @@ def _validate_patch_before_cas(root: Path, patch: Mapping, target_scope: str) ->
         raise LayeredConfigError("invalid_target_scope")
     if not isinstance(patch, Mapping) or not patch:
         raise LayeredConfigError("empty_config_patch")
+    if "mode_authorization" in patch:
+        raise LayeredConfigError("mode_authorization_immutable")
     schema = GLOBAL_USER_CONFIG_SCHEMA if target_scope == "global" else PROJECT_COOP_CONFIG_SCHEMA
     if "schema" in patch and patch["schema"] not in (None, schema):
         raise LayeredConfigError("invalid_config_schema")
@@ -249,7 +258,8 @@ def _validate_patch_before_cas(root: Path, patch: Mapping, target_scope: str) ->
 
 def _apply_locked_patch(project_root, patch, *, target_scope, expected_sha256,
                         expected_effective_digest, require_cas, global_config_path,
-                        project_config_path, journal_dir, root, g_path, t_path) -> dict:
+                        project_config_path, journal_dir, root, g_path, t_path,
+                        owner_proof=None, owner_key_path=None) -> dict:
     if require_cas and expected_sha256 is None and t_path.exists():
         _validate_patch_before_cas(root, patch, target_scope)
         raise LayeredConfigError("config_cas_conflict")
@@ -264,19 +274,24 @@ def _apply_locked_patch(project_root, patch, *, target_scope, expected_sha256,
                 or expected_effective_digest != preview["base_effective_digest"]):
             raise LayeredConfigError("effective_config_drifted")
     schema = GLOBAL_USER_CONFIG_SCHEMA if target_scope == "global" else PROJECT_COOP_CONFIG_SCHEMA
-    updated = _apply_patch(
-        _scope_body(t_path, schema), patch,
-        allowed_fields=_FIELDS, invoke_validator=_invoke)
+    base_layer = read_base_layer_for_patch(root, t_path, target_scope=target_scope, explicit_project_config=(project_config_path is not None), reader=_scope_body, schema=schema)
+    updated = _apply_patch(base_layer, patch, allowed_fields=_FIELDS, invoke_validator=_invoke)
     if target_scope == "project":
         _validate_scope_fields(updated, "project")
         global_body = _scope_body(g_path, GLOBAL_USER_CONFIG_SCHEMA)
         _compose(root, global_body, updated)
         updated = _prune_overrides(updated, global_body, invoke_validator=_invoke)
+    enforce_patch_mode_auth(
+        root, patch, updated, target_scope=target_scope,
+        project_id=str(preview["next_effective"]["project_id"]),
+        owner_proof=owner_proof, owner_key_path=owner_key_path,
+        error_factory=LayeredConfigError)
     content = _dump_scope(updated, schema)
     resolved_root = Path(project_root).resolve()
     persist_config_scope(resolved_root, t_path, content, journal_dir)
     reloaded = load_effective_config(resolved_root, global_config_path=global_config_path,
-                                     project_config_path=project_config_path)
+                                     project_config_path=project_config_path,
+                                     owner_key_path=owner_key_path)
     new_sha = reloaded["global_sha256"] if target_scope == "global" else reloaded["project_sha256"]
     return {
         "applied": True, "target_scope": target_scope, "target_path": str(t_path),
@@ -296,7 +311,8 @@ def apply_config_patch(project_root: Path, patch: Mapping, *, target_scope: str 
                        expected_effective_digest: str | None = None,
                        require_cas: bool = True,
                        global_config_path: Path | None = None, project_config_path: Path | None = None,
-                       journal_dir: Path | None = None) -> dict:
+                       journal_dir: Path | None = None, owner_proof=None,
+                       owner_key_path: Path | None = None) -> dict:
     if target_scope not in ("global", "project"):
         raise LayeredConfigError("invalid_target_scope")
     root, g_path, p_path = _locate(project_root, global_config_path, project_config_path)
@@ -319,6 +335,8 @@ def apply_config_patch(project_root: Path, patch: Mapping, *, target_scope: str 
         "root": root,
         "g_path": g_path,
         "t_path": t_path,
+        "owner_proof": owner_proof,
+        "owner_key_path": owner_key_path,
     }
     with locked_file(g_path, lock_error_factory=lock_err):
         if target_scope == "project" and not _same_lock_path(g_path, p_path):

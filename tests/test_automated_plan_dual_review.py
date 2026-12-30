@@ -182,6 +182,8 @@ class AutomatedTwoRoundPlanReviewAndHandshakeGateTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.base = Path(self._tmp.name)
+        from tests._owner_auth_helper import bind_testcase_owner_key
+        bind_testcase_owner_key(self, self.base)
         self.registry = self.base / "onboarded-projects.json"
         self._saved_reg = os.environ.get("SYNODX_REGISTRY_PATH")
         os.environ["SYNODX_REGISTRY_PATH"] = str(self.registry)
@@ -207,8 +209,8 @@ class AutomatedTwoRoundPlanReviewAndHandshakeGateTests(unittest.TestCase):
         onboard_external_project(repo, mode="observe", registry_path=self.registry)
         cfg_path = repo / ".git" / "synodx" / "project-config.json"
         cfg_data = json.loads(cfg_path.read_text(encoding="utf-8"))
-        cfg_data["mode"] = "active"
-        cfg_path.write_text(json.dumps(cfg_data, indent=2) + "\n", encoding="utf-8")
+        from tests._owner_auth_helper import write_active_test_config
+        write_active_test_config(repo, cfg_data, config_path=cfg_path, project_id=cfg_data.get("project_id"))
 
         reg = register_desktop_session(
             repo, session_id="agy-plan-1", pool="gemini-pool", model="gemini-4-carbon-high",
@@ -394,6 +396,8 @@ class DesktopPlanHooksAndHostSyncTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.base = Path(self._tmp.name)
+        from tests._owner_auth_helper import bind_testcase_owner_key
+        bind_testcase_owner_key(self, self.base)
         self.registry = self.base / "onboarded-projects.json"
         self._saved_reg = os.environ.get("SYNODX_REGISTRY_PATH")
         os.environ["SYNODX_REGISTRY_PATH"] = str(self.registry)
@@ -577,8 +581,8 @@ class DesktopPlanHooksAndHostSyncTests(unittest.TestCase):
         onboard_external_project(repo, mode="observe", registry_path=self.registry)
         cfg_file = repo / ".git" / "synodx" / "project-config.json"
         cfg_data = json.loads(cfg_file.read_text(encoding="utf-8"))
-        cfg_data["mode"] = "active"
-        cfg_file.write_text(json.dumps(cfg_data), encoding="utf-8")
+        from tests._owner_auth_helper import write_active_test_config
+        write_active_test_config(repo, cfg_data, config_path=cfg_file, project_id=cfg_data.get("project_id"))
         register_desktop_session(
             repo, session_id="s-1", pool="gemini-pool", model="carbon",
             interaction_mode="plan", permission_set="workspace_write",

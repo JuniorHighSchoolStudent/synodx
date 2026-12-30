@@ -82,6 +82,22 @@ def reverify_trellis_pin(project_root: Path, trellis_pin: Mapping | None) -> Non
         raise RoleHandshakePolicyError("handshake_manifest_drift")
 
 
+def verify_domain_role_binding(record: Mapping | None) -> None:
+    """Consumer-side digest check for optional domain-role bindings on handshakes/receipts."""
+    if not isinstance(record, Mapping):
+        return
+    binding = record.get("domain_role_binding")
+    if not isinstance(binding, Mapping) or not binding:
+        return
+    from synodx.policy.config.domain_role_pack_policy import canonical_domain_role_binding_digest
+    expected = record.get("domain_role_binding_digest")
+    actual = canonical_domain_role_binding_digest(binding)
+    if expected is not None and expected != actual:
+        raise RoleHandshakePolicyError("domain_role_binding_digest_mismatch")
+    if not binding.get("assigned_domain_role_id") or not binding.get("role_pack_sha256"):
+        raise RoleHandshakePolicyError("domain_role_binding_incomplete")
+
+
 def verify_disk_artifacts(project_root: Path, refs: list[dict]) -> list[dict]:
     for item in refs:
         raw = read_regular_project_file_bytes(project_root, item["path"], "invalid_artifact_ref_file")

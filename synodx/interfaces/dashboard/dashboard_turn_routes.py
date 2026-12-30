@@ -159,11 +159,7 @@ def _project_mode(handler, root) -> str:
     except (LayeredConfigError, OSError, ValueError):
         raise TaskTurnError('config_unavailable', status_code=500) from None
     effective = loaded.get('effective') or {}
-    provenance = (loaded.get('provenance') or {}).get('mode') or {}
-    layer = provenance.get('layer') if isinstance(provenance, dict) else provenance
-    if layer not in (None, 'default') and effective.get('mode'):
-        return str(effective['mode'])
-    return str(entry.get('mode') or 'active')
+    return str(effective.get('mode') or 'observe')
 
 
 def enqueue_and_wake_turn(handler, root, *, prompt, mode='ask', actor_id='owner', help_id=None, preferred_pool=None) -> dict:

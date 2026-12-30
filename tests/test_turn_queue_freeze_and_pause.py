@@ -11,12 +11,12 @@ FROZEN_FIELDS = ("frozen_model_id", "frozen_effort", "frozen_pool", "fanout_id",
 
 
 def _allow(root: Path) -> None:
+    from tests._owner_auth_helper import write_active_test_config
     dest = root / "coordination" / "project-config.json"
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_text(json.dumps({
+    write_active_test_config(root, {
         "schema": "project-coop-config/1", "enforce_pool_gates": False, "default_pool_enabled": True,
         "pool_usage_weights": {"pool-a": 4, "pool-b": 2},
-    }), encoding="utf-8")
+    }, config_path=dest)
 
 
 def _executors(path: Path) -> None:
@@ -33,6 +33,8 @@ class _TurnStoreCase(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory(prefix="turn-freeze-")
         self.root, self.state = Path(self._tmp.name), Path(self._tmp.name) / "state"
+        from tests._owner_auth_helper import bind_testcase_owner_key
+        bind_testcase_owner_key(self, self.root)
 
     def tearDown(self):
         self._tmp.cleanup()
@@ -149,6 +151,8 @@ class BridgeAutoPauseTests(unittest.TestCase):
         self.exec_path = self.root / "executors.json"
         self.executed: list[str] = []
         self.events: list[tuple[str, dict]] = []
+        from tests._owner_auth_helper import bind_testcase_owner_key
+        bind_testcase_owner_key(self, self.root)
         _allow(self.root)
         _executors(self.exec_path)
 

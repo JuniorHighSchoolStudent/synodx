@@ -98,8 +98,13 @@ def _make_project(root: Path, models, executors, *, config=None):
                       'quorum_min_reviewers': 3, 'quorum_min_supervisors': 2}
     if config:
         project_config.update(config)
-    path = root / 'coordination' / 'project-config.json'
-    _write(path, project_config)
+    path = base / 'project-config.json'
+    if project_config.get('mode') == 'observe':
+        _write(path, project_config)
+    else:
+        from tests._owner_auth_helper import write_active_test_config
+        write_active_test_config(root, project_config, config_path=path,
+                                 project_id=str(project_config.get('project_id') or 'sample'))
     return path
 
 
@@ -108,6 +113,8 @@ class _PoolCase(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
+        from tests._owner_auth_helper import bind_testcase_owner_key
+        bind_testcase_owner_key(self, self.root)
         self.fake_home = self.root / '_home'
         self.fake_home.mkdir(parents=True, exist_ok=True)
         patcher = mock.patch.dict(

@@ -10,7 +10,10 @@
 - **唯一三类扩展点**：`RuntimeAdapter`、`ProjectAdapter`、`GateAdapter`；Scheduler、Monitor、Store、claim 与预算为固定薄内核，不建设多租户、消息总线集群、向量库或自研模型 tool loop。
 - **插件生命周期与不可变版本**：声明 `id/version/api_version/capabilities/config_schema`，状态为 `registered / validated / enabled / draining / disabled`；加载校验兼容与能力缺失 fail-closed；升级产生新绑定，在途 attempt 保留旧版本直至 drain 完成。仅加载本机显式安装插件，任务文本不可触发安装或提权。
 - **结构化写集硬约束**：文件 allowlist 经结构化 `declared_write_set`（`--write-set` / Trellis `implement.jsonl` / 波次 `write_set`）写入 `dispatch-receipt/1`，三方入口显式空写集与冲突 fail-closed。
-- **零侵入外部挂载与只读导入源**：`onboard` 将外部 Git 仓库元数据落于 `.git/synodx/`（默认 `observe` 只读，零工作树污染，不默认注入 `builtin.doc_governance`）；`import-sources` 提供只读 `ImportSourceAdapter`（支持 `claude-code` / `codex`，其余工具诚实报 `unknown`），产出零复制会话指针索引与敏感路径排除前后哈希回执。
+- **零侵入外部挂载与只读导入源**：`onboard` 将外部 Git 仓库元数据落于 `.git/synodx/`（无论 `observe` 还是 `active` 均零工作树污染，不默认注入 `builtin.doc_governance`）；省略 `mode` 默认保持 `"observe"`，显式升 `"active"` 须经所有者 HMAC 授权 `mode_authorization`（绑定 Git common-dir，`coordination/project-config.json` 仅作只读遗留兼容绝不赋予 `"active"`）；`import-sources` 提供只读 `ImportSourceAdapter`。
+- **可插拔软插件扩展（`domain_roles.pack` & `builtin.long_horizon_lookback`）**：
+  - `domain_roles.pack`（`domain-role-pack/1`）：按全局 `~/.synodx/role-packs/` 目录与项目级可选覆盖清单（`pack.json` 或 `role-pack.json`）叠加加载；强制零品牌/模型字段（`role_pack_brand_coupling_forbidden`）、`min_tier` 只收紧不放宽、`permission_ceiling` 受 `PERMISSION_RANK` 封顶，并支持 `enabled -> draining -> disabled` 热停用。
+  - `builtin.long_horizon_lookback`（`lookback-report/1`）：只读五轴质量治理与三原则防腐蚀检查（见 [long-horizon-lookback.md](governance/long-horizon-lookback.md)）。
 
 ## 2. 知识积累与受控改进闭环（§9.1）
 

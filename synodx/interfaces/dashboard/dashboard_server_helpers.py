@@ -306,10 +306,22 @@ class _DashboardHandler(BaseHTTPRequestHandler):
         enforce_global_security_patch_owner(self, body.get('patch'))
         if 'expected_sha256' not in body:
             raise ValueError('expected_sha256_required')
+        owner_proof = None
+        patch_obj = body.get('patch')
+        if scope == 'project' and isinstance(patch_obj, dict) and patch_obj.get('mode') == 'active':
+            from synodx.interfaces.dashboard.dashboard_mobile_routes import resolve_actor
+            from synodx.policy.config.layered_config_manager import load_effective_config
+            from synodx.policy.config.owner_elevation_guard import issue_owner_mode_authorization
+            actor = resolve_actor(self, 'owner')
+            cur_eff = load_effective_config(root, **cfg)['effective']
+            eff_pid = str(patch_obj.get('project_id') or cur_eff['project_id'])
+            owner_proof = issue_owner_mode_authorization(
+                root, project_id=eff_pid, actor_id=str(actor.get('actor_id') or 'local-owner'))
         with state['write_lock']:
             result = apply_dashboard_config(
-                root, body.get('patch'), target_scope=scope,
-                expected_sha256=body['expected_sha256'], primary_root=state['root'], **cfg)
+                root, patch_obj, target_scope=scope,
+                expected_sha256=body['expected_sha256'], primary_root=state['root'],
+                owner_proof=owner_proof, **cfg)
         publish_cursor(self, 'config_updated', {'target_scope': scope, 'applied': True})
         return result
 

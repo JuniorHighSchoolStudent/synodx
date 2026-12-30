@@ -231,6 +231,8 @@ def build_dashboard_snapshot(project_root: Path, *, global_config_path: Path | N
     snapshot['bootstrap_eval'] = _bootstrap_eval_snapshot(root)
     snapshot['trellis_context'] = _trellis_context_snapshot(
         root, view['effective'])
+    from synodx.telemetry.bootstrap.lookback_plugin import load_latest_lookback_report
+    snapshot['lookback_summary'] = load_latest_lookback_report(root)
     snapshot['simple_mode_view'] = build_simple_mode_projection(snapshot)
     snapshot['snapshot_revision_digest'] = _digest(snapshot)
     return snapshot
@@ -364,11 +366,13 @@ def _sync_matrix_on_apply(project_root, applied, global_config_path, project_con
 
 def apply_dashboard_config(project_root, patch, *, target_scope='project', expected_sha256=None,
                            expected_effective_digest=None,
-                           global_config_path=None, project_config_path=None, primary_root=None):
+                           global_config_path=None, project_config_path=None, primary_root=None,
+                           owner_proof=None, owner_key_path=None):
     applied = _manager().apply_config_patch(
         project_root, patch, target_scope=target_scope, expected_sha256=expected_sha256,
         expected_effective_digest=expected_effective_digest,
-        global_config_path=global_config_path, project_config_path=project_config_path)
+        global_config_path=global_config_path, project_config_path=project_config_path,
+        owner_proof=owner_proof, owner_key_path=owner_key_path)
     applied['matrix_sync'] = _sync_matrix_on_apply(
         project_root, applied, global_config_path, project_config_path, primary_root=primary_root)
     return applied

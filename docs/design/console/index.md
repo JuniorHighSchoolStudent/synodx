@@ -34,7 +34,7 @@
 - **设置中心五域互不重叠 SSOT 划分**（`设置与互联`）：
   - `调度与审监策略`：预设速配、审监席位与短缺治理、成本均衡、3+3 Tier SSOT v2 矩阵及字段级三层来源标记。
   - `模型源池与能力`：聚合源池启停、默认自动调用、权重、全局并发上限、`EXEC/REVIEW/SUP/ADVISORY` 角色授权、黑白名单与模型分级覆盖。
-  - `插件与业务规范`：插件启用/停用 CAS 开关与只读结构化规范/任务索引抽屉。
+  - `插件与业务规范`：插件启用/停用 CAS 开关与只读结构化规范/任务索引抽屉（覆盖 `project_spec.trellis` 与 `domain_roles.pack`，`viewer` 仅返回计数与状态脱敏摘要）。
   - `项目接入与远程互联`：本地 `observe` 只读探测接入、远程导入、Owner 全局导入白名单、扫码配对与外网隧道控制。
   - `运行监控与诊断`：统一分析指标与可折叠运维工具。
 - **分级体系 v2 与跨作用域 CAS 写边界**：含分级/倍率字段（`model_tier_overrides`、`model_credit_multipliers`、`audit_role_min_tiers`、`degraded_audit_fallback_tiers`）的补丁携带整数 `tier_taxonomy_version: 2`；`audit_role_min_tiers` 对 `REVIEW`/`SUP` 仅允许 `tier_s1` 或 `tier_s2`。

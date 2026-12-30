@@ -134,6 +134,8 @@ export const PROJECT_ONLY_CONFIG_FIELDS = new Set([
   'workflow_stages',
   'scheduler_routing',
   'session_rotation_policy',
+  'long_horizon_policy',
+  'mode_authorization',
   'cascade_routing_policy',
   'audit_capability_policy',
   'project_id',

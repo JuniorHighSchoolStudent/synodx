@@ -61,6 +61,7 @@ _SSE_SENSITIVE_KEYS = frozenset({
     "host_attestation_ref", "host_attestation_proof_path",
     "host_attestation_proof_sha256", "actor_id", "raw_detail",
     "cwd", "pid", "command_head", "process_create_time_ns", "run_id",
+    "mode_authorization", "hmac_sha256", "owner_proof",
 })
 
 

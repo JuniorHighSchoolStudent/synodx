@@ -203,6 +203,18 @@ def _run_task(exec_seat, executors, prompt, root, policy, before_run=None, args=
             step_now_ts if step_now_ts is not None else args.now_ts)
     if isinstance(attempt_out, dict):
         attempt_out['started'] = True
+    if not getattr(args, 'working_tree_audit', False):
+        from synodx.policy.config.layered_config_manager import LayeredConfigError, load_effective_config
+        try:
+            live_eff = load_effective_config(
+                root,
+                global_config_path=getattr(args, 'global_config', None),
+                project_config_path=getattr(args, 'project_config', None),
+            )['effective']
+        except (LayeredConfigError, OSError, ValueError):
+            raise RuntimeError('config_unavailable') from None
+        if live_eff.get('mode') != 'active':
+            raise RuntimeError('project_observe_only')
     outcome = run_declarative_executor(runnable, prompt, exec_root, **options)
     task = {'status': 'dispatched', 'outcome': outcome, 'capability': capability,
             'patterns': patterns, 'pool_usage_recorded': recorded,

@@ -122,12 +122,15 @@ class GlobalExecutorFallbackTests(unittest.TestCase):
         self.sub.mkdir()
         self.registry = base / "registry.json"
         self.global_config = base / "global.json"
-        self.sub_config = self.sub / "coordination" / "project-config.json"
-        _write_json(self.sub_config, {"schema": "project-coop-config/1", "mode": "active", "enforce_pool_gates": False, "default_pool_enabled": True})
+        from tests._owner_auth_helper import bind_testcase_owner_key, write_active_test_config
+        bind_testcase_owner_key(self, base)
         _write_json(base / "turn-executors.json", [EXECUTOR])
         (self.sub / "README.md").write_text("# sub\n", encoding="utf-8")
         for args in (("init", "-q"), ("add", "."), ("commit", "-qm", "init")):
             _git(self.sub, *args)
+        self.sub_config = self.sub / ".git" / "synodx" / "project-config.json"
+        write_active_test_config(self.sub, {"schema": "project-coop-config/1", "enforce_pool_gates": False, "default_pool_enabled": True},
+                                 config_path=self.sub_config, project_id="sub")
         register_onboarded_project("primary", self.primary, self.primary / "missing.json", "active", 0, registry_path=self.registry)
         register_onboarded_project("sub", self.sub, self.sub_config, "active", 0, registry_path=self.registry)
         self.server, _token = make_dashboard_server(

@@ -78,6 +78,11 @@ def _mcp(repo: Path, tool_name: str, args: dict) -> tuple[bool, dict]:
 
 
 class DesktopAntiRotRelayAcceptanceTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._owner_tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._owner_tmp.cleanup)
+        from tests._owner_auth_helper import bind_testcase_owner_key
+        bind_testcase_owner_key(self, Path(self._owner_tmp.name))
     def test_r01_r02_stage_boundary_and_pressure_gate_without_inflight_deadlock(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo, head = _configure_anti_rot_repo(Path(tmp))

@@ -174,7 +174,8 @@ def build_plan_review_shared_prefix(
         f"1. **Architecture & Invariants**: SOLID, SSOT, layer dependency direction, lock ordering, and fail-closed safety.\n"
         f"2. **External Prior Alignment**: Verify alignment with latest community practices and official OpenAI, Google, Anthropic, and DeepSeek technical specifications; flag closed-door anti-patterns.\n"
         f"3. **Failure Modes & Recovery**: Concurrency races, crash recovery, rollback boundaries, and permission/sandbox isolation.\n"
-        f"4. **Feature-Scoped Severity**: Mark `Blocker` or `Major` ONLY for real production, contract, data-integrity, security, or governance defects; classify out-of-scope wishes as `Minor`.\n\n"
+        f"4. **Feature-Scoped Severity**: Mark `Blocker` or `Major` ONLY for real production, contract, data-integrity, security, or governance defects; classify out-of-scope wishes as `Minor`.\n"
+        f"5. **Three-Principles Alignment**: Verify `thin_hard_kernel` (hard invariants only, zero business/IDE/brand coupling), `pluggable_soft_plugins` (clean disabled state and draining lifecycle), and `intra_task_freedom` (no milestone gate blocking daily single-WP slices).\n\n"
         f"{conv_section}## Frozen Plan Candidate\n\n{plan_markdown.strip()}\n"
     )
 

@@ -253,7 +253,7 @@ class SingleIntentTests(unittest.TestCase):
             observed["daemon"] = consumer.consume_pending_session_intents(
                 self.path, project_resolver=lambda _: {"project_root": self.root},
                 live_revision_fn=lambda _: "r", hub=self.hub, now_ts=5)
-            self.assertEqual(self.hub.wakes, [])
+            self.assertEqual(len(self.hub.wakes), 1)
             observed["replay"] = self.consume()
             self.assertEqual(len(self.hub.wakes), 1)
             return commit(*args, **kwargs)

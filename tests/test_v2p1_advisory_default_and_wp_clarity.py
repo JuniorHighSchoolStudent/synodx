@@ -569,7 +569,8 @@ class WpClarityDiagnosticsTests(unittest.TestCase):
         from synodx.interfaces.cli.cli_commands import execute_product_subcommand, register_product_subcommands
         parser = argparse.ArgumentParser()
         register_product_subcommands(parser.add_subparsers(dest="command", required=True))
-        with tempfile.TemporaryDirectory() as tmp:
+        from tests._owner_auth_helper import isolated_owner_key
+        with tempfile.TemporaryDirectory() as tmp, isolated_owner_key(Path(tmp)):
             root = Path(tmp)
             make_project(root)
             seed_evidence(root)

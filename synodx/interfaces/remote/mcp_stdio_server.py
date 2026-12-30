@@ -8,6 +8,7 @@ from functools import partial
 from pathlib import Path
 
 from synodx.interfaces.remote.mcp_handshake_tools import tool_handshake_inbox, tool_handshake_offer, tool_handshake_transition, tool_handshake_wait, tool_session_preflight, tool_session_register, tool_session_rotate, tool_trellis_status
+from synodx.interfaces.remote.mcp_long_horizon_tools import long_horizon_mcp_catalog
 from synodx.interfaces.remote.mcp_orchestration_tools import resolve_mcp_target_project, tool_review_working_tree, tool_self_host_status, tool_verify_changed
 from synodx.interfaces.remote.mcp_plan_review_tools import build_coop_review_plan_schema, tool_review_plan
 from synodx.runtime.paths import resolve_project_runtime_dir
@@ -302,6 +303,7 @@ def _catalog():
          _schema({"after_seq": integer, "handshake_id": text, "target_states": strings, "event_types": strings,
                   "actor_session_id": text, "wait_for_quiescent_writes": flag, "watch_pid": integer,
                   "watch_pid_create_time_ns": integer, "timeout_sec": number, "poll_interval_sec": number}), tool_handshake_wait),
+        *long_horizon_mcp_catalog(_schema),
     )
 
 

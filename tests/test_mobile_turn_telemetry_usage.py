@@ -22,16 +22,30 @@ from synodx.telemetry.trace.session_lifecycle_projector import get_project_sessi
 from synodx.storage.ledgers.store_session_thread_ledger import SESSION_LEDGER_SCHEMA, save_session_ledger
 
 
+def setUpModule():
+    from tests._owner_auth_helper import set_module_owner_key
+    set_module_owner_key(__name__)
+
+
+def tearDownModule():
+    from tests._owner_auth_helper import clear_module_owner_key
+    clear_module_owner_key(__name__)
+
+
 def _project_config(root: Path, extra: dict | None = None) -> Path:
+    from tests._owner_auth_helper import write_active_test_config
     path = root / "coordination" / "project-config.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "schema": "project-coop-config/1", "project_id": "proj-test",
         "enforce_pool_gates": False, "default_pool_enabled": True,
     }
     payload.update(extra or {})
-    path.write_text(json.dumps(payload), encoding="utf-8")
-    return path
+    if payload.get("mode") == "observe":
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(payload), encoding="utf-8")
+        return path
+    return write_active_test_config(root, payload, config_path=path,
+                                    project_id=str(payload.get("project_id") or "proj-test"))
 
 
 def _executors(path: Path, pools) -> Path:

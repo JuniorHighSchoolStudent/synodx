@@ -120,6 +120,11 @@ def _dispatch(args) -> tuple[dict, int]:
         materials, receipt, cli_ws, trellis_ws, cascade_policy)
     if hold_result is not None:
         return hold_result
+    if (not getattr(args, 'working_tree_audit', False)
+            and effective.get('mode') != 'active'):
+        hold = {'code': 'project_observe_only', 'message': 'project_observe_only',
+                'gaps': ['project_observe_only']}
+        return {**receipt, 'status': 'hold', 'hold': hold}, 1
     package_floor, eligible_roles = floors
     plan_id, plan_anchor_digest = _resolve_approved_plan_binding(root, args)
     quota, quota_info = _resolve_quota(args, root)

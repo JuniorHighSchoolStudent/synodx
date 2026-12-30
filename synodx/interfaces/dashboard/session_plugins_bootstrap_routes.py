@@ -71,8 +71,11 @@ def _plugin_metadata(root, effective: dict, *,
         "skipped_unsafe": int(index.get("skipped_unsafe") or 0),
     }
     rows = [trellis]
+    from synodx.interfaces.dashboard.plugin_metadata_helpers import build_domain_role_plugin_row
+    from synodx.policy.config.domain_role_pack_policy import DOMAIN_ROLE_PACK_PLUGIN_ID
+    rows.append(build_domain_role_plugin_row(root, effective, in_flight_attempts=in_flight_attempts))
     for plugin_id in enabled:
-        if plugin_id and plugin_id != TRELLIS_PLUGIN_ID:
+        if plugin_id and plugin_id not in (TRELLIS_PLUGIN_ID, DOMAIN_ROLE_PACK_PLUGIN_ID):
             rows.append({
                 "plugin_id": plugin_id,
                 "state": "enabled",
@@ -153,7 +156,7 @@ def _plugins(handler, selector) -> dict:
     }
     if role == "viewer":
         payload["plugins"] = [
-            {key: row[key] for key in ("plugin_id", "state", "spec_count", "task_count")}
+            {key: row[key] for key in ("plugin_id", "state", "spec_count", "task_count", "role_count") if key in row}
             for row in rows
         ]
         payload["cost_summary"] = redact_cost_summary_for_viewer(

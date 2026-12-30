@@ -59,7 +59,10 @@ class SelfHostingDogfoodLoopTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.root = Path(self._tmp.name)
+        from tests._owner_auth_helper import bind_testcase_owner_key, write_active_test_config
+        bind_testcase_owner_key(self, self.root)
         _init_git_repo(self.root)
+        write_active_test_config(self.root, {"project_id": self.root.name})
 
     def test_working_tree_anchor_and_packaged_context_cover_modified_untracked_and_staged_delete(self) -> None:
         (self.root / 'tracked.py').write_text('x = 2\n', encoding='utf-8')
@@ -339,11 +342,12 @@ class SelfHostingDogfoodLoopTests(unittest.TestCase):
         cfg_dir = self.root / '.git' / 'synodx'
         cfg_dir.mkdir(parents=True, exist_ok=True)
         proj_cfg = cfg_dir / 'project-config.json'
-        proj_cfg.write_text(json.dumps({
+        from tests._owner_auth_helper import write_active_test_config
+        write_active_test_config(self.root, {
             'schema': 'project-coop-config/1',
             'project_id': 'budget-check',
             'audit_capability_policy': {'max_wave_overflow_reroutes': 0},
-        }), encoding='utf-8')
+        }, config_path=proj_cfg, project_id='budget-check')
         task_path = self.root / 'brief.md'
         task_path.write_text('# Brief\n', encoding='utf-8')
         large_ws = []
@@ -382,12 +386,13 @@ class SelfHostingDogfoodLoopTests(unittest.TestCase):
         cfg_dir.mkdir(parents=True, exist_ok=True)
         proj_cfg = cfg_dir / 'project-config.json'
         glob_cfg = self.root / 'isolated-global-config.json'
-        proj_cfg.write_text(json.dumps({
+        from tests._owner_auth_helper import write_active_test_config
+        write_active_test_config(self.root, {
             'schema': 'project-coop-config/1',
             'project_id': 'dogfood-demo',
             'quorum_min_reviewers': 2,
             'quorum_min_supervisors': 1,
-        }), encoding='utf-8')
+        }, config_path=proj_cfg, project_id='dogfood-demo')
         status = build_live_self_host_status(
             self.root, sync=True, now_ts=2000,
             global_config_path=glob_cfg, project_config_path=proj_cfg,
@@ -642,11 +647,12 @@ class SelfHostingDogfoodLoopTests(unittest.TestCase):
         cfg_dir.mkdir(parents=True, exist_ok=True)
         proj_cfg = cfg_dir / 'project-config.json'
         glob_cfg = self.root / 'glob-r12.json'
-        proj_cfg.write_text(json.dumps({
+        from tests._owner_auth_helper import write_active_test_config
+        write_active_test_config(self.root, {
             'schema': 'project-coop-config/1', 'project_id': 'r12',
             'quorum_min_reviewers': 2, 'quorum_min_supervisors': 1,
             'model_credit_multipliers': {'m1': 0.5, 'm2': 0.5, 'm3': 0.5},
-        }), encoding='utf-8')
+        }, config_path=proj_cfg, project_id='r12')
         fake_e = [
             {'pool': f'p{i}', 'model_id': f'm{i}', 'modes': ['ask'], 'declared_readonly': True,
              'argv_template': [sys.executable, '-c', 'pass'], 'stdin_mode': 'none',

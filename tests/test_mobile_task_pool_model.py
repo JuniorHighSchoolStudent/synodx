@@ -127,12 +127,13 @@ class PoolModelSelectionTests(unittest.TestCase):
         self.assertEqual(self._argv(chosen), [sys.executable, "-c", "fixed-model"])
 
     def test_bridge_records_resolved_preferred_model(self):
+        from tests._owner_auth_helper import bind_testcase_owner_key, write_active_test_config
+        bind_testcase_owner_key(self, self.root)
         dest = self.root / "coordination" / "project-config.json"
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_text(json.dumps({
+        write_active_test_config(self.root, {
             "schema": "project-coop-config/1", "enforce_pool_gates": False, "default_pool_enabled": True,
             "pool_preferred_models": {"local": ["preferred-model"]},
-        }), encoding="utf-8")
+        }, config_path=dest)
         state, exec_path = self.root / "state", self.root / "executors.json"
         row = {"pool": "local", "modes": ["ask", "work"], "model_id": "entry-model", "skip_which_check": True,
                "argv_template": [sys.executable, "-c", _ECHO, "{model}"]}

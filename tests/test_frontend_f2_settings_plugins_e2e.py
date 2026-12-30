@@ -37,6 +37,7 @@ _ENV_KEYS = (
     "SYNODX_WATCHDOG_TELEMETRY_PATH",
     "SYNODX_DASHBOARD_SERVICE_PATH",
     "SYNODX_DASHBOARD_UI",
+    "SYNODX_OWNER_ELEVATION_KEY_PATH",
 )
 _PANELS = (
     ("f2-nav-strategy", "f2-strategy-panel"),
@@ -163,20 +164,25 @@ class _SandboxServerMixin:
         os.environ.pop("SYNODX_DASHBOARD_UI", None)
         self.global_path = self.sandbox / "global.json"
         _write_json(self.global_path, {"schema": "user-global-config/1"})
+        from tests._owner_auth_helper import write_active_test_config
+        from synodx.policy.config.owner_elevation_guard import OWNER_KEY_ENV, ensure_owner_key
+        self._owner_key_path = self.sandbox / "test-owner-elevation-key.json"
+        ensure_owner_key(key_path=self._owner_key_path)
+        os.environ[OWNER_KEY_ENV] = str(self._owner_key_path)
         self.root_a = self.sandbox / _PROJECT_A
         self.cfg_a = self.root_a / "coordination" / "project-config.json"
-        _write_json(self.cfg_a, {
-            "schema": "project-coop-config/1", "project_id": _PROJECT_A, "mode": "active",
-        })
+        write_active_test_config(self.root_a, {
+            "schema": "project-coop-config/1", "project_id": _PROJECT_A,
+        }, config_path=self.cfg_a, project_id=_PROJECT_A, key_path=self._owner_key_path)
         self.registry_path = self.sandbox / "registry.json"
         register_onboarded_project(
             _PROJECT_A, self.root_a, self.cfg_a, "active", 0, registry_path=self.registry_path)
         if register_two:
             self.root_b = self.sandbox / _PROJECT_B
             self.cfg_b = self.root_b / "coordination" / "project-config.json"
-            _write_json(self.cfg_b, {
-                "schema": "project-coop-config/1", "project_id": _PROJECT_B, "mode": "active",
-            })
+            write_active_test_config(self.root_b, {
+                "schema": "project-coop-config/1", "project_id": _PROJECT_B,
+            }, config_path=self.cfg_b, project_id=_PROJECT_B, key_path=self._owner_key_path)
             register_onboarded_project(
                 _PROJECT_B, self.root_b, self.cfg_b, "active", 0,
                 registry_path=self.registry_path)
@@ -558,15 +564,15 @@ class FrontendF2SettingsPluginsE2ETests(unittest.TestCase, _SandboxServerMixin):
         return info.value.json()
 
     def test_team_presets_preview_and_governance_confirmation(self) -> None:
-        _write_json(self.cfg_a, {
+        from tests._owner_auth_helper import write_active_test_config
+        write_active_test_config(self.root_a, {
             "schema": "project-coop-config/1",
             "project_id": _PROJECT_A,
-            "mode": "active",
             "quorum_min_reviewers": 3,
             "quorum_min_supervisors": 2,
             "audit_role_min_tiers": {"REVIEW": "tier_s1", "SUP": "tier_s1"},
             "require_plan_review": True,
-        })
+        }, config_path=self.cfg_a, project_id=_PROJECT_A, key_path=self._owner_key_path)
         _ctx, page = self._new_page()
         mon = self._monitors(page)
         self._open_settings(page)
@@ -610,7 +616,7 @@ class FrontendF2SettingsPluginsE2ETests(unittest.TestCase, _SandboxServerMixin):
 
     def _open_plugins_panel(self, page) -> None:
         self._open_panel(page, "f2-nav-plugins")
-        self._wait_count(page, '[data-testid="f2-plugin-card"]', 2)
+        self._wait_count(page, '[data-testid="f2-plugin-card"]', 3)
         page.wait_for_selector(
             '[data-testid="f2-plugin-card"][data-plugin-id="project_spec.trellis"]')
 
@@ -668,13 +674,13 @@ class FrontendF2SettingsPluginsE2ETests(unittest.TestCase, _SandboxServerMixin):
             page.locator('[data-testid="f2-plugin-card"]').first.get_attribute("data-plugin-id"),
             "project_spec.trellis")
         page.fill('[data-testid="f2-plugin-search"]', "")
-        self._wait_count(page, '[data-testid="f2-plugin-card"]', 2)
+        self._wait_count(page, '[data-testid="f2-plugin-card"]', 3)
         page.click('[data-testid="f2-plugin-filter-disabled"]')
-        self._wait_count(page, '[data-testid="f2-plugin-card"]', 0)
+        self._wait_count(page, '[data-testid="f2-plugin-card"]', 1)
         page.click('[data-testid="f2-plugin-filter-enabled"]')
         self._wait_count(page, '[data-testid="f2-plugin-card"]', 2)
         page.click('[data-testid="f2-plugin-filter-all"]')
-        self._wait_count(page, '[data-testid="f2-plugin-card"]', 2)
+        self._wait_count(page, '[data-testid="f2-plugin-card"]', 3)
         self._assert_plugin_sheet(page, full_sha, full_sha[:8])
         self._toggle_trellis(page, expect_enabled=False)
         self.assertNotIn("project_spec.trellis", _read_json(self.cfg_a)["enabled_plugins"])
@@ -937,13 +943,13 @@ class FrontendF2SettingsPluginsE2ETests(unittest.TestCase, _SandboxServerMixin):
             "allowed_import_roots": [str(self.sandbox)],
             "allowed_remote_hosts": ["git.example.com"],
         })
-        _write_json(self.cfg_b, {
+        from tests._owner_auth_helper import write_active_test_config
+        write_active_test_config(self.root_b, {
             "schema": "project-coop-config/1",
             "project_id": _PROJECT_B,
-            "mode": "active",
             "quorum_min_reviewers": 3,
             "pool_gates": {_POOL_ID: True},
-        })
+        }, config_path=self.cfg_b, project_id=_PROJECT_B, key_path=self._owner_key_path)
         _ctx, page = self._new_page()
         mon = self._monitors(page)
         self._open_settings(page)
@@ -1227,15 +1233,15 @@ class FrontendF2SettingsPluginsE2ETests(unittest.TestCase, _SandboxServerMixin):
             "pool_usage_weights": {"pool-alpha": 1.0, "pool-beta": 1.0},
             "model_credit_multipliers": {"tier_s2": 0.65},
         })
-        _write_json(self.cfg_a, {
+        from tests._owner_auth_helper import write_active_test_config
+        write_active_test_config(self.root_a, {
             "schema": "project-coop-config/1",
             "project_id": _PROJECT_A,
-            "mode": "active",
             "tier_taxonomy_version": 2,
             "pool_usage_weights": {"pool-alpha": 2.0},
             "pool_gates": {"pool-alpha": False},
             "model_tier_overrides": {"pool-alpha:alpha-1": "tier_s2"},
-        })
+        }, config_path=self.cfg_a, project_id=_PROJECT_A, key_path=self._owner_key_path)
 
     def _pool_card(self, page, pool_id: str):
         card = page.locator(
@@ -1365,10 +1371,10 @@ class FrontendF2SettingsPluginsE2ETests(unittest.TestCase, _SandboxServerMixin):
             "tier_taxonomy_version": 2,
             "pool_model_controls": {},
         })
-        _write_json(self.cfg_a, {
+        from tests._owner_auth_helper import write_active_test_config
+        write_active_test_config(self.root_a, {
             "schema": "project-coop-config/1",
             "project_id": _PROJECT_A,
-            "mode": "active",
             "tier_taxonomy_version": 2,
             "pool_model_controls": {
                 "pool-alpha": {
@@ -1377,7 +1383,7 @@ class FrontendF2SettingsPluginsE2ETests(unittest.TestCase, _SandboxServerMixin):
                     "default_auto_call": True,
                 },
             },
-        })
+        }, config_path=self.cfg_a, project_id=_PROJECT_A, key_path=self._owner_key_path)
 
     @staticmethod
     def _pool_control_editor(card, kind: str):

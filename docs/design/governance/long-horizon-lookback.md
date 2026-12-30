@@ -1,8 +1,8 @@
-# 长程任务完整度与“回头看”治理体系（后续规划）
+# 长程任务完整度与“回头看”治理体系
 
-- **范围**：定义跨多条已合入切片的业务域级端到端完整度核验与“回头看”治理体系（`Look-Back Engine`），涵盖声明式完整度与横切不变量清单、四轴核验探针、里程碑/横切变更触发规则、`lookback-report/1` 结构化回执与机械护栏沉淀飞轮。
-- **维护责任 / 权威**：从属 [docs/design.md](../../design.md) §5.3 / §7.6 / §9 与 [AGENTS.md](../../../AGENTS.md)；按薄内核软插件原则演进，不在通用内核硬编码具体业务域或模型品牌。
-- **状态**：draft / 未实现（后续规划；当前阶段优先执行 Step 0 实证 P1 收口，后续按切片细化并经跨家族方案评审后实施）。
+- **范围**：定义跨多条已合入切片的业务域级端到端完整度核验与“回头看”治理体系（`builtin.long_horizon_lookback`），涵盖 `completeness-manifest/1`、`principle-quality-audit/1`、五轴核验探针（含 Axis 5 自举实证证明）、里程碑/横切变更触发规则、`lookback-report/1` 结构化回执与机械护栏沉淀飞轮。
+- **维护责任 / 权威**：从属 [docs/design.md](../../design.md) §5.3 / §7.6 / §9 与 [AGENTS.md](../../../AGENTS.md)；按薄内核软插件原则实现，不在通用内核硬编码具体业务域或模型品牌。
+- **状态**：active / 已落地首版软插件实现（`synodx/policy/lifecycle/lookback_contract_policy.py`、`synodx/telemetry/bootstrap/lookback_plugin.py`、`synodx/interfaces/cli/cli_lookback_commands.py`、`coop_lookback_audit`）。
 - **来源**：2026-12-24 跨家族实读审查实证（主线 `main@a6623ab9` 40+ 切片全绿后域级回看暴露 15 项跨切片 P1 漂移）及 2025–2026 社区长程 Agent Harness 工程实践。
 
 ---
@@ -69,9 +69,11 @@
 - **一键派生整改**：支持将选定 `P0/P1` 发现分组为不相交写集草案，走标准 `plan-review → dispatch → audit-wave → verify` 闭环。
 - **护栏沉淀飞轮**：关闭任一跨切片 `P0/P1` 发现时，同步沉淀一条低成本永久机械契约测试（Axis 1/2），避免同类漂移复发。
 
-## 5. 规划演进节奏（未实现）
+## 5. 五轴核验与已落地入口
 
-1. **Step 0（当前优先）**：先收口 2026-12-24 审查暴露的 15 项 P1，并沉淀首批横切机械契约测试作为样板。
-2. **Step 1**：以软插件 + 薄内核只读报告落地 `completeness-manifest/1` 与 Axis 1/2 快检。
-3. **Step 2**：在 `audit-wave` 上增加按业务域与预算自动分片的 Axis 3 编排与 `lookback-report/1` 汇总。
-4. **Step 3**：接入里程碑/横切触发提示、Axis 4 跨状态黑盒模板与 Dashboard 整改派生视图。
+- **Axis 1**：机械跨面契约与三原则（`thin_hard_kernel` / `pluggable_soft_plugins` / `intra_task_freedom`）快检，已接入 `docs audit` 与 `verify`。
+- **Axis 2**：只读复算 `.git/synodx/` 运行态账本损坏与漂移。
+- **Axis 3**（`full`）：结合 `domain_roles.pack` 可插拔角色包输出领域审查对齐状态。
+- **Axis 4**（`full`）：只读/隔离环境黑盒演练（防伪造 `auth_source`、软插件 `draining` 生命周期）。
+- **Axis 5**：`dogfood_proof` 三方 `scoped_tree_sha256` 与 `code_anchor_commit` 一致性核验，首次引导支持非循环 `bootstrap_first_run`；缺实证报 `unverified_no_dogfood_proof`（退出码 `2`）。
+- **CLI / MCP / Dashboard**：`synodx lookback --project <root> --mode fast|full`、`coop_lookback_audit` 及 Dashboard 快照 `lookback_summary`（`viewer` 严格脱敏）。

@@ -8,6 +8,7 @@ from synodx.interfaces.cli.cli_docs_commands import register_docs_subcommand
 from synodx.interfaces.cli.cli_gc_commands import register_gc_subcommand
 from synodx.interfaces.cli.cli_import_commands import register_import_subcommand
 from synodx.interfaces.cli.cli_inbox_commands import register_inbox_subcommand
+from synodx.interfaces.cli.cli_lookback_commands import register_lookback_subcommand
 from synodx.interfaces.cli.cli_mobile_commands import register_mobile_subcommands
 from synodx.interfaces.cli.cli_plan_review_commands import register_plan_review_subcommand
 from synodx.interfaces.cli.cli_pool_gate_commands import add_pool_gate_cli_args, register_pool_gate_subcommand
@@ -179,4 +180,5 @@ def register_product_subcommands(commands):
     register_extension_subcommands(commands)
     register_mobile_subcommands(commands)
     register_dispatch_subcommand(commands)
+    register_lookback_subcommand(commands)
     _register_audit_wave(commands)

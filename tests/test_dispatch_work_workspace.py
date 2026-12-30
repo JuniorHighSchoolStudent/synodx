@@ -174,8 +174,14 @@ class AdaptationBoundaryTests(unittest.TestCase):
 
 
 class RunTaskWorkspaceTests(unittest.TestCase):
+    def _activate(self, root):
+        from tests._owner_auth_helper import bind_testcase_owner_key, write_active_test_config
+        bind_testcase_owner_key(self, root)
+        write_active_test_config(root)
+
     def test_end_to_end_subprocess_uses_explicit_workspace_for_cwd_and_root(self):
         root = _temp_dir(self)
+        self._activate(root)
         ws = _git_worktree(self)
         script = ('import json, os, sys\n'
                   'sys.stdout.write(json.dumps('
@@ -199,6 +205,7 @@ class RunTaskWorkspaceTests(unittest.TestCase):
 
     def test_auth_prompt_worktree_detection_reaches_executor(self):
         root = _temp_dir(self)
+        self._activate(root)
         ws = _git_worktree(self)
         prompt = f'Task package. Work strictly in `{ws}`.\n'
         with mock.patch.object(dc, 'run_declarative_executor',
@@ -213,6 +220,7 @@ class RunTaskWorkspaceTests(unittest.TestCase):
 
     def test_inline_reference_worktree_cannot_redirect_native_executor(self):
         root = _temp_dir(self)
+        self._activate(root)
         ws = _git_worktree(self)
         inline_path = root / 'reference.md'
         inline_path.write_text(
@@ -297,6 +305,8 @@ class DispatchCliWorkspaceTests(unittest.TestCase):
     def setUp(self):
         self.root = _temp_dir(self, 'dw-ws-project-')
         self.fake_home = _temp_dir(self, 'dw-ws-home-')
+        from tests._owner_auth_helper import bind_testcase_owner_key
+        bind_testcase_owner_key(self, self.root)
         self.env = mock.patch.dict(os.environ, {
             'HOME': str(self.fake_home),
             'USERPROFILE': str(self.fake_home),

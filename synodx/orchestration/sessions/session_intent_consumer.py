@@ -19,6 +19,10 @@ from synodx.orchestration.mobile.mobile_task_turn_store import (
     turn_dir_lock,
 )
 from synodx.orchestration.sessions.session_thread_handoff import INTENT_ALLOWED_PERMISSIONS
+from synodx.orchestration.sessions.session_intent_reconcile import (
+    reconcile_committed_staged_intents,
+    release_committed_staged_turn as _release_committed_staged_turn,
+)
 from synodx.storage.ledgers.store_session_thread_ledger import (
     load_session_ledger,
     locked_session_ledger,
@@ -66,16 +70,25 @@ def consume_pending_session_intents(
         _decide_intent(intent, project_resolver=project_resolver, live_revision_fn=live_revision_fn,
                        hub=hub, selector=selector, stamp=stamp, state_dir=state_dir)
         for intent in snapshot]
-    _commit_decisions(path, decisions, stamp)
-    for row in decisions:
-        if row["action"] == "enqueued" and not row["deduplicated"] and row["initial_status"] == "queued":
-            try:
+    confirmed = _commit_decisions(path, decisions, stamp) or []
+    confirmed_ids = {str(r["intent_id"]) for r in confirmed}
+    for row in confirmed:
+        try:
+            _turn, should_wake = _release_committed_staged_turn(
+                row["root"],
+                expected_turn_id=str(row["enqueued_turn_id"]),
+                expected_project_id=str(row["project_id"]),
+                expected_intent_id=str(row["intent_id"]),
+                stamp=stamp,
+                state_dir=state_dir,
+            )
+            if should_wake:
                 hub.wake_project(row["root"])
-            except (OSError, ValueError, TypeError, AttributeError, RuntimeError):
-                continue
+        except (IntentConsumerError, TaskTurnError, OSError, ValueError, TypeError, AttributeError, RuntimeError):
+            continue
     enqueued = [{"intent_id": r["intent_id"], "turn_id": r["turn_id"], "project_id": r["project_id"],
                  "initial_status": r["initial_status"], "deduplicated": r["deduplicated"]}
-                for r in decisions if r["action"] == "enqueued"]
+                for r in decisions if r["action"] == "enqueued" and str(r["intent_id"]) in confirmed_ids]
     rejected = [{"intent_id": r["intent_id"], "reason": r["reason"]}
                 for r in decisions if r["action"] == "rejected"]
     return {"schema": CONSUME_SCHEMA, "expired": expired, "enqueued": enqueued, "rejected": rejected}
@@ -244,18 +257,9 @@ def _single_cancel_orphan(path, decision, pid, iid, stamp, state_dir, referenced
 
 def _single_release(root, tid, pid, iid, stamp, state_dir):
     try:
-        with turn_dir_lock(root, state_dir=state_dir):
-            path = _turn_path(resolve_turn_store_dir(root, state_dir), tid)
-            turn = _read_turn(path, strict_corrupt=True)
-            if not isinstance(turn, dict) or turn.get("project_id") != pid or turn.get("intent_id") != iid:
-                _single_error("intent_state_changed")
-            if (turn.get("status") == "queued" and turn.get("paused_deferred") is True
-                    and turn.get("pause_reason") == "intent_pending_commit"
-                    and not turn.get("cancel_requested")):
-                turn.update(paused_deferred=False, pause_reason=None, updated_at=stamp)
-                atomic_write_compact_json(path, turn)
-                return turn, True
-            return turn, False
+        return _release_committed_staged_turn(
+            root, expected_turn_id=tid, expected_project_id=pid,
+            expected_intent_id=iid, stamp=stamp, state_dir=state_dir)
     except (TaskTurnError, OSError, ValueError) as error:
         if isinstance(error, IntentConsumerError):
             raise

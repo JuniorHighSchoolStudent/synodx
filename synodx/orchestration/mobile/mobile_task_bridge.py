@@ -74,9 +74,7 @@ class MobileTaskBridge(MobileTaskBridgeLifecycleMixin):
             effective = view["effective"]
         except (LayeredConfigError, OSError, ValueError):
             raise TaskTurnError("config_unavailable", status_code=500) from None
-        source = (view.get("provenance") or {}).get("mode")
-        layer = source.get("layer") if isinstance(source, dict) else source
-        live_mode = str((effective.get("mode") if layer != "default" else None) or self._project_mode or "active")
+        live_mode = str(effective.get("mode") or "observe")
         if live_mode == "observe" and mode == "work":
             raise TaskTurnError("project_observe_only", status_code=403)
         rows = load_turn_executors(self._root, executors_path=self._executors_path, fallback_paths=self._fallback_executors)

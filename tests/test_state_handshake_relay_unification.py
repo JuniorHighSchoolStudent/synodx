@@ -68,15 +68,18 @@ def _init_zero_intrusion_repo(root: Path, *, mode: str = "active") -> str:
     head = _git(root, "rev-parse", "HEAD")
     rt_dir = root / ".git" / "synodx"
     rt_dir.mkdir(parents=True, exist_ok=True)
-    (rt_dir / "project-config.json").write_text(
-        json.dumps({
-            "schema": "project-coop-config/1",
-            "project_id": "demo-proj",
-            "mode": mode,
-            "enforce_pool_gates": False,
-        }),
-        encoding="utf-8",
-    )
+    payload = {
+        "schema": "project-coop-config/1",
+        "project_id": "demo-proj",
+        "mode": mode,
+        "enforce_pool_gates": False,
+        "session_rotation_policy": {"enabled": False},
+    }
+    if mode == "active":
+        from tests._owner_auth_helper import write_active_test_config
+        write_active_test_config(root, payload, config_path=rt_dir / "project-config.json", project_id="demo-proj")
+    else:
+        (rt_dir / "project-config.json").write_text(json.dumps(payload), encoding="utf-8")
     return head
 
 
@@ -84,6 +87,8 @@ class StateHandshakeRelayUnificationTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(self._tmp.cleanup)
+        from tests._owner_auth_helper import bind_testcase_owner_key
+        bind_testcase_owner_key(self, Path(self._tmp.name))
         self.root = Path(self._tmp.name) / "repo"
         self.head = _init_zero_intrusion_repo(self.root)
         parser = argparse.ArgumentParser()

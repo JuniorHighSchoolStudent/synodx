@@ -191,7 +191,8 @@ def _decide_intent(intent, *, project_resolver, live_revision_fn, hub, selector,
         return _create_intent_turn(base, turn_intent, root=root, pid=pid, turn_id=turn_id,
             mode="ask", required_permission="readonly", initial_status="queued",
             binding={}, rev=rev, stamp=stamp, state_dir=state_dir,
-            session_id=sid, idempotency_key=idem_key, extra_fields=extras)
+            session_id=sid, idempotency_key=idem_key,
+            extra_fields={**extras, "paused_deferred": True, "pause_reason": "intent_pending_commit"})
     binding = _work_binding(root, turn_intent, pid=pid, sid=sid, turn_id=turn_id, perm=perm,
                             config=cfg, selector=selector, stamp=stamp, fallbacks=fallbacks,
                             rotation_turn=rotation_turn)
@@ -200,7 +201,8 @@ def _decide_intent(intent, *, project_resolver, live_revision_fn, hub, selector,
     return _create_intent_turn(base, turn_intent, root=root, pid=pid, turn_id=turn_id,
         mode="work", required_permission=perm, initial_status="awaiting_approval",
         binding=binding, rev=rev, stamp=stamp, state_dir=state_dir,
-        session_id=sid, idempotency_key=idem_key, extra_fields=extras)
+        session_id=sid, idempotency_key=idem_key,
+        extra_fields={**extras, "paused_deferred": True, "pause_reason": "intent_pending_commit"})
 
 
 def _phase_one(path: Path, stamp: int) -> tuple[list[dict], list[dict]]:
@@ -221,25 +223,41 @@ def _phase_one(path: Path, stamp: int) -> tuple[list[dict], list[dict]]:
     return snapshot, expired
 
 
-def _commit_decisions(path: Path, decisions: list[dict], stamp: int) -> None:
+def _commit_decisions(path: Path, decisions: list[dict], stamp: int) -> list[dict]:
+    """Commit decisions via CAS and return rows confirmed as matching ``enqueued``."""
     if not decisions:
-        return
+        return []
+    confirmed_enqueued: list[dict] = []
     changed = False
     with locked_session_ledger(path):
         ledger = load_session_ledger(path)
         for decision in decisions:
             target = next((item for item in ledger["intents"]
                            if item.get("intent_id") == decision["intent_id"]
-                           and item.get("intent_digest") == decision["intent_digest"]
-                           and item.get("status") == "pending_scheduler"), None)
+                           and item.get("intent_digest") == decision["intent_digest"]), None)
             if target is None:
                 continue
-            if decision["action"] == "enqueued":
-                target.update(status="enqueued", enqueued_turn_id=decision["turn_id"],
-                              scheduler_decided=True, process_spawned=False, decided_at=stamp)
-            else:
-                target.update(status="rejected", decision_reason=decision["reason"],
-                              scheduler_decided=True, process_spawned=False, decided_at=stamp)
-            changed = True
+            status = target.get("status")
+            if status == "pending_scheduler":
+                if decision["action"] == "enqueued":
+                    target.update(status="enqueued", enqueued_turn_id=decision["turn_id"],
+                                  scheduler_decided=True, process_spawned=False, decided_at=stamp)
+                    confirmed_enqueued.append({
+                        **decision,
+                        "enqueued_turn_id": decision["turn_id"],
+                        "project_id": target.get("project_id") or decision.get("project_id"),
+                    })
+                else:
+                    target.update(status="rejected", decision_reason=decision["reason"],
+                                  scheduler_decided=True, process_spawned=False, decided_at=stamp)
+                changed = True
+            elif (decision["action"] == "enqueued" and status == "enqueued"
+                  and str(target.get("enqueued_turn_id") or "").strip() == str(decision.get("turn_id") or "").strip()):
+                confirmed_enqueued.append({
+                    **decision,
+                    "enqueued_turn_id": decision["turn_id"],
+                    "project_id": target.get("project_id") or decision.get("project_id"),
+                })
         if changed:
             save_session_ledger(path, ledger)
+    return confirmed_enqueued

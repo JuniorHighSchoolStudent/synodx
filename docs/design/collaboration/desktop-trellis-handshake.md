@@ -81,13 +81,12 @@ Layer 6 在 `mcp_stdio_server.py` 暴露协同入口（包裹于 fail-closed `st
 - `coop_handshake_offer`：按 `kind` 及 `target_interaction_mode`（禁将可写任务投向只读模式）发起幂等握手单；开启 `require_plan_review` 时发起 `wp_delegation` 须携带 `plan_approval_receipt_path`，否则拒 `blocked_by_plan_review`。
 - `coop_handshake_inbox`：按角色、状态、交互模式、任务或排除家族查询握手信箱，返回前原子结算到期 `expired` 与未证停围栏。
 - `coop_handshake_transition`：按 `action` 执行带 `expected_revision` CAS、会话身份与异族回执门禁的原子跃迁。
-- `coop_handshake_wait`：基于 `handshakes/events.jsonl`（`handshake-event/1`，双账本锁释放后派生发布，`<= 2000` 条原子截断并由 `events-meta.json` 持久化水位）与权威账本对账的零 Token 等待原语（`handshake-wait-receipt/1`，结果 `matched | timed_out | owner_dead | cursor_gap | cursor_ahead | ledger_unavailable`，支持 `after_seq`、`handshake_id`、`event_types`、`wait_for_quiescent_writes` 与 `watch_pid`，最长 `300s` 零持锁）。
+- `coop_handshake_wait`：基于 `handshakes/events.jsonl`（`handshake-event/1`，双锁释放后追加、`<= 2000` 条原子截断）与权威账本对账的零 Token 等待原语（`handshake-wait-receipt/1`，最长 `300s`）。
+- `coop_handoff_pack` / `coop_session_chain_arm` / `coop_session_chain_watch` / `coop_lookback_audit`：生成 `handoff-pack/1` 交接包（剥离闭合 `<think>` 块并拒残余标签）；在 `active` 下挂载 `session-chain/1` 续接链（含 R12 跨 `expires_at` 已提交重放 vs 未提交转 `expired` 且禁重提）与有界单次轮询（`<= 300s`）；执行只读五轴回头看 `builtin.long_horizon_lookback`（输出 `lookback-report/1` 与三原则评分）；CLI 对等提供 `synodx session handoff-pack`、`chain-arm`、`chain-watch` 与 `synodx lookback`。
 
 ## 5. 本域可否决验收判据（承接 #18、#38、#39、#40 及 A01–A17）
 
-- **A01–A03（双向写集互斥与未证停围栏）**：调度任务与握手 `ack`、双并发 `ack` 相交写集仅一方成功；超时/外部取消未证停前阻断重叠续作（`handshake_prior_writer_stop_unproven`），直至 `release_writer`。
-- **A04–A08（身份绑定、防自签与原子判期）**：非绑定接收方响应必拒；实现者自调 `respond`、无异族回执或审监与作者同族必拒；`input_required` 直交必拒；到期后未查 `inbox` 直接操作必优先转 `expired` 并拒执。
-- **A09–A12（图纸漂移、三方快照、返工原件与 `observe`）**：`implement.jsonl` 变更拒 `handshake_manifest_drift`；回执后工作树再改拒 `handshake_deliverable_drifted`；后继单保留前轮原件；`observe` 下可写动作全拒 `project_observe_only`。
-- **A13–A17（帧隔离、重解析点、`<think>` 词法、分层与幂等 CAS）**：非协议 stdout 不破坏 JSON-RPC 分帧；Junction/越界必拒；行内 `` `<think>` `` 放行而原始/围栏 `<think>...</think>` 拒 `handshake_raw_cot_forbidden`；模块零向上依赖；幂等与 CAS 生效。
-- **R01–R09（会话防腐熔断、四维预检与安全续接）**：跨工作包与超阈值硬阻断新 `ack`；轮换强制校验 `rotation_auth_token`、停写证明与单次 `handoff_grant_token`；四维预检识别并发运行/占锁/存活 PID 并强制未归档空闲续接，严禁活跃 `native_session_id` 重复抢绑与紧凑退役会话复活。
-- **N01–N04（零令牌事件等待、游标缺口对账与账本损坏告警）**：提交后派生追加单调 `handshake-event/1`（幂等重放不刷环、异常不回滚已提交变更）并在 `< 0.5s` 唤醒等待方；截断报告 `cursor_gap` 且状态等待以权威账本兜底；账本损坏显式产出脱敏 `collab_ledger_alert` 并降级 `degraded`。
+- **A01–A08**：双向写集互斥与未证停围栏；绑定身份校验、防自签、原子判期 `expired`；`input_required` 直交必拒。
+- **A09–A17**：`implement.jsonl` 与工作树快照漂移必拒；`observe` 禁可写；帧隔离、重解析点拦截、原始 `<think>` 拦截、分层单向依赖与 CAS。
+- **R01–R09**：会话寿命熔断与轮换凭证校验；四维预检阻断活跃 `native_session_id` 重复抢绑与紧凑退役会话复活。
+- **N01–N04**：提交后追加单调事件并在 `< 0.5s` 唤醒；截断报 `cursor_gap` 且账本兜底；账本损坏输出脱敏告警并降级 `degraded`。

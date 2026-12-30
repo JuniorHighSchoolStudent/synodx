@@ -57,8 +57,14 @@ class S6RoutesAndCatalogTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.base = Path(self.temp.name)
     def _project(self, name="alpha"):
+        from tests._owner_auth_helper import bind_testcase_owner_key, write_active_test_config
+        bind_testcase_owner_key(self, self.base)
         root, registry = self.base / name, self.base / "registry.json"
         _make_project(root, registry)
+        auth_cfg = write_active_test_config(root, {
+            "schema": "project-coop-config/1", "enforce_pool_gates": False, "default_pool_enabled": True,
+        }, config_path=root / ".git" / "synodx" / "project-config.json", project_id=root.name)
+        registry_module.register_onboarded_project(root.name, root, auth_cfg, "active", 0, registry_path=registry)
         path = root / ".git" / "synodx" / "turn-executors.json"
         rows = json.loads(path.read_text(encoding="utf-8"))
         rows[0].update(model_id="model-a", resolved_model="model-a")

@@ -33,9 +33,10 @@ def live_revision(project_root):
     return text if len(text) == 40 and set(text) <= _HEX else None
 
 def enforce_mode_promotion_owner(handler, project_root, config, patch) -> None:
-    """把项目 ``mode`` 由 observe 升为 active 必须 owner；operator 一律 ``owner_required``。"""
+    """设置项目 ``mode="active"`` 必须 owner（无论之前状态，避免无权刷新授权）；operator 一律 ``owner_required``。"""
+    _ = (project_root, config)
     promoted = isinstance(patch, dict) and patch.get("mode") == "active"
-    if not promoted or _effective(project_root, config, strict=True).get("mode") == "active":
+    if not promoted:
         return
     try:
         actor = resolve_actor(handler, _OWNER)
@@ -102,7 +103,7 @@ def _project_row(item: dict, config: dict, selected_root, primary_root=None):
     fallbacks = _executor_fallbacks(root, own, primary_root)
     inspection = inspect_project_executors(
         root, _effective(root, own, strict=same), fallback_executor_paths=fallbacks)
-    row = {"project_id": str(item.get("project_id") or ""), "execution_mode": str(item.get("execution_mode") or "active"),
+    row = {"project_id": str(item.get("project_id") or ""), "execution_mode": str(item.get("execution_mode") or "observe"),
            "live_revision": live, "revision_status": "ok" if live else "unknown", "active_turn_id": bridge.get("active_turn_id"),
            "bridge_running": bool(bridge.get("running")), "worktree_isolated": bool(item.get("worktree_isolated")),
            "executors_configured": bool(bridge.get("executors_configured") or inspection.get("configured")),
@@ -178,7 +179,7 @@ def _dispatch_plan(handler, actor, body) -> dict:
         root, effective, fallback_executor_paths=fallbacks)["ready_count"]
     authz = authorize_project_dispatch(
         actor_role=actor.get("role"), route=route, turn_mode=mode,
-        project_mode=str((effective.get("mode") if (source.get("layer") if isinstance(source, dict) else source) != "default" else None) or entry.get("mode") or "active"), executor_ready_summary={"ready_count": ready} if ready else None)
+        project_mode=str(effective.get("mode") or "observe"), executor_ready_summary={"ready_count": ready} if ready else None)
     project_id = str(entry.get("project_id") or Path(root).name)
     session_id = deterministic_session_id(actor.get("actor_id"), project_id, body.get("session_id"))
     turn_id = deterministic_turn_id(project_id, actor.get("actor_id"), key)

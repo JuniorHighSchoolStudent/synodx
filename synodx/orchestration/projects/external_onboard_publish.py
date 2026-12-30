@@ -8,8 +8,10 @@ from pathlib import Path
 
 from synodx.storage.fencing.fenced_workspace_commit import FencedEpochCoordinator
 from synodx.policy.config.layered_config_manager import DEFAULT_QUORUM_MIN_REVIEWERS, DEFAULT_QUORUM_MIN_SUPERVISORS
+from synodx.policy.config.owner_elevation_guard import OwnerElevationError, validate_persisted_mode_authorization, verify_owner_active_elevation
 from synodx.orchestration.projects.onboarded_project_registry import build_dashboard_binding, register_onboarded_project
 from synodx.runtime.paths import resolve_git_common_dir, resolve_project_runtime_dir
+from synodx.storage.ledgers.store_locked_json import locked_file
 from synodx.orchestration.projects.external_onboard_inspect import ONBOARDING_RECEIPT_SCHEMA, ExternalOnboardingError, _CONFIG_NAME, _ONBOARD_CLAIM, _ONBOARD_WORK_REF, _SNAPSHOT_NAME, _ownership_conflict_reasons, inspect_external_project
 
 
@@ -19,20 +21,19 @@ def _resolve_project_id(project_id: str | None, inspection: dict) -> str:
     return str(inspection["project_id"])
 
 def _output_dir(root: Path, mode: str, state_dir: Path | None) -> tuple[Path, bool]:
+    _ = mode
     if state_dir is not None:
         return Path(state_dir).resolve(), True
-    if mode == "observe":
-        if resolve_git_common_dir(root) is not None:
-            return resolve_project_runtime_dir(root), True
-        return root / ".synodx", False
-    return root / "coordination", False
+    if resolve_git_common_dir(root) is not None:
+        return resolve_project_runtime_dir(root), True
+    return root / ".synodx", False
 
-def _project_config(pid: str, mode: str, inspection: dict, dashboard_port: int | None = None) -> dict:
+def _project_config(pid: str, mode: str, inspection: dict, dashboard_port: int | None = None, *, mode_authorization: dict | None = None) -> dict:
     # Soft doc governance ("builtin.doc_governance") is opt-in for external projects;
     # omit enabled_plugins here to preserve existing config snapshot compatibility.
     # dashboard_port belongs to GLOBAL_ONLY_CONFIG_FIELDS and is tracked via dashboard_binding/registry.
     _ = dashboard_port
-    return {
+    cfg = {
         "schema": "project-coop-config/1",
         "project_id": pid,
         "mode": mode,
@@ -45,6 +46,9 @@ def _project_config(pid: str, mode: str, inspection: dict, dashboard_port: int |
         "require_plan_review": True,
         "plan_cross_review_mode": "always",
     }
+    if mode == "active" and isinstance(mode_authorization, dict):
+        cfg["mode_authorization"] = mode_authorization
+    return cfg
 
 def _json_bytes(payload: dict) -> bytes:
     text = json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=False)
@@ -136,7 +140,15 @@ def _bind_receipt(pid, mode, root, cfg_path, snap_path, clean, config, inspectio
     binding = build_dashboard_binding(pid, root, port)
     return _receipt(pid, mode, root, cfg_path, snap_path, clean, config, inspection, binding, status, preserved)
 
-def onboard_external_project(target_root: Path, *, mode: str = "observe", project_id: str | None = None, state_dir: Path | None = None, force_update: bool = False, dashboard_port: int | None = None, registry_path: Path | None = None, reuse_existing: bool = True, require_zero_intrusion: bool = False) -> dict:
+def _verify_onboard_active(root: Path, pid: str, owner_proof, owner_key_path) -> dict:
+    try:
+        return verify_owner_active_elevation(
+            root, owner_proof, project_id=pid, key_path=owner_key_path)
+    except OwnerElevationError as exc:
+        raise ExternalOnboardingError(exc.code) from None
+
+
+def onboard_external_project(target_root: Path, *, mode: str = "observe", project_id: str | None = None, state_dir: Path | None = None, force_update: bool = False, dashboard_port: int | None = None, registry_path: Path | None = None, reuse_existing: bool = True, require_zero_intrusion: bool = False, owner_proof=None, owner_key_path: Path | None = None) -> dict:
     if mode not in ("observe", "active"):
         raise ExternalOnboardingError("invalid_onboarding_mode")
     requested_port = _require_dashboard_port(dashboard_port) if dashboard_port is not None else None
@@ -153,18 +165,29 @@ def onboard_external_project(target_root: Path, *, mode: str = "observe", projec
     out_dir, clean = _output_dir(root, mode, state_dir)
     cfg_path = out_dir / _CONFIG_NAME
     snap_path = out_dir / _SNAPSHOT_NAME
-    existed = cfg_path.is_file()
-    use_wal = mode == "active" and state_dir is None
-    if existed and not force_update:
-        if not reuse_existing:
-            raise ExternalOnboardingError("already_onboarded")
-        existing = _load_existing_config(cfg_path)
-        pid, port, effective_mode = _reused_fields(project_id, existing, inspection, requested_port, mode)
-        _publish(root, out_dir, ((snap_path, inspection),), use_wal=use_wal)
-        return _bind_receipt(pid, effective_mode, root, cfg_path, snap_path, clean, existing, inspection, port, registry_path, "reused_existing", True)
-    port = requested_port if requested_port is not None else 8765
-    pid = _resolve_project_id(project_id, inspection)
-    config = _project_config(pid, mode, inspection, port)
-    _publish(root, out_dir, ((snap_path, inspection), (cfg_path, config)), use_wal=use_wal)
-    status = "force_updated" if existed else "created"
-    return _bind_receipt(pid, mode, root, cfg_path, snap_path, clean, config, inspection, port, registry_path, status, False)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    # Never run WAL under .git/; atomic replace guarantees zero partial writes inside git metadata.
+    use_wal = False if resolve_git_common_dir(root) is not None else (mode == "active" and state_dir is None)
+    with locked_file(cfg_path, lock_error_factory=lambda: ExternalOnboardingError("config_lock_failed")):
+        existed = cfg_path.is_file()
+        if existed and not force_update:
+            if not reuse_existing:
+                raise ExternalOnboardingError("already_onboarded")
+            existing = _load_existing_config(cfg_path)
+            pid, port, effective_mode = _reused_fields(project_id, existing, inspection, requested_port, mode)
+            if mode == "active":
+                _verify_onboard_active(root, pid, owner_proof, owner_key_path)
+            elif effective_mode == "active":
+                ok, _reason = validate_persisted_mode_authorization(
+                    root, existing, project_id=pid, config_path=cfg_path, key_path=owner_key_path)
+                if not ok:
+                    effective_mode = "observe"
+            _publish(root, out_dir, ((snap_path, inspection),), use_wal=use_wal)
+            return _bind_receipt(pid, effective_mode, root, cfg_path, snap_path, clean, existing, inspection, port, registry_path, "reused_existing", True)
+        port = requested_port if requested_port is not None else 8765
+        pid = _resolve_project_id(project_id, inspection)
+        mode_auth = _verify_onboard_active(root, pid, owner_proof, owner_key_path) if mode == "active" else None
+        config = _project_config(pid, mode, inspection, port, mode_authorization=mode_auth)
+        _publish(root, out_dir, ((snap_path, inspection), (cfg_path, config)), use_wal=use_wal)
+        status = "force_updated" if existed else "created"
+        return _bind_receipt(pid, mode, root, cfg_path, snap_path, clean, config, inspection, port, registry_path, status, False)

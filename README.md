@@ -22,7 +22,7 @@
 </p>
 
 <p>
-  <sub>主线 <code>v0.1.0</code> 基于 Python 3.11+ 标准库（<b>零第三方运行依赖</b>），涵盖六层 746 个模块与 31 个统一 CLI 子命令。详见 <a href="docs/roadmap.md">实施路线</a> 与 <a href="CHANGELOG.md">CHANGELOG.md</a>。</sub>
+  <sub>主线 <code>v0.1.0</code> 基于 Python 3.11+ 标准库（<b>零第三方运行依赖</b>），涵盖六层 765 个模块与 32 个统一 CLI 子命令。详见 <a href="docs/roadmap.md">实施路线</a> 与 <a href="CHANGELOG.md">CHANGELOG.md</a>。</sub>
 </p>
 
 <p>
@@ -325,7 +325,7 @@ synodx mcp --project /path/to/repo
 | **L3 存储层** | `synodx/storage/` | SQLite 本地事务、多进程防抢写文件锁、可用模型记录、会话账本与花费台账 |
 | **L4 编排层** | `synodx/orchestration/` | 并行任务编排、临时隔离工作树、编码前方案盲审、多项目排队、写任务审批与会话续接 |
 | **L5 观测层** | `synodx/telemetry/` | 盯总耗时与输出增长的防卡死看门狗、回收假死进程树、执行时间线归集与临时文件清理 |
-| **L6 入口与门禁层** | `synodx/interfaces/` | 31 个 CLI 子命令、`127.0.0.1` 控制台、19 个 MCP 工具、手机配对/加密中继与架构文档体检 |
+| **L6 入口与门禁层** | `synodx/interfaces/` | 32 个 CLI 子命令、`127.0.0.1` 控制台、23 个 MCP 工具、手机配对/加密中继与架构文档体检 |
 
 <details>
 <summary><b>展开查看：多模型池探测、并行派发、防卡死看门狗与文档自动体检流程图（图 6）</b></summary>
@@ -351,17 +351,17 @@ synodx mcp --project /path/to/repo
 
 ## 统一 CLI 命令速览
 
-通过 `synodx <子命令>`（或免安装 `python -m synodx <子命令>`）调用 **31** 个统一 CLI 子命令，并通过 `synodx mcp` 提供 **19** 个 `stdio` MCP 工具：
+通过 `synodx <子命令>`（或免安装 `python -m synodx <子命令>`）调用 **32** 个统一 CLI 子命令，并通过 `synodx mcp` 提供 **23** 个 `stdio` MCP 工具：
 
 <details open>
-<summary><b>31 个 CLI 子命令分组速查表</b></summary>
+<summary><b>32 个 CLI 子命令分组速查表</b></summary>
 
 | 分类 | 子命令 | 用来做什么 |
 |---|---|---|
 | 探测与开关 | `discover` · `allocate` · `pool-gate` | 实测本机 AI 工具与模型规格、试算执行与审查席位、校验或导出独立池开关策略文件 |
 | 派发与评审 | `dispatch` · `audit-wave` · `plan-review` | 派发隔离工作树任务或未提交代码跨模型审查、并发多席评审、编码前盲审方案 |
 | 桥接与统计 | `acp-exec` · `patch-apply-exec` · `analytics` | 经 ACP 协议调外部 Agent、安全应用补丁、查看花费统计与候选策略回放 |
-| 看门狗与验证 | `watched-exec` · `gc` · `verify` | 防卡死运行后台命令、清理过期临时文件、执行增量或全量测试与门禁 |
+| 看门狗与验证 | `watched-exec` · `gc` · `verify` · `lookback` | 防卡死运行后台命令、清理过期临时文件、执行增量或全量测试与门禁、运行五轴长程回头看与三原则质量审计 |
 | 配置与接入 | `config` · `onboard` · `import-sources` | 查看/预览/修改分层配置、零侵入只读挂载 Git 仓库、只读索引本地历史会话 |
 | 文档与状态 | `docs` · `project-status` | 自动体检架构与文档同步度及收口、查看或 `--sync` 刷新各池与跨模型审查就绪态 |
 | 会话与控制台 | `session` · `inbox` · `dashboard` · `mcp` | 长会话接力续接与跨会话传信、多项目待办确认、启动离线控制台或 IDE `stdio` MCP |
@@ -371,7 +371,7 @@ synodx mcp --project /path/to/repo
 </details>
 
 <details>
-<summary><b>19 个标准 <code>stdio</code> MCP 工具速查表（<code>synodx mcp</code>）</b></summary>
+<summary><b>23 个标准 <code>stdio</code> MCP 工具速查表（<code>synodx mcp</code>）</b></summary>
 
 | MCP 工具名 | 用途（支持传 `project_root` 或 `project_id` 定位仓库） |
 |---|---|
@@ -379,6 +379,7 @@ synodx mcp --project /path/to/repo
 | `coop_review_plan` · `coop_review_working_tree` · `coop_verify_changed` | 对多文件/架构方案自动跑满两轮异族双审（R1 盲审 + R2 交叉互评，强制对标社区 + OpenAI/Google/Anthropic/DeepSeek 最新技术先验）；对未提交 `write_set` 调起异族代码审查；跑增量单测与门禁 |
 | `coop_session_register` · `coop_session_rotate` · `coop_session_preflight` · `coop_trellis_status` | 免命令行登记窗口模式；会话到寿原子轮换并生成 `<=4KB` 干净接力包；开新窗前执行四维活动会话与写锁防冲突预检；查 `.trellis/` 进度 |
 | `coop_handshake_offer` · `coop_handshake_inbox` · `coop_handshake_transition` · `coop_handshake_wait` | 按角色或目标模式发握手单；查信箱与锁写集跃迁；基于落盘事件流零 LLM Token 阻塞等待握手或收口完成确认 |
+| `coop_handoff_pack` · `coop_session_chain_arm` · `coop_session_chain_watch` · `coop_lookback_audit` | 生成 `handoff-pack/1` 干净续接交接包；声明式挂载 `session-chain/1` 自动续派链与有界单次轮询（`<= 300s`）；执行只读五轴回头看与三原则质量审计 |
 | `coop_pool_gate` · `coop_onboard_project` · `coop_docs_audit` | 查询或开关模型池；检查或只读导入项目；执行架构分层与文档防漂移体检 |
 | `coop_config_get` · `coop_config_preview` · `coop_config_apply` | 读取当前生效配置；预览配置改动对席位的影响；带版本校验安全写回配置 |
 

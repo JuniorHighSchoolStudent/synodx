@@ -94,7 +94,7 @@ class VoiceAndQuickConnectCliTests(unittest.TestCase):
         self.assertEqual(result['unmapped_modules'], [])
         self.assertEqual(result['dependency_violations'], [])
         self.assertGreaterEqual(result['total_modules'], 238)
-        self.assertEqual(len(KNOWN_CLI_SUBCOMMANDS), 31)
+        self.assertEqual(len(KNOWN_CLI_SUBCOMMANDS), 32)
         self.assertIn('voice', KNOWN_CLI_SUBCOMMANDS)
 
 

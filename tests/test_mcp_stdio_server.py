@@ -15,6 +15,8 @@ TOOL_NAMES = (
     "coop_session_register", "coop_session_rotate", "coop_session_preflight",
     "coop_trellis_status", "coop_handshake_offer", "coop_handshake_inbox",
     "coop_handshake_transition", "coop_handshake_wait",
+    "coop_handoff_pack", "coop_session_chain_arm", "coop_session_chain_watch",
+    "coop_lookback_audit",
 )
 
 

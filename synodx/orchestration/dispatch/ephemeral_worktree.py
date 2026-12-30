@@ -317,14 +317,11 @@ def _harvest_write_set(host_root: Path, worktree_top: Path, sub_prefix: str, wri
         after_digests, after_specials = _snapshot_tree_state(worktree_top, repo_ws)
     except DispatchProfileError as err:
         return {'ok': False, 'applied': False, 'code': err.code}
-    unsupported: list[str] = []
-    for rel, r_rel in zip(write_set, repo_ws):
-        sb_target = worktree_top / r_rel
-        if r_rel in after_specials or sb_target.is_symlink() or (sb_target.exists() and not sb_target.is_file()):
-            unsupported.append(rel)
-    for r_rel in sorted(set(baseline_specials) | set(after_specials)):
-        if baseline_specials.get(r_rel) != after_specials.get(r_rel) and (p_rel := to_proj(r_rel)) not in unsupported:
-            unsupported.append(p_rel)
+    unsupported = [rel for rel, r_rel in zip(write_set, repo_ws)
+                   if r_rel in after_specials or (worktree_top / r_rel).is_symlink()
+                   or ((worktree_top / r_rel).exists() and not (worktree_top / r_rel).is_file())]
+    unsupported += [p_rel for r_rel in sorted(set(baseline_specials) | set(after_specials))
+                    if baseline_specials.get(r_rel) != after_specials.get(r_rel) and (p_rel := to_proj(r_rel)) not in unsupported]
     if unsupported:
         return {'ok': False, 'applied': False, 'code': 'ephemeral_worktree_unsupported_object', 'unsupported_paths': sorted(unsupported)}
     changed_repo = sorted(rp for rp, sha in after_digests.items() if baseline_digests.get(rp) != sha)
@@ -338,6 +335,16 @@ def _harvest_write_set(host_root: Path, worktree_top: Path, sub_prefix: str, wri
     staged_new = {ws_map[rp]: ((worktree_top / rp).read_bytes(), (worktree_top / rp).stat().st_mode & 0o777) for rp in changed_repo}
     lock_target = resolve_project_runtime_dir(host_root) / 'ephemeral-worktree'
     with locked_file(lock_target, lock_error_factory=lambda: DispatchProfileError('ephemeral_worktree_lock_failed')):
+        from synodx.policy.config.layered_config_manager import LayeredConfigError, load_effective_config
+        try:
+            repo_top, _rel = _resolve_git_repo_top(host_root)
+            live_mode = load_effective_config(repo_top)['effective'].get('mode')
+            if live_mode == 'active' and host_root.resolve() != repo_top.resolve() and (host_root / '.synodx' / 'project-config.json').is_file():
+                live_mode = load_effective_config(host_root)['effective'].get('mode')
+        except (DispatchProfileError, LayeredConfigError, OSError, ValueError):
+            return {'ok': False, 'applied': False, 'code': 'config_unavailable'}
+        if live_mode != 'active':
+            return {'ok': False, 'applied': False, 'code': 'project_observe_only'}
         if (conflict := _commit_locked_write_set(host_root, write_set, changed_or_added, deleted, staged_new, host_pre_digests)) is not None:
             return conflict
     return {'ok': True, 'applied': True, 'applied_paths': changed_or_added, 'deleted_paths': deleted}
@@ -386,7 +393,5 @@ def open_ephemeral_worktree(project_root: Path, declared_write_set: Sequence[str
             yield {'sandbox_root': sb_proj, 'write_set': list(write_set), 'harvest': _harvest_and_mark}
         finally:
             finalize_ephemeral_sandbox(
-                repo_top, tmp_dir, worktree_top, added=added, harvested=harvested,
-                lease_ctl=lease_ctl,
-                teardown_args=(worktree_top, sb_proj, repo_ws, baseline_digests, baseline_specials, _snapshot_tree_state),
-            )
+                repo_top, tmp_dir, worktree_top, added=added, harvested=harvested, lease_ctl=lease_ctl,
+                teardown_args=(worktree_top, sb_proj, repo_ws, baseline_digests, baseline_specials, _snapshot_tree_state))

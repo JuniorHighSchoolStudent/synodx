@@ -43,7 +43,7 @@ from synodx.interfaces.dashboard.session_route_common import (
     _require_owner,
     _target,
 )
-from synodx.interfaces.dashboard.session_plan_review_routes import _run_plan_review_route
+from synodx.interfaces.dashboard.session_plan_review_routes import _resume_stalled_plan_review_route, _run_plan_review_route
 from synodx.interfaces.dashboard.session_plugins_bootstrap_routes import (
     _bootstrap_ingest,
     _bootstrap_l2_rollback,
@@ -376,6 +376,7 @@ _POST_ROUTES = {
     "/api/v1/bootstrap/ingest": _bootstrap_ingest,
     "/api/v1/bootstrap/l2-rollback": _bootstrap_l2_rollback,
     "/api/v1/plan-reviews/run": _run_plan_review_route,
+    "/api/v1/plan-reviews/resume-stalled": _resume_stalled_plan_review_route,
     "/api/v1/sessions/continue": _continue_session,
     "/api/v1/sessions/rotate": _rotate_session,
     "/api/v1/sessions/recover-rotation": _recover_rotation,

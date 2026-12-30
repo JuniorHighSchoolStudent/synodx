@@ -39,6 +39,7 @@ def _add_patch_args(parser):
     parser.add_argument('--patch-file', type=Path, default=None)
     parser.add_argument('--candidates', type=Path, default=None)
     parser.add_argument('--expected-sha256', type=str, default=None)
+    parser.add_argument('--owner-proof', type=Path, default=None)
     parser.add_argument('--no-cas', action='store_true')
 
 
@@ -61,6 +62,7 @@ def _register_onboard(commands):
     command.add_argument('--mode', choices=('observe', 'active'), default='observe')
     command.add_argument('--project-id', type=str, default=None)
     command.add_argument('--state-dir', type=Path, default=None)
+    command.add_argument('--owner-proof', type=Path, default=None)
     command.add_argument('--output', type=Path, default=None)
     for flag in ('--serve', '--foreground', '--inspect-only', '--force', '--strict-new', '--no-open'):
         command.add_argument(flag, action='store_true')
@@ -168,18 +170,21 @@ def _config_payload(args):
                 pricing_context=pricing_ctx)
         return preview
     if args.config_action == 'set':
+        owner_proof = _read_json(args.owner_proof) if getattr(args, 'owner_proof', None) is not None else None
         return apply_config_patch(
             root, patch, target_scope=args.scope, expected_sha256=args.expected_sha256,
-            require_cas=not args.no_cas, **paths)
+            require_cas=not args.no_cas, owner_proof=owner_proof, **paths)
     raise ValueError('unknown_config_action')
 
 
 def _onboard_payload(args, root):
     if args.inspect_only:
         return inspect_external_project(root)
+    owner_proof = _read_json(args.owner_proof) if getattr(args, 'owner_proof', None) is not None else None
     return onboard_external_project(
         root, mode=args.mode, project_id=args.project_id, state_dir=args.state_dir,
-        force_update=args.force, dashboard_port=args.port, reuse_existing=not args.strict_new)
+        force_update=args.force, dashboard_port=args.port, reuse_existing=not args.strict_new,
+        owner_proof=owner_proof)
 
 
 def _parse_dashboard_invocation(args) -> tuple[str, Path]:
