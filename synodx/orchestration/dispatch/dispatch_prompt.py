@@ -12,6 +12,7 @@ from synodx.orchestration.dispatch.dispatch_executor_profile import (
     resolve_entry_for_mode,
     resolve_executor_input_limits,
 )
+from synodx.policy.routing.user_selection_policy import DEFAULT_PACKAGED_CONTEXT_MAX_BYTES
 
 from synodx.orchestration.dispatch.dispatch_prompt_helpers import (
     _EMPTY_TREE_SHA,
@@ -89,7 +90,7 @@ def build_packaged_repo_context(
     code_anchor: str,
     base_commit: str | None = None,
     write_set: Sequence[str] | None = None,
-    max_bytes: int = 65536,
+    max_bytes: int = DEFAULT_PACKAGED_CONTEXT_MAX_BYTES,
     max_files: int = 20,
 ) -> dict:
     """Build deterministic, in-memory git diff + blob context within byte/file caps."""

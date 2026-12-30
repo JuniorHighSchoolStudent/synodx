@@ -16,6 +16,7 @@ from synodx.orchestration.dispatch.dispatch_prompt_helpers import (
     _packaged_fail,
 )
 from synodx.policy.allocator.capability_discovery_allocator import ADVISORY_ROLE_RE
+from synodx.policy.routing.user_selection_policy import DEFAULT_PACKAGED_CONTEXT_MAX_BYTES
 from synodx.runtime.paths import reject_reparse_chain, resolve_project_runtime_dir
 
 _SAFE_TOKEN_RE = re.compile(r'[^A-Za-z0-9_.-]+')
@@ -316,7 +317,7 @@ def build_working_tree_packaged_context(
     *,
     write_set: Sequence[str] | None,
     code_anchor: str | None = None,
-    max_bytes: int = 65536,
+    max_bytes: int = DEFAULT_PACKAGED_CONTEXT_MAX_BYTES,
     max_files: int = 20,
 ) -> dict:
     """Build packaged diff + live file blobs for uncommitted working-tree write_set."""

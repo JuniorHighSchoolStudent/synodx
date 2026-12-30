@@ -15,6 +15,7 @@ INLINE_FIRST_AUDIT_PURPOSES = frozenset({
 })
 VALID_REQUIRED_TOOL_ACCESS = frozenset({"any", "readonly_repo"})
 VALID_ADVISORY_SEAT_TOOL_ACCESS = frozenset({"inherit", "any", "readonly_repo"})
+DEFAULT_PACKAGED_CONTEXT_MAX_BYTES = 196608
 _AUDIT_CAPABILITY_POLICY_CHOICES = {
     "default_context_mode": VALID_AUDIT_CONTEXT_MODES,
     "formal_seat_tool_access": VALID_REQUIRED_TOOL_ACCESS,
@@ -40,7 +41,7 @@ def default_audit_capability_policy() -> dict:
         "default_context_mode": "auto",
         "formal_seat_tool_access": "any",
         "advisory_seat_tool_access": "inherit",
-        "packaged_context_max_bytes": 65536,
+        "packaged_context_max_bytes": DEFAULT_PACKAGED_CONTEXT_MAX_BYTES,
         "packaged_context_max_files": 20,
         "allow_attachment_offload": True,
         "max_wave_overflow_reroutes": 4,

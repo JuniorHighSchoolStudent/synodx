@@ -190,9 +190,9 @@ def resolve_audit_seat_capability(
 
 
 def _audit_capability_policy(effective) -> dict:
-    from synodx.policy.routing.user_selection_policy import default_audit_capability_policy
+    from synodx.policy.routing.user_selection_policy import normalize_audit_capability_policy
     raw = effective.get('audit_capability_policy') if isinstance(effective, Mapping) else None
-    return default_audit_capability_policy() if not isinstance(raw, Mapping) else dict(raw)
+    return normalize_audit_capability_policy(raw)
 
 
 class _OverflowBudget:

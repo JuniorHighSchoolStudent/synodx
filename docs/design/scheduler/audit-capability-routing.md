@@ -14,7 +14,7 @@
 | `default_context_mode` | `"auto"` / `"inline"` / `"packaged_repo"` / `"readonly_repo"` | `"auto"` |
 | `formal_seat_tool_access` | `"any"` / `"readonly_repo"` | `"any"` |
 | `advisory_seat_tool_access` | `"inherit"` / `"any"` / `"readonly_repo"` | `"inherit"` |
-| `packaged_context_max_bytes` | 整数 `4096..10485760` | `65536` |
+| `packaged_context_max_bytes` | 整数 `4096..10485760` | `196608`（192 KiB，`DEFAULT_PACKAGED_CONTEXT_MAX_BYTES`） |
 | `packaged_context_max_files` | 整数 `1..200` | `20` |
 | `allow_attachment_offload` | 布尔 | `true` |
 | `max_wave_overflow_reroutes` | 整数 `0..16` | `4` |
@@ -22,7 +22,14 @@
 | `audit_max_failover_attempts` | 整数 `0..3` | `1` |
 | `audit_lazy_reprobe_on_config_changed` | 布尔 | `false` |
 
-- **Schema 逐键核对**：上表 10 键的名称、允许类型/取值范围与默认值与 `user_selection_policy.py` 当前实现 100% 一致，无键名或默认值漂移；顶层传入 `None` 时返回默认策略字典；传入非映射、任何上述 10 键之外的未知键（报 `audit_capability_policy_unknown_field`）、子字段显式 `null`、非布尔/越界整数或非法枚举均 fail-closed 拒绝（`audit_capability_policy_invalid`）。
+- **Schema 逐键核对**：上表 10 键与 `user_selection_policy.py` 当前实现 100% 一致；传入 `None` 返回默认字典，非映射、未知键（`audit_capability_policy_unknown_field`）、显式 `null` 或非法取值均 fail-closed 拒绝（`audit_capability_policy_invalid`）。
+- **SSOT 与归一化边界**：Layer 4 打包构建器（`dispatch_prompt.build_packaged_repo_context`、`working_tree_audit.build_working_tree_packaged_context`）共享 `DEFAULT_PACKAGED_CONTEXT_MAX_BYTES = 196608` 默认值；Layer 6 `_audit_capability_policy()` 统一经 `normalize_audit_capability_policy()` 归一化。
+- **默认值升级（`65536` → `196608`）双摘要四象限合同**：`selection_policy_evaluator.py` 与 `config_governance_digest.py` 均以“完整归一化字典整体等于默认”决定是否省略 `audit_capability_policy`，因此选择摘要与 `effective_policy_digest` 遵循：
+  - ① 省略整个策略（或省略字节键且其余字段均为默认）：两项摘要零漂移；
+  - ② 其他字段非默认且省略字节键：归一化内含 `196608` 而非 `65536`，两项摘要变化；
+  - ③ 仅显式声明 `{"packaged_context_max_bytes": 65536}` 或持久化旧版完整 10 键默认字典：两项摘要变化；
+  - ④ 显式声明 `65536` 且同时含其他非默认字段：完整字典逐字节一致，两项摘要不变。
+- **失配与预算约束**：摘要变化的既有回执由 `plan_policy_digest_mismatch` fail-closed 要求重验/重审，运行中 attempt 保持冻结配置（`policy_drift` 拦截）；`snapshot_bytes + diff_bytes ∈ (65536, 196608]` 仅保证构建器本身不溢出，最终是否升档仍受完整提示与执行器预算约束。
 - **支持审监用途（`VALID_AUDIT_PURPOSES`）**：`general`、`plan_review`、`architecture_review`、`spec_contract_audit`、`diff_review`、`repo_audit`、`cross_family_second_opinion`；其中 `plan_review`、`architecture_review`、`spec_contract_audit`、`cross_family_second_opinion` 属于 `INLINE_FIRST_AUDIT_PURPOSES`。
 - **执行器 `ask` 能力边界诚实解析**：`dispatch_executor_profile.py`（`validate_readonly_tool_access()`、`resolve_sensitive_read_isolation()`、`resolve_executor_execution_style()`）统一合并执行器基线与 `mode_overrides.ask`，精确区分：
   - `tool_access`（ask 侧）：`"none"` / `"readonly_repo"`（未声明兼容态标 `legacy_unspecified`）；
