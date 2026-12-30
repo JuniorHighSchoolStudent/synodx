@@ -148,6 +148,52 @@ def _package_advisory_rows(wp_seats: Mapping[str, Mapping[str, Any]]) -> list[di
     return rows
 
 
+def _apply_advisory_finalization(
+    wp_id: str,
+    state: dict[str, Any],
+    wp_seats: Mapping[str, Mapping[str, Any]],
+    deferred_out: dict[str, str],
+    advisory_warnings: dict[str, list[dict[str, Any]]],
+) -> str | None:
+    """Defer WPs with absent or held required advisors and warn on skipped optional ones."""
+    role_sources = state.get('advisory_role_sources') or {}
+    required_adv = [
+        role for role, src in role_sources.items()
+        if src in ('explicit_required', 'shortage_required')
+    ]
+    incomplete_req = [
+        role for role in required_adv
+        if (not isinstance(wp_seats.get(role), Mapping)
+            or wp_seats[role].get('status') == 'hold')
+    ]
+    adv_defer_reason: str | None = None
+    if incomplete_req:
+        req_reasons = [
+            str(r) for r in dict.fromkeys(state['reasons'])
+            if r and any(str(r).startswith(f'{role}:') for role in incomplete_req)
+        ]
+        if req_reasons:
+            deferred_out[wp_id] = '; '.join(req_reasons)
+            if any('seat_mismatch' in r or 'mismatch:' in r for r in req_reasons):
+                adv_defer_reason = 'receipt_seat_mismatch'
+            else:
+                adv_defer_reason = req_reasons[0]
+        else:
+            if 'missing_required_advisory' not in state['reasons']:
+                state['reasons'].append('missing_required_advisory')
+            deferred_out[wp_id] = 'missing_required_advisory'
+            adv_defer_reason = 'missing_required_advisory'
+    for role in state['remaining_advisory_roles']:
+        if role_sources.get(role) in ('explicit_required', 'shortage_required'):
+            continue
+        advisory_warnings.setdefault(wp_id, []).append({
+            'role': role,
+            'status': 'skipped',
+            'reason': 'no_eligible_advisory_seat',
+        })
+    return adv_defer_reason
+
+
 def _finalize_wave_results_impl(
     pending: Mapping[str, dict[str, Any]],
     seats_out: dict[str, dict[str, dict[str, Any]]],
@@ -172,32 +218,31 @@ def _finalize_wave_results_impl(
             _finalize_shortage_wp_impl(wp_id, state, wp_seats, shortage_decisions_out)
             if state['shortage_triggered'] else False
         )
+        adv_defer_reason: str | None = None
         if missing or state['remaining_roles'] or shortage_defer:
             detail = '; '.join(dict.fromkeys(state['reasons'])) or 'no_eligible_seat'
             missing_label = ','.join(missing or state['remaining_roles'])
             deferred_out[wp_id] = (
                 f"missing_roles={missing_label}; {detail}" if missing_label else detail
             )
-        elif state['remaining_advisory_roles'] and not state.get('advisory_cap_hold'):
-            for role in state['remaining_advisory_roles']:
-                if state.get('advisory_role_sources', {}).get(role) in (
-                    'explicit_required', 'shortage_required'
-                ):
-                    deferred_out[wp_id] = 'missing_required_advisory'
-                    continue
-                advisory_warnings.setdefault(wp_id, []).append({
-                    'role': role,
-                    'status': 'skipped',
-                    'reason': 'no_eligible_advisory_seat',
-                })
+        elif not state.get('advisory_cap_hold'):
+            adv_defer_reason = _apply_advisory_finalization(
+                wp_id, state, wp_seats, deferred_out, advisory_warnings,
+            )
         if state.get('advisory_cap_hold') == 'advisory_paid_cost_cap_exceeded':
             deferred_out[wp_id] = 'advisory_paid_cost_cap_exceeded'
         deferred = wp_id in deferred_out
+        if deferred:
+            defer_reason = (
+                adv_defer_reason
+                if adv_defer_reason is not None and not state.get('advisory_cap_hold')
+                else _canonical_defer_reason(state, missing)
+            )
+        else:
+            defer_reason = None
         packages_out[wp_id] = {
             'status': 'deferred' if deferred else 'completed',
-            'defer_reason': (
-                _canonical_defer_reason(state, missing) if deferred else None
-            ),
+            'defer_reason': defer_reason,
             'shortage_triggered': bool(state['shortage_triggered']),
             'seats': dict(wp_seats),
             'advisory_seats': _package_advisory_rows(wp_seats),

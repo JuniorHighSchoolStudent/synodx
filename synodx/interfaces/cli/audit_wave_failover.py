@@ -80,20 +80,18 @@ def _has_governance_veto(outcome: Mapping[str, Any]) -> bool:
 
 
 def _outcome_process_spawned_tristate(outcome: Mapping[str, Any]) -> bool | None:
-    top = outcome.get('process_spawned')
-    if type(top) is bool:
-        return top
+    found: set[bool] = set()
+    candidates: list[Any] = [outcome.get('process_spawned')]
     payload = outcome.get('payload')
     if isinstance(payload, Mapping):
-        p_val = payload.get('process_spawned')
-        if type(p_val) is bool:
-            return p_val
+        candidates.append(payload.get('process_spawned'))
         exec_info = _payload_execution(payload)
         if isinstance(exec_info, Mapping):
-            e_val = exec_info.get('process_spawned')
-            if type(e_val) is bool:
-                return e_val
-    return None
+            candidates.append(exec_info.get('process_spawned'))
+    for val in candidates:
+        if type(val) is bool:
+            found.add(val)
+    return None if len(found) != 1 else next(iter(found))
 
 
 def _outcome_confirmed_not_spawned(outcome: Mapping[str, Any]) -> bool:
@@ -383,12 +381,17 @@ def _record_advisory_warning(
             'role': role, 'profile_id': resolved_profile,
             'verdict': 'CONCERNS', 'receipt': receipt,
         })
-    elif status == 'failed':
-        if state['shortage_triggered']:
-            state['reasons'].append('shortage_advisory_required_failed')
+    elif status in ('failed', 'hold'):
+        role_src = (state.get('advisory_role_sources') or {}).get(role)
+        is_req_shortage = bool(state.get('shortage_triggered')) and (
+            status == 'failed' or role_src in ('explicit_required', 'shortage_required')
+        )
+        if is_req_shortage:
+            _append_unique_reason(state, 'shortage_advisory_required_failed')
         else:
+            default_reason = 'advisory_hold' if status == 'hold' else 'advisory_failed'
             advisory_warnings.setdefault(wp_id, []).append({
                 'role': role, 'profile_id': resolved_profile,
-                'status': 'failed',
-                'reason': outcome.get('reason') or 'advisory_failed',
+                'status': status,
+                'reason': outcome.get('reason') or default_reason,
             })
