@@ -14,6 +14,8 @@ from typing import Any
 from synodx.policy.allocator import capability_discovery_allocator as cda
 from synodx.interfaces.cli import dispatch_command as dc
 from synodx.runtime.evidence.capability_evidence_tiers import CURRENT_TIER_TAXONOMY_VERSION, normalize_capability_tier, resolve_item_taxonomy_version
+from synodx.runtime.io_primitives import _fsync_parent_dir, atomic_write_bytes
+from synodx.runtime.paths import git_root, resolve_git_common_dir, resolve_project_runtime_dir
 from synodx.interfaces.cli.audit_wave_validation import _normalize_family, _req_attr, _sha256_file
 
 def _validate_advisory_receipt_contract(wp_receipt: Mapping[str, Any],
@@ -169,8 +171,67 @@ def _staging_paths_for_attempt(req: Any, attempt_idx: int) -> tuple[dict[str, Pa
     return final_paths, staging
 
 
+def _assert_repo_isolated_path(
+    repo_root: Path,
+    candidate: Path,
+    *,
+    error_code: str,
+) -> Path:
+    """Verify resolved candidate sits under unresolved .git/synodx or outside repo_root."""
+    resolved_repo = repo_root.resolve(strict=False)
+    std_git_meta = resolved_repo / '.git' / 'synodx'
+    resolved = candidate.resolve(strict=False)
+    if not (resolved.is_relative_to(std_git_meta) or not resolved.is_relative_to(resolved_repo)):
+        raise OSError(error_code)
+    return resolved
+
+
+def _resolve_isolated_staging_dir(target: Path) -> Path | None:
+    """Resolve sibling-isolated same-volume staging dir without side effects."""
+    repo_root = git_root(target.parent.resolve(strict=False))
+    if repo_root is None:
+        return None
+    common_dir = resolve_git_common_dir(repo_root)
+    if common_dir is None:
+        raise OSError('git_common_dir_unavailable')
+    return _assert_repo_isolated_path(
+        repo_root,
+        common_dir / 'synodx' / 'wave-publish-staging',
+        error_code='wave_publish_staging_visible_in_worktree',
+    )
+
+
+def _validate_pre_lock_isolation(final: Mapping[str, Any]) -> None:
+    """Validate writer staging and real archive-lock paths before acquiring archive lock."""
+    for fpath in final.values():
+        if isinstance(fpath, Path):
+            _resolve_isolated_staging_dir(fpath)
+    for owner_root_str in dc._archive_lock_roots(final.values()):
+        owner_root = Path(owner_root_str)
+        repo_root = git_root(owner_root.resolve(strict=False))
+        if repo_root is None:
+            continue
+        runtime_dir = resolve_project_runtime_dir(owner_root)
+        lock_dir = runtime_dir / 'locks'
+        lock_file = lock_dir / 'request-archive-compressor.lock'
+        _assert_repo_isolated_path(
+            repo_root, lock_dir, error_code='wave_publish_archive_lock_visible_in_worktree',
+        )
+        _assert_repo_isolated_path(
+            repo_root, lock_file, error_code='wave_publish_archive_lock_visible_in_worktree',
+        )
+
+
+def _write_bytes_isolated_atomic(target: Path, data: bytes) -> None:
+    """Atomically write bytes without ever dropping .tmp files inside a Git worktree."""
+    stage_dir = _resolve_isolated_staging_dir(target)
+    atomic_write_bytes(target, data, prefix='.wave-pub-', temp_dir=stage_dir)
+
+
 def _cleanup_staging_paths(staging: Mapping[str, Path], final: Mapping[str, Path]) -> None:
     for attr, spath in staging.items():
+        if not isinstance(spath, Path):
+            continue
         fpath = final.get(attr)
         if spath != fpath:
             try:
@@ -178,7 +239,7 @@ def _cleanup_staging_paths(staging: Mapping[str, Path], final: Mapping[str, Path
             except OSError:
                 pass
             if (
-                (fpath is None or spath.parent != fpath.parent)
+                (not isinstance(fpath, Path) or spath.parent != fpath.parent)
                 and spath.parent.name.startswith('coop-wave-attempt-')
             ):
                 shutil.rmtree(spath.parent, ignore_errors=True)
@@ -201,7 +262,9 @@ def _rebind_json_paths(path: Path, updates: Mapping[str, str], *, nested_output:
         for k, v in updates.items():
             if k in data or v:
                 data[k] = v
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    _write_bytes_isolated_atomic(
+        path, (json.dumps(data, ensure_ascii=False, indent=2) + '\n').encode('utf-8'),
+    )
 
 
 def _read_json_mapping(path: Path) -> dict[str, Any] | None:
@@ -215,8 +278,9 @@ def _read_json_mapping(path: Path) -> dict[str, Any] | None:
 
 
 def _write_json_atomic_staging(path: Path, data: Mapping[str, Any]) -> None:
-    path.write_text(
-        json.dumps(data, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    _write_bytes_isolated_atomic(
+        path, (json.dumps(data, ensure_ascii=False, indent=2) + '\n').encode('utf-8'),
+    )
 
 
 def _stamp_json_metadata(path: Path, metadata: Mapping[str, Any] | None) -> None:
@@ -271,28 +335,34 @@ def _publish_terminal_seat_artifacts(
     final = outcome.get('_final_paths')
     if not isinstance(staging, Mapping) or not isinstance(final, Mapping):
         return
-    metadata = _publication_metadata(outcome, failover_records)
-    _rebind_json_paths(
-        staging['receipt'],
-        {'file': str(final['raw_output'])},
-        nested_output=True,
-    )
-    _stamp_json_metadata(staging['receipt'], metadata)
-    _rebind_json_paths(
-        staging['wp_audit_receipt'],
-        {
-            'raw_receipt_path': str(final['raw_output']),
-            'audit_dispatch_receipt_path': str(final['receipt']),
-        },
-    )
-    _stamp_json_metadata(staging['wp_audit_receipt'], metadata)
-    with dc._archive_lock_for_requests(final.values()):
-        for attr in ('raw_output', 'wp_audit_receipt', 'receipt'):
-            spath, fpath = staging[attr], final[attr]
-            if spath != fpath and spath.exists():
-                fpath.parent.mkdir(parents=True, exist_ok=True)
-                try:
-                    spath.replace(fpath)
-                except OSError:
-                    fpath.write_bytes(spath.read_bytes())
-    _cleanup_staging_paths(staging, final)
+    try:
+        _validate_pre_lock_isolation(final)
+        metadata = _publication_metadata(outcome, failover_records)
+        with dc._archive_lock_for_requests(final.values()):
+            s_rec, f_raw = staging.get('receipt'), final.get('raw_output')
+            if isinstance(s_rec, Path):
+                if isinstance(f_raw, Path):
+                    _rebind_json_paths(s_rec, {'file': str(f_raw)}, nested_output=True)
+                _stamp_json_metadata(s_rec, metadata)
+            s_wp, f_rec = staging.get('wp_audit_receipt'), final.get('receipt')
+            if isinstance(s_wp, Path):
+                wp_updates: dict[str, str] = {}
+                if isinstance(f_raw, Path):
+                    wp_updates['raw_receipt_path'] = str(f_raw)
+                if isinstance(f_rec, Path):
+                    wp_updates['audit_dispatch_receipt_path'] = str(f_rec)
+                if wp_updates:
+                    _rebind_json_paths(s_wp, wp_updates)
+                _stamp_json_metadata(s_wp, metadata)
+            for attr in ('raw_output', 'wp_audit_receipt', 'receipt'):
+                spath, fpath = staging.get(attr), final.get(attr)
+                if isinstance(spath, Path) and isinstance(fpath, Path) and spath != fpath and spath.exists():
+                    fpath.parent.mkdir(parents=True, exist_ok=True)
+                    try:
+                        spath.replace(fpath)
+                    except OSError:
+                        _write_bytes_isolated_atomic(fpath, spath.read_bytes())
+                    else:
+                        _fsync_parent_dir(fpath.parent)
+    finally:
+        _cleanup_staging_paths(staging, final)

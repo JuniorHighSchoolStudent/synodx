@@ -21,17 +21,17 @@
 | `audit_auto_failover_enabled` | 布尔 | `true` |
 | `audit_max_failover_attempts` | 整数 `0..3` | `1` |
 | `audit_lazy_reprobe_on_config_changed` | 布尔 | `false` |
-| `allow_auto_overflow_to_readonly_repo` | 布尔 | `true`（本切片在单席 `_resolve_audit_attempt_context` 与波次 `_try_wave_failure_recovery` 阻断自动升档；波次未启动 `hold` 槽位释放与工作区预检 `_maybe_promote_overflow_to_readonly` 按切片 2A-2a-2 / 2A-2b 渐进接入） |
+| `allow_auto_overflow_to_readonly_repo` | 布尔 | `true`（`false` 时阻断单席与波次 `auto` 溢出升档至 `readonly_repo`；工作区预检见 2A-2b） |
 
 - **Schema 逐键核对**：上表 11 键与 `user_selection_policy.py` 当前实现 100% 一致；传入 `None` 返回默认字典，非映射、未知键（`audit_capability_policy_unknown_field`）、显式 `null` 或非法取值均 fail-closed 拒绝（`audit_capability_policy_invalid`）。
 - **SSOT 与归一化边界**：Layer 4 打包构建器（`dispatch_prompt.build_packaged_repo_context`、`working_tree_audit.build_working_tree_packaged_context`）共享 `DEFAULT_PACKAGED_CONTEXT_MAX_BYTES = 196608` 默认值；Layer 6 `_audit_capability_policy()` 统一经 `normalize_audit_capability_policy()` 归一化。
-- **统一溢出谓词**：Layer 2 `evaluate_overflow_readonly_promotion()` 恒返固定 4 键 `{"applicable", "is_auto_escalation", "allowed", "reason"}`，仅 `requested_context_mode == "auto"` 且 `effective_context_mode == "packaged_repo"` 时 `applicable=True`，已有 `readonly_repo` 下界时 `is_auto_escalation=False`。
-- **单席与波次防误升档**：单席已有只读下界溢出时免预算浅拷贝重绑至 `readonly_repo` 并 fail-closed 复检 `p_err2`；波次 `_try_wave_failure_recovery` 以治理否决（`_NON_FAILOVER_STATUSES`/`_NON_FAILOVER_INVALIDATION_REASONS`）为最高优先级，显式识别上游 `overflow_to_readonly_repo_blocked` 并去重记规范原因。
-- **波次三态启动、停止证明与顾问排除**：`audit_wave_execution` 严格按 `bool` 透传/投影三态 `process_spawned` 并持久化至 `failover_attempts`；三态解析横跨 `outcome`、`payload` 与 `payload.execution`，仅统计严格 `bool`，任意层级出现 `True`/`False` 冲突时归为 `None`（未知，不授权未启动槽位释放），`qualified_stop_proven is True` 与治理否决最高优先级保持不变；只读下界溢出免预算一次重排（确认未启动时 `exclude_profile=False`）；`audit_wave_seat_selection` 同步消费 `advisory_role` 排除集合。
-- **顾问 `hold` 告警与终态汇总**：`_record_advisory_warning` 仅在短缺模式且顾问为 `explicit_required`/`shortage_required` 时追加 `shortage_advisory_required_failed`，可选顾问 `hold` 恒记录可见 `advisory_warnings` 且不污染短缺原因；`_finalize_wave_results_impl` 经 `_apply_advisory_finalization` 对缺席或 `hold` 的必需顾问延期并保留规范归因，同时维持已派发 `explicit_required` 终态 `failed` 与 `optional` `hold` 的 0 票权非阻断语义。
-- **波次返回路径原子 `hold` 转换与逐席隔离**：`audit_wave_dispatch_loop` 对带 `Mapping` `payload` 且确认未启动、无治理否决的策略阻断溢出经 `atomic_write_json` 原子覆写暂存回执并转 `hold`，释放并发槽位并回填 4 字段追踪身份；暂存写入遇 `OSError` 挂 `_hold_persist_failed` 仅隔离该席、跳过恢复与发布、清空 `receipt` 且不中断同批兄弟席（必需顾问仍保留延期语义）；付费顾问结算复用三态并在 `True`/`False` 冲突时保守计费。
-- **波次异常路径纯函数 `hold` 产出**：`audit_wave_execution._audit_exception_outcome` 零磁盘 IO，仅在 `overflow_to_readonly_repo_blocked` 且严格 `_process_spawned is False` 时输出 `status='hold'`、规范 `reason` 及 4 字段追踪身份（`attempt_idx=0` 归一化为 `1`）。
-- **`hold` 回执字段与短写安全持久化**：返回与异常路径共享 `status`/`error_code`/`reason`/`process_spawned`/4 字段与 `failover_attempts`，异常路径额外合成 `execution.{error_code,process_spawned,duration_ms}` 与可选时间戳；`_atomic_write_new_json` 循环写全字节防短写，持久化失败挂 `_hold_persist_failed`（跨卷发布与工作区预检见 2A-2a-3 / 2A-2b）。
+- **统一溢出与防误升档**：Layer 2 `evaluate_overflow_readonly_promotion()` 恒返 `{"applicable", "is_auto_escalation", "allowed", "reason"}`（仅 `requested=="auto"` 且 `effective=="packaged_repo"` 时 `applicable=True`，已有 `readonly_repo` 下界时 `is_auto_escalation=False`）；单席只读下界溢出免预算浅拷贝重绑并 fail-closed 复检 `p_err2`，波次 `_try_wave_failure_recovery` 治理否决优先，识别 `overflow_to_readonly_repo_blocked` 并去重记规范原因。
+- **波次三态启动与重排**：`audit_wave_execution` 严格按 `bool` 透传/持久化三态 `process_spawned`；三态跨 `outcome`/`payload`/`payload.execution` 解析，冲突归 `None`（不授权未启动槽位释放），`qualified_stop_proven is True` 与治理否决优先不变；只读下界溢出免预算重排（未启动时 `exclude_profile=False`）；`audit_wave_seat_selection` 消费 `advisory_role` 排除集。
+- **顾问 `hold` 汇总**：`_record_advisory_warning` 仅短缺必需顾问追加 `shortage_advisory_required_failed`；`_apply_advisory_finalization` 对缺席或 `hold` 必需顾问延期，维持已派发 `explicit_required` `failed` 与可选 `hold` 的 0 票权非阻断。
+- **波次 `hold` 转换、异常产出与隔离**：`audit_wave_dispatch_loop` 对 `Mapping` `payload` 且未启动、无治理否决的阻断溢出经 `atomic_write_json` 原子覆写暂存回执转 `hold`、释槽并补 4 追踪字段；异常路径 `_audit_exception_outcome` 零 IO，仅 `overflow_to_readonly_repo_blocked` 且 `_process_spawned is False` 产出 `hold`（`attempt_idx>=1`）与合成 `execution`；`_atomic_write_new_json` 循环写全字节防短写。
+- **`hold` 持久化隔离与结算**：暂存持久化失败挂 `_hold_persist_failed` 仅隔离该席、跳过恢复发布并清空 `receipt`（不中断兄弟席，必需顾问保留延期）；付费结算遇三态冲突保守计费。
+- **兄弟隔离预锁校验**：`audit_wave_artifacts._publish_terminal_seat_artifacts` 在加 `_archive_lock_for_requests` 前经 `_validate_pre_lock_isolation` 校验暂存目录（`<git_common_dir>/synodx/wave-publish-staging/`）与真实归档锁路径均位于未解析 `.git/synodx` 内或工作树外。
+- **同卷原子发布与清理**：重绑、盖章与跨卷回退经 `_write_bytes_isolated_atomic` 委托 `atomic_write_bytes(..., temp_dir=...)`（跨盘 `EXDEV` fail-closed），按 `raw_output`→`wp_audit_receipt`→`receipt` 逐文件原子发布并在 `finally` 清理暂存目录（无跨文件回滚，恢复须用新路径或对账；工作区预检见 2A-2b）。
 - **默认值与 11 键升级双摘要合同**：`selection_policy_evaluator.py` 与 `config_governance_digest.py` 均以“完整归一化字典整体等于默认”决定是否省略 `audit_capability_policy`，因此选择摘要与 `effective_policy_digest` 遵循：
   - ① 省略整个策略（或全部键等于当前 11 键默认）：两项摘要零漂移（`_BASE_POLICY_DIGEST` 不变）；
   - ② 其他字段非默认且省略 `packaged_context_max_bytes` 或 `allow_auto_overflow_to_readonly_repo`：归一化字典含当前默认键值，跨版本升级后两项摘要有意 fail-closed 变化；

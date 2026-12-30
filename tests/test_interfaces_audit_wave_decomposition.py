@@ -274,14 +274,23 @@ class AuditWaveDecompositionBehaviorTests(unittest.TestCase):
             }
             with mock.patch.object(dc, "_archive_lock_for_requests", side_effect=fake_lock), \
                     mock.patch.object(Path, "replace", autospec=True, side_effect=failing_replace), \
+                    mock.patch.object(awart, "_write_bytes_isolated_atomic",
+                                      wraps=awart._write_bytes_isolated_atomic) as isolated_write, \
                     mock.patch.object(Path, "write_bytes", autospec=True,
-                                      wraps=Path.write_bytes) as write_bytes:
+                                      wraps=Path.write_bytes) as write_bytes, \
+                    mock.patch.object(Path, "write_text", autospec=True,
+                                      wraps=Path.write_text) as write_text:
                 awart._publish_terminal_seat_artifacts(outcome, [])
 
             self.assertEqual(len(locked_targets), 1)
             self.assertEqual(set(locked_targets[0]), {raw_final, receipt_final, wp_final})
             self.assertEqual(events, ["lock-enter", "lock-exit"])
-            write_bytes.assert_called_once()
+            write_bytes.assert_not_called()
+            write_text.assert_not_called()
+            written_targets = [call.args[0] for call in isolated_write.call_args_list]
+            self.assertEqual(written_targets.count(wp_final), 1)
+            self.assertIn(receipt_stage, written_targets)
+            self.assertIn(wp_stage, written_targets)
             self.assertEqual(raw_final.read_text(encoding="utf-8"), "raw-bytes")
             self.assertEqual(json.loads(receipt_final.read_text(encoding="utf-8"))["output"]["file"],
                              str(raw_final))
