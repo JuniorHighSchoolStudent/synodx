@@ -1,13 +1,13 @@
 # 审监能力路由、同源零票权顾问预检与离线打包上下文合同
 
-- **范围**：定义 Layer 2 `audit_capability_policy` 真实 10 键 Schema、审监执行器 `ask` 能力边界解析、按 `audit_purpose` 的零品牌硬编码选路、离线 Git 确定性打包与溢出升档、v2 短缺快照对称复算、探测预算/7 天 TTL 贯通、同源 0 票权付费顾问成本上限及并发审监波次子命令 `audit-wave`。
+- **范围**：定义 Layer 2 `audit_capability_policy` 真实 11 键 Schema、审监执行器 `ask` 能力边界解析、按 `audit_purpose` 的零品牌硬编码选路、离线 Git 确定性打包与溢出升档门禁、v2 短缺快照对称复算、探测预算/7 天 TTL 贯通、同源 0 票权付费顾问成本上限及并发审监波次子命令 `audit-wave`。
 - **维护责任 / 权威**：从属 [docs/design.md](../../design.md#7-调度与恢复合同) 与 [AGENTS.md](../../../AGENTS.md)，由调度器合同维护者更新。
-- **状态**：有效（10 键 Schema 与 `user_selection_policy.py` 当前实现逐键一致；审监默认 `eager_background_probe=False`、7 天默认 TTL、同源 0 票权付费顾问 20% 成本上限与显式 `HOLD` 均已实现）。
+- **状态**：有效（11 键 Schema 与 `user_selection_policy.py` 当前实现逐键一致；审监默认 `eager_background_probe=False`、7 天默认 TTL、同源 0 票权付费顾问 20% 成本上限与显式 `HOLD` 均已实现）。
 - **来源**：`synodx/policy/routing/user_selection_policy.py`、`synodx/orchestration/dispatch/dispatch_executor_profile.py`、`synodx/orchestration/dispatch/dispatch_prompt.py`、`synodx/interfaces/cli/dispatch_audit_wave.py`、`synodx/interfaces/cli/dispatch_command.py`。
 
-## 1. Layer 2 `audit_capability_policy` 唯一真实 Schema（10 键）
+## 1. Layer 2 `audit_capability_policy` 唯一真实 Schema（11 键）
 
-`user_selection_policy.py`（`default_audit_capability_policy()`、`normalize_audit_capability_policy()`、`resolve_audit_capability_requirement()`）定义 `audit_capability_policy` 并在 `layered_config_manager.py` 中注册为 `PROJECT_ONLY` 字典字段，纳入 `effective_policy_digest`：
+`user_selection_policy.py`（`default_audit_capability_policy()`、`normalize_audit_capability_policy()`、`resolve_audit_capability_requirement()`、`evaluate_overflow_readonly_promotion()`）定义 `audit_capability_policy` 并在 `layered_config_manager.py` 中注册为 `PROJECT_ONLY` 字典字段，纳入 `effective_policy_digest`：
 
 | 配置键 | 允许类型 / 取值范围 | 默认值 |
 |---|---|---|
@@ -21,14 +21,17 @@
 | `audit_auto_failover_enabled` | 布尔 | `true` |
 | `audit_max_failover_attempts` | 整数 `0..3` | `1` |
 | `audit_lazy_reprobe_on_config_changed` | 布尔 | `false` |
+| `allow_auto_overflow_to_readonly_repo` | 布尔 | `true`（本切片在单席 `_resolve_audit_attempt_context` 与波次 `_try_wave_failure_recovery` 阻断自动升档；波次未启动 `hold` 槽位释放与工作区预检 `_maybe_promote_overflow_to_readonly` 按切片 2A-2a-2 / 2A-2b 渐进接入） |
 
-- **Schema 逐键核对**：上表 10 键与 `user_selection_policy.py` 当前实现 100% 一致；传入 `None` 返回默认字典，非映射、未知键（`audit_capability_policy_unknown_field`）、显式 `null` 或非法取值均 fail-closed 拒绝（`audit_capability_policy_invalid`）。
+- **Schema 逐键核对**：上表 11 键与 `user_selection_policy.py` 当前实现 100% 一致；传入 `None` 返回默认字典，非映射、未知键（`audit_capability_policy_unknown_field`）、显式 `null` 或非法取值均 fail-closed 拒绝（`audit_capability_policy_invalid`）。
 - **SSOT 与归一化边界**：Layer 4 打包构建器（`dispatch_prompt.build_packaged_repo_context`、`working_tree_audit.build_working_tree_packaged_context`）共享 `DEFAULT_PACKAGED_CONTEXT_MAX_BYTES = 196608` 默认值；Layer 6 `_audit_capability_policy()` 统一经 `normalize_audit_capability_policy()` 归一化。
-- **默认值升级（`65536` → `196608`）双摘要四象限合同**：`selection_policy_evaluator.py` 与 `config_governance_digest.py` 均以“完整归一化字典整体等于默认”决定是否省略 `audit_capability_policy`，因此选择摘要与 `effective_policy_digest` 遵循：
-  - ① 省略整个策略（或省略字节键且其余字段均为默认）：两项摘要零漂移；
-  - ② 其他字段非默认且省略字节键：归一化内含 `196608` 而非 `65536`，两项摘要变化；
-  - ③ 仅显式声明 `{"packaged_context_max_bytes": 65536}` 或持久化旧版完整 10 键默认字典：两项摘要变化；
-  - ④ 显式声明 `65536` 且同时含其他非默认字段：完整字典逐字节一致，两项摘要不变。
+- **统一溢出谓词**：Layer 2 `evaluate_overflow_readonly_promotion()` 恒返固定 4 键 `{"applicable", "is_auto_escalation", "allowed", "reason"}`，仅 `requested_context_mode == "auto"` 且 `effective_context_mode == "packaged_repo"` 时 `applicable=True`，已有 `readonly_repo` 下界时 `is_auto_escalation=False`。
+- **单席与波次防误升档**：单席已有只读下界溢出时免预算浅拷贝重绑至 `readonly_repo` 并 fail-closed 复检 `p_err2`；波次 `_try_wave_failure_recovery` 在 `not applicable` 或 `is_auto_escalation and not allowed` 时立即返回 `False` 绝不误升档。
+- **默认值与 11 键升级双摘要合同**：`selection_policy_evaluator.py` 与 `config_governance_digest.py` 均以“完整归一化字典整体等于默认”决定是否省略 `audit_capability_policy`，因此选择摘要与 `effective_policy_digest` 遵循：
+  - ① 省略整个策略（或全部键等于当前 11 键默认）：两项摘要零漂移（`_BASE_POLICY_DIGEST` 不变）；
+  - ② 其他字段非默认且省略 `packaged_context_max_bytes` 或 `allow_auto_overflow_to_readonly_repo`：归一化字典含当前默认键值，跨版本升级后两项摘要有意 fail-closed 变化；
+  - ③ 显式声明 `{"packaged_context_max_bytes": 65536}`、持久化含 `65536` 的旧版完整 10 键默认字典或显式声明 `{"allow_auto_overflow_to_readonly_repo": false}`：两项摘要变化（注：含 `196608` 的 10 键默认字典升级至 11 键后归一化等于当前默认，两项摘要不变）；
+  - ④ 显式声明 `65536` 且同时含其他非默认字段在同版本下保持确定，跨 10→11 键升级后因新增第 11 键进入归一化字典而变化。
 - **失配与预算约束**：摘要变化的既有回执由 `plan_policy_digest_mismatch` fail-closed 要求重验/重审，运行中 attempt 保持冻结配置（`policy_drift` 拦截）；`snapshot_bytes + diff_bytes ∈ (65536, 196608]` 仅保证构建器本身不溢出，最终是否升档仍受完整提示与执行器预算约束。
 - **支持审监用途（`VALID_AUDIT_PURPOSES`）**：`general`、`plan_review`、`architecture_review`、`spec_contract_audit`、`diff_review`、`repo_audit`、`cross_family_second_opinion`；其中 `plan_review`、`architecture_review`、`spec_contract_audit`、`cross_family_second_opinion` 属于 `INLINE_FIRST_AUDIT_PURPOSES`。
 - **执行器 `ask` 能力边界诚实解析**：`dispatch_executor_profile.py`（`validate_readonly_tool_access()`、`resolve_sensitive_read_isolation()`、`resolve_executor_execution_style()`）统一合并执行器基线与 `mode_overrides.ask`，精确区分：

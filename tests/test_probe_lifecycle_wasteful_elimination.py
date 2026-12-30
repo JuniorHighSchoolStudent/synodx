@@ -558,7 +558,11 @@ class DispatchLifecycleTests(unittest.TestCase):
             state = self._cap_wave_state(root, {'ADVISORY-1': 'explicit_required'})
             state['inherited_exec_cost'] = 1.0
             state['author_families'] = {'fam-a'}
-            state['role_requirements']['ADVISORY-1'] = {'requested_context_mode': 'auto'}
+            state['role_requirements']['ADVISORY-1'] = {
+                'requested_context_mode': 'auto',
+                'effective_context_mode': 'packaged_repo',
+                'required_tool_access': 'any',
+            }
             state['overflow_budget'] = dispatch._OverflowBudget(1)
             state['locked_advisory_costs']['ADVISORY-1'] = 0.15
             state['locked_advisory_cost'] = 0.15

@@ -30,6 +30,7 @@ _AUDIT_CAPABILITY_POLICY_INT_RANGES = {
 _AUDIT_CAPABILITY_POLICY_BOOL_FIELDS = (
     "allow_attachment_offload", "audit_auto_failover_enabled",
     "audit_lazy_reprobe_on_config_changed",
+    "allow_auto_overflow_to_readonly_repo",
 )
 _AUDIT_CAPABILITY_POLICY_FIELDS = frozenset({
     *_AUDIT_CAPABILITY_POLICY_CHOICES,
@@ -48,6 +49,7 @@ def default_audit_capability_policy() -> dict:
         "audit_auto_failover_enabled": True,
         "audit_max_failover_attempts": 1,
         "audit_lazy_reprobe_on_config_changed": False,
+        "allow_auto_overflow_to_readonly_repo": True,
     }
 def _audit_capability_invalid():
     raise SelectionPolicyError("audit_capability_policy_invalid")
@@ -155,6 +157,44 @@ def resolve_audit_capability_requirement(
     if decoupled and result["required_tool_access"] == "any":
         result["effective_source"] = "advisory_cli_ro_decoupled"
     return result
+
+
+def evaluate_overflow_readonly_promotion(
+    audit_policy: Mapping | None,
+    *,
+    seat_requirement: Mapping | None,
+) -> dict:
+    """Evaluate whether a packaged-context overflow may escalate to readonly_repo."""
+    policy = normalize_audit_capability_policy(audit_policy)
+    req = seat_requirement if isinstance(seat_requirement, Mapping) else {}
+    if (req.get("requested_context_mode") != "auto"
+            or req.get("effective_context_mode") != "packaged_repo"):
+        return {
+            "applicable": False,
+            "is_auto_escalation": False,
+            "allowed": True,
+            "reason": None,
+        }
+    if req.get("required_tool_access") == "readonly_repo":
+        return {
+            "applicable": True,
+            "is_auto_escalation": False,
+            "allowed": True,
+            "reason": None,
+        }
+    if policy["allow_auto_overflow_to_readonly_repo"]:
+        return {
+            "applicable": True,
+            "is_auto_escalation": True,
+            "allowed": True,
+            "reason": None,
+        }
+    return {
+        "applicable": True,
+        "is_auto_escalation": True,
+        "allowed": False,
+        "reason": "overflow_to_readonly_repo_blocked",
+    }
 def _valid_role_rule(token: str) -> bool:
     if token in ("EXEC-E1", "EXEC-E2", "EXEC-E3", "REVIEW", "SUP", "EXEC", "AUDIT", "ADVISORY"):
         return True

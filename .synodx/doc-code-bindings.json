@@ -159,7 +159,7 @@
         "synodx/policy/routing/pool_gate_policy.py",
         "synodx/policy/routing/user_selection_policy.py"
       ],
-      "bound_code_digest": "d5ef5065395d021276c8ba9bba028cde6962a812d920f395fad9285b20ec2153"
+      "bound_code_digest": "0121c2f847eb84e92c756622c63cf20aec7525ef218fabd31f9fe0e00589a745"
     },
     {
       "doc_slot": "pyproject_packaging",
@@ -264,7 +264,7 @@
         "synodx/policy/routing/cost_quota_policy.py",
         "synodx/policy/routing/user_selection_policy.py"
       ],
-      "bound_code_digest": "c5bab0e86dcc6cc64c4731919e2a282ce6ebc26c368707617fe01024e1bbfefd"
+      "bound_code_digest": "49a9457368d4857fe65ba72c9351fc4f275425d15d123698e71fb9b9ec15716a"
     },
     {
       "doc_slot": "design_scheduler_probe_lifecycle",
@@ -296,7 +296,7 @@
       "path": "docs/design/scheduler/audit-capability-routing.md",
       "owner_role": "design_contract_owner",
       "required_headings": [],
-      "doc_sha256": "3908e18cd5acedb4c5aff61038124b248c7e7273c8cb20dae4fda9d4e983e2e7",
+      "doc_sha256": "df02b415ffa612510d560a57e692a05a4acd2bae33256deec7652099222e2ced",
       "bound_code_paths": [
         "synodx/interfaces/cli/dispatch_audit_wave.py",
         "synodx/orchestration/dispatch/dispatch_executor_profile.py",

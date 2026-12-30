@@ -16,8 +16,10 @@ from synodx.orchestration.dispatch.dispatch_executor_profile import (
 )
 from synodx.orchestration.dispatch.dispatch_prompt import prompt_record
 from synodx.orchestration.mobile.mobile_task_executor import run_declarative_executor
+from synodx.policy.routing.user_selection_policy import evaluate_overflow_readonly_promotion
 from synodx.storage.ledgers.store_project_capability_matrix import record_project_pool_dispatch
 
+from synodx.interfaces.cli.dispatch_cmd_audit_preflight import _audit_capability_policy
 from synodx.interfaces.cli.dispatch_cmd_constants import _deficit_step_for_seat
 from synodx.interfaces.cli.dispatch_cmd_holds import _accepts_keyword, _effective_ts
 from synodx.interfaces.cli.dispatch_cmd_plan_binding import _attempt_usage_cost
@@ -184,19 +186,44 @@ def _resolve_audit_attempt_context(root, args, config_view, effective, base_fiel
     prompt, materials, pkg_summary, p_err, overflow, unsup = _prepare_audit_prompt(
         root, args, fields, seat_req, profile, effective, task_prompt, merged_materials)
     if p_err is not None:
-        if (overflow or unsup) and getattr(args, '_wave_scheduled_seat', False) and seat_req.get('requested_context_mode') == 'auto':
+        if not (overflow or unsup):
+            raise ValueError(p_err)
+        promo = evaluate_overflow_readonly_promotion(
+            _audit_capability_policy(effective), seat_requirement=seat_req)
+        if not promo['applicable']:
+            raise ValueError(p_err)
+        if getattr(args, '_wave_scheduled_seat', False):
+            if promo['is_auto_escalation'] and not promo['allowed']:
+                err = ValueError('overflow_to_readonly_repo_blocked')
+                err.code = 'overflow_to_readonly_repo_blocked'
+                err._process_spawned = False
+                raise err
             err = ValueError('packaged_context_overflow_needs_reroute')
             err.code = 'packaged_context_overflow_needs_reroute'
             err.packaged_context_overflow = True
+            err._process_spawned = False
             raise err
         auto_prealloc = bool(getattr(args, '_auto_preallocated_pool', False))
-        can_reroute = (
-            (overflow or unsup) and (tier_mode == 'auto' or auto_prealloc)
-            and seat_req.get('requested_context_mode') == 'auto'
-            and seat_req.get('required_tool_access') != 'readonly_repo'
-            and overflow_budget.try_consume()
-        )
-        if not can_reroute:
+        if not (tier_mode == 'auto' or auto_prealloc):
+            raise ValueError(p_err)
+        if promo['is_auto_escalation'] and not promo['allowed']:
+            err = ValueError('overflow_to_readonly_repo_blocked')
+            err.code = 'overflow_to_readonly_repo_blocked'
+            err._process_spawned = False
+            raise err
+        if not promo['is_auto_escalation']:
+            seat_req = {
+                **dict(seat_req),
+                'effective_context_mode': 'readonly_repo',
+                'effective_source': 'readonly_floor_packaged_overflow_no_budget',
+            }
+            fields['_seat_req'] = dict(seat_req)
+            prompt, materials, pkg_summary, p_err2, _, _ = _prepare_audit_prompt(
+                root, args, fields, seat_req, profile, effective, task_prompt, merged_materials)
+            if p_err2 is not None:
+                raise ValueError(p_err2)
+            return fields, seat_req, family, profile, prompt, materials, pkg_summary, rerouted
+        if not overflow_budget.try_consume():
             raise ValueError(p_err)
         seat_req = {
             **dict(seat_req),

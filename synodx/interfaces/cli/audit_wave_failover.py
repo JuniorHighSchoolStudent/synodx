@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from synodx.policy.allocator import capability_discovery_allocator as cda
+from synodx.policy.routing.user_selection_policy import evaluate_overflow_readonly_promotion
 from synodx.interfaces.cli import dispatch_command as dc
 from synodx.runtime.evidence.capability_evidence_ledger import is_quota_or_billing_fault_reason
 from synodx.runtime.evidence.capability_evidence_tiers import CURRENT_TIER_TAXONOMY_VERSION, normalize_capability_tier, resolve_item_taxonomy_version
@@ -167,11 +168,12 @@ def _try_wave_failure_recovery(
     is_advisory = bool(cda.ADVISORY_ROLE_RE.fullmatch(role))
     reqs = state.get('role_requirements') or {}
     role_req = reqs.get(role) if isinstance(reqs, Mapping) else None
-    if (
-        isinstance(role_req, dict)
-        and role_req.get('requested_context_mode') == 'auto'
-        and _is_overflow_outcome(outcome)
-    ):
+    if isinstance(role_req, dict) and _is_overflow_outcome(outcome):
+        promo = evaluate_overflow_readonly_promotion(
+            state.get('audit_capability_policy'), seat_requirement=role_req)
+        if (not promo['applicable']
+                or (promo['is_auto_escalation'] and not promo['allowed'])):
+            return False
         budget = state.get('overflow_budget')
         if budget is not None and budget.try_consume():
             role_req['required_tool_access'] = 'readonly_repo'

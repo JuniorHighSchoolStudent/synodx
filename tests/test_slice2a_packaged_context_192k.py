@@ -197,7 +197,8 @@ class Slice2A1PackagedContext192kTests(unittest.TestCase):
         self.assertEqual(resolved["packaged_context_max_bytes"], 196608)
         self.assertEqual(resolved["packaged_context_max_files"], 20)
         self.assertEqual(resolved["max_wave_overflow_reroutes"], 4)
-        self.assertEqual(len(resolved), 10)
+        self.assertIs(resolved["allow_auto_overflow_to_readonly_repo"], True)
+        self.assertEqual(set(resolved), set(usp.default_audit_capability_policy()))
         budget = preflight._audit_overflow_budget(argparse.Namespace(), partial_eff)
         self.assertEqual(budget.max, 4)
 
