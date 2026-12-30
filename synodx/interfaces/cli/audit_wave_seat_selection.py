@@ -274,6 +274,8 @@ def _select_for_state_impl(
     merged_exc = set(exclude_profiles or ())
     for r in roles:
         merged_exc.update(role_exc.get(r, ()))
+    if advisory_role is not None:
+        merged_exc.update(role_exc.get(advisory_role, ()))
     t_exc = _EXCLUDE_PROFILES_CTX.set(merged_exc or None)
     selector = hooks.select_remaining_strict if strict else hooks.select_remaining
     budget = None

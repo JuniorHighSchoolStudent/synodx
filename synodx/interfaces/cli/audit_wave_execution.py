@@ -123,13 +123,20 @@ def _audit_exception_outcome(
         if (isinstance(value, (int, float)) and not isinstance(value, bool)
                 and value >= 0):
             extra[dst] = value
+    raw_ps = getattr(exc, '_process_spawned', None)
+    process_spawned = raw_ps if type(raw_ps) is bool else None
+    exc_code = getattr(exc, 'code', None)
+    error_code = (
+        exc_code.strip() if isinstance(exc_code, str) and exc_code.strip()
+        else type(exc).__name__
+    )
     return {
         **_audit_seat_outcome(
             meta, outcome_attempt, None, status='failed', receipt=final_receipt,
             reason=f'dispatch_exception:{type(exc).__name__}:{exc}',
             dispatch_id=physical_dispatch_id,
-            error_code=type(exc).__name__, duration_ms=duration_ms, **extra),
-        'process_spawned': bool(getattr(exc, '_process_spawned', False)),
+            error_code=error_code, duration_ms=duration_ms, **extra),
+        'process_spawned': process_spawned,
         '_staging_paths': staging_paths,
         '_final_paths': final_paths,
     }
@@ -191,6 +198,10 @@ def _execute_single_audit(
         }
     payload_copy = dict(payload)
     _atomic_write_new_json(staging_receipt, payload_copy)
+    ps_extra = (
+        {'process_spawned': payload_copy['process_spawned']}
+        if type(payload_copy.get('process_spawned')) is bool else {}
+    )
     if code != 0:
         return {
             **_audit_seat_outcome(
@@ -199,6 +210,7 @@ def _execute_single_audit(
                 payload=payload_copy, dispatch_id=fallback_dispatch_id,
                 error_code=_payload_error_code(payload_copy),
                 duration_ms=_payload_duration_ms(payload_copy)),
+            **ps_extra,
             '_staging_paths': staging_paths,
             '_final_paths': final_paths,
         }
@@ -211,6 +223,7 @@ def _execute_single_audit(
                 dispatch_id=fallback_dispatch_id,
                 error_code=_payload_error_code(payload_copy) or reason,
                 duration_ms=_payload_duration_ms(payload_copy)),
+            **ps_extra,
             '_staging_paths': staging_paths,
             '_final_paths': final_paths,
         }

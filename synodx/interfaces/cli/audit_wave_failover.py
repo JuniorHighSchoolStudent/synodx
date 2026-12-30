@@ -35,8 +35,14 @@ _NON_FAILOVER_INVALIDATION_REASONS = frozenset({
 
 def _is_overflow_outcome(outcome: Mapping[str, Any]) -> bool:
     payload = outcome.get('payload')
-    tokens: list[str] = [str(outcome.get('reason') or '')]
+    tokens: list[str] = []
+    for raw in (outcome.get('error_code'), outcome.get('reason')):
+        if raw is not None:
+            tokens.append(str(raw))
     if isinstance(payload, Mapping):
+        p_code = _payload_error_code(payload)
+        if p_code is not None:
+            tokens.append(str(p_code))
         for key in ('error_code', 'reason', 'hold', 'status'):
             if payload.get(key) is not None:
                 tokens.append(str(payload.get(key)))
@@ -48,27 +54,74 @@ def _is_overflow_outcome(outcome: Mapping[str, Any]) -> bool:
     )
 
 
-def _is_transient_failover_outcome(outcome: Mapping[str, Any]) -> bool:
+def _is_overflow_policy_blocked_outcome(outcome: Mapping[str, Any]) -> bool:
+    if outcome.get('error_code') == 'overflow_to_readonly_repo_blocked':
+        return True
+    payload = outcome.get('payload')
+    return (
+        isinstance(payload, Mapping)
+        and _payload_error_code(payload) == 'overflow_to_readonly_repo_blocked'
+    )
+
+
+def _has_governance_veto(outcome: Mapping[str, Any]) -> bool:
+    if outcome.get('status') in _NON_FAILOVER_STATUSES:
+        return True
     payload = outcome.get('payload')
     if not isinstance(payload, Mapping):
         return False
     if payload.get('status') in _NON_FAILOVER_STATUSES:
-        return False
+        return True
     invalidation = payload.get('evidence_invalidation')
-    if (
+    return (
         isinstance(invalidation, Mapping)
         and invalidation.get('reason') in _NON_FAILOVER_INVALIDATION_REASONS
-    ):
-        return False
-    exec_info = (
-        payload.get('execution')
-        if isinstance(payload.get('execution'), Mapping)
-        else payload
     )
+
+
+def _outcome_process_spawned_tristate(outcome: Mapping[str, Any]) -> bool | None:
+    top = outcome.get('process_spawned')
+    if type(top) is bool:
+        return top
+    payload = outcome.get('payload')
+    if isinstance(payload, Mapping):
+        p_val = payload.get('process_spawned')
+        if type(p_val) is bool:
+            return p_val
+        exec_info = _payload_execution(payload)
+        if isinstance(exec_info, Mapping):
+            e_val = exec_info.get('process_spawned')
+            if type(e_val) is bool:
+                return e_val
+    return None
+
+
+def _outcome_confirmed_not_spawned(outcome: Mapping[str, Any]) -> bool:
+    return _outcome_process_spawned_tristate(outcome) is False
+
+
+def _outcome_can_release_occupancy(outcome: Mapping[str, Any]) -> bool:
+    if _has_governance_veto(outcome):
+        return False
+    if _outcome_confirmed_not_spawned(outcome):
+        return True
+    payload = outcome.get('payload')
+    if not isinstance(payload, Mapping):
+        return False
+    exec_info = _payload_execution(payload) or payload
+    return exec_info.get('qualified_stop_proven') is True
+
+
+def _is_transient_failover_outcome(outcome: Mapping[str, Any]) -> bool:
+    payload = outcome.get('payload')
+    if _has_governance_veto(outcome) or not isinstance(payload, Mapping):
+        return False
+    exec_info = _payload_execution(payload) or payload
     if exec_info.get('qualified_stop_proven') is not True:
         return False
     if exec_info.get('error_code') in dc._TRANSIENT_FAILOVER_ERROR_CODES:
         return True
+    invalidation = payload.get('evidence_invalidation')
     inv_reason = (invalidation.get('reason')
                   if isinstance(invalidation, Mapping) else None)
     return is_quota_or_billing_fault_reason(inv_reason)
@@ -82,6 +135,8 @@ def _release_failed_attempt_occupancy(
     state: dict[str, Any],
     active_profiles: set[str],
     active_pools: dict[str, int],
+    *,
+    exclude_profile: bool = True,
 ) -> None:
     active_profiles.discard(profile_id)
     if pool_id:
@@ -93,7 +148,8 @@ def _release_failed_attempt_occupancy(
     state.get('locked_advisory_seats', {}).pop(role, None)
     if not cda.ADVISORY_ROLE_RE.fullmatch(role):
         _update_formal_expected_cost(state, state.get('locked_formal_seats', {}).values())
-    state.setdefault('role_excluded_profiles', {}).setdefault(role, set()).add(profile_id)
+    if exclude_profile:
+        state.setdefault('role_excluded_profiles', {}).setdefault(role, set()).add(profile_id)
     if not cda.ADVISORY_ROLE_RE.fullmatch(role):
         failed_fam = _normalize_family(outcome.get('origin_family'))
         if failed_fam:
@@ -144,6 +200,7 @@ def _build_failover_attempt_record(
         'tool_access': (role_req or {}).get('required_tool_access'),
         'error_code': error_code, 'duration_ms': duration_ms,
         'output_sha256': output_sha256, 'status': status,
+        'process_spawned': _outcome_process_spawned_tristate(outcome),
     }
     for key in ('started_at_ms', 'finished_at_ms'):
         value = outcome.get(key)
@@ -151,6 +208,53 @@ def _build_failover_attempt_record(
                 and value >= 0):
             record[key] = value
     return record
+
+
+def _append_unique_reason(state: dict[str, Any], marker: str) -> None:
+    reasons = state.setdefault('reasons', [])
+    if marker not in reasons:
+        reasons.append(marker)
+
+
+def _try_wave_overflow_recovery(
+    role: str,
+    profile_id: str,
+    pool_id: str,
+    outcome: Mapping[str, Any],
+    role_req: dict[str, Any],
+    state: dict[str, Any],
+    active_profiles: set[str],
+    active_pools: dict[str, int],
+    is_advisory: bool,
+) -> bool:
+    promo = evaluate_overflow_readonly_promotion(
+        state.get('audit_capability_policy'), seat_requirement=role_req)
+    if (not promo['applicable'] or role_req.get('stripped_packaged_blocks')):
+        return False
+    if promo['is_auto_escalation'] and not promo['allowed']:
+        _append_unique_reason(state, f'{role}:overflow_to_readonly_repo_blocked')
+        return False
+    if not _outcome_can_release_occupancy(outcome):
+        return False
+    if not promo['is_auto_escalation']:
+        role_req['effective_context_mode'] = 'readonly_repo'
+        role_req['stripped_packaged_blocks'] = True
+    else:
+        budget = state.get('overflow_budget')
+        if budget is None or not budget.try_consume():
+            return False
+        role_req['required_tool_access'] = 'readonly_repo'
+        role_req['effective_context_mode'] = 'readonly_repo'
+        role_req['stripped_packaged_blocks'] = True
+    _release_failed_attempt_occupancy(
+        role, profile_id, pool_id, outcome, state, active_profiles, active_pools,
+        exclude_profile=not _outcome_confirmed_not_spawned(outcome),
+    )
+    state.setdefault('recovered_roles', set()).add(role)
+    queue_key = 'remaining_advisory_roles' if is_advisory else 'remaining_roles'
+    if role not in state[queue_key]:
+        state[queue_key].append(role)
+    return True
 
 
 def _try_wave_failure_recovery(
@@ -165,29 +269,19 @@ def _try_wave_failure_recovery(
     isolated_profiles: set[str],
 ) -> bool:
     """Handle overflow escalation or confirmed-stop transient failover; return True if re-queued."""
+    if _has_governance_veto(outcome):
+        return False
+    if _is_overflow_policy_blocked_outcome(outcome):
+        _append_unique_reason(state, f'{role}:overflow_to_readonly_repo_blocked')
+        return False
     is_advisory = bool(cda.ADVISORY_ROLE_RE.fullmatch(role))
     reqs = state.get('role_requirements') or {}
     role_req = reqs.get(role) if isinstance(reqs, Mapping) else None
     if isinstance(role_req, dict) and _is_overflow_outcome(outcome):
-        promo = evaluate_overflow_readonly_promotion(
-            state.get('audit_capability_policy'), seat_requirement=role_req)
-        if (not promo['applicable']
-                or (promo['is_auto_escalation'] and not promo['allowed'])):
-            return False
-        budget = state.get('overflow_budget')
-        if budget is not None and budget.try_consume():
-            role_req['required_tool_access'] = 'readonly_repo'
-            role_req['effective_context_mode'] = 'readonly_repo'
-            role_req['stripped_packaged_blocks'] = True
-            _release_failed_attempt_occupancy(
-                role, profile_id, pool_id, outcome, state, active_profiles, active_pools,
-            )
-            state.setdefault('recovered_roles', set()).add(role)
-            queue_key = 'remaining_advisory_roles' if is_advisory else 'remaining_roles'
-            if role not in state[queue_key]:
-                state[queue_key].append(role)
-            return True
-        return False
+        return _try_wave_overflow_recovery(
+            role, profile_id, pool_id, outcome, role_req,
+            state, active_profiles, active_pools, is_advisory,
+        )
 
     if _is_transient_failover_outcome(outcome):
         policy = state.get('audit_capability_policy') or {}

@@ -26,7 +26,8 @@
 - **Schema 逐键核对**：上表 11 键与 `user_selection_policy.py` 当前实现 100% 一致；传入 `None` 返回默认字典，非映射、未知键（`audit_capability_policy_unknown_field`）、显式 `null` 或非法取值均 fail-closed 拒绝（`audit_capability_policy_invalid`）。
 - **SSOT 与归一化边界**：Layer 4 打包构建器（`dispatch_prompt.build_packaged_repo_context`、`working_tree_audit.build_working_tree_packaged_context`）共享 `DEFAULT_PACKAGED_CONTEXT_MAX_BYTES = 196608` 默认值；Layer 6 `_audit_capability_policy()` 统一经 `normalize_audit_capability_policy()` 归一化。
 - **统一溢出谓词**：Layer 2 `evaluate_overflow_readonly_promotion()` 恒返固定 4 键 `{"applicable", "is_auto_escalation", "allowed", "reason"}`，仅 `requested_context_mode == "auto"` 且 `effective_context_mode == "packaged_repo"` 时 `applicable=True`，已有 `readonly_repo` 下界时 `is_auto_escalation=False`。
-- **单席与波次防误升档**：单席已有只读下界溢出时免预算浅拷贝重绑至 `readonly_repo` 并 fail-closed 复检 `p_err2`；波次 `_try_wave_failure_recovery` 在 `not applicable` 或 `is_auto_escalation and not allowed` 时立即返回 `False` 绝不误升档。
+- **单席与波次防误升档**：单席已有只读下界溢出时免预算浅拷贝重绑至 `readonly_repo` 并 fail-closed 复检 `p_err2`；波次 `_try_wave_failure_recovery` 以治理否决（`_NON_FAILOVER_STATUSES`/`_NON_FAILOVER_INVALIDATION_REASONS`）为最高优先级，显式识别上游 `overflow_to_readonly_repo_blocked` 并去重记规范原因。
+- **波次三态启动、停止证明与顾问排除**：`audit_wave_execution` 严格按 `bool` 透传/投影三态 `process_spawned` 并持久化至 `failover_attempts`；仅确认未启动（`process_spawned is False`）或具备 `qualified_stop_proven is True` 且无治理否决时允许释放重排；只读下界溢出免预算一次重排（确认未启动时 `exclude_profile=False`）；`audit_wave_seat_selection` 同步消费 `advisory_role` 排除集合（波次未启动阻断转 `hold`、跨卷原子发布与工作区预检分别由 2A-2a-2B / 2A-2a-3 / 2A-2b 落地）。
 - **默认值与 11 键升级双摘要合同**：`selection_policy_evaluator.py` 与 `config_governance_digest.py` 均以“完整归一化字典整体等于默认”决定是否省略 `audit_capability_policy`，因此选择摘要与 `effective_policy_digest` 遵循：
   - ① 省略整个策略（或全部键等于当前 11 键默认）：两项摘要零漂移（`_BASE_POLICY_DIGEST` 不变）；
   - ② 其他字段非默认且省略 `packaged_context_max_bytes` 或 `allow_auto_overflow_to_readonly_repo`：归一化字典含当前默认键值，跨版本升级后两项摘要有意 fail-closed 变化；

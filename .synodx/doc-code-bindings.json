@@ -296,7 +296,7 @@
       "path": "docs/design/scheduler/audit-capability-routing.md",
       "owner_role": "design_contract_owner",
       "required_headings": [],
-      "doc_sha256": "df02b415ffa612510d560a57e692a05a4acd2bae33256deec7652099222e2ced",
+      "doc_sha256": "7d4433906013eb5d3d12366d93de50f897f72ff4e3e849b83b8905f241aab185",
       "bound_code_paths": [
         "synodx/interfaces/cli/dispatch_audit_wave.py",
         "synodx/orchestration/dispatch/dispatch_executor_profile.py",
