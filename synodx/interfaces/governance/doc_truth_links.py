@@ -195,7 +195,10 @@ def compute_code_binding_digest(root, bound_code_paths):
         path = Path(rel)
         if path.is_absolute() or '..' in path.parts or not (root / rel).is_file():
             raise DocGovernanceError('missing_bound_code_path', str(rel))
-        entries.append([rel, hashlib.sha256((root / rel).read_bytes()).hexdigest()])
+        data = (root / rel).read_bytes()
+        if b'\x00' not in data:
+            data = data.replace(b'\r\n', b'\n')
+        entries.append([rel, hashlib.sha256(data).hexdigest()])
     encoded = json.dumps(entries, separators=(',', ':')).encode('utf-8')
     return hashlib.sha256(encoded).hexdigest()
 

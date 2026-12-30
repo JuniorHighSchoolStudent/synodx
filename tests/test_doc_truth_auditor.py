@@ -484,6 +484,18 @@ class BindingDigestTests(_TempRoot):
         self.write('src/a.py', 'A = 2\n')
         self.assertNotEqual(first, compute_code_binding_digest(self.root, ['src/a.py']))
 
+    def test_digest_normalizes_crlf_and_lf_for_text_but_preserves_binary(self):
+        self.write_bytes('src/a.py', b'A = 1\nB = 2\n')
+        lf_digest = compute_code_binding_digest(self.root, ['src/a.py'])
+        self.write_bytes('src/a.py', b'A = 1\r\nB = 2\r\n')
+        crlf_digest = compute_code_binding_digest(self.root, ['src/a.py'])
+        self.assertEqual(lf_digest, crlf_digest)
+        self.write_bytes('src/bin.dat', b'\x00\x01\n')
+        bin_lf = compute_code_binding_digest(self.root, ['src/bin.dat'])
+        self.write_bytes('src/bin.dat', b'\x00\x01\r\n')
+        bin_crlf = compute_code_binding_digest(self.root, ['src/bin.dat'])
+        self.assertNotEqual(bin_lf, bin_crlf)
+
     def test_invalid_inputs(self):
         with self.assertRaises(DocGovernanceError) as ctx:
             compute_code_binding_digest(self.root, 'src/a.py')
