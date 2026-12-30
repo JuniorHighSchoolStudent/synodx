@@ -3,7 +3,7 @@
 - **范围**：承接原 `docs/design.md` §8.4 本地监听安全、跨设备扫码配对、30 天持久化会话吊销、3 层本地优先语音输入、公网 HTTPS 隧道与可选零知识 E2EE 盲中继合同。
 - **维护责任 / 权威**：从属 [docs/design.md](../../design.md#8-配置与命令草案) 与 [AGENTS.md](../../../AGENTS.md)，由移动端与传输安全维护者更新。
 - **状态**：有效（已实现并经跨家族与 E2E 验证）。
-- **来源**：`synodx/interfaces/remote/{mobile_quick_connect,e2ee_blind_relay,public_tunnel_manager,mcp_stdio_server,mcp_orchestration_tools,mcp_plan_review_tools,mcp_handshake_tools,desktop_plan_hook_runner,desktop_host_sync}.py`、`synodx/interfaces/api/api_mobile_feed_routes.py`、`synodx/storage/ledgers/event_stream_cursor.py`。
+- **来源**：`synodx/interfaces/remote/{mobile_quick_connect,e2ee_blind_relay,public_tunnel_manager,mcp_stdio_server,mcp_orchestration_tools,mcp_plan_review_tools,mcp_handshake_tools,mcp_long_horizon_tools,desktop_plan_hook_runner,desktop_hook_directives,desktop_host_sync}.py`、`synodx/interfaces/api/api_mobile_feed_routes.py`、`synodx/storage/ledgers/event_stream_cursor.py`。
 
 ## 1. 本地默认绑定与扫码配对鉴权
 
@@ -32,8 +32,11 @@
 
 ## 4. 标准 `stdio` MCP 宿主协同协议与工具契约（`mcp`）
 
-`synodx/interfaces/remote/{mcp_stdio_server,mcp_orchestration_tools,mcp_plan_review_tools,mcp_handshake_tools}.py` 基于 JSON-RPC 2.0（兼容行帧与 `Content-Length` 帧）暴露 **19** 个标准 `stdio` MCP 工具，与控制台共享同一状态权威；所有项目态工具均支持显式传入 `project_root` 或已注册 `project_id` 定位目标仓库（执行 Windows Junction / Symlink 重解析点阻断），并在编排/验证/握手期间经 fail-closed `strict_silence_stdout_and_fd1` 隔离 `sys.stdout` 与 OS `fd 1` 防止子进程输出污染 JSON-RPC 帧：
+`synodx/interfaces/remote/{mcp_stdio_server,mcp_orchestration_tools,mcp_plan_review_tools,mcp_handshake_tools,mcp_long_horizon_tools}.py` 基于 JSON-RPC 2.0（兼容行帧与 `Content-Length` 帧）暴露标准 `stdio` MCP 工具集，与控制台共享同一状态权威；工具总数与逐工具契约以实时 `build_default_mcp_tools()["specs"]` 为唯一事实来源，由 `desktop_host_sync.py` 动态计算 `canonical_digest` 目录指纹与只读缓存漂移诊断。
+
+所有项目态工具均支持显式传入 `project_root` 或已注册 `project_id` 定位目标仓库（执行 Windows Junction / Symlink 重解析点阻断），并在编排/验证/握手期间经 fail-closed `strict_silence_stdout_and_fd1` 隔离 `sys.stdout` 与 OS `fd 1` 防止子进程输出污染 JSON-RPC 帧：
 
 - **状态、源池与配置**：`coop_status_snapshot`（池门禁与可选文档审计快照）、`coop_pool_gate`（评估或覆写源池启停策略）、`coop_config_get` / `coop_config_preview` / `coop_config_apply`（三层配置读取、补丁预览与 CAS 写回）；
 - **项目接入与自举编排**：`coop_onboard_project`（外部仓库检查或默认 `observe` 只读挂载并默认启用两轮方案双审）、`coop_docs_audit`（运行受治仓库架构/文档审计）、`coop_self_host_status`（实时查询并可选同步源池就绪度、欠费与方案双审策略）、`coop_review_plan`（自动跑满 R1 独立盲审 + R2 交叉互评两轮异族方案双审并强制核验五大外部最新技术先验）、`coop_review_working_tree`（针对未提交 `write_set` 运行跨家族法定人数审监，支持传入 `trellis_task` 与 `wp_id` 绑定规范）、`coop_verify_changed`（执行 AST 影响域增量单测与治理门禁）；
-- **会话防腐、Trellis 进度与显式握手**（详参 [desktop-trellis-handshake.md](../collaboration/desktop-trellis-handshake.md)）：`coop_session_register`（零命令行登记会话模式与单次接力授权）、`coop_session_rotate`（原子淘汰超限会话并产出 `<=4096B` 接力包）、`coop_session_preflight`（开新窗前执行四维活动会话与写锁防冲突预检）、`coop_trellis_status`（只读投影工作包 DAG 进度）、`coop_handshake_offer`、`coop_handshake_inbox`、`coop_handshake_transition`、`coop_handshake_wait`（零 LLM Token 事件确认与写锁静默等待）。
+- **会话防腐、Trellis 进度、显式握手与长程回头看**（详参 [desktop-trellis-handshake.md](../collaboration/desktop-trellis-handshake.md)）：`coop_session_register`、`coop_session_rotate`、`coop_session_preflight`、`coop_trellis_status`、`coop_handshake_offer`、`coop_handshake_inbox`、`coop_handshake_transition`、`coop_handshake_wait`、`coop_handoff_pack`、`coop_session_chain_arm`、`coop_session_chain_watch`、`coop_lookback_audit`。
+- **宿主同步回执与只读缓存漂移诊断（`desktop-host-sync-receipt/1`）**：`sync_desktop_hosts()` 动态注入实时 `tool_count` 生成三端规则与技能，并在 Antigravity 宿主条目返回只读 `mcp_surface`（`tool_count`、`catalog_sha256`）与 `mcp_cache_drift`（按 `missing` / `unreadable` > `drifted` > `aligned` 优先级校验缓存工具 `inputSchema`/`parameters` 规范摘要；缓存损坏或重解析点错误仅标 `unreadable` 与 `stale=true`，绝不中断宿主同步或写入宿主缓存目录）。

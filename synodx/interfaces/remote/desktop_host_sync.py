@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import tomllib
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from synodx.interfaces.remote.desktop_plan_hook_runner import SUPPORTED_DESKTOP_HOOK_HOSTS
-from synodx.runtime.io_primitives import atomic_write_bytes
+from synodx.runtime.io_primitives import atomic_write_bytes, canonical_digest
 from synodx.runtime.paths import is_reparse_point, reject_reparse_chain
 from synodx.storage.ledgers.store_locked_json import atomic_write_json
 
@@ -84,33 +85,131 @@ def _upsert_codex_mcp_toml(config_toml: Path, python_exe: str, *, dry_run: bool)
     return True
 
 
-def build_managed_host_rule_markdown(python_exe: str) -> str:
+def build_mcp_surface_fingerprint(project_root: Path | str | None = None) -> dict:
+    """Compute canonical per-tool and catalog SHA-256 fingerprint from live stdio MCP specs."""
+    from synodx.interfaces.remote.mcp_stdio_server import build_default_mcp_tools
+    specs = build_default_mcp_tools(Path(project_root or ".")).get("specs") or []
+    tool_digests: dict[str, str] = {}
+    for spec in specs:
+        if not isinstance(spec, Mapping):
+            continue
+        name = str(spec.get("name") or "").strip()
+        if not name:
+            continue
+        desc = str(spec.get("description") or "")
+        schema = spec.get("inputSchema") if isinstance(spec.get("inputSchema"), Mapping) else {}
+        tool_digests[name] = canonical_digest({"name": name, "description": desc, "schema": dict(schema)})
+    names = sorted(tool_digests)
+    return {
+        "tool_count": len(names),
+        "tool_names": names,
+        "tool_digests": tool_digests,
+        "catalog_sha256": canonical_digest([[n, tool_digests[n]] for n in names]),
+    }
+
+
+def _parse_cached_mcp_tool_file(path: Path) -> tuple[str, str]:
+    doc = _load_existing_json_strict(path)
+    name = doc.get("name")
+    desc = doc.get("description", "")
+    schema = doc["inputSchema"] if "inputSchema" in doc else doc.get("parameters")
+    if not isinstance(name, str) or not name.strip() or not isinstance(desc, str) or not isinstance(schema, Mapping):
+        raise ValueError("invalid_cached_mcp_tool_schema")
+    clean_name = name.strip()
+    return clean_name, canonical_digest({"name": clean_name, "description": desc, "schema": dict(schema)})
+
+
+def inspect_antigravity_mcp_cache_drift(home_dir: Path | str, live_fingerprint: Mapping) -> dict:
+    """Strictly read-only schema-level comparison between live MCP specs and Antigravity cache."""
+    live_digests = dict(live_fingerprint.get("tool_digests") or {})
+    live_names = sorted(live_digests)
+    cache_dir = Path(home_dir) / ".gemini" / "antigravity" / "mcp" / "synodx_synodx"
+    try:
+        _guard_host_path(cache_dir)
+        if not cache_dir.exists():
+            return {
+                "status": "missing", "cache_dir_exists": False, "cached_count": 0,
+                "live_count": len(live_names), "missing_tools": live_names,
+                "extra_tools": [], "changed_tools": [], "unreadable_files": [], "stale": True,
+            }
+        if not cache_dir.is_dir():
+            return {
+                "status": "unreadable", "cache_dir_exists": True, "cached_count": 0,
+                "live_count": len(live_names), "missing_tools": live_names,
+                "extra_tools": [], "changed_tools": [], "unreadable_files": [cache_dir.name], "stale": True,
+            }
+        with os.scandir(cache_dir) as entries:
+            json_files = sorted(
+                (Path(entry.path) for entry in entries if entry.name.endswith(".json")),
+                key=lambda p: p.name,
+            )
+    except (OSError, ValueError, TypeError, AttributeError, UnicodeError):
+        return {
+            "status": "unreadable", "cache_dir_exists": False, "cached_count": 0,
+            "live_count": len(live_names), "missing_tools": live_names,
+            "extra_tools": [], "changed_tools": [], "unreadable_files": [cache_dir.name], "stale": True,
+        }
+    cached_digests: dict[str, str] = {}
+    unreadable: list[str] = []
+    for item in json_files:
+        try:
+            name, digest = _parse_cached_mcp_tool_file(item)
+            cached_digests[name] = digest
+        except (OSError, ValueError, TypeError, AttributeError, UnicodeError, json.JSONDecodeError):
+            unreadable.append(item.name)
+    missing = sorted(set(live_digests) - set(cached_digests))
+    extra = sorted(set(cached_digests) - set(live_digests))
+    changed = sorted(n for n in (set(live_digests) & set(cached_digests)) if live_digests[n] != cached_digests[n])
+    if unreadable:
+        status, stale = "unreadable", True
+    elif missing or extra or changed:
+        status, stale = "drifted", True
+    else:
+        status, stale = "aligned", False
+    return {
+        "status": status, "cache_dir_exists": True, "cached_count": len(cached_digests),
+        "live_count": len(live_names), "missing_tools": missing, "extra_tools": extra,
+        "changed_tools": changed, "unreadable_files": sorted(unreadable), "stale": stale,
+    }
+
+
+def _resolve_live_tool_count(tool_count: int | None) -> int:
+    if isinstance(tool_count, int) and tool_count > 0:
+        return tool_count
+    return int(build_mcp_surface_fingerprint()["tool_count"])
+
+
+def build_managed_host_rule_markdown(python_exe: str, *, tool_count: int | None = None) -> str:
     """Build universal global rule block for Antigravity, Codex, and Claude Code."""
+    cnt = _resolve_live_tool_count(tool_count)
     return (
         f"{MANAGED_BLOCK_START}\n"
         f"# SynodX Unified Collaboration & Dual-Review Baseline\n\n"
-        f"This workstation uses **SynodX** (`{python_exe} -m synodx` and the `synodx` 19-tool MCP server) as the unified multi-agent collaboration, multi-mode Desktop handshake (`discuss` / `plan` / `code` / `review` / `ui_verify`), heterogeneous model-pool router, ephemeral-worktree dispatcher, and 2-round cross-family review engine:\n\n"
+        f"This workstation uses **SynodX** (`{python_exe} -m synodx` and the `synodx` {cnt}-tool MCP server) as the unified multi-agent collaboration, multi-mode Desktop handshake (`discuss` / `plan` / `code` / `review` / `ui_verify`), heterogeneous model-pool router, ephemeral-worktree dispatcher, long-horizon lookback/handoff engine, and 2-round cross-family review engine:\n\n"
         f"1. **Automatic Onboarded-Project Detection & Default Architecture Dual-Review**:\n"
         f"   - Whenever working in ANY repository that has `<workspace>/.git/synodx/project-config.json` (or is registered in `~/.synodx/onboarded-projects.json`), discussing or planning multi-file changes, module boundaries, or architecture (including inside Desktop frontend Plan modes: Antigravity `/plan` & `/grill-me`, Codex `@Plan` / ChatGPT discuss mode, Claude Code `Plan Mode` / `/brainstorm` / `/write-plan`) **automatically triggers SynodX dual-review by default**.\n"
         f"2. **Mandatory External Prior Grounding (No Closed-Door Design)**:\n"
         f"   - Architectural discussions and plan drafts MUST reference **latest community practices + official OpenAI + Google + Anthropic + DeepSeek technical documentation** and include an explicit prior-alignment summary (`external_priors`).\n"
         f"3. **Default Full 2-Round Cross-Family Plan Review (`R1 Blind + R2 Cross-Review`)**:\n"
         f"   - Before presenting a final plan for implementation approval, exiting Plan Mode, or offering a `wp_delegation` coding handshake, call `coop_review_plan` (`project_root=\"<workspace>\"`, `author_family=\"<your_family>\"`, `cross_review_mode=\"always\"`) or `{python_exe} -m synodx plan-review run --project \"<workspace>\" ...` to run **Round 1 Blind Review + Round 2 Cross-Review** across disjoint flagship model families and obtain `plan-approval-receipt/1`.\n"
-        f"4. **Domain Authority Preservation**:\n"
+        f"4. **Long-Horizon Look-Back, Handoff Packs, Session Chains & Domain Role Packs**:\n"
+        f"   - At milestone boundaries or across multi-slice arcs, run `coop_lookback_audit` / `{python_exe} -m synodx lookback --project \"<workspace>\" --mode fast|full`; use `coop_handoff_pack`, `coop_session_chain_arm/watch`, optional `domain_roles.pack`, and `docs closeout` to keep cross-session continuity intact.\n"
+        f"5. **Domain Authority Preservation**:\n"
         f"   - Always pass `--project \"<workspace>\"` / `\"project_root\": \"<workspace>\"` explicitly, and never let SynodX override a repository's own domain SSOT, safety invariants, or mandatory verification gates in `AGENTS.md` / `CLAUDE.md`.\n"
         f"{MANAGED_BLOCK_END}"
     )
 
 
-def build_managed_synodx_skill_markdown(python_exe: str) -> str:
+def build_managed_synodx_skill_markdown(python_exe: str, *, tool_count: int | None = None) -> str:
     """Build universal `synodx` SKILL.md synchronized across all Desktop hosts."""
+    cnt = _resolve_live_tool_count(tool_count)
     return (
         "---\n"
         "name: synodx\n"
-        "description: Unified multi-agent collaboration, multi-mode Desktop MCP handshakes (Antigravity / Codex ChatGPT & @Plan & Code modes / Claude Code Plan Mode), 2-round (R1 Blind + R2 Cross-Review) cross-family architecture plan dual-review with community/OpenAI/Google/Anthropic/DeepSeek prior grounding, ephemeral worktree dispatch, and working-tree quorum review via SynodX (19 MCP tools + CLI).\n"
+        f"description: Unified multi-agent collaboration, multi-mode Desktop MCP handshakes (Antigravity / Codex ChatGPT & @Plan & Code modes / Claude Code Plan Mode), 2-round (R1 Blind + R2 Cross-Review) cross-family architecture plan dual-review with community/OpenAI/Google/Anthropic/DeepSeek prior grounding, long-horizon lookback/handoff/session-chain/role-pack workflows, ephemeral worktree dispatch, and working-tree quorum review via SynodX ({cnt} MCP tools + CLI).\n"
         "---\n\n"
         "# SynodX 跨工作区、跨 Desktop 与跨交互模式协同规程 (`synodx`)\n\n"
-        f"统一采用 **SynodX**（`{python_exe} -m synodx` 及 `synodx` 19 工具 MCP 服务）协调 Antigravity、Codex、Claude Code 的方案讨论、前端 Plan 模式双审、脏工作区隔离派发与代码跨家族审监。运行态零侵入存放于 `<repo>/.git/synodx/`。\n\n"
+        f"统一采用 **SynodX**（`{python_exe} -m synodx` 及 `synodx` {cnt} 工具 MCP 服务）协调 Antigravity、Codex、Claude Code 的方案讨论、前端 Plan 模式双审、脏工作区隔离派发、长程交接/回头看与代码跨家族审监。运行态零侵入存放于 `<repo>/.git/synodx/`。\n\n"
         "## 1. 已导入项目讨论方案的默认异族两轮双审铁律（所有前端 Plan 模式必跑）\n\n"
         "只要当前工作区存在 `<repo>/.git/synodx/project-config.json`（已导入 SynodX 的项目），无论在普通对话还是各 Desktop 前端 Plan 功能（Antigravity `/plan` / `/grill-me`、Codex `@Plan` / ChatGPT 模式、Claude Code `Plan Mode` / `/brainstorm` / `/write-plan`）中讨论多文件或架构方案，**默认必须执行以下两步后方可定稿或进入编码**：\n\n"
         "1. **五大外部最新技术先验对标（拒绝闭门造车）**：\n"
@@ -127,16 +226,17 @@ def build_managed_synodx_skill_markdown(python_exe: str) -> str:
         "     ```\n"
         f"   - 若宿主常驻 MCP 尚未重载新工具，直接运行零差异 CLI：`{python_exe} -m synodx plan-review run --project \"<workspace_root>\" --author-family <family> --plan-file <plan.md> --cross-review-mode always`。\n"
         "   - 系统自动排除起草者家族，分配至少 2 席互不相交异族 `tier_s1` 旗舰模型跑完 **R1 盲审 → 密封解封 → R2 交叉质询收敛** 并签发 `plan-approval-receipt/1`。\n\n"
-        "## 2. 跨 Desktop 模式登记与显式握手（`coop_session_*` / `coop_handshake_*`）\n\n"
+        "## 2. 跨 Desktop 模式登记、长程接力与回头看（`coop_session_*` / `coop_handshake_*` / `coop_lookback_audit`）\n\n"
         "- **登记窗口模式（`coop_session_register`）**：支持 `interaction_mode` 为 `discuss`、`plan`、`code`、`ui_verify`、`review`；返回值中的 `plan_review_policy` 实时声明当前项目的双审与先验要求。\n"
         "- **跨模式发单硬门禁（`coop_handshake_offer`）**：开启 `require_plan_review` 的项目发起 `kind: \"wp_delegation\"` 时，**必须传入 `plan_approval_receipt_path`**，否则服务端 fail-closed 拒 `blocked_by_plan_review`。\n"
-        "- **长程桌面会话防腐接力（`coop_session_preflight` + `coop_session_rotate`）**：触及寿命上限收到 `desktop_session_rotation_required` 时，先执行四维防冲突预检并以未归档空闲态串行拉起干净续接窗口；跨会话等待统一用零 Token `coop_handshake_wait`。\n\n"
+        "- **长程会话接力与角色包**：使用 `coop_handoff_pack`（`synodx session handoff-pack`）、`coop_session_chain_arm` / `coop_session_chain_watch`（`synodx session chain-arm/watch`）、`coop_session_preflight` / `coop_session_rotate`、可选软插件 `domain_roles.pack` 及零 Token `coop_handshake_wait` 保持跨窗口连续性。\n"
+        "- **里程碑回头看（`coop_lookback_audit`）**：跨多切片里程碑或横切变更后运行 `coop_lookback_audit` 或 `synodx lookback --project \"<workspace_root>\" --mode fast|full` 核验五轴完整度与三原则对齐。\n\n"
         "## 3. 五步标准端到端交付闭环\n\n"
         "1. **源池自检**：`coop_self_host_status`（`{\"project_root\": \"<workspace_root>\", \"sync\": true}`）。\n"
         "2. **架构先验与两轮方案双审**：`coop_review_plan`（默认 `cross_review_mode: \"always\"`，跑满 R1+R2）。\n"
         f"3. **隔离工作树委派（可选）**：`{python_exe} -m synodx dispatch --project \"<workspace_root>\" --ephemeral-worktree ...`。\n"
         "4. **未提交代码改动异族审监**：`coop_review_working_tree`（传 `project_root`、`author_family`、`write_set`、`task_markdown`）。\n"
-        "5. **验证门禁与原子收口**：运行 `coop_verify_changed` 与原项目测试门禁后原子提交收口。\n"
+        "5. **验证门禁、原子收口与里程碑回头看**：运行 `coop_verify_changed`、`docs closeout` 原子提交收口，并在里程碑节点执行 `coop_lookback_audit`。\n"
     )
 
 
@@ -178,7 +278,10 @@ def _merge_hook_group(groups: list, matcher: str | None, cmd: str, *, timeout_va
     return cleaned
 
 
-def _sync_antigravity(home: Path, python_exe: str, rule_md: str, skill_md: str, *, dry_run: bool) -> dict:
+def _sync_antigravity(
+    home: Path, python_exe: str, rule_md: str, skill_md: str, *,
+    dry_run: bool, live_fingerprint: Mapping | None = None,
+) -> dict:
     plugin_dir = home / ".gemini" / "config" / "plugins" / "synodx"
     cmd = _hook_cmd(python_exe, "antigravity")
     hooks_doc = _load_existing_json_strict(plugin_dir / "hooks.json")
@@ -201,7 +304,14 @@ def _sync_antigravity(home: Path, python_exe: str, rule_md: str, skill_md: str, 
         _atomic_write_host_json(plugin_dir / "mcp_config.json", mcp_doc)
     r_stat = _upsert_managed_markdown(plugin_dir / "rules" / "AGENTS.md", rule_md, dry_run=dry_run, replace_whole=True)
     s_stat = _upsert_managed_markdown(plugin_dir / "skills" / "synodx" / "SKILL.md", skill_md, dry_run=dry_run, replace_whole=True)
-    return {"host": "antigravity", "plugin_dir": str(plugin_dir), "rule": r_stat, "skill": s_stat, "hooks": "would_update" if dry_run else "updated"}
+    fp = live_fingerprint if isinstance(live_fingerprint, Mapping) else build_mcp_surface_fingerprint()
+    drift = inspect_antigravity_mcp_cache_drift(home, fp)
+    return {
+        "host": "antigravity", "plugin_dir": str(plugin_dir), "rule": r_stat, "skill": s_stat,
+        "hooks": "would_update" if dry_run else "updated",
+        "mcp_surface": {"tool_count": fp["tool_count"], "catalog_sha256": fp["catalog_sha256"]},
+        "mcp_cache_drift": drift,
+    }
 
 
 def _sync_codex(home: Path, python_exe: str, rule_md: str, skill_md: str, *, dry_run: bool) -> dict:
@@ -270,11 +380,12 @@ def sync_desktop_hosts(
     unknown = [h for h in wanted if h not in SUPPORTED_DESKTOP_HOOK_HOSTS]
     if unknown:
         raise ValueError(f"unsupported_desktop_host:{','.join(unknown)}")
-    rule_md = build_managed_host_rule_markdown(exe)
-    skill_md = build_managed_synodx_skill_markdown(exe)
+    live_fp = build_mcp_surface_fingerprint()
+    rule_md = build_managed_host_rule_markdown(exe, tool_count=live_fp["tool_count"])
+    skill_md = build_managed_synodx_skill_markdown(exe, tool_count=live_fp["tool_count"])
     results: list[dict] = []
     if "antigravity" in wanted:
-        results.append(_sync_antigravity(home, exe, rule_md, skill_md, dry_run=dry_run))
+        results.append(_sync_antigravity(home, exe, rule_md, skill_md, dry_run=dry_run, live_fingerprint=live_fp))
     if "codex" in wanted:
         results.append(_sync_codex(home, exe, rule_md, skill_md, dry_run=dry_run))
     if "claude" in wanted:

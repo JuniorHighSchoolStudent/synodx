@@ -3,7 +3,7 @@
 - **范围**：定义常驻交互式 Agent Desktop（如 Antigravity、Claude Code、Codex Desktop）与后台无头执行器围绕只读 `.trellis/` 图纸开展长程接力、专长分工与显式握手（`role-handshake/1`）的协议状态机、可信会话身份矩阵、双向写集互斥与 `stdio` MCP 工具契约；承接原 `docs/design.md` §5.1、§7.7 及可否决验收判据 #18、#38、#39、#40。
 - **维护责任 / 权威**：从属 [docs/design.md](../../design.md#77-角色握手与交接) 与 [AGENTS.md](../../../AGENTS.md)，由协作与会话交接层维护者更新。
 - **状态**：有效（`implemented`，已通过 `openai-gpt` 与 `xai-grok` 跨家族方案双审收敛并落地核心五层链路）。
-- **来源**：`role_handshake_{policy,transitions}.py`、`store_{role_handshakes,handshake_events}.py`、`desktop_{handshake_service,session_registration,session_relay,session_preflight,plan_hook_runner,host_sync}.py`、`handshake_{wait_service,evidence_verifier}.py`、`trellis_progress_projector.py`、`mcp_{handshake_tools,plan_review_tools}.py`、`cli_desktop_collab_helpers.py`。
+- **来源**：`role_handshake_{policy,transitions}.py`、`store_{role_handshakes,handshake_events}.py`、`desktop_{handshake_service,session_registration,session_relay,session_preflight,plan_hook_runner,hook_directives,host_sync}.py`、`handshake_{wait_service,evidence_verifier}.py`、`trellis_progress_projector.py`、`mcp_{handshake_tools,plan_review_tools,long_horizon_tools}.py`、`cli_desktop_collab_helpers.py`。
 
 ## 1. 外部前沿工程实践与架构取舍
 
@@ -76,6 +76,7 @@ Layer 6 在 `mcp_stdio_server.py` 暴露协同入口（包裹于 fail-closed `st
 - `coop_review_plan`：面向讨论会话与各 Desktop 前端 Plan 模式的一键两轮（R1 盲审 + R2 交叉审）异族双审入口，核验五大外部先验并落盘 `plan-approval-receipt/1`（详见 [workflow-and-plan-review.md](workflow-and-plan-review.md)）。
 - `coop_session_rotate`：凭 `rotation_auth_token` 原子淘汰旧会话、预留后继会话与单次 `handoff_grant_token`，产出含 `launch_contract` 的 `<= 4096B` `desktop-session-relay-packet/1` 接力包及后继握手单。
 - `coop_session_preflight`：拉起新对话前执行四维防冲突预检；CLI 对等提供 `synodx session desktop-{preflight,register,rotate,hook}`、`host-sync` 与 `handshake-*`，在 Antigravity、Codex `@Plan` 与 Claude Code `Plan Mode`（含 `ExitPlanMode` 未双审阻断）统一触发双审。
+- **零子进程 `SessionStart` 提醒（`desktop_hook_directives.py`）**：纯磁盘解析当前 worktree `HEAD` 与 `lookback/latest-report.json` / `session-chains.json`（`by_state.armed`、`hold_count`、`escalation_count`、`corrupt`），满足 `<30ms` 目标；与架构双审开关独立运作并故障隔离，仅发非阻塞顾问提醒（`lookback_trigger_scope="manual"` 仅抑制回头看提醒，不抑制续接链提醒；`PreInvocation` 保持不变）。
 - `coop_review_working_tree`：支持可选 `trellis_task`，校验工作包写集归属并向异族审监席注入 `.trellis/spec` 规范。
 - `coop_trellis_status`：只读返回 `project_spec.trellis` 状态、规范计数及各工作包 DAG 握手与检查点进度。
 - `coop_handshake_offer`：按 `kind` 及 `target_interaction_mode`（禁将可写任务投向只读模式）发起幂等握手单；开启 `require_plan_review` 时发起 `wp_delegation` 须携带 `plan_approval_receipt_path`，否则拒 `blocked_by_plan_review`。

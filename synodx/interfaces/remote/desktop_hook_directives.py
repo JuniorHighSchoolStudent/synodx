@@ -1,0 +1,207 @@
+"""Layer 6: Zero-subprocess Desktop hook directives and SessionStart advisory notices."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping
+from pathlib import Path
+
+from synodx.orchestration.sessions.session_chain_service import summarize_session_chains
+from synodx.policy.lifecycle.lookback_contract_policy import (
+    LOOKBACK_PLUGIN_ID,
+    LOOKBACK_REPORT_SCHEMA,
+)
+from synodx.runtime.paths import is_reparse_point, reject_reparse_chain
+from synodx.telemetry.bootstrap.lookback_plugin import load_latest_lookback_report
+
+_HEX40_RE = re.compile(r"^[0-9a-f]{40}$")
+
+
+def _safe_read_text(path: Path) -> str | None:
+    try:
+        reject_reparse_chain(path)
+        if is_reparse_point(path) or not path.is_file():
+            return None
+        return path.read_text(encoding="utf-8", errors="replace").strip()
+    except (OSError, ValueError):
+        return None
+
+
+def _resolve_worktree_git_dirs(project_root: Path) -> tuple[Path, Path] | None:
+    dot_git = project_root / ".git"
+    try:
+        reject_reparse_chain(dot_git)
+        if is_reparse_point(dot_git):
+            return None
+    except (OSError, ValueError):
+        return None
+    if dot_git.is_dir():
+        return dot_git, dot_git
+    raw = _safe_read_text(dot_git)
+    if not raw or not raw.startswith("gitdir:"):
+        return None
+    gitdir_raw = raw.split(":", 1)[1].strip()
+    if not gitdir_raw:
+        return None
+    wt_dir = Path(gitdir_raw) if Path(gitdir_raw).is_absolute() else (project_root / gitdir_raw).resolve()
+    try:
+        reject_reparse_chain(wt_dir)
+        if is_reparse_point(wt_dir) or not wt_dir.is_dir():
+            return None
+    except (OSError, ValueError):
+        return None
+    common_dir = wt_dir
+    common_raw = _safe_read_text(wt_dir / "commondir")
+    if common_raw:
+        cand = Path(common_raw) if Path(common_raw).is_absolute() else (wt_dir / common_raw).resolve()
+        try:
+            reject_reparse_chain(cand)
+            if is_reparse_point(cand) or not cand.is_dir():
+                return None
+        except (OSError, ValueError):
+            return None
+        common_dir = cand
+    return wt_dir, common_dir
+
+
+def _lookup_packed_ref(common_dir: Path, ref_name: str) -> str | None:
+    packed = _safe_read_text(common_dir / "packed-refs")
+    if not packed:
+        return None
+    for line in packed.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or stripped.startswith("^"):
+            continue
+        parts = stripped.split(None, 1)
+        if len(parts) == 2 and parts[1].strip() == ref_name:
+            cand = parts[0].strip().lower()
+            if _HEX40_RE.fullmatch(cand):
+                return cand
+    return None
+
+
+def read_worktree_head_no_subprocess(project_root: Path) -> str | None:
+    """Resolve current per-worktree git HEAD purely from disk with zero subprocess calls."""
+    dirs = _resolve_worktree_git_dirs(Path(project_root))
+    if dirs is None:
+        return None
+    wt_dir, common_dir = dirs
+    head_raw = _safe_read_text(wt_dir / "HEAD")
+    if not head_raw:
+        return None
+    lowered = head_raw.lower()
+    if _HEX40_RE.fullmatch(lowered):
+        return lowered
+    if not head_raw.startswith("ref:"):
+        return None
+    ref_name = head_raw.split(":", 1)[1].strip()
+    if not ref_name or ref_name.startswith(("/", "\\")) or "\\" in ref_name or ".." in ref_name.split("/"):
+        return None
+    for base in (wt_dir, common_dir):
+        val = _safe_read_text(base / ref_name)
+        if val and _HEX40_RE.fullmatch(val.lower()):
+            return val.lower()
+    return _lookup_packed_ref(common_dir, ref_name)
+
+
+def _evaluate_lookback_notice(project_root: Path, effective: Mapping) -> str | None:
+    enabled = effective.get("enabled_plugins") or ()
+    if not isinstance(enabled, (list, tuple, set, frozenset)) or LOOKBACK_PLUGIN_ID not in enabled:
+        return None
+    lh = effective.get("long_horizon_policy") if isinstance(effective.get("long_horizon_policy"), Mapping) else {}
+    if str(lh.get("lookback_trigger_scope") or "milestone_and_long_horizon") == "manual":
+        return None
+    expected_pid = str(effective.get("project_id") or project_root.name)
+    report = load_latest_lookback_report(project_root)
+    if report is None:
+        reason = "missing"
+    elif not isinstance(report, Mapping) or report.get("status") == "corrupt":
+        reason = "corrupt"
+    elif report.get("schema") != LOOKBACK_REPORT_SCHEMA or str(report.get("project_id") or "") != expected_pid:
+        reason = "schema_or_project_mismatch"
+    elif report.get("status") != "pass":
+        reason = f"status={report.get('status')}"
+    else:
+        anchor = str(report.get("code_anchor_commit") or "").strip().lower()
+        live_head = read_worktree_head_no_subprocess(project_root)
+        if not _HEX40_RE.fullmatch(anchor) or live_head is None:
+            reason = "head_unverifiable"
+        elif anchor != live_head:
+            reason = f"stale_head_mismatch(anchor={anchor[:8]},head={live_head[:8]})"
+        else:
+            return None
+    return (
+        f"- Look-Back Advisory (`{reason}`): run `coop_lookback_audit` or "
+        f"`python -m synodx lookback --project \"{project_root}\" --mode fast` at milestone boundaries."
+    )
+
+
+def _evaluate_session_chain_notice(project_root: Path) -> str | None:
+    summary = summarize_session_chains(project_root)
+    if not isinstance(summary, Mapping):
+        return None
+    if summary.get("status") == "corrupt":
+        return "- Session-Chain Advisory (`corrupt`): `.git/synodx/handshakes/session-chains.json` is unreadable."
+    by_state = summary.get("by_state") if isinstance(summary.get("by_state"), Mapping) else {}
+    armed = int(by_state.get("armed") or 0)
+    holds = int(summary.get("hold_count") or 0)
+    escalations = int(summary.get("escalation_count") or 0)
+    if armed <= 0 and holds <= 0 and escalations <= 0:
+        return None
+    return (
+        f"- Session-Chain Advisory: armed={armed}, hold={holds}, escalation={escalations} "
+        f"(read-only view: Dashboard `session_chains` / `coop_status_snapshot`; "
+        f"advancing state requires `coop_session_chain_watch` or "
+        f"`python -m synodx session chain-watch --project \"{project_root}\" --chain-id <id>`)."
+    )
+
+
+def build_session_start_long_horizon_notice(project_root: Path, effective: Mapping) -> str:
+    """Build fail-isolated, zero-subprocess advisory notice for SessionStart hooks."""
+    lines: list[str] = []
+    try:
+        lb_line = _evaluate_lookback_notice(project_root, effective)
+        if lb_line:
+            lines.append(lb_line)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, UnicodeError):
+        pass
+    try:
+        chain_line = _evaluate_session_chain_notice(project_root)
+        if chain_line:
+            lines.append(chain_line)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, UnicodeError):
+        pass
+    if not lines:
+        return ""
+    return "[SynodX Long-Horizon & Look-Back Notice (Advisory, Non-Blocking)]\n" + "\n".join(lines)
+
+
+def emit_session_start_only(host: str, text: str) -> dict:
+    """Emit a standalone SessionStart advisory payload without dual-review text."""
+    if not text:
+        return {}
+    if host == "antigravity":
+        return {"injectSteps": [{"systemMessage": {"systemMessage": text}}]}
+    return {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}}
+
+
+def build_plan_dual_review_directive(
+    project_id: str,
+    project_root: Path,
+    policy: Mapping,
+    *,
+    long_horizon_notice: str = "",
+) -> str:
+    """Build the standard dual-review directive with optional SessionStart tail notice."""
+    sources = ", ".join(policy.get("required_prior_sources") or ())
+    req_flag = str(bool(policy.get("require_plan_review", True))).lower()
+    mode_val = str(policy.get("plan_cross_review_mode") or "always")
+    base = (
+        f"[SynodX Onboarded Project Active: `{project_id}` ({project_root})]\n"
+        f"- Dual-Review Policy: `require_plan_review={req_flag}`, `plan_cross_review_mode={mode_val}` (2 full rounds: Blind R1 + Cross-Review R2).\n"
+        f"- Mandatory Architecture Discussion & Frontend Plan Mode Rules:\n"
+        f"  1. **External Prior Grounding (Pre-Proposal Gate)**: Before proposing ANY architectural optimization, multi-file refactor, or work-package plan (even in plain discussion prior to calling `coop_review_plan`), you MUST perform live lookup against latest community practices plus official OpenAI, Google, Anthropic, and DeepSeek technical documentation ({sources}) and summarize the prior comparison.\n"
+        f"  2. **2-Round Cross-Family Dual Review**: Before finalizing a plan for user implementation approval, exiting Plan Mode (pass matching `plan` markdown or `plan_id` to `ExitPlanMode`), or offering a `wp_delegation` coding handshake, you MUST invoke the `synodx` MCP tool `coop_review_plan` (`project_root=\"{project_root}\"`, `author_family=\"<your_model_family>\"`, `cross_review_mode=\"{mode_val}\"`) so disjoint heterogeneous flagship models execute Round 1 Blind Review + Round 2 Cross-Review and issue `plan-approval-receipt/1`.\n"
+        f"  3. **Handshake Gate**: Pass `plan_approval_receipt_path` when calling `coop_handshake_offer(kind=\"wp_delegation\")`."
+    )
+    return f"{base}\n\n{long_horizon_notice}" if long_horizon_notice else base

@@ -10,6 +10,11 @@ import time
 from collections.abc import Mapping
 from pathlib import Path
 
+from synodx.interfaces.remote.desktop_hook_directives import (
+    build_plan_dual_review_directive,
+    build_session_start_long_horizon_notice,
+    emit_session_start_only,
+)
 from synodx.orchestration.mobile.mobile_task_executor_render import _git_text
 from synodx.orchestration.plan_review.automated_plan_review_runner import default_plan_review_ledger_path
 from synodx.orchestration.projects.onboarded_project_registry import list_registered_projects
@@ -84,20 +89,6 @@ def detect_onboarded_project_from_path(start_path: Path | None) -> tuple[Path, P
     except Exception:
         return None
     return None
-
-
-def _build_plan_dual_review_directive(project_id: str, project_root: Path, policy: Mapping) -> str:
-    sources = ", ".join(policy.get("required_prior_sources") or ())
-    req_flag = str(bool(policy.get("require_plan_review", True))).lower()
-    mode_val = str(policy.get("plan_cross_review_mode") or "always")
-    return (
-        f"[SynodX Onboarded Project Active: `{project_id}` ({project_root})]\n"
-        f"- Dual-Review Policy: `require_plan_review={req_flag}`, `plan_cross_review_mode={mode_val}` (2 full rounds: Blind R1 + Cross-Review R2).\n"
-        f"- Mandatory Architecture Discussion & Frontend Plan Mode Rules:\n"
-        f"  1. **External Prior Grounding (Pre-Proposal Gate)**: Before proposing ANY architectural optimization, multi-file refactor, or work-package plan (even in plain discussion prior to calling `coop_review_plan`), you MUST perform live lookup against latest community practices plus official OpenAI, Google, Anthropic, and DeepSeek technical documentation ({sources}) and summarize the prior comparison.\n"
-        f"  2. **2-Round Cross-Family Dual Review**: Before finalizing a plan for user implementation approval, exiting Plan Mode (pass matching `plan` markdown or `plan_id` to `ExitPlanMode`), or offering a `wp_delegation` coding handshake, you MUST invoke the `synodx` MCP tool `coop_review_plan` (`project_root=\"{project_root}\"`, `author_family=\"<your_model_family>\"`, `cross_review_mode=\"{mode_val}\"`) so disjoint heterogeneous flagship models execute Round 1 Blind Review + Round 2 Cross-Review and issue `plan-approval-receipt/1`.\n"
-        f"  3. **Handshake Gate**: Pass `plan_approval_receipt_path` when calling `coop_handshake_offer(kind=\"wp_delegation\")`."
-    )
 
 
 def _extract_prompt_text(payload: Mapping) -> str:
@@ -365,10 +356,19 @@ def evaluate_desktop_plan_hook(host: str, payload: Mapping) -> dict:
         if _is_claude_exit_plan_mode_call(clean_host, payload):
             return _claude_deny(event, f"SynodX policy unreadable for onboarded project at '{project_root}'; failing closed on ExitPlanMode.")
         return {}
+    notice = ""
+    if event == "SessionStart":
+        try:
+            notice = build_session_start_long_horizon_notice(project_root, eff)
+        except Exception:
+            notice = ""
     if not policy.get("trigger_for_architecture_discussion"):
-        return {}
+        return emit_session_start_only(clean_host, notice) if event == "SessionStart" else {}
     project_id = str(eff.get("project_id") or project_root.name)
-    directive = _build_plan_dual_review_directive(project_id, project_root, policy)
+    directive = build_plan_dual_review_directive(
+        project_id, project_root, policy,
+        long_horizon_notice=notice if event == "SessionStart" else "",
+    )
     if clean_host == "antigravity":
         return _handle_antigravity_hook(event, payload, directive)
     if clean_host == "codex":
