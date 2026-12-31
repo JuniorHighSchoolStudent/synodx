@@ -13,7 +13,9 @@ from synodx.policy.plan_review.plan_review_policy_primitives import (
     VALID_STANCES,
     VALID_VERDICTS,
     PlanCrossReviewPolicyError,
+    compute_shared_prefix_sha256,
     normalize_finding,
+    verify_r1_r2_prefix_byte_identity,
 )
 
 AUTOMATED_PLAN_REVIEW_RECEIPT_SCHEMA = "automated-plan-cross-review-receipt/1"

@@ -275,17 +275,37 @@ def _persisted_cache_age_sec(project_root, specs, ttl_sec: float) -> float:
     return 0.0
 
 
-def probe_all_pools(project_root, *, force=False, ttl_sec=DEFAULT_CATALOG_TTL_SEC, fallback_paths=(), skip_pools=(), effective_config=None):
+def _load_stale_missing_pools(project_root, specs, missing) -> dict:
+    missing_pools = {str(s.get('pool') or '').strip() for s in missing} - {''}
+    if not missing_pools:
+        return {}
+    stale_all = load_sharded_catalog_cache(project_root, specs=specs, ttl_sec=float('inf'))
+    return {pool: stale_all[pool] for pool in missing_pools if pool in stale_all}
+
+
+def probe_all_pools_cache_first(
+    project_root, *, force=False, ttl_sec=DEFAULT_CATALOG_TTL_SEC,
+    fallback_paths=(), skip_pools=(), effective_config=None,
+    allow_live_probe=True, allow_stale_fallback=False,
+) -> tuple[dict, str]:
+    """Resolve pool models cache-first, returning `(results, origin)`."""
     key, specs, ttl, _skipped = _probe_context(
         project_root, ttl_sec, fallback_paths, skip_pools, effective_config)
     cached = _cached(key, ttl, force)
     if cached is not None:
-        return cached
+        return cached, 'memory_cache'
     results = {} if force else load_sharded_catalog_cache(
         project_root, specs=specs, ttl_sec=ttl)
     reused_shards = bool(results)
     missing = [spec for spec in specs
                if str(spec.get('pool') or '').strip() not in results]
+    if missing and not allow_live_probe:
+        if allow_stale_fallback:
+            stale_hits = _load_stale_missing_pools(project_root, specs, missing)
+            if stale_hits:
+                return {**results, **stale_hits}, 'stale_cache'
+        origin = 'partial_cache_no_live_probe' if results else 'cache_miss_no_live_probe'
+        return results, origin
     if missing:
         with ThreadPoolExecutor(max_workers=6) as pool:
             probed = {item['pool']: item for item in pool.map(probe_pool, missing)}
@@ -293,20 +313,29 @@ def probe_all_pools(project_root, *, force=False, ttl_sec=DEFAULT_CATALOG_TTL_SE
         results = {**results, **fresh}
         saved = save_catalog_cache(project_root, specs=specs, results=fresh)
         age_sec = 0.0
+        origin = 'live_partial_probe' if reused_shards else 'live_probe'
     else:
         saved = True
         age_sec = _persisted_cache_age_sec(project_root, specs, ttl) if results else 0.0
+        origin = 'live_probe' if (force and not specs) else 'disk_cache'
     all_positive = all(
         is_cacheable_probe_result(results.get(str(s.get('pool') or '').strip()))
         for s in specs if str(s.get('pool') or '').strip()
     )
-    if not reused_shards and saved and all_positive:
+    if (not missing or not reused_shards) and saved and all_positive:
         with _LOCK:
             _CACHE[key] = (time.monotonic() - age_sec, results)
     elif not all_positive:
         with _LOCK:
             _CACHE.pop(key, None)
-    return results
+    return results, origin
+
+
+def probe_all_pools(project_root, *, force=False, ttl_sec=DEFAULT_CATALOG_TTL_SEC, fallback_paths=(), skip_pools=(), effective_config=None):
+    return probe_all_pools_cache_first(
+        project_root, force=force, ttl_sec=ttl_sec, fallback_paths=fallback_paths,
+        skip_pools=skip_pools, effective_config=effective_config,
+        allow_live_probe=True, allow_stale_fallback=False)[0]
 
 
 def read_cached_probe_models(project_root, *, ttl_sec=300, fallback_paths=(), skip_pools=(), effective_config=None):

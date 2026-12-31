@@ -240,6 +240,46 @@ def _matched_tier(model_id, spec):
     return None
 
 
+_VALID_EFFORT_LEVELS = frozenset({'low', 'medium', 'high', 'xhigh'})
+
+
+def _normalize_supported_efforts(raw) -> list[str]:
+    if not isinstance(raw, (list, tuple)):
+        return []
+    out, seen = [], set()
+    for item in raw:
+        if not isinstance(item, str):
+            continue
+        level = item.strip().lower()
+        if level in _VALID_EFFORT_LEVELS and level not in seen:
+            seen.add(level)
+            out.append(level)
+    return out
+
+
+def _matched_supported_efforts(model_id, spec) -> list[str] | None:
+    if not isinstance(spec, dict):
+        return None
+    rules = spec.get('effort_rules')
+    haystack = model_id.casefold()
+    for rule in rules if isinstance(rules, list) else []:
+        if not isinstance(rule, dict):
+            continue
+        prefix = rule.get('prefix')
+        contains = rule.get('contains')
+        hit = False
+        if isinstance(prefix, str) and prefix:
+            hit = haystack.startswith(prefix.casefold())
+        elif isinstance(contains, str) and contains:
+            hit = contains.casefold() in haystack
+        if hit:
+            raw = rule['supported_efforts'] if 'supported_efforts' in rule else rule.get('efforts')
+            efforts = _normalize_supported_efforts(raw)
+            return efforts or None
+    efforts = _normalize_supported_efforts(spec.get('supported_efforts'))
+    return efforts or None
+
+
 def _models(pairs, spec):
     seen, rows = set(), []
     for raw_id, label in pairs:
@@ -248,14 +288,18 @@ def _models(pairs, spec):
             continue
         seen.add(ident)
         text = label.strip() if isinstance(label, str) else ''
-        rows.append({
+        row = {
             'model_id': ident,
             'label': text or ident,
             'origin_family': _rule_value(ident, spec.get('family_rules'), 'prefix', 'family', 'configured-pool'),
             'capability_tier': _matched_tier(ident, spec),
             'tier_taxonomy_version': CURRENT_TIER_TAXONOMY_VERSION,
             'model_source': 'official',
-        })
+        }
+        efforts = _matched_supported_efforts(ident, spec)
+        if efforts:
+            row['supported_efforts'] = efforts
+        rows.append(row)
     return rows
 
 

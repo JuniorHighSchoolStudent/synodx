@@ -113,6 +113,9 @@ def _build_telemetry_record(
     cancelled=None, plan_id=None, plan_anchor_digest=None, started_at_ms=None,
     finished_at_ms=None, logical_audit_id=None, wave_id=None,
     task_trait: str | None = None, verification_ok: bool | None = None,
+    review_scope: str | None = None, reasoning_effort: str | None = None,
+    prefix_cache_sha256: str | None = None, quota_origin: str | None = None,
+    overflow_promoted: bool | None = None,
 ) -> dict:
     idx = int(attempt_index)
     if idx < 1:
@@ -146,9 +149,15 @@ def _build_telemetry_record(
          "slice_id": slice_id, "cost_source": cost_source,
          "policy_digest": policy_digest, "wp_id": wp_id, "plan_id": plan_id,
          "plan_anchor_digest": plan_anchor_digest,
-         "logical_audit_id": logical_audit_id, "wave_id": wave_id},
+         "logical_audit_id": logical_audit_id, "wave_id": wave_id,
+         "review_scope": review_scope, "reasoning_effort": reasoning_effort,
+         "prefix_cache_sha256": prefix_cache_sha256, "quota_origin": quota_origin},
         task_terminal=task_terminal, cancelled=cancelled,
         started_at_ms=started_at_ms, finished_at_ms=finished_at_ms)
+    if overflow_promoted is not None:
+        if not isinstance(overflow_promoted, bool):
+            raise ValueError("overflow_promoted must be a bool")
+        record["overflow_promoted"] = overflow_promoted
     for key, value in (
         ("token_usage", token_usage),
         ("cost_estimate", cost_estimate),
@@ -187,6 +196,9 @@ def record_dispatch_telemetry_impl(
     finished_at_ms: int | float | None = None,
     logical_audit_id: str | None = None, wave_id: str | None = None,
     task_trait: str | None = None, verification_ok: bool | None = None,
+    review_scope: str | None = None, reasoning_effort: str | None = None,
+    prefix_cache_sha256: str | None = None, quota_origin: str | None = None,
+    overflow_promoted: bool | None = None,
     hooks: _AnalyticsHooks,
 ) -> dict:
     """Normalize and append one dispatch telemetry record under file lock."""
@@ -205,6 +217,9 @@ def record_dispatch_telemetry_impl(
         started_at_ms=started_at_ms, finished_at_ms=finished_at_ms,
         logical_audit_id=logical_audit_id, wave_id=wave_id,
         task_trait=task_trait, verification_ok=verification_ok,
+        review_scope=review_scope, reasoning_effort=reasoning_effort,
+        prefix_cache_sha256=prefix_cache_sha256, quota_origin=quota_origin,
+        overflow_promoted=overflow_promoted,
     )
     _attach_semantic_titles(
         record, task_title=task_title, wp_title=wp_title, slice_title=slice_title)

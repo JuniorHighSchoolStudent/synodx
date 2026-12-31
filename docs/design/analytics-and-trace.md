@@ -16,13 +16,14 @@
 
 - **`task_summary`（`unit="dispatch_group"`）**：以每组最新尝试判定状态，已完成只含成功/失败，取消/等待/执行中/未知分列；移动端可信终态优先。
 - **`slice_task_summary`（`unit="slice_task"`, `status_scope="execution_telemetry"`）**：按 `slice_id` 或 Trace 无冲突 `dispatch_slice_map` 归属（冲突/无归属计入 `unattributed_dispatch_count`）；剔除审监/顾问席（含无 verdict 的 `ADVISORY-*`）仅入 `audit_calls` 与成本/Token；同 WP 多次重派取完成时间最新态，按 `failed > in_progress > pending > all_cancelled > all_succeeded > unknown` 归约。
-- **CLI 只读 Pareto/影子回放**：`analytics --pareto`/`--shadow-replay`/`--now-ts`（`--format text|md|markdown|json`）经 `dispatch_analytics.py` 委托 L2 `synodx/policy/routing/pareto_harness_tax.py`，输出只读三维 Pareto 前沿与严格配对 walk-forward 反事实模拟（`baseline_cost_usd`/`simulated_cost_usd` 空集返 `null` 不伪造 `0.0`）；与 `--report` 等互斥，冲突退出码 `2`。
+- **可选遥测标量扩展（`record_dispatch_telemetry`）**：支持 `review_scope`、`reasoning_effort`、`prefix_cache_sha256`（本地 UTF-8 前缀摘要，非服务端命中声明）、`quota_origin` 与布尔 `overflow_promoted`（缺省不落盘；保留 `scheduling_decision["quota_exhausted"]=False`）。
+- **CLI 只读 Pareto/影子回放**：`analytics --pareto`/`--shadow-replay`/`--now-ts`（`--format text|md|markdown|json`）经 `dispatch_analytics.py` 委托 L2 `pareto_harness_tax.py`，输出三维 Pareto 前沿与严格配对 walk-forward 反事实模拟（空集 `baseline_cost_usd`/`simulated_cost_usd` 返 `null` 不伪造 `0.0`）；与 `--report` 互斥（退出码 `2`）。
 
 ## 2. 四态成本、定价目录与 Token 提取对账
 
-- **四态成本模型（`cost_quota_policy.py`）**：输出 `pricing_table`/`public_prior_pricing`、`free_tier_policy`、`total_tokens_unsplit`、`unknown`；`summarize_cost_estimates` 固定 6 键，`summarize_cost_breakdown` 提供明细；**严禁凭 `credit_multiplier == 0.0` 推导 `$0.0` 或伪造 `0 Token`**。
-- **三态包含与历史估算校验**：缓存/推理子计数按 `*_known`/`flag` 三态（包含/互斥/未知）推导总量与计价；歧义、缺拆分 Token 或 `usage_ambiguous=True` 的历史 `priced` fail-closed 降为 `unknown`；费率拒绝布尔/字符串/负值/非有限与大整数溢出。
-- **声明式定价目录（`pricing-catalog/1`）**：项目级覆盖用户级且 `pool:* > model` 精确键优先，冲突 fail-closed 拒收；执行/审监（含 failover 重试）与移动端共享单次冻结价格上下文，Trace 隔离 `global_config_path` 不回退宿主 `~/.synodx`。
+- **四态成本模型（`cost_quota_policy.py`）**：输出 `pricing_table`/`public_prior_pricing`、`free_tier_policy`、`total_tokens_unsplit`、`unknown`；`summarize_cost_estimates` 固定 6 键，`summarize_cost_breakdown` 给明细；禁凭 `credit_multiplier==0.0` 推 `$0.0` 或伪造 `0 Token`。
+- **三态包含与历史估算校验**：缓存/推理子计数按 `*_known`/`flag` 三态推总量与计价；歧义、缺拆分或 `usage_ambiguous=True` 的历史 `priced` fail-closed 降 `unknown`；费率拒布尔/字符串/负值/非有限与溢出。
+- **声明式定价目录（`pricing-catalog/1`）**：项目级覆用户级且 `pool:* > model` 优先，冲突 fail-closed；执行/审监（含 failover）与移动端共享单次冻结价格上下文，Trace 隔离 `global_config_path` 不回退 `~/.synodx`。
 - **运行时 Token 对账与 ACP 原生 `usage` 语义（`runtime_usage_extractor.py`/`acp_stdio_client.py`）**：按终态类型解析用量；别名真源（`_KNOWN_USAGE_ALIASES`/`_NATIVE_USAGE_FIELDS`）覆盖 `usage.inputTokens`/`outputTokens`/`cachedReadTokens`/`thoughtTokens` 等 camelCase/snake_case，`cachedWriteTokens`/`size`/`used` 不猜测；
   多轮累加去重保护显式 `totalTokens` 不被无总量 `_meta.usage` 覆写，语义冲突 fail-closed 降级 `total_tokens=null`；部分覆盖子计数标 `usage_ambiguous=True` 防低算；同流 `stderr` 拆分与 `tokens used` 冲突回退。
 - **任务级用量汇总与局部小计（`trace_timeline_contract.py`/`trace_unified_dto.py`）**：`summarize_task_usage_and_cost` 区分 `token_covered_count` 与 `total_tokens_covered_count`/`total_tokens_coverage_ratio`：物理调用全有可信 `total_tokens` 才输出完整值，任一缺失置 `total_tokens=null`、另报 `known_total_tokens_subtotal` 与覆盖分母，
@@ -73,4 +74,4 @@
 - **四阶段闭环与审监回执回填**：时间线按 `plan` → `execute` → `audit` → `verify`/集成聚合。审监 Span 无 JSONL 遥测仅从同请求目录非符号链接 `dispatch-receipt/1` 回填时间（`evidence_renewal.recorded_at` 回退 `last_invoked_at`，由 `execution.duration_ms` 推 `ts_ms`）、`origin_family`/`tier`、`token_usage` 与四态成本；缺时间保持 `None`；符号链接/越界路径及 `dispatch_id` 冲突 fail-closed 忽略。
 - **方案阶段强门禁**：调用 `check_plan_approval_gate` 校验 `plan_sha256`、`base_commit`、`receipt_digest`、`open_blocker_ids == []`、`superseded_by is None`、Blind R1 与 `viewer` 隔离全部通过（`ok is True`）后拼接已批准方案根节点与已封轮 R1/R2 审监节点，产出时序相容的 `satisfied` `triggers` 边；任一失败保持 `unknown` 且无 `satisfied` 触发边。
 - **诚实依赖边与导出边界**：`depends_on` 边仅在上游已完成且 `src_finished_ts_ms <= dst_ts_ms` 时标 `satisfied`，否则按未完成/时间戳缺失或逆序标 `pending`/`unknown`。`pending`/`unknown` 仅在统一 UI DTO 的 `flows`/`cross_page_flows` 投影带 `state`；Chrome Trace 导出仅 `state == "satisfied"` 边，余入 `unexported_edges`。并行或逆时间审监（`from_finished_ts_ms > to_ts_ms`）绝不伪造 `satisfied` `produces` 边（仅显式消费且时序相容时输出）。
-- **列表指标与评审计数**：任务列表项透传 `duration_ms`（缺失回退 `observed_duration_ms`）与非负整数 `span_count`，`semantic_title` 剥离模板前缀；计划评审详情规范为非负整数 `r1_count`、`r2_count`、`required_seat_count`（缺省由提交/必需席位推导），保持 Blind R1 与 `viewer` 脱敏。
+- **列表指标与评审计数**：任务列表透传 `duration_ms`（缺失回退 `observed_duration_ms`）与非负整数 `span_count`，`semantic_title` 去模板前缀；计划评审详情规范为非负整数 `r1_count`/`r2_count`/`required_seat_count`，保持 Blind R1 与 `viewer` 脱敏。

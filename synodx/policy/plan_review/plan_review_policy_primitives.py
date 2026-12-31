@@ -5,6 +5,7 @@ Pure policy primitives: stdlib only, no same-layer sibling imports, no Layer >= 
 
 from __future__ import annotations
 
+import hashlib
 import re
 
 from synodx.policy.allocator.capability_discovery_allocator import ADVISORY_ROLE_RE
@@ -179,3 +180,29 @@ def normalize_finding(item: dict) -> dict:
         "suggested_fix": _require_text(
             item.get("suggested_fix"), "invalid_finding_suggested_fix"),
     }
+
+
+def compute_shared_prefix_sha256(shared_prefix: str) -> str:
+    """Compute local UTF-8 construction SHA-256 of the frozen shared prefix (not a server cache-hit claim)."""
+    if not isinstance(shared_prefix, str) or not shared_prefix:
+        _fail("invalid_plan_review_prefix", "shared_prefix must be a non-empty string")
+    return hashlib.sha256(shared_prefix.encode("utf-8")).hexdigest()
+
+
+def verify_r1_r2_prefix_byte_identity(
+    r1_prompt: str,
+    r2_prompt: str,
+    shared_prefix: str,
+) -> str:
+    """Verify R1 and R2 prompts start with byte-identical UTF-8 bytes of shared_prefix (fail-closed)."""
+    digest = compute_shared_prefix_sha256(shared_prefix)
+    if not isinstance(r1_prompt, str) or not isinstance(r2_prompt, str):
+        _fail("plan_review_prefix_drift", "R1/R2 prompts must be strings")
+    prefix_bytes = shared_prefix.encode("utf-8")
+    if (not r1_prompt.encode("utf-8").startswith(prefix_bytes)
+            or not r2_prompt.encode("utf-8").startswith(prefix_bytes)):
+        _fail(
+            "plan_review_prefix_drift",
+            "R1/R2 prompts diverged from frozen shared_prefix UTF-8 bytes",
+        )
+    return digest

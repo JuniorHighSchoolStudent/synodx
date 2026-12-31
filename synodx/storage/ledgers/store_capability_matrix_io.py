@@ -327,7 +327,8 @@ def load_project_pool_usage(project_root, *, kind="exec", state_dir=None, matrix
 
 
 def load_project_known_quota(project_root, *, state_dir=None, matrix_path=None, document=None,
-                             include_credit_metadata: bool = False):
+                             include_credit_metadata: bool = False,
+                             include_quota_origin: bool = False):
     doc = (load_project_capability_matrix(project_root, state_dir=state_dir, matrix_path=matrix_path) if document is None else document) or {}
     rows = [row for row in [*(doc.get("historical_quotas") or {}).values(), *(doc.get("models") or {}).values()] if isinstance(row, dict) and isinstance(row.get("pool"), str) and isinstance(row.get("model_id"), str)]
     models_map, pools_map, known = doc.get("models") or {}, doc.get("pools") or {}, {}
@@ -345,5 +346,7 @@ def load_project_known_quota(project_root, *, state_dir=None, matrix_path=None, 
                 entry["cost_source"] = source
                 entry["credit_origin"] = ("declared" if source == "declared" else
                                           ("matrix_derived" if credit is not None else None))
+            if include_quota_origin:
+                entry["quota_origin"] = "matrix_persisted"
             known[ident] = entry
     return known
