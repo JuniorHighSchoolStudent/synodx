@@ -4,7 +4,7 @@
 
 ## 当前交付
 
-- **当前主线基线（`v0.1.0` 公开发布基线）**：代码树涵盖六层 **778** 个 `synodx/*.py` 模块与 **32** 个统一 CLI 子命令。完整公开变更由 [CHANGELOG.md](../CHANGELOG.md) 维护，派生实时状态由 `python -m synodx docs hook run / sync-status` 投影至 `.git/synodx/derived-status/`。
+- **当前主线基线（`v0.1.0` 公开发布基线）**：代码树涵盖六层 **779** 个 `synodx/*.py` 模块与 **32** 个统一 CLI 子命令。完整公开变更由 [CHANGELOG.md](../CHANGELOG.md) 维护，派生实时状态由 `python -m synodx docs hook run / sync-status` 投影至 `.git/synodx/derived-status/`。
 - **近期主线交付**：
   - **已导入项目默认两轮异族方案双审、五大外部先验对标与多 Desktop 前端 Plan 钩子闭环**：`onboard` 默认启用 `require_plan_review: true` 与 `plan_cross_review_mode: "always"`，新增两轮自动双审引擎（`coop_review_plan`、`plan-review run`、控制台 `POST /api/v1/plan-reviews/run`），强制核验社区 + OpenAI/Google/Anthropic/DeepSeek 先验对标、跑满 R1 盲审 + R2 交叉互评并打通 `wp_delegation` 回执门禁与三端 Desktop 前端 Plan 钩子（`desktop-hook` / `host-sync`）。
   - **零侵入运行态生命周期、未归档空闲会话防冲突预检与显式握手状态统一收口**：打通四维活动会话与写锁防冲突预检（`desktop-session-preflight/1`、`coop_session_preflight` 与 `synodx session desktop-* / handshake-*` 双通道对等入口，强制 `archived=False` + `RUN_STATE_IDLE` 串行续接与活跃 `native_session_id` 唯一绑定）、`.git/synodx/` 零侵入运行态扫描与强制账本/锁 inode 保护、全生命周期 OS 租约与覆盖层基线核验的孤儿 `synodx-ephemeral-wt-*` 回收、带永久墓碑索引的传递闭包双账本紧凑归档（`gc compact-ledgers`）及收件箱/Dashboard `multi_agent_collaboration` 实时投影。

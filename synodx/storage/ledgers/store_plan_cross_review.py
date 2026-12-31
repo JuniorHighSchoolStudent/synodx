@@ -324,6 +324,22 @@ def mutate_plan_review_ledger(path: str | Path, mutator) -> tuple[dict, object]:
     return validated, result
 
 
+def write_immutable_json_receipt(path: str | Path, receipt: dict) -> dict:
+    """Write an immutable JSON receipt under file lock; allow idempotent replay, reject digest conflicts."""
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with locked_file(target, lock_error_factory=PlanCrossReviewLockError):
+        if target.exists():
+            try:
+                existing = json.loads(target.read_text(encoding="utf-8"))
+            except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+                raise PlanCrossReviewCorruptError("immutable_receipt_conflict") from exc
+            if not isinstance(existing, dict) or existing.get("receipt_digest") != receipt.get("receipt_digest"):
+                raise PlanCrossReviewCorruptError("immutable_receipt_conflict")
+        atomic_write_json(target, receipt)
+    return receipt
+
+
 def write_plan_approval_receipt(path: str | Path, receipt: dict) -> dict:
     """Write an immutable validated approval receipt, refusing digest conflicts."""
     validated = _validate_receipt(receipt)

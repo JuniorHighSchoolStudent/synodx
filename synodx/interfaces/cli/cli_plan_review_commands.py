@@ -177,10 +177,20 @@ def _status(args) -> dict:
 
 
 def _check_gate(args) -> dict:
+    raw_proj = getattr(args, 'project_root', None)
+    proj_root = Path(raw_proj).resolve(strict=False) if raw_proj else None
+    ledger_arg = (
+        str(_resolve_for_action(Path(args.ledger), action='run', proj_root=proj_root))
+        if args.ledger else None
+    )
+    receipt_arg = (
+        str(_resolve_for_action(Path(args.receipt), action='run', proj_root=proj_root))
+        if args.receipt else None
+    )
     resolved_root, live_eff, ctx_err = resolve_project_bound_gate_context(
-        getattr(args, 'project_root', None),
-        ledger_path=args.ledger,
-        receipt_path=args.receipt,
+        raw_proj,
+        ledger_path=ledger_arg,
+        receipt_path=receipt_arg,
     )
     if ctx_err is not None:
         return {
@@ -190,7 +200,7 @@ def _check_gate(args) -> dict:
             'plan_id': args.plan_id,
         }
     return check_plan_approval_gate(
-        receipt_path=args.receipt, ledger_path=args.ledger, plan_id=args.plan_id,
+        receipt_path=receipt_arg, ledger_path=ledger_arg, plan_id=args.plan_id,
         expected_plan_sha256=args.expected_plan_sha256,
         expected_base_commit=args.expected_base_commit,
         effective_config=live_eff,
@@ -242,19 +252,23 @@ def _norm_lexical_key(path: Path) -> str:
     return os.path.normcase(os.path.abspath(str(Path(path))))
 
 
+_PLAN_LEDGER_NAMES = ('plan-cross-review-ledger.json', 'plan-advisory-approvals-ledger.json')
+
+
 def _resolve_for_action(path: Path, *, action: str, proj_root: Path | None) -> Path:
     cand = Path(path)
-    if action == 'run' and proj_root is not None and not cand.is_absolute():
+    if action in ('run', 'check-gate') and proj_root is not None and not cand.is_absolute():
         return Path(proj_root).resolve(strict=False) / cand
     return cand
 
 
 def _project_ledger_paths(root: Path) -> tuple[Path, ...]:
     base = Path(root)
+    rt = resolve_project_runtime_dir(base)
     return (
         default_plan_review_ledger_path(base),
-        resolve_project_runtime_dir(base) / 'plan-cross-review-ledger.json',
-        base / '.synodx' / 'plan-cross-review-ledger.json',
+        *(rt / name for name in _PLAN_LEDGER_NAMES),
+        *(base / '.synodx' / name for name in _PLAN_LEDGER_NAMES),
     )
 
 
@@ -268,6 +282,20 @@ def _reject_output_colliding_with_ledger(args) -> str | None:
         out_paths.append(_resolve_for_action(args.receipt_output, action=action, proj_root=proj_root))
     if not out_paths:
         return None
+    raw_output = getattr(args, 'output', None)
+    raw_receipt_out = getattr(args, 'receipt_output', None)
+    raw_receipt = getattr(args, 'receipt', None)
+    receipt = _resolve_for_action(raw_receipt, action=action, proj_root=proj_root) if raw_receipt is not None else None
+    receipt_out = _resolve_for_action(raw_receipt_out, action=action, proj_root=proj_root) if raw_receipt_out is not None else None
+    if raw_output is not None:
+        out_p = Path(raw_output)
+        out_keys = {_norm_path_key(out_p), _norm_lexical_key(out_p)}
+        rec_targets = [p for p in (receipt_out, receipt) if p is not None]
+        if proj_root is not None and getattr(args, 'plan_id', None):
+            rec_targets.append(resolve_project_runtime_dir(Path(proj_root)) / 'plan-reviews' / str(args.plan_id).strip() / 'plan-approval-receipt.json')
+        rec_keys = {_norm_path_key(p) for p in rec_targets} | {_norm_lexical_key(p) for p in rec_targets}
+        if out_keys & rec_keys:
+            return f'output path collides with plan-review receipt: {raw_output}'
     ledgers: list[Path] = []
     explicit_ledger = getattr(args, 'ledger', None)
     resolved_ledger = (
@@ -275,17 +303,12 @@ def _reject_output_colliding_with_ledger(args) -> str | None:
         if explicit_ledger is not None else None
     )
     if resolved_ledger is not None:
-        ledgers.extend((
-            resolved_ledger,
-            Path(resolved_ledger).parent / 'plan-cross-review-ledger.json',
-            resolved_ledger.resolve(strict=False).parent / 'plan-cross-review-ledger.json',
-        ))
-    receipt = getattr(args, 'receipt', None)
+        ledgers.append(resolved_ledger)
+        for name in _PLAN_LEDGER_NAMES:
+            ledgers.extend((Path(resolved_ledger).parent / name, resolved_ledger.resolve(strict=False).parent / name))
     if receipt is not None:
-        ledgers.extend((
-            Path(receipt).parent / 'plan-cross-review-ledger.json',
-            Path(receipt).resolve(strict=False).parent / 'plan-cross-review-ledger.json',
-        ))
+        for name in _PLAN_LEDGER_NAMES:
+            ledgers.extend((Path(receipt).parent / name, receipt.resolve(strict=False).parent / name))
     roots: list[Path] = [Path(proj_root)] if proj_root is not None else []
     for probe in (resolved_ledger, receipt, *out_paths):
         if probe is None:
@@ -299,7 +322,7 @@ def _reject_output_colliding_with_ledger(args) -> str | None:
     for cand in out_paths:
         resolved_cand = Path(cand).resolve(strict=False)
         is_default_layout = (
-            resolved_cand.name.lower() == 'plan-cross-review-ledger.json'
+            resolved_cand.name.lower() in _PLAN_LEDGER_NAMES
             and resolved_cand.parent.name.lower() in ('.synodx', 'synodx')
         )
         if is_default_layout or _norm_path_key(cand) in protected or _norm_lexical_key(cand) in protected:

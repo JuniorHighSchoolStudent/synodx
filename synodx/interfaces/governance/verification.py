@@ -1,6 +1,7 @@
 """Repository verification shared by local and continuous checks."""
 
 import ast
+import contextlib
 import os
 import subprocess
 import sys
@@ -10,17 +11,9 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from synodx.interfaces.governance.verification_helpers import (
-    CORE_GATE_FILES,
-    _git_head_commit,
-    _isolated_test_home,
-    _iter_verify_py_files,
-    _normalize_rel_path,
-    doc_governance_checks,
-    verify,
-    KNOWN_CLI_SUBCOMMANDS,
-    run_repository_doc_audit,
-    source_limits,
-    documentation,
+    CORE_GATE_FILES, KNOWN_CLI_SUBCOMMANDS, _git_head_commit, _isolated_test_home,
+    _iter_verify_py_files, _normalize_rel_path, doc_governance_checks, documentation,
+    run_repository_doc_audit, source_limits, staged_snapshot_root, verify,
 )
 
 from synodx.interfaces.governance import (
@@ -48,17 +41,20 @@ def _run_git_lines(root: Path, args: Sequence[str]) -> tuple[list[str], str | No
 
 
 def discover_changed_files(
-    root: Path, *, base_ref: str | None = None,
+    root: Path, *, base_ref: str | None = None, staged_only: bool = False,
 ) -> tuple[list[str], str | None]:
     root = Path(root)
     changed: set[str] = set()
     diff_cmds: list[list[str]] = []
-    if base_ref:
-        diff_cmds.append(['diff', '--name-status', f'{base_ref}...HEAD'])
-    diff_cmds.extend([
-        ['diff', '--name-status', '--cached'],
-        ['diff', '--name-status'],
-    ])
+    if staged_only:
+        diff_cmds.append(['diff', '--name-status', '--cached'])
+    else:
+        if base_ref:
+            diff_cmds.append(['diff', '--name-status', f'{base_ref}...HEAD'])
+        diff_cmds.extend([
+            ['diff', '--name-status', '--cached'],
+            ['diff', '--name-status'],
+        ])
     for cmd in diff_cmds:
         lines, err = _run_git_lines(root, cmd)
         if err is not None:
@@ -70,11 +66,12 @@ def discover_changed_files(
                 changed.add(_normalize_rel_path(parts[2]))
             elif len(parts) == 2:
                 changed.add(_normalize_rel_path(parts[1]))
-    untracked, err = _run_git_lines(root, ['ls-files', '--others', '--exclude-standard'])
-    if err is not None:
-        return [], err
-    for line in untracked:
-        changed.add(_normalize_rel_path(line))
+    if not staged_only:
+        untracked, err = _run_git_lines(root, ['ls-files', '--others', '--exclude-standard'])
+        if err is not None:
+            return [], err
+        for line in untracked:
+            changed.add(_normalize_rel_path(line))
     return sorted(p for p in changed if p), None
 
 
@@ -243,9 +240,10 @@ def _run_unittest_modules(root: Path, test_modules: Sequence[str], *, jobs: int 
             print(f'VERIFY_SHARD_FALLBACK={fb}')
             return _run_unittest_modules_serial(root, test_modules), 1
         meta: dict = {}
-        ok, _ = run_sharded_unittest_modules(
-            root, test_modules, jobs=jobs, mode='modules', extra_env=shard_extra_env(), collect_meta=meta,
-        )
+        with _isolated_test_home():
+            ok, _ = run_sharded_unittest_modules(
+                root, test_modules, jobs=jobs, mode='modules', extra_env=shard_extra_env(), collect_meta=meta,
+            )
         if meta.get('fallback_reason') == 'job_assign_unproven':
             print('VERIFY_SHARD_FALLBACK=job_assign_unproven')
             return _run_unittest_modules_serial(root, test_modules), 1
@@ -255,116 +253,95 @@ def _run_unittest_modules(root: Path, test_modules: Sequence[str], *, jobs: int 
 
 def _delegate_full_fallback(
     root: Path, reason: str, impact: dict | None = None, *, jobs: int | None = None,
+    staged_only: bool = False, exec_root: Path | None = None,
 ) -> tuple[bool, dict]:
     from synodx import REPO_ROOT
     print(f'VERIFY_MODE=full_fallback REASON={reason}')
     repo_root = REPO_ROOT.resolve()
-    if root.resolve() == repo_root:
-        rc = verify(root=root, jobs=jobs)
-        return (rc == 0, {'mode': 'full_fallback', 'reason': reason, 'impact': impact})
-    if reason in ('git_diff_failed', 'ast_parse_error'):
+    if staged_only and (exec_root is None or reason in ('git_diff_failed', 'ast_parse_error', 'git_checkout_index_failed')):
         return (False, {'mode': 'full_fallback', 'reason': reason, 'impact': impact})
-    rc = verify(root=root, jobs=jobs)
+    eval_root = exec_root or root
+    if root.resolve() == repo_root:
+        rc = verify(root=eval_root, git_root=root, jobs=jobs, staged_only=staged_only)
+        return (rc == 0, {'mode': 'full_fallback', 'reason': reason, 'impact': impact})
+    if reason in ('git_diff_failed', 'ast_parse_error', 'git_checkout_index_failed'):
+        return (False, {'mode': 'full_fallback', 'reason': reason, 'impact': impact})
+    rc = verify(root=eval_root, git_root=root, jobs=jobs, staged_only=staged_only)
     return (rc == 0, {'mode': 'full_fallback', 'reason': reason, 'impact': impact})
 
 
 def _finalize_gate_only_verification(
-    root: Path, *, mode: str, changed_files: Sequence[str],
+    root: Path, *, mode: str, changed_files: Sequence[str], staged_only: bool = False, exec_root: Path | None = None,
 ) -> tuple[bool, dict]:
-    failures = _source_limits_for_files(root, changed_files)
-    failures.extend(doc_governance_checks(root))
-    diff = subprocess.run(
-        ['git', 'diff', '--check'], cwd=root, capture_output=True, text=True, env=dict(os.environ),
-    )
+    ctx = staged_snapshot_root(root, staged_only) if exec_root is None else contextlib.nullcontext((exec_root, None))
+    with ctx as (eval_root, snap_err):
+        if snap_err is not None or eval_root is None:
+            return False, {'mode': mode, 'test_modules': [], 'changed_files': list(changed_files), 'failures': [snap_err or 'git_checkout_index_failed']}
+        failures = _source_limits_for_files(eval_root, changed_files)
+        failures.extend(doc_governance_checks(eval_root))
+    diff_cmd = ['git', 'diff', '--cached', '--check'] if staged_only else ['git', 'diff', '--check']
+    diff = subprocess.run(diff_cmd, cwd=root, capture_output=True, text=True, env=dict(os.environ))
     if diff.returncode:
         failures.append(diff.stdout + diff.stderr)
     for message in failures:
         print(f'FAIL: {message}')
-    print(f'VERIFY_MODE={mode}')
-    print('IMPACTED_TEST_COUNT=0')
-    print(f'CODE_ANCHOR_COMMIT={_git_head_commit(root)}')
-    return not failures, {
-        'mode': mode,
-        'test_modules': [],
-        'changed_files': list(changed_files),
-        'failures': failures,
-    }
+    print(f'VERIFY_MODE={mode}\nIMPACTED_TEST_COUNT=0\nCODE_ANCHOR_COMMIT={_git_head_commit(root)}')
+    return not failures, {'mode': mode, 'test_modules': [], 'changed_files': list(changed_files), 'failures': failures}
 
 
 def run_changed_verification(
-    root: Path,
-    *,
-    base_ref: str | None = None,
-    explicit_modules: Sequence[str] | None = None,
-    include_changed: bool | None = None,
-    jobs: int | None = None,
+    root: Path, *, base_ref: str | None = None, explicit_modules: Sequence[str] | None = None,
+    include_changed: bool | None = None, jobs: int | None = None, staged_only: bool = False,
 ) -> tuple[bool, dict]:
-    from synodx.interfaces.governance.verify_change_routing import (
-        classify_changed_domains,
-        resolve_verify_jobs,
-    )
+    from synodx.interfaces.governance.verify_change_routing import classify_changed_domains, resolve_verify_jobs
 
-    requested_jobs = resolve_verify_jobs(jobs)
-    root = Path(root)
+    requested_jobs, root = resolve_verify_jobs(jobs), Path(root)
     if include_changed is None:
         include_changed = (explicit_modules is None or base_ref is not None)
     explicit_list = [m.strip() for m in (explicit_modules or ()) if m and m.strip()]
     changed_files: list[str] = []
-    impact: dict = {
-        'changed_files': [], 'impacted_modules': [], 'test_modules': [],
-        'fallback_full': False, 'reason': None,
-    }
+    impact: dict = {'changed_files': [], 'impacted_modules': [], 'test_modules': [], 'fallback_full': False, 'reason': None}
     extra_domain_tests: list[str] = []
     mode_label = 'changed'
     if include_changed:
-        changed_files, git_err = discover_changed_files(root, base_ref=base_ref)
+        changed_files, git_err = discover_changed_files(root, base_ref=base_ref, staged_only=staged_only)
         if git_err is not None:
-            return _delegate_full_fallback(root, git_err, jobs=requested_jobs)
-        routing = classify_changed_domains(root, changed_files, core_gate_files=CORE_GATE_FILES)
-        domain = routing['domain']
-        extra_domain_tests = list(routing['frontend_tests'])
-        if domain in ('no_changes', 'docs_only') and not explicit_list:
-            return _finalize_gate_only_verification(root, mode=domain, changed_files=changed_files)
-        if domain == 'frontend_only':
-            if extra_domain_tests or explicit_list:
-                mode_label = 'frontend_incremental'
-            else:
-                return _finalize_gate_only_verification(
-                    root, mode='frontend_gate_only', changed_files=changed_files,
-                )
-        elif domain == 'core_gate':
-            return _delegate_full_fallback(root, 'core_gate_changed', jobs=requested_jobs)
-        elif domain in ('python', 'unknown'):
-            ast_inputs = routing['python_files'] + routing['unknown_files']
-            impact = resolve_impacted_test_modules(root, ast_inputs)
-            reason = impact.get('reason')
-            if reason in ('ast_parse_error', 'core_gate_changed'):
-                return _delegate_full_fallback(root, reason, impact, jobs=requested_jobs)
-            if impact['fallback_full'] and not (explicit_list and reason == 'no_mapped_tests'):
-                return _delegate_full_fallback(root, reason, impact, jobs=requested_jobs)
-    test_modules = list(dict.fromkeys([*impact['test_modules'], *extra_domain_tests, *explicit_list]))
-    if not test_modules:
-        return _delegate_full_fallback(root, 'no_mapped_tests', impact, jobs=requested_jobs)
-    tests_ok, effective_jobs = _run_unittest_modules(root, test_modules, jobs=requested_jobs)
-    failures = _source_limits_for_files(root, changed_files)
-    failures.extend(doc_governance_checks(root))
-    diff = subprocess.run(
-        ['git', 'diff', '--check'], cwd=root, capture_output=True, text=True, env=dict(os.environ),
-    )
+            return _delegate_full_fallback(root, git_err, jobs=requested_jobs, staged_only=staged_only)
+    with staged_snapshot_root(root, staged_only) as (eval_root, snap_err):
+        if snap_err is not None or eval_root is None:
+            return _delegate_full_fallback(root, snap_err or 'git_checkout_index_failed', jobs=requested_jobs, staged_only=staged_only)
+        if include_changed:
+            routing = classify_changed_domains(eval_root, changed_files, core_gate_files=CORE_GATE_FILES)
+            domain, extra_domain_tests = routing['domain'], list(routing['frontend_tests'])
+            if domain in ('no_changes', 'docs_only') and not explicit_list:
+                return _finalize_gate_only_verification(root, mode=domain, changed_files=changed_files, staged_only=staged_only, exec_root=eval_root)
+            if domain == 'frontend_only':
+                if extra_domain_tests or explicit_list:
+                    mode_label = 'frontend_incremental'
+                else:
+                    return _finalize_gate_only_verification(root, mode='frontend_gate_only', changed_files=changed_files, staged_only=staged_only, exec_root=eval_root)
+            elif domain == 'core_gate':
+                return _delegate_full_fallback(root, 'core_gate_changed', jobs=requested_jobs, staged_only=staged_only, exec_root=eval_root)
+            elif domain in ('python', 'unknown'):
+                impact = resolve_impacted_test_modules(eval_root, routing['python_files'] + routing['unknown_files'])
+                reason = impact.get('reason')
+                if reason in ('ast_parse_error', 'core_gate_changed') or (impact['fallback_full'] and not (explicit_list and reason == 'no_mapped_tests')):
+                    return _delegate_full_fallback(root, reason, impact, jobs=requested_jobs, staged_only=staged_only, exec_root=eval_root)
+        test_modules = list(dict.fromkeys([*impact['test_modules'], *extra_domain_tests, *explicit_list]))
+        if not test_modules:
+            return _delegate_full_fallback(root, 'no_mapped_tests', impact, jobs=requested_jobs, staged_only=staged_only, exec_root=eval_root)
+        tests_ok, effective_jobs = _run_unittest_modules(eval_root, test_modules, jobs=requested_jobs)
+        failures = _source_limits_for_files(eval_root, changed_files)
+        failures.extend(doc_governance_checks(eval_root))
+    diff_cmd = ['git', 'diff', '--cached', '--check'] if staged_only else ['git', 'diff', '--check']
+    diff = subprocess.run(diff_cmd, cwd=root, capture_output=True, text=True, env=dict(os.environ))
     if diff.returncode:
         failures.append(diff.stdout + diff.stderr)
     for message in failures:
         print(f'FAIL: {message}')
-    print(f'VERIFY_MODE={mode_label}')
-    print(f'IMPACTED_TEST_COUNT={len(test_modules)}')
-    print(f'VERIFY_REQUESTED_JOBS={requested_jobs}')
-    print(f'VERIFY_JOBS={effective_jobs}')
-    print(f'CODE_ANCHOR_COMMIT={_git_head_commit(root)}')
+    print(f'VERIFY_MODE={mode_label}\nIMPACTED_TEST_COUNT={len(test_modules)}\nVERIFY_REQUESTED_JOBS={requested_jobs}\nVERIFY_JOBS={effective_jobs}\nCODE_ANCHOR_COMMIT={_git_head_commit(root)}')
     passed = tests_ok and not failures
-    return passed, {
-        'mode': mode_label, 'test_modules': test_modules, 'changed_files': changed_files,
-        'failures': failures, 'requested_jobs': requested_jobs, 'effective_jobs': effective_jobs,
-    }
+    return passed, {'mode': mode_label, 'test_modules': test_modules, 'changed_files': changed_files, 'failures': failures, 'requested_jobs': requested_jobs, 'effective_jobs': effective_jobs}
 
 
 def run_serial_discover(

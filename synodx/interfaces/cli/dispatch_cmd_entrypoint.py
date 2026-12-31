@@ -258,7 +258,11 @@ def execute_dispatch_subcommand(args) -> int:
         else:
             receipt, code = _dispatch(args)
     except _ERRORS as error:
-        suppress_receipt = bool(getattr(error, 'suppress_receipt_write', False)) or not collision_checked
+        suppress_receipt = (
+            bool(getattr(error, 'suppress_receipt_write', False))
+            or bool(getattr(args, 'wave_dry_run', False))
+            or not collision_checked
+        )
         err_code = getattr(error, 'code', None) or str(error)[:200]
         raw_err_ps = getattr(error, '_process_spawned', None)
         state_ps = audit_state['process_spawned'] if isinstance(audit_state, Mapping) else None

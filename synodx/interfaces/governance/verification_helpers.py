@@ -11,32 +11,21 @@ import tempfile
 import unittest
 from pathlib import Path
 from urllib.parse import unquote
-from synodx.interfaces.governance.arch_doc_sync_auditor import (
-    audit_architecture_doc_sync,
-)
+from synodx.interfaces.governance.arch_doc_sync_auditor import audit_architecture_doc_sync
 from synodx.interfaces.governance.arch_layer_catalog import (
-    all_architecture_design_refs,
-    audit_architecture_catalog_and_imports,
+    all_architecture_design_refs, audit_architecture_catalog_and_imports,
 )
 from synodx.interfaces.governance.code_size_and_bloat_gate import (
-    audit_coordination_request_bloat,
-    audit_deprecated_api_ui_references,
-    audit_python_size_and_bloat,
+    audit_coordination_request_bloat, audit_deprecated_api_ui_references, audit_python_size_and_bloat,
 )
 from synodx.interfaces.governance.semantic_ssot_gate import audit_semantic_ssot
 from synodx.interfaces.governance.collaboration_doc_governance import DocGovernanceError
 from synodx.interfaces.governance.doc_hygiene_auditor import (
-    audit_doc_hygiene_and_freshness,
-    discover_default_doc_governance_policy_path,
-    validate_doc_governance_policy,
+    audit_doc_hygiene_and_freshness, discover_default_doc_governance_policy_path, validate_doc_governance_policy,
 )
 from synodx.interfaces.governance.doc_truth_auditor import (
-    audit_cli_doc_coverage,
-    audit_code_doc_bindings,
-    audit_links_anchors_and_assets,
-    audit_repository_roadmap_items,
-    load_repository_roadmap_items,
-    strip_markdown_code,
+    audit_cli_doc_coverage, audit_code_doc_bindings, audit_links_anchors_and_assets,
+    audit_repository_roadmap_items, load_repository_roadmap_items, strip_markdown_code,
 )
 from synodx.policy.lifecycle.api_deprecation_registry import DEPRECATED_API_MAP
 
@@ -279,7 +268,9 @@ def _isolated_test_home():
     renderer = default_archify_renderer()
     keys = ('HOME', 'USERPROFILE', 'SYNODX_REGISTRY_PATH', 'SYNODX_VERIFY_JOBS',
             'ARCHIFY_WORKFLOW_RENDERER', 'TEMP', 'TMP', 'TMPDIR',
-            'PYTHONUTF8', 'PYTHONIOENCODING')
+            'PYTHONUTF8', 'PYTHONIOENCODING',
+            'GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY',
+            'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_COMMON_DIR', 'GIT_PREFIX')
     original = {key: os.environ.get(key) for key in keys}
     prev_tempdir = tempfile.tempdir
     with tempfile.TemporaryDirectory(
@@ -289,6 +280,9 @@ def _isolated_test_home():
             home, tmp_dir = base / 'home', base / 'tmp'
             home.mkdir()
             tmp_dir.mkdir()
+            for git_k in ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY',
+                          'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_COMMON_DIR', 'GIT_PREFIX'):
+                os.environ.pop(git_k, None)
             os.environ.update({
                 'HOME': str(home), 'USERPROFILE': str(home),
                 'SYNODX_REGISTRY_PATH': str(base / 'registry.json'),
@@ -306,7 +300,18 @@ def _isolated_test_home():
                 os.environ.pop(key, None) if value is None else os.environ.__setitem__(key, value)
 
 
-def verify(root: Path | None = None, *, jobs: int | None = None, collect_meta: dict | None = None):
+@contextlib.contextmanager
+def staged_snapshot_root(root: Path, staged_only: bool):
+    if not staged_only:
+        yield Path(root), None
+        return
+    with tempfile.TemporaryDirectory(prefix='synodx-staged-idx-', ignore_cleanup_errors=True) as td:
+        pref = Path(td).as_posix().rstrip('/') + '/'
+        proc = subprocess.run(['git', 'checkout-index', '-a', '-f', f'--prefix={pref}'], cwd=root, capture_output=True, text=True)
+        yield (Path(td), None) if proc.returncode == 0 else (None, 'git_checkout_index_failed')
+
+
+def verify(root: Path | None = None, *, jobs: int | None = None, collect_meta: dict | None = None, staged_only: bool = False, git_root: Path | None = None):
     from synodx import REPO_ROOT
     from synodx.interfaces.governance.verify_change_routing import (
         discover_verify_test_files, resolve_verify_jobs,
@@ -350,10 +355,9 @@ def verify(root: Path | None = None, *, jobs: int | None = None, collect_meta: d
             tests_ok = run_serial_discover(target_root, repo_root, collect_meta, unittest_mod=unittest)
     failures, targets = source_limits(target_root)
     failures.extend(doc_governance_checks(target_root))
-    diff = subprocess.run(
-        ['git', 'diff', '--check'], cwd=target_root, capture_output=True,
-        text=True, env=dict(os.environ),
-    )
+    git_base = Path(git_root) if git_root is not None else target_root
+    diff_cmd = ['git', 'diff', '--cached', '--check'] if staged_only else ['git', 'diff', '--check']
+    diff = subprocess.run(diff_cmd, cwd=git_base, capture_output=True, text=True, env=dict(os.environ))
     if diff.returncode:
         failures.append(diff.stdout + diff.stderr)
     for message in targets:
@@ -363,7 +367,7 @@ def verify(root: Path | None = None, *, jobs: int | None = None, collect_meta: d
     passed = tests_ok and not failures
     print(f'VERIFY_REQUESTED_JOBS={requested_jobs}')
     print(f'VERIFY_JOBS={effective_jobs}')
-    print(f'CODE_ANCHOR_COMMIT={_git_head_commit(target_root)}')
+    print(f'CODE_ANCHOR_COMMIT={_git_head_commit(git_base)}')
     print(f"Verification {'passed' if passed else 'failed'}: {len(failures)} gate failures")
     return 0 if passed else 1
 

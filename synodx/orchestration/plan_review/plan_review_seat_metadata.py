@@ -276,3 +276,54 @@ def build_r2_sub_payload(
     if replacement:
         payload["replacement"] = True
     return payload
+
+
+def resolve_advisory_supersedes_bridge(
+    root: Path, *, supersedes: str | None, formal_ledger: Path, ledger_path: Path | None,
+    global_config_path: Path | None, project_config_path: Path | None,
+) -> dict | None:
+    """Resolve an advisory-only prior plan when upgrading via supersedes into formal review."""
+    if supersedes is None:
+        return None
+    if formal_ledger.is_file():
+        from synodx.storage.ledgers.store_plan_cross_review import load_plan_review_ledger
+        if supersedes in (load_plan_review_ledger(formal_ledger).get("plans") or {}):
+            return None
+    from synodx.orchestration.plan_review.automated_plan_review_advisory_fastpath import (
+        load_advisory_plan_ledger, resolve_advisory_ledger_path,
+    )
+    adv_ledger = resolve_advisory_ledger_path(root, ledger_path)
+    if not adv_ledger.is_file():
+        return None
+    adv_doc = load_advisory_plan_ledger(adv_ledger)
+    prior = (adv_doc.get("plans") or {}).get(supersedes)
+    if not isinstance(prior, Mapping):
+        return None
+    if prior.get("state") == "superseded" or prior.get("superseded_by") is not None:
+        raise PlanCrossReviewEngineError("plan_already_superseded", supersedes)
+    from synodx.orchestration.plan_review.plan_cross_review_engine_helpers import _read_project_stall_config
+    from synodx.policy.plan_review.plan_review_stall import evaluate_plan_stall_blocked, format_stall_escalation_message
+    _eff, _exp_r, live_r = _read_project_stall_config(root, project_config_path=project_config_path, global_config_path=global_config_path)
+    gate = evaluate_plan_stall_blocked(adv_doc["plans"], supersedes, live_rounds=live_r)
+    if gate["blocked"]:
+        raise PlanCrossReviewEngineError("plan_review_stall_escalation_required", format_stall_escalation_message(supersedes, gate))
+    return {"adv_ledger": adv_ledger, "live_rounds": live_r, "prior_ctx": {
+        "prior_plan_id": supersedes, "prior_state": prior.get("state"),
+        "open_blocker_ids": list(prior.get("open_blocker_ids") or ()),
+        "prior_findings": list(prior.get("advisory_findings") or ()),
+    }}
+
+
+def mark_advisory_plan_superseded(adv_ledger: Path, supersedes: str, *, new_pid: str, ts: int) -> None:
+    """Mark an advisory-ledger prior plan superseded atomically without altering its frozen artifacts."""
+    from synodx.orchestration.plan_review.automated_plan_review_advisory_fastpath import load_advisory_plan_ledger
+    from synodx.storage.ledgers.store_locked_json import locked_file
+    with locked_file(adv_ledger, lock_error_factory=lambda: PlanCrossReviewEngineError("plan_ledger_lock_failed")):
+        doc = load_advisory_plan_ledger(adv_ledger)
+        prior = (doc.get("plans") or {}).get(supersedes)
+        if not isinstance(prior, dict):
+            raise PlanCrossReviewEngineError("supersedes_plan_not_found", supersedes)
+        if prior.get("state") == "superseded" or prior.get("superseded_by") is not None:
+            raise PlanCrossReviewEngineError("plan_already_superseded", supersedes)
+        prior["state"], prior["superseded_by"], prior["superseded_at"] = "superseded", new_pid, ts
+        atomic_write_json(adv_ledger, doc)

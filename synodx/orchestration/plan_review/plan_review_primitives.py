@@ -303,6 +303,10 @@ def build_plan_review_allocation_snapshot(
         "audit_role_min_tiers": dict(scope_res["effective_audit_role_min_tiers"]),
         "tier_taxonomy_version": CURRENT_TIER_TAXONOMY_VERSION,
     }
+    if scope_res["effective_scope"] == "routine":
+        scoped_selection_policy["ranking_preference"] = "cost_first"
+        scoped_selection_policy["cost_balance_mode"] = "cost_first"
+        effective = {**effective, "ranking_preference": "cost_first", "cost_balance_mode": "cost_first"}
     policy_digest = compute_effective_governance_policy_digest(effective)
     scope_binding_digest = compute_review_scope_binding_digest(effective, governance_digest=policy_digest, core_gate_files=core_gate_files)
     return {
@@ -370,3 +374,19 @@ def _confine_project_output_path(root: Path, candidate: Path, error_code: str) -
             or (resolved != rt_dir and resolved.is_relative_to(rt_dir))):
         raise PlanCrossReviewEngineError(error_code)
     return target
+
+
+def _publish_exclusive_frozen_plan(
+    root: Path, pid: str, stamped_bytes: bytes, expected_sha: str, target_receipt: Path,
+) -> tuple[Path, Path, Path]:
+    artifact_dir = _confine_project_output_path(root, resolve_project_runtime_dir(root) / "plan-reviews" / pid, "invalid_plan_artifact_dir")
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    frozen_file = _confine_project_output_path(root, artifact_dir / "frozen-plan.md", "invalid_plan_artifact_dir")
+    if frozen_file.exists():
+        raise PlanCrossReviewEngineError("frozen_plan_artifact_already_exists", str(frozen_file))
+    with open(frozen_file, "xb") as fh:
+        fh.write(stamped_bytes)
+        fh.flush()
+    if hashlib.sha256(frozen_file.read_bytes()).hexdigest() != expected_sha:
+        raise PlanCrossReviewEngineError("frozen_plan_digest_verification_failed")
+    return artifact_dir, frozen_file, target_receipt

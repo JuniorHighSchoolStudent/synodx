@@ -2,23 +2,22 @@
 
 from __future__ import annotations
 
-import hashlib
-import time
+import hashlib, time
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from synodx.orchestration.plan_review.automated_plan_review_advisory_fastpath import maybe_run_routine_advisory_only_plan_review
 from synodx.orchestration.plan_review.plan_binding_verifier import (
-    emit_plan_review_progress, format_quorum_progress,
-    load_supersedes_convergence_context, run_seat_with_progress,
+    emit_plan_review_progress, format_quorum_progress, load_supersedes_convergence_context, run_seat_with_progress,
 )
 from synodx.orchestration.plan_review.automated_plan_review_seats import (
     _prepare_frozen_plan_run, allocate_plan_review_quorum, build_automated_review_summary,
     execute_readonly_plan_seat, select_r2_replacement_candidate,
 )
 from synodx.orchestration.plan_review.plan_review_seat_metadata import (
-    build_r2_sub_payload as _build_r2_sub_payload,
-    finalize_and_emit_plan_summary,
+    build_r2_sub_payload as _build_r2_sub_payload, finalize_and_emit_plan_summary,
+    mark_advisory_plan_superseded, resolve_advisory_supersedes_bridge,
 )
 from synodx.orchestration.plan_review.plan_cross_review_engine import (
     MAX_PLAN_MARKDOWN_BYTES, PlanCrossReviewEngineError, _load_plan_text,
@@ -30,7 +29,7 @@ from synodx.orchestration.plan_review.plan_cross_review_engine import (
 from synodx.orchestration.plan_review.plan_cross_review_engine_helpers import (
     _derive_goal_and_criteria, _derive_plan_id, _normalize_authors, _stamp_frozen_plan,
 )
-from synodx.orchestration.plan_review.plan_review_primitives import _confine_project_output_path
+from synodx.orchestration.plan_review.plan_review_primitives import _confine_project_output_path, _publish_exclusive_frozen_plan
 from synodx.policy.config.layered_config_manager import (
     default_project_config_path, load_effective_config, read_project_layer_config,
 )
@@ -65,22 +64,6 @@ def _enforce_prior_anti_downgrade(
     if bool(eff.get("require_plan_review")) or proj_layer.get("require_plan_review") is not False:
         raise PlanCrossReviewPolicyError("external_priors_downgrade_forbidden")
     return False
-
-
-def _publish_exclusive_frozen_plan(
-    root: Path, pid: str, stamped_bytes: bytes, expected_sha: str, target_receipt: Path,
-) -> tuple[Path, Path, Path]:
-    artifact_dir = _confine_project_output_path(root, resolve_project_runtime_dir(root) / "plan-reviews" / pid, "invalid_plan_artifact_dir")
-    artifact_dir.mkdir(parents=True, exist_ok=True)
-    frozen_file = _confine_project_output_path(root, artifact_dir / "frozen-plan.md", "invalid_plan_artifact_dir")
-    if frozen_file.exists():
-        raise PlanCrossReviewEngineError("frozen_plan_artifact_already_exists", str(frozen_file))
-    with open(frozen_file, "xb") as fh:
-        fh.write(stamped_bytes)
-        fh.flush()
-    if hashlib.sha256(frozen_file.read_bytes()).hexdigest() != expected_sha:
-        raise PlanCrossReviewEngineError("frozen_plan_digest_verification_failed")
-    return artifact_dir, frozen_file, target_receipt
 
 
 def _run_r1_wave(
@@ -281,14 +264,21 @@ def _run_r2_wave(
 def _preflight_supersedes_stall_gate(
     root: Path, *, supersedes: str | None, ledger_path: Path | None,
     global_config_path: Path | None, project_config_path: Path | None,
-) -> int | None:
+) -> tuple[int | None, dict | None]:
     if supersedes is None:
-        return None
+        return None, None
     target_ledger = default_plan_review_ledger_path(root) if ledger_path is None else _confine_project_output_path(root, Path(ledger_path), "invalid_ledger_path")
-    return preflight_plan_review_supersedes_stall(
+    adv_bridge = resolve_advisory_supersedes_bridge(
+        root, supersedes=supersedes, formal_ledger=target_ledger, ledger_path=ledger_path,
+        global_config_path=global_config_path, project_config_path=project_config_path,
+    )
+    if adv_bridge is not None:
+        return adv_bridge["live_rounds"], adv_bridge
+    rounds = preflight_plan_review_supersedes_stall(
         target_ledger, supersedes=supersedes, project_root=root,
         project_config_path=project_config_path, global_config_path=global_config_path,
     )
+    return rounds, None
 
 
 def _finalize_and_emit_summary(artifact_dir: Path, **kwargs) -> dict:
@@ -319,7 +309,16 @@ def run_automated_plan_cross_review(
     priors = validate_architecture_external_priors(raw_plan, external_priors, require_external_priors=eff_req_priors)
     goal, criteria = _derive_goal_and_criteria(raw_plan, goal_digest, acceptance_criteria)
     pid, resolved_base = _derive_plan_id(plan_id, goal, ts), _resolve_base_commit(root, base_commit)
-    preflight_rounds = _preflight_supersedes_stall_gate(
+    if (adv_fast := maybe_run_routine_advisory_only_plan_review(
+        root, pid=pid, raw_plan=raw_plan, plan_rel=plan_rel, priors=priors, goal=goal, criteria=criteria,
+        resolved_base=resolved_base, tainted=tainted, write_set=write_set, core_gate_files=core_gate_files,
+        review_scope=review_scope, cross_review_mode=cross_review_mode, audit_roles=audit_roles,
+        supersedes=supersedes, ts=ts, ledger_path=ledger_path, receipt_output=receipt_output,
+        global_config_path=global_config_path, project_config_path=project_config_path,
+        executor_runner=executor_runner,
+    )) is not None:
+        return adv_fast
+    preflight_rounds, adv_bridge = _preflight_supersedes_stall_gate(
         root, supersedes=supersedes, ledger_path=ledger_path,
         global_config_path=global_config_path, project_config_path=project_config_path,
     )
@@ -329,30 +328,28 @@ def run_automated_plan_cross_review(
         project_config_path=project_config_path, review_scope=review_scope,
         raw_write_set=write_set, core_gate_files=core_gate_files, cross_review_mode=cross_review_mode,
     )
-    (project_id, stamped_plan, stamped_bytes, plan_sha, target_ledger,
-     target_receipt, prior_ctx, ws_clean) = _prepare_frozen_plan_run(
-        root, pid, raw_plan, priors, quorum, ledger_path, receipt_output, supersedes, write_set,
+    (project_id, stamped_plan, stamped_bytes, plan_sha, target_ledger, target_receipt, prior_ctx, ws_clean) = _prepare_frozen_plan_run(
+        root, pid, raw_plan, priors, quorum, ledger_path, receipt_output,
+        None if adv_bridge is not None else supersedes, write_set,
         default_ledger_fn=default_plan_review_ledger_path, confine_fn=_confine_project_output_path,
         stamp_fn=_stamp_frozen_plan, load_prior_fn=load_supersedes_convergence_context,
         emit_fn=emit_plan_review_progress, format_fn=format_quorum_progress,
     )
+    prior_ctx = prior_ctx or (adv_bridge["prior_ctx"] if adv_bridge is not None else None)
     effective_mode = str(quorum.get("effective_cross_review_mode") or "always")
     freeze_plan_candidate(
         target_ledger, plan_id=pid, plan_sha256=plan_sha, base_commit=resolved_base,
-        goal_digest=goal, acceptance_criteria=criteria,
-        required_seats=[s["seat"] for s in quorum["formal_seats"]],
-        tainted_families=tainted, non_goals=list(non_goals or ()),
-        write_set=ws_clean or None, cross_review_mode=cross_review_mode,
-        review_scope=review_scope, core_gate_files=core_gate_files,
-        expected_policy_digest=quorum.get("policy_digest"),
-        expected_scope_binding_digest=quorum.get("scope_binding_digest"),
-        expected_max_review_stall_rounds=preflight_rounds,
-        raw_write_set=write_set, supersedes=supersedes, now_ts=ts, project_root=root,
+        goal_digest=goal, acceptance_criteria=criteria, required_seats=[s["seat"] for s in quorum["formal_seats"]],
+        tainted_families=tainted, non_goals=list(non_goals or ()), write_set=ws_clean or None,
+        cross_review_mode=cross_review_mode, review_scope=review_scope, core_gate_files=core_gate_files,
+        expected_policy_digest=quorum.get("policy_digest"), expected_scope_binding_digest=quorum.get("scope_binding_digest"),
+        expected_max_review_stall_rounds=preflight_rounds, raw_write_set=write_set, supersedes=supersedes,
+        cross_ledger_supersedes_ok=(adv_bridge is not None), now_ts=ts, project_root=root,
         project_config_path=project_config_path, global_config_path=global_config_path,
     )
-    artifact_dir, frozen_file, target_receipt = _publish_exclusive_frozen_plan(
-        root, pid, stamped_bytes, plan_sha, target_receipt
-    )
+    if adv_bridge is not None:
+        mark_advisory_plan_superseded(adv_bridge["adv_ledger"], str(supersedes), new_pid=pid, ts=ts)
+    artifact_dir, frozen_file, target_receipt = _publish_exclusive_frozen_plan(root, pid, stamped_bytes, plan_sha, target_receipt)
     start_blind_round1(target_ledger, plan_id=pid, now_ts=ts)
     shared_prefix = build_plan_review_shared_prefix(
         project_id=project_id, plan_id=pid, plan_sha256=plan_sha, base_commit=resolved_base,
@@ -363,23 +360,18 @@ def run_automated_plan_cross_review(
     r1_subs, adv_subs = _run_r1_wave(
         root, quorum=quorum, shared_prefix=shared_prefix, ledger_path=target_ledger,
         plan_id=pid, plan_sha256=plan_sha, artifact_dir=artifact_dir, project_id=project_id,
-        ts=ts, executor_runner=executor_runner, prefix_cache_sha256=prefix_sha,
-        seat_run_metadata=seat_run_meta,
+        ts=ts, executor_runner=executor_runner, prefix_cache_sha256=prefix_sha, seat_run_metadata=seat_run_meta,
     )
     sealed = seal_r1_and_start_r2(target_ledger, plan_id=pid, now_ts=ts)
     emit_plan_review_progress(
-        f"[R1] sealed bundle={str(sealed['r1_bundle_sha256'])[:12]} "
-        f"r2_triggered={bool(sealed.get('r2_triggered'))} reason={sealed.get('trigger_reason')}"
+        f"[R1] sealed bundle={str(sealed['r1_bundle_sha256'])[:12]} r2_triggered={bool(sealed.get('r2_triggered'))} reason={sealed.get('trigger_reason')}"
     )
-    r2_subs = (
-        _run_r2_wave(
-            root, quorum=quorum, shared_prefix=shared_prefix, ledger_path=target_ledger,
-            plan_id=pid, plan_sha256=plan_sha, r1_bundle_sha256=sealed["r1_bundle_sha256"],
-            r1_subs=r1_subs, artifact_dir=artifact_dir, project_id=project_id, ts=ts,
-            executor_runner=executor_runner, tainted=tainted, scoped=(review_scope is not None),
-            prefix_cache_sha256=prefix_sha,
-        ) if sealed.get("r2_triggered") else []
-    )
+    r2_subs = _run_r2_wave(
+        root, quorum=quorum, shared_prefix=shared_prefix, ledger_path=target_ledger, plan_id=pid,
+        plan_sha256=plan_sha, r1_bundle_sha256=sealed["r1_bundle_sha256"], r1_subs=r1_subs,
+        artifact_dir=artifact_dir, project_id=project_id, ts=ts, executor_runner=executor_runner,
+        tainted=tainted, scoped=(review_scope is not None), prefix_cache_sha256=prefix_sha,
+    ) if sealed.get("r2_triggered") else []
     finalized = finalize_plan_review(
         target_ledger, plan_id=pid, receipt_path=target_receipt, owner_resolutions=owner_resolutions,
         now_ts=ts, max_review_stall_rounds=None, project_root=root,
@@ -387,9 +379,8 @@ def run_automated_plan_cross_review(
     )
     return _finalize_and_emit_summary(
         artifact_dir, project_id=project_id, pid=pid, effective_mode=effective_mode, plan_sha=plan_sha,
-        resolved_base=resolved_base, plan_rel=plan_rel, frozen_file=frozen_file,
-        target_ledger=target_ledger, target_receipt=target_receipt, tainted=tainted,
-        priors=priors, quorum=quorum, sealed=sealed, r1_subs=r1_subs, r2_subs=r2_subs,
-        adv_subs=adv_subs, finalized=finalized, prefix_cache_sha256=prefix_sha,
-        seat_run_metadata=seat_run_meta,
+        resolved_base=resolved_base, plan_rel=plan_rel, frozen_file=frozen_file, target_ledger=target_ledger,
+        target_receipt=target_receipt, tainted=tainted, priors=priors, quorum=quorum, sealed=sealed,
+        r1_subs=r1_subs, r2_subs=r2_subs, adv_subs=adv_subs, finalized=finalized,
+        prefix_cache_sha256=prefix_sha, seat_run_metadata=seat_run_meta,
     )

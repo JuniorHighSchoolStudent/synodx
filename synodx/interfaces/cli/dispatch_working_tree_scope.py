@@ -63,11 +63,12 @@ def resolve_expected_plan_review_policy(
         project_root=project_root,
     )
     require_r2 = resolved["effective_cross_review_mode"] == "always"
+    plan_min = int(resolved.get("plan_min_formal_seats", resolved.get("min_formal_seats") or 2))
     return (
         resolved["effective_scope"],
         dict(resolved["effective_audit_role_min_tiers"]),
         require_r2,
-        int(resolved.get("min_formal_seats") or 2),
+        plan_min,
     )
 
 
@@ -226,14 +227,20 @@ def resolve_working_tree_audit_scope(
         raise RoutineReviewScopePolicyError("milestone_policy_disabled")
     run_args = copy.copy(args)
     scoped_sel = dict(config_view.get("selection_policy") or {})
+    scoped_eff = dict(config_view.get("effective") or {})
     if scope_res["effective_scope"] in ("routine", "milestone"):
         role_tiers = dict(scope_res["effective_audit_role_min_tiers"])
         run_args._effective_audit_role_min_tiers = role_tiers
         scoped_sel["audit_role_min_tiers"] = role_tiers
         scoped_sel["tier_taxonomy_version"] = CURRENT_TIER_TAXONOMY_VERSION
+        if scope_res["effective_scope"] == "routine":
+            scoped_sel["ranking_preference"] = "cost_first"
+            scoped_sel["cost_balance_mode"] = "cost_first"
+            scoped_eff["ranking_preference"] = "cost_first"
+            scoped_eff["cost_balance_mode"] = "cost_first"
     elif hasattr(run_args, "_effective_audit_role_min_tiers"):
         delattr(run_args, "_effective_audit_role_min_tiers")
-    scoped_view = {**config_view, "selection_policy": scoped_sel}
+    scoped_view = {**config_view, "effective": scoped_eff, "selection_policy": scoped_sel}
     return run_args, scoped_view, scope_res
 
 

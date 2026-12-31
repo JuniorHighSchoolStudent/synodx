@@ -31,6 +31,7 @@ from synodx.runtime.git_metric_diff import detect_pure_metric_sync_evidence
 
 ROUTINE_ALLOWED_MIN_TIERS = frozenset({"tier_s1", "tier_s2"})
 ROUTINE_ALLOWED_CROSS_MODES = frozenset({"on_disagreement", "always"})
+ROUTINE_ALLOWED_PLAN_MODES = frozenset({"formal", "advisory_only"})
 ROUTINE_ALLOWED_MIN_FORMAL_SEATS = frozenset({1, 2})
 DEFAULT_ROUTINE_MAX_WRITE_SET_FILES = 8
 MAX_ROUTINE_WRITE_SET_LIMIT = 64
@@ -51,6 +52,7 @@ def default_routine_package_review_policy() -> dict:
         "milestone_max_write_set_files": DEFAULT_MILESTONE_MAX_WRITE_SET_FILES,
         "milestone_min_formal_seats": 2,
         "allow_working_tree_metric_sync_exemption": False,
+        "routine_plan_review_mode": "formal",
     }
 
 
@@ -77,14 +79,8 @@ def _normalize_role_min_tiers(raw: object, *, taxonomy_version: int) -> dict[str
     return out
 
 
-def normalize_routine_package_review_policy(
-    raw: object,
-    *,
-    taxonomy_version: int = CURRENT_TIER_TAXONOMY_VERSION,
-) -> dict:
-    ver = parse_tier_taxonomy_version(
-        taxonomy_version, default=CURRENT_TIER_TAXONOMY_VERSION
-    )
+def normalize_routine_package_review_policy(raw: object, *, taxonomy_version: int = CURRENT_TIER_TAXONOMY_VERSION) -> dict:
+    ver = parse_tier_taxonomy_version(taxonomy_version, default=CURRENT_TIER_TAXONOMY_VERSION)
     base = default_routine_package_review_policy()
     if raw is None:
         return base
@@ -94,6 +90,7 @@ def normalize_routine_package_review_policy(
         "enabled", "plan_cross_review_mode", "audit_role_min_tiers", "max_write_set_files",
         "min_formal_seats", "milestone_enabled", "milestone_max_write_set_files",
         "milestone_min_formal_seats", "allow_working_tree_metric_sync_exemption",
+        "routine_plan_review_mode",
     }
     if set(raw.keys()) - allowed_keys:
         raise RoutineReviewScopePolicyError("routine_package_review_policy_invalid")
@@ -121,6 +118,9 @@ def normalize_routine_package_review_policy(
     allow_metric_sync = raw.get("allow_working_tree_metric_sync_exemption", base["allow_working_tree_metric_sync_exemption"])
     if type(allow_metric_sync) is not bool:
         raise RoutineReviewScopePolicyError("routine_package_review_policy_invalid")
+    plan_mode = raw.get("routine_plan_review_mode", base["routine_plan_review_mode"])
+    if not isinstance(plan_mode, str) or plan_mode not in ROUTINE_ALLOWED_PLAN_MODES:
+        raise RoutineReviewScopePolicyError("routine_package_review_policy_invalid")
     role_tiers = _normalize_role_min_tiers(raw.get("audit_role_min_tiers"), taxonomy_version=ver)
     return {
         "enabled": enabled, "plan_cross_review_mode": mode, "audit_role_min_tiers": role_tiers,
@@ -128,6 +128,7 @@ def normalize_routine_package_review_policy(
         "milestone_enabled": milestone_enabled, "milestone_max_write_set_files": milestone_max,
         "milestone_min_formal_seats": milestone_min_seats,
         "allow_working_tree_metric_sync_exemption": allow_metric_sync,
+        "routine_plan_review_mode": plan_mode,
     }
 
 
@@ -179,15 +180,12 @@ def _major_result(
     return {
         "requested_scope": requested, "effective_scope": "major",
         "escalated_from_routine": bool(escalated and requested == "routine"),
-        "escalated_to_major": bool(escalated),
-        "escalation_reason": reason,
+        "escalated_to_major": bool(escalated), "escalation_reason": reason,
         "effective_cross_review_mode": "always",
         "effective_audit_role_min_tiers": dict(_MAJOR_ROLE_MIN_TIERS),
-        "min_formal_seats": 2,
-        "review_depth": "deep",
-        "normalized_write_set": list(normalized_ws or ()),
-        "metric_sync_exempt_paths": [],
-        "metric_sync_evidence": {},
+        "routine_plan_review_mode": "formal", "min_formal_seats": 2, "plan_min_formal_seats": 2,
+        "review_depth": "deep", "normalized_write_set": list(normalized_ws or ()),
+        "metric_sync_exempt_paths": [], "metric_sync_evidence": {},
     }
 
 
@@ -244,12 +242,16 @@ def resolve_effective_review_scope(
     strategy = str(cfg.get("audit_quorum_shortage_strategy") or "strict_hold").strip()
     raw_min = int(policy["min_formal_seats"] if requested_scope == "routine" else policy["milestone_min_formal_seats"])
     min_seats = max(2, raw_min) if (eff_mode == "always" or strategy in ("strict_hold", "hold")) else raw_min
+    adv_cnt = cfg.get("advisory_seat_count", 1)
+    adv_ok = (cfg.get("advisory_seats_enabled") is not False and (adv_cnt is None or (type(adv_cnt) is int and adv_cnt >= 1)))
+    adv_mode = "advisory_only" if (requested_scope == "routine" and policy["routine_plan_review_mode"] == "advisory_only" and eff_mode != "always" and strategy not in ("strict_hold", "hold") and adv_ok) else "formal"
     return {
         "requested_scope": requested_scope, "effective_scope": requested_scope,
         "escalated_from_routine": False, "escalated_to_major": False, "escalation_reason": None,
         "effective_cross_review_mode": eff_mode,
         "effective_audit_role_min_tiers": dict(policy["audit_role_min_tiers"]),
-        "min_formal_seats": min_seats,
+        "min_formal_seats": min_seats, "plan_min_formal_seats": 0 if adv_mode == "advisory_only" else min_seats,
+        "routine_plan_review_mode": adv_mode,
         "review_depth": "lightweight" if requested_scope == "routine" else "deep",
         "normalized_write_set": norm_ws,
         "metric_sync_exempt_paths": sorted(ev_map),

@@ -239,8 +239,8 @@ def freeze_plan_candidate(
     cross_review_mode: str | None = None, review_scope: str | None = None, core_gate_files=None,
     expected_policy_digest: str | None = None, expected_scope_binding_digest: str | None = None,
     expected_max_review_stall_rounds: int | None = None, max_review_stall_rounds: int | None = None,
-    raw_write_set: object = None, supersedes: str | None = None, now_ts: int | None = None,
-    project_root: Path | None = None, project_config_path: Path | None = None,
+    raw_write_set: object = None, supersedes: str | None = None, cross_ledger_supersedes_ok: bool = False,
+    now_ts: int | None = None, project_root: Path | None = None, project_config_path: Path | None = None,
     global_config_path: Path | None = None,
 ) -> dict:
     """Freeze a new plan candidate with an immutable semantic anchor."""
@@ -292,15 +292,14 @@ def freeze_plan_candidate(
             if supersedes_id is not None:
                 prior = ledger["plans"].get(supersedes_id)
                 if not isinstance(prior, dict):
-                    raise PlanCrossReviewEngineError("supersedes_plan_not_found")
-                validate_state_transition(prior["state"], "superseded")
-                gate = evaluate_plan_stall_blocked(
-                    ledger["plans"], supersedes_id,
-                    bound_rounds=prior.get("effective_max_review_stall_rounds"), live_rounds=live_eff_rounds,
-                )
-                if gate["blocked"]:
-                    raise PlanCrossReviewEngineError("plan_review_stall_escalation_required", format_stall_escalation_message(supersedes_id, gate))
-                prior["state"], prior["superseded_by"], prior["superseded_at"] = "superseded", key, ts
+                    if not cross_ledger_supersedes_ok:
+                        raise PlanCrossReviewEngineError("supersedes_plan_not_found")
+                else:
+                    validate_state_transition(prior["state"], "superseded")
+                    gate = evaluate_plan_stall_blocked(ledger["plans"], supersedes_id, bound_rounds=prior.get("effective_max_review_stall_rounds"), live_rounds=live_eff_rounds)
+                    if gate["blocked"]:
+                        raise PlanCrossReviewEngineError("plan_review_stall_escalation_required", format_stall_escalation_message(supersedes_id, gate))
+                    prior["state"], prior["superseded_by"], prior["superseded_at"] = "superseded", key, ts
             plan = _build_frozen_plan_record(
                 key, anchor, tainted, seats, resolved_mode, supersedes_id, ts, scope_res,
                 effective_max_review_stall_rounds=bound_stall_rounds,

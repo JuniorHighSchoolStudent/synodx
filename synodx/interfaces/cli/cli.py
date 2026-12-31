@@ -29,6 +29,7 @@ def parser():
                 choices=('current', 'history', 'recovery', 'roadmap'))
     verify_parser = commands.add_parser('verify')
     verify_parser.add_argument('--changed', action='store_true')
+    verify_parser.add_argument('--staged', action='store_true')
     verify_parser.add_argument('--base', default=None)
     verify_parser.add_argument('--modules', default=None)
     verify_parser.add_argument('--full', action='store_true')
@@ -90,11 +91,14 @@ def _execute_store(args, store):
 
 
 def _execute_verify(args):
-    if args.full and (args.changed or args.modules or args.base):
-        raise ValueError('--full cannot be combined with --changed, --modules, or --base')
+    staged = bool(getattr(args, 'staged', False))
+    if args.full and (args.changed or args.modules or args.base or staged):
+        raise ValueError('--full cannot be combined with --changed, --staged, --modules, or --base')
+    if staged and args.base:
+        raise ValueError('--staged cannot be combined with --base')
     from synodx.interfaces.governance.verify_change_routing import resolve_verify_jobs
     requested_jobs = resolve_verify_jobs(args.jobs)
-    if args.full or not (args.changed or args.modules or args.base):
+    if args.full or not (args.changed or args.modules or args.base or staged):
         from synodx.interfaces.governance.verification import verify
         return verify(root=args.root, jobs=requested_jobs)
     from synodx import REPO_ROOT
@@ -108,8 +112,9 @@ def _execute_verify(args):
         repo_root,
         base_ref=args.base,
         explicit_modules=explicit_modules,
-        include_changed=bool(args.changed or args.base),
+        include_changed=bool(args.changed or args.base or staged),
         jobs=requested_jobs,
+        staged_only=staged,
     )
     return 0 if passed else 1
 

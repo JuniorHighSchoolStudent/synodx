@@ -341,42 +341,33 @@ def verify_handshake_plan_approval_gate(
     root = Path(project_root).resolve()
     rt_dir = resolve_project_runtime_dir(root).resolve()
     raw_str = str(plan_approval_receipt_path).strip()
-    _read_bounded_evidence_file(root, rt_dir, raw_str, "blocked_by_plan_review")
+    raw_rec = _read_bounded_evidence_file(root, rt_dir, raw_str, "blocked_by_plan_review")
     cand = Path(raw_str)
     resolved_receipt = (cand if cand.is_absolute() else (root / cand)).resolve()
-    target_ledger = default_plan_review_ledger_path(root)
+    from synodx.orchestration.plan_review.automated_plan_review_advisory_fastpath import is_advisory_plan_receipt_bytes, load_advisory_plan_ledger, resolve_advisory_ledger_path
+    is_adv = is_advisory_plan_receipt_bytes(raw_rec)
+    target_ledger = resolve_advisory_ledger_path(root, None) if is_adv else default_plan_review_ledger_path(root)
     _read_bounded_evidence_file(root, rt_dir, str(target_ledger), "blocked_by_plan_review")
     from synodx.policy.plan_review.routine_review_scope_policy import resolve_minimum_required_review_scope
 
     scope_req = resolve_minimum_required_review_scope(
-        effective,
-        requested_write_set,
-        requested_scope=None if requested_write_set else "major",
-        project_root=root,
+        effective, requested_write_set,
+        requested_scope=None if requested_write_set else "major", project_root=root,
     )
     gate = check_plan_approval_gate(
-        receipt_path=resolved_receipt,
-        ledger_path=target_ledger,
-        require_ledger=True,
-        plan_id=plan_id,
-        expected_plan_sha256=expected_plan_sha256,
-        expected_base_commit=base_rev,
-        expected_tainted_families=list(tainted_families),
-        expected_review_scope=scope_req["effective_scope"],
+        receipt_path=resolved_receipt, ledger_path=target_ledger, require_ledger=True,
+        plan_id=plan_id, expected_plan_sha256=expected_plan_sha256, expected_base_commit=base_rev,
+        expected_tainted_families=list(tainted_families), expected_review_scope=scope_req["effective_scope"],
         expected_audit_role_min_tiers=scope_req["effective_audit_role_min_tiers"],
         expected_require_r2=(scope_req["effective_cross_review_mode"] == "always"),
-        expected_min_formal_seats=scope_req["min_formal_seats"],
-        expected_write_set=requested_write_set,
-        effective_config=effective,
-        project_root=root,
+        expected_min_formal_seats=scope_req.get("plan_min_formal_seats", scope_req["min_formal_seats"]),
+        expected_write_set=requested_write_set, effective_config=effective, project_root=root,
     )
     if gate.get("ok") is not True:
-        raise RoleHandshakePolicyError(
-            "blocked_by_plan_review", str(gate.get("reason") or "plan_review_not_approved")
-        )
-    ledger_doc = load_plan_review_ledger(target_ledger)
+        raise RoleHandshakePolicyError("blocked_by_plan_review", str(gate.get("reason") or "plan_review_not_approved"))
+    ledger_doc = load_advisory_plan_ledger(target_ledger) if is_adv else load_plan_review_ledger(target_ledger)
     plan_rec = (ledger_doc.get("plans") or {}).get(gate["plan_id"]) or {}
-    if plan_rec.get("state") != "approved" or plan_rec.get("approval_receipt_digest") != gate["receipt_digest"]:
+    if plan_rec.get("state") != "approved" or plan_rec.get("superseded_by") is not None or plan_rec.get("approval_receipt_digest") != gate["receipt_digest"]:
         raise RoleHandshakePolicyError("blocked_by_plan_review", "plan_ledger_state_mismatch")
     _verify_frozen_plan_policy_binding(root, rt_dir, effective, gate["plan_id"], gate["plan_sha256"], plan_rec)
     approved_ws = (plan_rec.get("anchor") or {}).get("write_set")

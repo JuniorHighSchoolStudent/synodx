@@ -7,10 +7,7 @@ import copy
 from pathlib import Path
 
 from synodx.policy.plan_review.plan_cross_review_policy import PLAN_APPROVAL_RECEIPT_SCHEMA, VALID_ADVISORY_VERDICTS, is_advisory_seat_role
-from synodx.policy.plan_review.routine_review_scope_policy import (
-    allowed_tiers_for_seat,
-    resolve_record_role_min_tiers,
-)
+from synodx.policy.plan_review.routine_review_scope_policy import allowed_tiers_for_seat, resolve_record_role_min_tiers
 from synodx.storage.ledgers.store_locked_json import canonical_digest
 from synodx.storage.ledgers.store_plan_cross_review import PlanCrossReviewCorruptError, PlanCrossReviewLockError, load_plan_approval_receipt, load_plan_review_ledger
 from synodx.orchestration.plan_review.plan_review_primitives import PlanCrossReviewEngineError, _formal_seat_tier_ok, _normalized_roster_tier, _validate_formal_submission_tiers, _validate_r2_roster_tiers
@@ -19,12 +16,7 @@ from synodx.orchestration.plan_review.plan_review_scope_binding import validate_
 
 
 def _blocked(reason: str, plan_id: str | None = None) -> dict:
-    return {
-        "ok": False,
-        "code": "blocked_by_plan_review",
-        "reason": reason,
-        "plan_id": plan_id,
-    }
+    return {"ok": False, "code": "blocked_by_plan_review", "reason": reason, "plan_id": plan_id}
 
 
 def _family_set(value: object) -> set[str] | None:
@@ -357,6 +349,16 @@ def check_plan_approval_gate(
     if receipt_path is not None:
         if not isinstance(receipt_path, (str, Path)) or not str(receipt_path).strip():
             return _blocked("plan_receipt_missing", pid)
+        from synodx.orchestration.plan_review.automated_plan_review_advisory_fastpath import check_advisory_only_receipt_if_applicable
+        if (adv_gate := check_advisory_only_receipt_if_applicable(
+            receipt_path, pid, expected_review_scope=expected_review_scope,
+            expected_write_set=expected_write_set, effective_config=effective_config,
+            expected_plan_sha256=expected_plan_sha256, expected_base_commit=expected_base_commit,
+            expected_require_r2=expected_require_r2, expected_min_formal_seats=expected_min_formal_seats,
+            expected_tainted_families=expected_tainted_families, require_ledger=require_ledger,
+            ledger_path=ledger_path, project_root=project_root,
+        )) is not None:
+            return adv_gate
         try:
             receipt = load_plan_approval_receipt(receipt_path)
         except (PlanCrossReviewCorruptError, PlanCrossReviewLockError, OSError, ValueError) as exc:

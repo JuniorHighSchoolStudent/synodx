@@ -180,7 +180,7 @@ def _trace_check_manifest_plan_gate(req_dir, manifest, inputs, *, root=None):
             "expected_review_scope": req["effective_scope"], "expected_write_set": scope_ws,
             "expected_audit_role_min_tiers": req["effective_audit_role_min_tiers"],
             "expected_require_r2": (req["effective_cross_review_mode"] == "always"),
-            "expected_min_formal_seats": req["min_formal_seats"],
+            "expected_min_formal_seats": req.get("plan_min_formal_seats", req["min_formal_seats"]),
             "allow_legacy_unbound_plan": (declared_ws is None),
         })
     plan_id = _text(manifest.get("plan_id")) or inputs.get("candidate_id")
