@@ -290,12 +290,12 @@ def verify_handshake_plan_approval_gate(
     resolved_receipt = (cand if cand.is_absolute() else (root / cand)).resolve()
     target_ledger = default_plan_review_ledger_path(root)
     _read_bounded_evidence_file(root, rt_dir, str(target_ledger), "blocked_by_plan_review")
-    from synodx.policy.plan_review.routine_review_scope_policy import resolve_effective_review_scope
+    from synodx.policy.plan_review.routine_review_scope_policy import resolve_minimum_required_review_scope
 
-    scope_req = resolve_effective_review_scope(
+    scope_req = resolve_minimum_required_review_scope(
         effective,
-        requested_scope="routine" if requested_write_set else "major",
-        raw_write_set=requested_write_set,
+        requested_write_set,
+        requested_scope=None if requested_write_set else "major",
         project_root=root,
     )
     gate = check_plan_approval_gate(
@@ -309,7 +309,10 @@ def verify_handshake_plan_approval_gate(
         expected_review_scope=scope_req["effective_scope"],
         expected_audit_role_min_tiers=scope_req["effective_audit_role_min_tiers"],
         expected_require_r2=(scope_req["effective_cross_review_mode"] == "always"),
+        expected_min_formal_seats=scope_req["min_formal_seats"],
         expected_write_set=requested_write_set,
+        effective_config=effective,
+        project_root=root,
     )
     if gate.get("ok") is not True:
         raise RoleHandshakePolicyError(

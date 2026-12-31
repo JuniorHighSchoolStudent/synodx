@@ -156,20 +156,39 @@ def _trace_resolve_plan_inputs(req_dir, root, manifest, budget):
     }
 
 
-def _trace_check_manifest_plan_gate(req_dir, manifest, inputs):
+def _trace_check_manifest_plan_gate(req_dir, manifest, inputs, *, root=None):
     from synodx.orchestration.plan_review.plan_cross_review_engine import check_plan_approval_gate
-    ledger_arg = inputs.get("ledger_path")
-    receipt_arg = inputs.get("receipt_path")
+    from synodx.orchestration.plan_review.plan_review_scope_binding import resolve_project_bound_gate_context
+    from synodx.policy.plan_review.review_scope_cascade_rules import inspect_manifest_write_set
+    from synodx.policy.plan_review.routine_review_scope_policy import resolve_minimum_required_review_scope
+
+    ledger_arg, receipt_arg = inputs.get("ledger_path"), inputs.get("receipt_path")
     if ledger_arg is None or receipt_arg is None:
         return {"ok": False, "code": "plan_gate_missing_required_artifact"}
+    declared_ws, scope_ws, ws_reasons = inspect_manifest_write_set(manifest)
+    if ws_reasons:
+        return {"ok": False, "code": "blocked_by_plan_review", "reason": ws_reasons[0]}
+    resolved_root, live_eff, ctx_err = resolve_project_bound_gate_context(
+        root, ledger_path=ledger_arg, receipt_path=receipt_arg,
+    )
+    if ctx_err is not None:
+        return {"ok": False, "code": "blocked_by_plan_review", "reason": ctx_err}
+    extra = {"require_ledger": True, "effective_config": live_eff, "project_root": resolved_root}
+    if scope_ws and isinstance(live_eff, Mapping):
+        req = resolve_minimum_required_review_scope(live_eff, scope_ws, project_root=resolved_root)
+        extra.update({
+            "expected_review_scope": req["effective_scope"], "expected_write_set": scope_ws,
+            "expected_audit_role_min_tiers": req["effective_audit_role_min_tiers"],
+            "expected_require_r2": (req["effective_cross_review_mode"] == "always"),
+            "expected_min_formal_seats": req["min_formal_seats"],
+            "allow_legacy_unbound_plan": (declared_ws is None),
+        })
     plan_id = _text(manifest.get("plan_id")) or inputs.get("candidate_id")
     try:
         result = check_plan_approval_gate(
-            receipt_path=receipt_arg,
-            ledger_path=ledger_arg,
-            plan_id=plan_id,
+            receipt_path=receipt_arg, ledger_path=ledger_arg, plan_id=plan_id,
             expected_plan_sha256=manifest.get("plan_sha256"),
-            expected_base_commit=manifest.get("base_commit"),
+            expected_base_commit=manifest.get("base_commit"), **extra,
         )
     except Exception:
         return {"ok": False, "code": "plan_gate_error"}
@@ -181,16 +200,11 @@ def _trace_plan_stage_root_span(plan_id, record, visibility, context, span_key, 
     root = _plan_root_span(plan_id, record, visibility, context, span_key)
     frozen_ms = _trace_plan_seconds_ms(record.get("frozen_at"))
     finalized_ms = _trace_plan_seconds_ms(record.get("finalized_at"))
-    root["stage_id"] = "plan"
-    root["stage_label"] = "方案评审"
-    root["group_id"] = "plan"
-    root["group_label"] = "方案评审"
+    root["stage_id"], root["stage_label"] = "plan", "方案评审"
+    root["group_id"], root["group_label"] = "plan", "方案评审"
     root["status"] = "ok" if gate_ok else "unknown"
     root["ts_ms"] = frozen_ms if frozen_ms is not None else finalized_ms
-    if frozen_ms is not None and finalized_ms is not None:
-        root["duration_ms"] = max(0.0, float(finalized_ms) - float(frozen_ms))
-    else:
-        root["duration_ms"] = None
+    root["duration_ms"] = max(0.0, float(finalized_ms) - float(frozen_ms)) if (frozen_ms is not None and finalized_ms is not None) else None
     if finalized_ms is not None:
         root["finished_ts_ms"] = finalized_ms
     else:
@@ -216,10 +230,8 @@ def _trace_plan_stage_reviews(plan_id, record, visibility, context, span_key, ro
                 continue
             review = _plan_review_span(
                 plan_id, round_label, index, submission, record, context, span_key)
-            review["stage_id"] = "plan"
-            review["stage_label"] = "方案评审"
-            review["group_id"] = "plan"
-            review["group_label"] = "方案评审"
+            review["stage_id"], review["stage_label"] = "plan", "方案评审"
+            review["group_id"], review["group_label"] = "plan", "方案评审"
             spans.append(review)
             edges.append(_flow(
                 f"plan-stage:{span_key}:{round_label}:{index}:reviews",
@@ -301,12 +313,9 @@ def _trace_plan_trigger_edges(root_span, finish_ms, exec_by_wp, edges,
             finish_ms is not None and wp_ts is not None
             and float(finish_ms) <= float(wp_ts)) else "unknown"
         out.append({
-            "flow_id": f"triggers:plan:{plan_id}->{wp}",
-            "from_endpoint_id": root_span["span_id"],
-            "to_endpoint_id": target_id,
-            "relation_type": "triggers",
-            "state": state,
-            "evidence_version": evidence_version,
+            "flow_id": f"triggers:plan:{plan_id}->{wp}", "from_endpoint_id": root_span["span_id"],
+            "to_endpoint_id": target_id, "relation_type": "triggers",
+            "state": state, "evidence_version": evidence_version,
         })
     return out
 
@@ -318,7 +327,7 @@ def _trace_append_plan_stage(req_dir, root, manifest, budget, spans, edges, *,
     record = inputs.get("record")
     if not isinstance(record, Mapping):
         return
-    gate = _trace_check_manifest_plan_gate(req_dir, manifest, inputs)
+    gate = _trace_check_manifest_plan_gate(req_dir, manifest, inputs, root=root)
     gate_ok = gate.get("ok") is True
     plan_id = _text(gate.get("plan_id")) if gate_ok else inputs.get("candidate_id")
     if not plan_id:

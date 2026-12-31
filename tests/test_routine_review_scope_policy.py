@@ -286,7 +286,7 @@ class RoutineReviewScopePolicyTests(unittest.TestCase):
             specs = {s["name"]: s["inputSchema"] for s in bundle["specs"]}
             self.assertEqual(
                 specs["coop_review_plan"]["properties"]["review_scope"]["enum"],
-                ["major", "routine"],
+                ["major", "milestone", "routine"],
             )
             self.assertEqual(
                 specs["coop_review_working_tree"]["properties"]["review_scope"]["enum"],

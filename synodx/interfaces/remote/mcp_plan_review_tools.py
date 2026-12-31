@@ -54,7 +54,7 @@ def build_coop_review_plan_schema(schema_builder) -> dict:
             "external_priors": {"type": ["object", "array"]},
             "require_external_priors": flag,
             "cross_review_mode": {"type": "string", "enum": ["always", "on_disagreement"]},
-            "review_scope": {"type": "string", "enum": ["major", "routine"]},
+            "review_scope": {"type": "string", "enum": ["major", "milestone", "routine"]},
             "supersedes": text,
             "audit_roles": strings,
             "probe_budget": {"type": "integer"},

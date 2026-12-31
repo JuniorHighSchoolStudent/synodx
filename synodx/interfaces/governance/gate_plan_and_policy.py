@@ -35,23 +35,27 @@ def _check_plan_approval_receipt_impl(manifest, request_dir, repo_root, resolved
     resolved = _resolve_ref(request_dir, repo_root, manifest.get("plan_approval_receipt_path"))
     expected_base = resolved_base if re.fullmatch(r"[0-9a-f]{40}", resolved_base or "") else None
     from synodx.interfaces.cli.dispatch_working_tree_scope import (
-        resolve_expected_plan_review_requirements,
+        resolve_expected_plan_review_policy,
         resolve_manifest_write_set,
     )
     declared_ws, scope_ws = resolve_manifest_write_set(manifest, violations, flag_fn=_flag)
     always_mode = isinstance(effective, dict) and effective.get("plan_cross_review_mode") == "always"
     if declared_ws is not None or require_plan_review or always_mode:
-        expected_scope, expected_tiers, expected_require_r2 = resolve_expected_plan_review_requirements(
+        expected_scope, expected_tiers, expected_require_r2, expected_min_seats = resolve_expected_plan_review_policy(
             effective, scope_ws, project_root=repo_root,
         )
     else:
-        expected_scope, expected_tiers, expected_require_r2 = None, {"REVIEW": "tier_s1", "SUP": "tier_s1"}, None
+        expected_scope, expected_tiers, expected_require_r2, expected_min_seats = (
+            None, {"REVIEW": "tier_s1", "SUP": "tier_s1"}, None, None,
+        )
     gate_result = check_plan_approval_gate(
         receipt_path=resolved, ledger_path=resolved_ledger, require_ledger=True,
         expected_plan_sha256=plan_sha, expected_base_commit=expected_base,
         expected_tainted_families=tainted, expected_review_scope=expected_scope,
         expected_audit_role_min_tiers=expected_tiers, expected_require_r2=expected_require_r2,
-        expected_write_set=scope_ws, allow_legacy_unbound_plan=(declared_ws is None),
+        expected_min_formal_seats=expected_min_seats,
+        expected_write_set=scope_ws, effective_config=effective, project_root=repo_root,
+        allow_legacy_unbound_plan=(declared_ws is None),
     )
     if not gate_result.get("ok"):
         _flag(violations, "blocked_by_plan_review", reason=gate_result.get("reason"))
@@ -241,18 +245,19 @@ def _check_wp_plan_approval_impl(request_dir, repo_root, manifest, resolved_base
         return
     expected_base = resolved_base if re.fullmatch(r"[0-9a-f]{40}", resolved_base or "") else None
     from synodx.interfaces.cli.dispatch_working_tree_scope import (
-        resolve_expected_plan_review_requirements,
+        resolve_expected_plan_review_policy,
         resolve_manifest_write_set,
     )
     declared_ws, scope_ws = resolve_manifest_write_set(manifest, violations, flag_fn=_flag)
-    expected_scope, expected_tiers, expected_require_r2 = resolve_expected_plan_review_requirements(
+    expected_scope, expected_tiers, expected_require_r2, expected_min_seats = resolve_expected_plan_review_policy(
         effective, scope_ws, project_root=repo_root,
     )
     result = check_plan_approval_gate(
         receipt_path=resolved_receipt, ledger_path=resolved_ledger, require_ledger=True,
         expected_plan_sha256=plan_sha, expected_base_commit=expected_base,
         expected_review_scope=expected_scope, expected_audit_role_min_tiers=expected_tiers,
-        expected_require_r2=expected_require_r2, expected_write_set=scope_ws,
+        expected_require_r2=expected_require_r2, expected_min_formal_seats=expected_min_seats,
+        expected_write_set=scope_ws, effective_config=effective, project_root=repo_root,
         allow_legacy_unbound_plan=(declared_ws is None),
     )
     if not result.get("ok"):

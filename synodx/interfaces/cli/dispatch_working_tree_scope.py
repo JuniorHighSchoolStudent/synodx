@@ -11,7 +11,11 @@ from synodx.orchestration.plan_review.automated_plan_review_runner import defaul
 from synodx.orchestration.plan_review.plan_binding_verifier import _plan_receipt_candidates, _resolve_approved_plan_binding
 from synodx.orchestration.plan_review.plan_cross_review_engine import check_plan_approval_gate
 from synodx.policy.allocator.capability_discovery_allocator import ADVISORY_ROLE_RE
-from synodx.policy.plan_review.routine_review_scope_policy import resolve_effective_review_scope
+from synodx.policy.plan_review.review_scope_cascade_rules import inspect_manifest_write_set
+from synodx.policy.plan_review.routine_review_scope_policy import (
+    resolve_effective_review_scope,
+    resolve_minimum_required_review_scope,
+)
 from synodx.runtime.evidence.capability_evidence_tiers import CURRENT_TIER_TAXONOMY_VERSION
 from synodx.runtime.paths import is_reparse_point, reject_reparse_chain, resolve_project_runtime_dir
 
@@ -26,6 +30,40 @@ def _plan_hold(reason: str) -> dict:
     return {"code": "blocked_by_plan_review", "reason": reason, "message": reason, "gaps": ["blocked_by_plan_review"]}
 
 
+def resolve_expected_plan_review_policy(
+    effective: Mapping | None,
+    raw_write_set: object,
+    *,
+    task_trait: str | None = None,
+    requested_scope: str | None = None,
+    project_root: str | Path | None = None,
+) -> tuple[str, dict[str, str], bool, int]:
+    """Compute minimum required review_scope, per-role tiers, R2 flag, and formal seat floor."""
+    trait = str(task_trait or "").strip().lower()
+    if requested_scope == "major" or trait in _HIGH_RISK_TASK_TRAITS:
+        return "major", dict(_MAJOR_TIERS), True, 2
+    if not raw_write_set:
+        cfg_mode = (
+            str(effective.get("plan_cross_review_mode") or "always")
+            if isinstance(effective, Mapping) else "always"
+        )
+        return "major", dict(_MAJOR_TIERS), (cfg_mode == "always"), 2
+    resolved = resolve_minimum_required_review_scope(
+        effective,
+        raw_write_set,
+        requested_scope=requested_scope,
+        core_gate_files=CORE_GATE_FILES,
+        project_root=project_root,
+    )
+    require_r2 = resolved["effective_cross_review_mode"] == "always"
+    return (
+        resolved["effective_scope"],
+        dict(resolved["effective_audit_role_min_tiers"]),
+        require_r2,
+        int(resolved.get("min_formal_seats") or 2),
+    )
+
+
 def resolve_expected_plan_review_requirements(
     effective: Mapping | None,
     raw_write_set: object,
@@ -34,25 +72,12 @@ def resolve_expected_plan_review_requirements(
     requested_scope: str | None = None,
     project_root: str | Path | None = None,
 ) -> tuple[str, dict[str, str], bool]:
-    """Compute minimum required review_scope, per-role tiers, and R2 requirement."""
-    trait = str(task_trait or "").strip().lower()
-    if requested_scope == "major" or trait in _HIGH_RISK_TASK_TRAITS:
-        return "major", dict(_MAJOR_TIERS), True
-    if not raw_write_set:
-        cfg_mode = (
-            str(effective.get("plan_cross_review_mode") or "always")
-            if isinstance(effective, Mapping) else "always"
-        )
-        return "major", dict(_MAJOR_TIERS), (cfg_mode == "always")
-    resolved = resolve_effective_review_scope(
-        effective,
-        requested_scope="routine",
-        raw_write_set=raw_write_set,
-        core_gate_files=CORE_GATE_FILES,
-        project_root=project_root,
+    """Backward-compatible 3-tuple wrapper around resolve_expected_plan_review_policy."""
+    scope, tiers, require_r2, _min_seats = resolve_expected_plan_review_policy(
+        effective, raw_write_set, task_trait=task_trait,
+        requested_scope=requested_scope, project_root=project_root,
     )
-    require_r2 = resolved["effective_cross_review_mode"] == "always"
-    return resolved["effective_scope"], dict(resolved["effective_audit_role_min_tiers"]), require_r2
+    return scope, tiers, require_r2
 
 
 def resolve_authoritative_plan_ledger_path(
@@ -123,7 +148,7 @@ def verify_ordinary_dispatch_plan_approval(
         getattr(args, "review_scope", None)
         if getattr(args, "_review_scope_explicit", False) else None
     )
-    expected_scope, expected_tiers, expected_require_r2 = resolve_expected_plan_review_requirements(
+    expected_scope, expected_tiers, expected_require_r2, expected_min_seats = resolve_expected_plan_review_policy(
         effective, resolved_ws, task_trait=task_trait, requested_scope=explicit_scope, project_root=root,
     )
     try:
@@ -141,7 +166,10 @@ def verify_ordinary_dispatch_plan_approval(
         expected_review_scope=expected_scope,
         expected_audit_role_min_tiers=expected_tiers,
         expected_require_r2=expected_require_r2,
+        expected_min_formal_seats=expected_min_seats,
         expected_write_set=resolved_ws,
+        effective_config=effective,
+        project_root=root,
     )
     if gate.get("ok") is not True:
         return None, None, _plan_hold(str(gate.get("reason") or "plan_review_not_approved"))
@@ -342,49 +370,8 @@ def _propagate_scope_tiers(src_args, dst_args) -> None:
         delattr(dst_args, "_effective_audit_role_min_tiers")
 
 
-def _norm_ws_list(raw) -> list[str]:
-    if not isinstance(raw, list):
-        return []
-    return [str(x).strip().replace("\\", "/") for x in raw if isinstance(x, str) and str(x).strip()]
-
-
-def _ws_covered_by(items: list[str], allowed: list[str]) -> bool:
-    allow_cf = [a.rstrip("/").casefold() for a in allowed if a.strip()]
-    for item in items:
-        i_cf = item.rstrip("/").casefold()
-        if not any(i_cf == a or i_cf.startswith(a + "/") for a in allow_cf):
-            return False
-    return True
-
-
-def _extract_commit_file_paths(raw) -> list[str]:
-    if not isinstance(raw, list):
-        return []
-    out: list[str] = []
-    for item in raw:
-        vals = (item,) if isinstance(item, str) else (
-            (item.get("path"), item.get("old_path")) if isinstance(item, dict) else ()
-        )
-        out.extend(v.strip().replace("\\", "/") for v in vals if isinstance(v, str) and v.strip())
-    return out
-
-
 def resolve_manifest_write_set(manifest, violations, *, flag_fn) -> tuple[list[str] | None, list[str] | None]:
-    top_ws = _norm_ws_list(manifest.get("write_set")) if isinstance(manifest, dict) else []
-    wp_map = manifest.get("work_packages") if isinstance(manifest, dict) else None
-    wp_ws = [
-        p for cfg in (wp_map.values() if isinstance(wp_map, dict) else ())
-        if isinstance(cfg, dict) for p in _norm_ws_list(cfg.get("write_set"))
-    ]
-    commit_files = [
-        p for entry in ((manifest.get("commits") or ()) if isinstance(manifest, dict) else ())
-        if isinstance(entry, dict) for p in _extract_commit_file_paths(entry.get("files"))
-    ]
-    if top_ws and commit_files and not _ws_covered_by(commit_files, top_ws):
-        flag_fn(violations, "blocked_by_plan_review", reason="manifest_write_set_commit_mismatch")
-    if top_ws and wp_ws and not _ws_covered_by(wp_ws, top_ws):
-        flag_fn(violations, "blocked_by_plan_review", reason="manifest_write_set_wp_mismatch")
-    if wp_ws and commit_files and not _ws_covered_by(commit_files, wp_ws):
-        flag_fn(violations, "blocked_by_plan_review", reason="manifest_write_set_commit_mismatch")
-    union_ws = sorted({*top_ws, *wp_ws, *commit_files}) or None
-    return (union_ws if (top_ws or wp_ws) else None), union_ws
+    declared_ws, union_ws, reasons = inspect_manifest_write_set(manifest)
+    for reason in reasons:
+        flag_fn(violations, "blocked_by_plan_review", reason=reason)
+    return declared_ws, union_ws

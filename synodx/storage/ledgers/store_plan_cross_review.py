@@ -22,8 +22,12 @@ from synodx.policy.plan_review.plan_cross_review_policy import (
     is_advisory_seat_role,
     reject_advisory_in_formal_seat,
 )
+from synodx.policy.plan_review.review_scope_cascade_rules import (
+    validate_plan_scope_invariants,
+)
 from synodx.policy.plan_review.routine_review_scope_policy import (
     RoutineReviewScopePolicyError,
+    VALID_REVIEW_DEPTHS,
     VALID_REVIEW_SCOPES,
     allowed_tiers_for_seat,
     resolve_record_role_min_tiers,
@@ -48,6 +52,7 @@ from synodx.storage.ledgers.store_plan_cross_review_helpers import (
     _validate_plan_scope_fields,
     _validate_plan_submissions,
     _validate_r2_seat_roster,
+    _validate_receipt_scope_and_invariants,
     empty_plan_review_ledger,
 )
 
@@ -87,6 +92,30 @@ def _validate_plan_entry(key: object, value: object) -> dict:
     scoped, role_min_tiers = _validate_plan_scope_fields(value)
     r1_subs, r2_subs = _validate_plan_submissions(
         value, anchor, tainted, required, r1_bundle)
+    if (
+        scoped
+        or value.get("review_depth") is not None
+        or value.get("min_formal_seats") is not None
+        or bool(required)
+    ):
+        try:
+            validate_plan_scope_invariants(
+                review_scope=value.get("review_scope"),
+                review_depth=value.get("review_depth"),
+                min_formal_seats=value.get("min_formal_seats"),
+                cross_review_mode=mode,
+                required_seats=required,
+                state=state,
+                has_r2_roster=bool(value.get("r2_seat_roster")),
+                has_r2_data=bool(r2_subs),
+                role_min_tiers=role_min_tiers if scoped else None,
+            )
+        except RoutineReviewScopePolicyError as error:
+            raise _corrupt(error.code) from error
+    if state == "approved" and (scoped or len(required) == 1 or bool(r1_subs)):
+        r1_names = [item["seat"] for item in r1_subs]
+        if len(set(r1_names)) != len(r1_names) or set(r1_names) != set(required):
+            raise _corrupt("plan_ledger_r1_seats_mismatch")
     entry = copy.deepcopy(value)
     entry.update({
         "plan_id": plan_id,
@@ -189,12 +218,15 @@ def _validate_receipt(payload: object) -> dict:
         payload.get("r1_seats"), "plan_receipt_invalid_r1_seats")
     r2_seats = _validate_receipt_seats(
         payload.get("r2_seats"), "plan_receipt_invalid_r2_seats")
+    required = None
     if "required_seats" in payload:
         required = payload.get("required_seats")
         if not isinstance(required, list) or any(
                 not isinstance(seat, str) or not seat.strip()
                 for seat in required):
             raise _corrupt("plan_receipt_invalid_required_seats")
+        if len(set(required)) != len(required):
+            raise _corrupt("plan_receipt_duplicate_required_seats")
         try:
             for seat in required:
                 reject_advisory_in_formal_seat(seat)
@@ -205,17 +237,13 @@ def _validate_receipt(payload: object) -> dict:
             reject_advisory_in_formal_seat(item.get("seat"), item)
     except PlanCrossReviewPolicyError as error:
         raise _corrupt("advisory_seat_forbidden_in_formal_quorum") from error
-    if "review_scope" in payload and payload.get("review_scope") is not None:
-        if payload.get("review_scope") not in VALID_REVIEW_SCOPES:
-            raise _corrupt("plan_receipt_invalid_review_scope")
-    try:
-        role_min_tiers = resolve_record_role_min_tiers(payload)
-    except RoutineReviewScopePolicyError as error:
-        raise _corrupt("plan_receipt_invalid_review_scope") from error
-    if "advisory_seats" in payload:
-        _validate_receipt_advisory_seats(
-            payload.get("advisory_seats"), role_min_tiers=role_min_tiers,
-        )
+    _validate_receipt_scope_and_invariants(
+        payload,
+        required=required,
+        r1_seats=r1_seats,
+        r2_seats=r2_seats,
+        validate_advisory_fn=_validate_receipt_advisory_seats,
+    )
     seat_families = {item["origin_family"] for item in r1_seats + r2_seats}
     if seat_families & set(tainted):
         raise _corrupt("tainted_family_overlap")

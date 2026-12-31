@@ -107,10 +107,16 @@ def _run_r1_wave(
     plan_sha256: str, artifact_dir: Path, project_id: str, ts: int, executor_runner,
 ) -> tuple[list[dict], list[dict]]:
     all_seats = [*quorum["formal_seats"], *quorum["advisory_seats"]]
+    sr = quorum.get("scope_resolution") if isinstance(quorum.get("scope_resolution"), Mapping) else {}
+    review_depth = str(sr.get("review_depth") or "deep")
+    single_reviewer = len(quorum["formal_seats"]) == 1
 
     def _one_r1(seat: Mapping) -> tuple[Mapping, str, str, dict]:
         def _exec():
-            prompt = build_plan_r1_blind_prompt(shared_prefix, seat=seat["seat"], is_advisory=seat["is_advisory"])
+            prompt = build_plan_r1_blind_prompt(
+                shared_prefix, seat=seat["seat"], is_advisory=seat["is_advisory"],
+                review_depth=review_depth, single_reviewer=single_reviewer,
+            )
             out = execute_readonly_plan_seat(
                 root, seat=seat, executors=quorum["executors"], prompt=prompt,
                 evidence_policy=quorum["evidence_policy"], policy_digest=quorum["policy_digest"],

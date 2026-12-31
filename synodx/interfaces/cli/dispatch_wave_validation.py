@@ -193,11 +193,11 @@ def _validate_task_and_policy(stage_id: str, stage_meta: Mapping, args, dc_mod) 
 
     from synodx.interfaces.cli.dispatch_working_tree_scope import (
         resolve_authoritative_plan_ledger_path,
-        resolve_expected_plan_review_requirements,
+        resolve_expected_plan_review_policy,
     )
     from synodx.orchestration.plan_review.plan_cross_review_engine import check_plan_approval_gate
 
-    expected_scope, expected_tiers, expected_require_r2 = resolve_expected_plan_review_requirements(
+    expected_scope, expected_tiers, expected_require_r2, expected_min_seats = resolve_expected_plan_review_policy(
         effective_cfg, resolved_ws, task_trait=stage_meta.get("task_trait"), project_root=root,
     )
     raw_ledger_p = getattr(args, "plan_ledger_path", None)
@@ -214,7 +214,10 @@ def _validate_task_and_policy(stage_id: str, stage_meta: Mapping, args, dc_mod) 
         expected_review_scope=expected_scope,
         expected_audit_role_min_tiers=expected_tiers,
         expected_require_r2=expected_require_r2,
+        expected_min_formal_seats=expected_min_seats,
         expected_write_set=resolved_ws,
+        effective_config=effective_cfg,
+        project_root=root,
     )
     if not (isinstance(gate, Mapping) and gate.get("ok") is True):
         raise ValueError(f"plan_approval_failed:{stage_id}")

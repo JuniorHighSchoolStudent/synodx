@@ -25,6 +25,7 @@ from synodx.policy.config.layered_config_manager import (
     read_project_layer_config,
 )
 from synodx.policy.plan_review.plan_cross_review_policy import CROSS_REVIEW_MODES, PlanCrossReviewPolicyError, reject_advisory_in_formal_seat
+from synodx.policy.plan_review.review_scope_cascade_rules import validate_formal_plan_seats
 from synodx.policy.plan_review.routine_review_scope_policy import (
     RoutineReviewScopePolicyError,
     allowed_tiers_for_seat,
@@ -121,7 +122,6 @@ def _validate_r2_roster_tiers(plan: dict) -> None:
 def _formal_seat_tier_ok(
     item: dict, *, allowed_tiers: tuple[str, ...] | list[str] = ("tier_s1",),
 ) -> bool:
-    """Legacy seat refs without a tier rely on ledger verification when present."""
     if item.get("capability_tier") is None:
         return True
     try:
@@ -130,17 +130,19 @@ def _formal_seat_tier_ok(
         return False
 
 
-def _normalize_required_seats(required_seats: list[str] | tuple[str, ...]) -> list[str]:
+def _normalize_required_seats(
+    required_seats: list[str] | tuple[str, ...], *, min_seats: int = 2, require_supervisor: bool = False,
+) -> list[str]:
     if not isinstance(required_seats, (list, tuple)):
         raise PlanCrossReviewEngineError("invalid_required_seats")
-    seats = [_require_text(item, "invalid_required_seats") for item in required_seats]
-    for seat in seats:
-        reject_advisory_in_formal_seat(seat)
-    if len(set(seats)) != len(seats):
-        raise PlanCrossReviewEngineError("duplicate_required_seats")
-    if len(seats) < 2:
-        raise PlanCrossReviewEngineError("insufficient_required_seats")
-    return seats
+    try:
+        return validate_formal_plan_seats(
+            required_seats, min_formal_seats=min_seats, require_supervisor=require_supervisor,
+        )
+    except RoutineReviewScopePolicyError as exc:
+        if exc.code == "advisory_seat_forbidden_in_formal_quorum":
+            raise PlanCrossReviewPolicyError(exc.code) from None
+        raise PlanCrossReviewEngineError(exc.code) from None
 
 
 def _normalize_tainted_families(tainted_families: list[str] | set[str]) -> list[str]:
@@ -252,13 +254,8 @@ def _resolve_freeze_cross_review_mode(
 
 
 def resolve_plan_review_scope_and_mode(
-    effective: Mapping,
-    *,
-    review_scope: str,
-    explicit_mode: str | None = None,
-    raw_write_set: object = None,
-    core_gate_files=None,
-    project_root: str | Path | None = None,
+    effective: Mapping, *, review_scope: str, explicit_mode: str | None = None,
+    raw_write_set: object = None, core_gate_files=None, project_root: str | Path | None = None,
 ) -> tuple[dict, str]:
     """Resolve scoped review rules with strict anti-downgrade and escalation overrides."""
     if explicit_mode is not None:
@@ -268,17 +265,16 @@ def resolve_plan_review_scope_and_mode(
             raise PlanCrossReviewEngineError("plan_cross_review_mode_downgrade_forbidden")
     try:
         scope_res = resolve_effective_review_scope(
-            effective,
-            requested_scope=review_scope,
-            raw_write_set=raw_write_set,
-            core_gate_files=core_gate_files,
-            project_root=project_root,
+            effective, requested_scope=review_scope, raw_write_set=raw_write_set,
+            core_gate_files=core_gate_files, project_root=project_root,
         )
     except RoutineReviewScopePolicyError as exc:
         raise PlanCrossReviewEngineError(exc.code) from None
-    if scope_res["escalated_from_routine"]:
-        return scope_res, "always"
     if scope_res["effective_scope"] == "major":
+        if scope_res.get("escalation_reason") == "milestone_policy_disabled":
+            raise PlanCrossReviewEngineError("milestone_policy_disabled")
+        if scope_res.get("escalated_to_major") or scope_res.get("escalated_from_routine"):
+            return scope_res, "always"
         if explicit_mode == "on_disagreement":
             raise PlanCrossReviewEngineError("plan_cross_review_mode_downgrade_forbidden")
         return scope_res, "always"
@@ -286,23 +282,17 @@ def resolve_plan_review_scope_and_mode(
     if policy_mode == "always" and explicit_mode == "on_disagreement":
         raise PlanCrossReviewEngineError("plan_cross_review_mode_downgrade_forbidden")
     eff_mode = explicit_mode if explicit_mode is not None else policy_mode
+    if eff_mode == "always":
+        scope_res = {**scope_res, "effective_cross_review_mode": "always", "min_formal_seats": max(2, int(scope_res.get("min_formal_seats") or 2))}
     return scope_res, eff_mode
 
 
 def build_plan_review_allocation_snapshot(
-    root: Path,
-    *,
-    review_scope: str = "major",
-    raw_write_set: object = None,
-    core_gate_files=None,
-    cross_review_mode: str | None = None,
-    global_config_path: Path | None = None,
-    project_config_path: Path | None = None,
+    root: Path, *, review_scope: str = "major", raw_write_set: object = None, core_gate_files=None,
+    cross_review_mode: str | None = None, global_config_path: Path | None = None, project_config_path: Path | None = None,
 ) -> dict:
     """Load effective config once and build an immutable scoped selection snapshot."""
-    config_view = load_effective_config(
-        root, global_config_path=global_config_path, project_config_path=project_config_path
-    )
+    config_view = load_effective_config(root, global_config_path=global_config_path, project_config_path=project_config_path)
     effective = config_view["effective"]
     scope_res, effective_mode = resolve_plan_review_scope_and_mode(
         effective, review_scope=review_scope, explicit_mode=cross_review_mode,
@@ -314,22 +304,17 @@ def build_plan_review_allocation_snapshot(
         "tier_taxonomy_version": CURRENT_TIER_TAXONOMY_VERSION,
     }
     policy_digest = compute_effective_governance_policy_digest(effective)
-    scope_binding_digest = compute_review_scope_binding_digest(
-        effective, governance_digest=policy_digest, core_gate_files=core_gate_files
-    )
+    scope_binding_digest = compute_review_scope_binding_digest(effective, governance_digest=policy_digest, core_gate_files=core_gate_files)
     return {
-        "config_view": config_view,
-        "effective": effective,
-        "scope_resolution": scope_res,
-        "effective_cross_review_mode": effective_mode,
-        "scoped_selection_policy": scoped_selection_policy,
-        "policy_digest": policy_digest,
-        "scope_binding_digest": scope_binding_digest,
+        "config_view": config_view, "effective": effective, "scope_resolution": scope_res,
+        "effective_cross_review_mode": effective_mode, "scoped_selection_policy": scoped_selection_policy,
+        "policy_digest": policy_digest, "scope_binding_digest": scope_binding_digest,
     }
 
 
 def _extract_allocated_plan_seats(
     selection: Mapping, *, role_min_tiers: Mapping[str, str] | None = None,
+    min_formal_seats: int = 2, require_supervisor: bool = False,
 ) -> tuple[list[dict], list[dict]]:
     if not isinstance(selection, Mapping) or selection.get("ok") is not True:
         code = str((selection or {}).get("reason") or (selection or {}).get("code") or "insufficient_cross_family_plan_review_pool")
@@ -339,27 +324,22 @@ def _extract_allocated_plan_seats(
         if not isinstance(row, Mapping) or ADVISORY_ROLE_RE.fullmatch(str(row.get("role") or "")):
             continue
         seat_name = str(row["role"])
-        norm_tier = normalize_capability_tier(
-            row.get("tier") or row.get("capability_tier"), taxonomy_version=CURRENT_TIER_TAXONOMY_VERSION
-        )
+        norm_tier = normalize_capability_tier(row.get("tier") or row.get("capability_tier"), taxonomy_version=CURRENT_TIER_TAXONOMY_VERSION)
         allowed = allowed_tiers_for_seat(seat_name, role_min_tiers)
         if norm_tier not in allowed:
-            raise PlanCrossReviewEngineError(
-                "insufficient_cross_family_plan_review_pool",
-                f"formal plan-review seat {seat_name} requires {allowed}, got {norm_tier!r}",
-            )
+            raise PlanCrossReviewEngineError("insufficient_cross_family_plan_review_pool", f"formal plan-review seat {seat_name} requires {allowed}, got {norm_tier!r}")
         formal_seats.append({
-            "seat": seat_name, "pool": str(row["pool"]),
-            "model": str(row.get("model") or row["model_id"]),
+            "seat": seat_name, "pool": str(row["pool"]), "model": str(row.get("model") or row["model_id"]),
             "origin_family": str(row.get("family") or row.get("origin_family") or "").strip().lower(),
-            "capability_tier": norm_tier, "credit_multiplier": row.get("credit_multiplier"),
-            "is_advisory": False,
+            "capability_tier": norm_tier, "credit_multiplier": row.get("credit_multiplier"), "is_advisory": False,
         })
-    if len(formal_seats) < 2:
-        raise PlanCrossReviewEngineError(
-            "insufficient_cross_family_plan_review_pool",
-            "at least 2 disjoint cross-family formal seats are required for plan dual-review",
-        )
+    try:
+        validate_formal_plan_seats([s["seat"] for s in formal_seats], min_formal_seats=min_formal_seats, require_supervisor=require_supervisor)
+    except RoutineReviewScopePolicyError as exc:
+        raise PlanCrossReviewEngineError("insufficient_cross_family_plan_review_pool", exc.code) from None
+    fams = [s["origin_family"] for s in formal_seats if s["origin_family"]]
+    if len(fams) != len(formal_seats) or len(set(fams)) != len(fams):
+        raise PlanCrossReviewEngineError("insufficient_cross_family_plan_review_pool", "duplicate_formal_seat_family")
     advisory_seats = [
         {
             "seat": str(row["role"]), "pool": str(row["pool"]),

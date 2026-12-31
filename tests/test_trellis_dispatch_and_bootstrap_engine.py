@@ -1089,6 +1089,8 @@ class L2TrialAndCostTests(unittest.TestCase):
 
 class L3EvolutionGateTests(unittest.TestCase):
     def setUp(self):
+        from synodx.orchestration.plan_review.plan_cross_review_engine import submit_r2_cross_review
+
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
@@ -1100,21 +1102,32 @@ class L3EvolutionGateTests(unittest.TestCase):
         freeze_plan_candidate(
             self.ledger, plan_id=self.plan_id, plan_sha256=self.plan_sha,
             base_commit=self.base, goal_digest="goal",
-            acceptance_criteria=["c1"], required_seats=["REV-1", "REV-2"],
+            acceptance_criteria=["c1"], required_seats=["REVIEW-1", "SUP-1"],
             tainted_families=[], non_goals=[], write_set=[
-                "synodx/a.py", "synodx/b.py"], now_ts=100)
+                "synodx/a.py", "synodx/b.py"],
+            review_scope="major", cross_review_mode="always",
+            project_root=self.root, now_ts=100)
         start_blind_round1(self.ledger, plan_id=self.plan_id, now_ts=101)
-        for seat, family in (("REV-1", "fam-1"), ("REV-2", "fam-2")):
+        for seat, family in (("REVIEW-1", "fam-1"), ("SUP-1", "fam-2")):
             submit_r1_review(self.ledger, plan_id=self.plan_id, submission={
                 "seat": seat, "origin_family": family,
                 "actor_id": f"actor-{seat}", "capability_tier": "tier_s1",
                 "plan_sha256": self.plan_sha, "verdict": "PASS",
                 "findings": [],
             }, now_ts=102)
-        seal_r1_and_start_r2(self.ledger, plan_id=self.plan_id, now_ts=103)
+        sealed = seal_r1_and_start_r2(self.ledger, plan_id=self.plan_id, now_ts=103)
+        self.assertTrue(sealed["r2_triggered"])
+        for seat, family in (("REVIEW-1", "fam-1"), ("SUP-1", "fam-2")):
+            submit_r2_cross_review(self.ledger, plan_id=self.plan_id, submission={
+                "seat": seat, "origin_family": family,
+                "actor_id": f"actor-{seat}", "capability_tier": "tier_s1",
+                "plan_sha256": self.plan_sha,
+                "r1_bundle_sha256": sealed["r1_bundle_sha256"],
+                "verdict": "PASS", "cross_examinations": [], "new_findings": [],
+            }, now_ts=104)
         result = finalize_plan_review(
             self.ledger, plan_id=self.plan_id,
-            receipt_path=self.receipt, now_ts=104)
+            receipt_path=self.receipt, now_ts=105)
         self.assertEqual(result["state"], "approved")
 
     def _propose(self, target_paths):
@@ -1147,6 +1160,34 @@ class L3EvolutionGateTests(unittest.TestCase):
             expected_plan_id=self.plan_id, expected_plan_sha256="e" * 64,
             expected_base_commit=self.base)
         self.assertFalse(bad_digest["allowed"])
+
+    def test_rejects_legacy_no_r2_approval(self):
+        leg_ledger = self.root / "legacy-no-r2-ledger.json"
+        leg_receipt = self.root / "legacy-no-r2-receipt.json"
+        freeze_plan_candidate(
+            leg_ledger, plan_id="plan-l3-no-r2", plan_sha256=self.plan_sha,
+            base_commit=self.base, goal_digest="goal",
+            acceptance_criteria=["c1"], required_seats=["REVIEW-1", "SUP-1"],
+            tainted_families=[], non_goals=[], write_set=["synodx/a.py"],
+            cross_review_mode="on_disagreement", now_ts=200)
+        start_blind_round1(leg_ledger, plan_id="plan-l3-no-r2", now_ts=201)
+        for seat, family in (("REVIEW-1", "fam-1"), ("SUP-1", "fam-2")):
+            submit_r1_review(leg_ledger, plan_id="plan-l3-no-r2", submission={
+                "seat": seat, "origin_family": family,
+                "actor_id": f"actor-{seat}", "capability_tier": "tier_s1",
+                "plan_sha256": self.plan_sha, "verdict": "PASS", "findings": [],
+            }, now_ts=202)
+        sealed = seal_r1_and_start_r2(leg_ledger, plan_id="plan-l3-no-r2", now_ts=203)
+        self.assertFalse(sealed["r2_triggered"])
+        finalize_plan_review(
+            leg_ledger, plan_id="plan-l3-no-r2", receipt_path=leg_receipt, now_ts=204)
+        res = propose_l3_evolution(
+            self.root, target_paths=["synodx/a.py"],
+            approval_receipt_path=leg_receipt, ledger_path=leg_ledger,
+            expected_plan_id="plan-l3-no-r2",
+            expected_plan_sha256=self.plan_sha, expected_base_commit=self.base)
+        self.assertFalse(res["allowed"])
+        self.assertEqual(res["reason"], "plan_r2_cross_review_required")
 
 
 def _run_dispatch_cli(*argv):

@@ -18,6 +18,7 @@ from synodx.policy.plan_review.plan_cross_review_policy import (
 )
 from synodx.policy.plan_review.routine_review_scope_policy import (
     RoutineReviewScopePolicyError,
+    VALID_REVIEW_DEPTHS,
     VALID_REVIEW_SCOPES,
     allowed_tiers_for_seat,
     resolve_record_role_min_tiers,
@@ -234,6 +235,14 @@ def _validate_owner_resolutions(value: dict) -> list[dict]:
 
 
 def _validate_plan_scope_fields(value: dict) -> tuple[bool, dict[str, str]]:
+    if "review_depth" in value and value.get("review_depth") is not None:
+        if not isinstance(value.get("review_depth"), str) or value.get("review_depth") not in VALID_REVIEW_DEPTHS:
+            raise _corrupt("plan_ledger_invalid_review_depth")
+    if "min_formal_seats" in value and value.get("min_formal_seats") is not None:
+        if type(value.get("min_formal_seats")) is not int or value.get("min_formal_seats") < 1:
+            raise _corrupt("plan_ledger_invalid_min_formal_seats")
+    if "escalated_to_major" in value and type(value.get("escalated_to_major")) is not bool:
+        raise _corrupt("plan_ledger_invalid_review_scope")
     if "review_scope" not in value or value.get("review_scope") is None:
         return False, {"REVIEW": "tier_s1", "SUP": "tier_s1"}
     scope = value.get("review_scope")
@@ -254,6 +263,62 @@ def _validate_plan_scope_fields(value: dict) -> tuple[bool, dict[str, str]]:
     if scope == "major" and role_min_tiers != {"REVIEW": "tier_s1", "SUP": "tier_s1"}:
         raise _corrupt("plan_ledger_invalid_review_scope")
     return True, role_min_tiers
+
+
+def _validate_receipt_scope_and_invariants(
+    payload: dict,
+    *,
+    required: list[str] | None,
+    r1_seats: list[dict],
+    r2_seats: list[dict],
+    validate_advisory_fn,
+) -> dict[str, str]:
+    from synodx.policy.plan_review.review_scope_cascade_rules import validate_plan_scope_invariants
+
+    r1_names = [item["seat"] for item in r1_seats]
+    if len(set(r1_names)) != len(r1_names):
+        raise _corrupt("plan_receipt_duplicate_r1_seats")
+    r2_names = [item["seat"] for item in r2_seats]
+    if len(set(r2_names)) != len(r2_names):
+        raise _corrupt("plan_receipt_duplicate_r2_seats")
+    if required is not None and set(r1_names) != set(required):
+        raise _corrupt("plan_receipt_r1_seats_mismatch")
+    if "review_scope" in payload and payload.get("review_scope") is not None:
+        if payload.get("review_scope") not in VALID_REVIEW_SCOPES:
+            raise _corrupt("plan_receipt_invalid_review_scope")
+    if "review_depth" in payload and payload.get("review_depth") is not None:
+        if not isinstance(payload.get("review_depth"), str) or payload.get("review_depth") not in VALID_REVIEW_DEPTHS:
+            raise _corrupt("plan_receipt_invalid_review_depth")
+    if "min_formal_seats" in payload and payload.get("min_formal_seats") is not None:
+        if type(payload.get("min_formal_seats")) is not int or payload.get("min_formal_seats") < 1:
+            raise _corrupt("plan_receipt_invalid_min_formal_seats")
+    if "escalated_to_major" in payload and type(payload.get("escalated_to_major")) is not bool:
+        raise _corrupt("plan_receipt_invalid_review_scope")
+    try:
+        role_min_tiers = resolve_record_role_min_tiers(payload)
+    except RoutineReviewScopePolicyError as error:
+        raise _corrupt("plan_receipt_invalid_review_scope") from error
+    if "advisory_seats" in payload:
+        validate_advisory_fn(payload.get("advisory_seats"), role_min_tiers=role_min_tiers)
+    if (
+        required is not None
+        or payload.get("review_scope") is not None
+        or payload.get("review_depth") is not None
+        or payload.get("min_formal_seats") is not None
+    ):
+        try:
+            validate_plan_scope_invariants(
+                review_scope=payload.get("review_scope"),
+                review_depth=payload.get("review_depth"),
+                min_formal_seats=payload.get("min_formal_seats"),
+                cross_review_mode=payload.get("cross_review_mode") or "on_disagreement",
+                required_seats=required if required is not None else r1_names,
+                has_r2_data=bool(r2_seats),
+                role_min_tiers=role_min_tiers if payload.get("review_scope") is not None else None,
+            )
+        except RoutineReviewScopePolicyError as error:
+            raise _corrupt(error.code) from error
+    return role_min_tiers
 
 
 def _validate_roster_entry(

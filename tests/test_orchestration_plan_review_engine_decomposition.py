@@ -229,7 +229,10 @@ class DecompositionDynamicTests(unittest.TestCase):
                     expected_review_scope="major",
                     expected_audit_role_min_tiers={"REVIEW": "tier_s1", "SUP": "tier_s1"},
                     expected_require_r2=True,
+                    expected_min_formal_seats=2,
                     expected_write_set=[],
+                    effective_config={},
+                    project_root=root.resolve(),
                 )
             self.assertEqual(result, (task.resolve(), root.resolve(), stage_meta["input_digest"]))
 

@@ -193,12 +193,17 @@ def propose_l3_evolution(
     expected_base_commit: str,
 ) -> dict:
     """Gate L3 source evolution proposals on approved plan write_set."""
-    del project_root
     gate = check_plan_approval_gate(
         receipt_path=approval_receipt_path, ledger_path=ledger_path,
         plan_id=expected_plan_id,
         expected_plan_sha256=expected_plan_sha256,
-        expected_base_commit=expected_base_commit, require_ledger=True)
+        expected_base_commit=expected_base_commit, require_ledger=True,
+        expected_review_scope="major",
+        expected_audit_role_min_tiers={"REVIEW": "tier_s1", "SUP": "tier_s1"},
+        expected_require_r2=True,
+        expected_min_formal_seats=2,
+        project_root=project_root,
+    )
     if not isinstance(gate, dict) or gate.get("ok") is not True:
         code = gate.get("code") if isinstance(gate, dict) else None
         reason = gate.get("reason") if isinstance(gate, dict) else None

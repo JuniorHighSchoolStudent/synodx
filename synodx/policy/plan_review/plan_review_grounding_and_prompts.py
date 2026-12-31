@@ -180,15 +180,21 @@ def build_plan_review_shared_prefix(
     )
 
 
-def build_plan_r1_blind_prompt(shared_prefix: str, *, seat: str, is_advisory: bool = False) -> str:
+def build_plan_r1_blind_prompt(
+    shared_prefix: str, *, seat: str, is_advisory: bool = False,
+    review_depth: str = "deep", single_reviewer: bool = False,
+) -> str:
     """Append Round 1 independent blind-review instructions to the shared static prefix."""
     verdict_choices = '"CLEAR" | "CONCERNS"' if is_advisory else '"PASS" | "CHANGES_REQUESTED" | "HOLD"'
     pass_label = '"CLEAR"' if is_advisory else '"PASS"'
-    role_note = (
-        "You occupy 0-vote advisory seat `" + seat + "`. Provide supplementary blind observations only."
-        if is_advisory
-        else "You occupy formal cross-family flagship seat `" + seat + "` in Round 1 Blind Review (isolated from sibling seats)."
-    )
+    if is_advisory:
+        role_note = f"You occupy 0-vote advisory seat `{seat}`. Provide supplementary blind observations only."
+    elif single_reviewer and review_depth == "lightweight":
+        role_note = f"You occupy sole formal cross-family reviewer seat `{seat}` in L1 lightweight single-pass review. Focus on correctness, write-set scope safety, and blocking regressions."
+    elif single_reviewer:
+        role_note = f"You occupy sole formal cross-family deep reviewer seat `{seat}` in L2 milestone single-pass review. Audit cross-module contracts, failure modes, rollback boundaries, and verification coverage thoroughly."
+    else:
+        role_note = f"You occupy formal cross-family flagship seat `{seat}` in Round 1 Blind Review (isolated from sibling seats)."
     return (
         f"{shared_prefix}\n---\n\n"
         f"## Round 1 Blind Review Task (`{seat}`)\n"

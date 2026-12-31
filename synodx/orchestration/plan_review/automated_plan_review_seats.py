@@ -23,6 +23,10 @@ from synodx.orchestration.plan_review.plan_review_primitives import (
 from synodx.orchestration.projects.project_capability_matrix import fallback_runtime_paths, sync_project_capability_matrix
 from synodx.policy.allocator.capability_discovery_allocator import ADVISORY_ROLE_RE
 from synodx.policy.config.layered_config_manager import load_public_prior_for_config
+from synodx.policy.plan_review.review_scope_cascade_rules import (
+    RoutineReviewScopePolicyError,
+    validate_formal_plan_seats,
+)
 from synodx.policy.plan_review.routine_review_scope_policy import allowed_tiers_for_seat
 from synodx.policy.quorum.dispatch_quorum import resolve_audit_seats
 from synodx.policy.routing.pool_gate_policy import evaluate_pool_gate
@@ -113,11 +117,20 @@ def _discover_models_for_plan_review(
     return None
 
 
-def _formal_roles_for_config(effective: Mapping, audit_roles: Sequence[str] | None) -> tuple[str, ...]:
+def _formal_roles_for_config(
+    effective: Mapping, audit_roles: Sequence[str] | None, *,
+    min_formal_seats: int = 2, effective_scope: str = "major",
+) -> tuple[str, ...]:
     if audit_roles:
-        cleaned = tuple(str(r).strip() for r in audit_roles if str(r).strip() and not ADVISORY_ROLE_RE.fullmatch(str(r).strip()))
-        if len(cleaned) >= 2:
-            return cleaned
+        cleaned = [str(r).strip() for r in audit_roles if str(r).strip() and not ADVISORY_ROLE_RE.fullmatch(str(r).strip())]
+        try:
+            return tuple(validate_formal_plan_seats(
+                cleaned, min_formal_seats=min_formal_seats, require_supervisor=(effective_scope == "major"),
+            ))
+        except RoutineReviewScopePolicyError as exc:
+            raise PlanCrossReviewEngineError(exc.code) from None
+    if min_formal_seats == 1 and effective_scope in ("routine", "milestone"):
+        return ("REVIEW-1",)
     resolved, _ = resolve_audit_seats({"effective": dict(effective)}, explicit_roles=None)
     return tuple(r for r in resolved if not ADVISORY_ROLE_RE.fullmatch(r))
 
@@ -162,25 +175,23 @@ def allocate_plan_review_quorum(
     core_gate_files=None, cross_review_mode: str | None = None,
 ) -> dict:
     """Select disjoint cross-family seats for automated plan review from one immutable snapshot."""
-    root = Path(project_root).resolve()
-    ts = int(time.time()) if now_ts is None else int(now_ts)
+    root, ts = Path(project_root).resolve(), (int(time.time()) if now_ts is None else int(now_ts))
     snap = build_plan_review_allocation_snapshot(
         root, review_scope=review_scope, raw_write_set=raw_write_set,
         core_gate_files=core_gate_files, cross_review_mode=cross_review_mode,
         global_config_path=global_config_path, project_config_path=project_config_path,
     )
     config_view, effective = snap["config_view"], snap["effective"]
-    role_min_tiers = snap["scope_resolution"]["effective_audit_role_min_tiers"]
+    sr = snap["scope_resolution"]
+    role_min_tiers = sr["effective_audit_role_min_tiers"]
     scanned_models = _discover_models_for_plan_review(root, effective, global_config_path=global_config_path)
-    _ensure_matrix_synced(
-        root, config_view, scanned_models=scanned_models,
-        global_config_path=global_config_path, project_config_path=project_config_path, now_ts=ts,
-    )
+    _ensure_matrix_synced(root, config_view, scanned_models=scanned_models, global_config_path=global_config_path, project_config_path=project_config_path, now_ts=ts)
     executors = _load_executors_with_fallback(root, global_config_path=global_config_path)
     if not executors:
         raise PlanCrossReviewEngineError("plan_review_executors_missing", "no turn-executors.json configured")
     ev_policy, _ = with_dispatch_evidence_defaults(resolve_evidence_policy(effective))
-    formal_roles = _formal_roles_for_config(effective, audit_roles)
+    eff_scope, min_seats = str(sr.get("effective_scope") or "major"), int(sr.get("min_formal_seats") or 2)
+    formal_roles = _formal_roles_for_config(effective, audit_roles, min_formal_seats=min_seats, effective_scope=eff_scope)
     budget = effective.get("probe_budget_per_dispatch", 2) if probe_budget is None else int(probe_budget)
     selection = _call_plan_review_select_seats(
         root, effective=effective, selection_policy=snap["scoped_selection_policy"],
@@ -188,14 +199,15 @@ def allocate_plan_review_quorum(
         formal_roles=formal_roles, tainted_families=tainted_families, now_ts=ts,
         refresh_stale=refresh_stale, probe_budget=budget, allow_probe=True, include_advisory=True,
     )
-    formal_seats, advisory_seats = _extract_allocated_plan_seats(selection, role_min_tiers=role_min_tiers)
+    formal_seats, advisory_seats = _extract_allocated_plan_seats(
+        selection, role_min_tiers=role_min_tiers, min_formal_seats=min_seats, require_supervisor=(eff_scope == "major"),
+    )
     return {
         "project_root": str(root), "now_ts": ts, "scoped_selection_policy": snap["scoped_selection_policy"],
-        "config_view": config_view, "effective": effective, "scope_resolution": snap["scope_resolution"],
+        "config_view": config_view, "effective": effective, "scope_resolution": sr,
         "effective_cross_review_mode": snap["effective_cross_review_mode"],
         "policy_digest": snap["policy_digest"], "scope_binding_digest": snap["scope_binding_digest"],
-        "evidence_policy": ev_policy, "executors": executors,
-        "scanned_models": list(scanned_models or ()),
+        "evidence_policy": ev_policy, "executors": executors, "scanned_models": list(scanned_models or ()),
         "formal_seats": formal_seats, "advisory_seats": advisory_seats, "selection": selection,
     }
 
@@ -284,12 +296,7 @@ def _resolve_readonly_runnable(executors: Sequence[Mapping], seat: Mapping) -> d
     runnable, capability = effective_entry(resolved_mode)
     if capability.get("status") == "unsupported":
         raise PlanCrossReviewEngineError("plan_review_non_interactive_unsupported", f"{seat['pool']}:{seat['model']}")
-    return {
-        **runnable,
-        "mode": "ask",
-        "resolved_model": seat["model"],
-        "model_id": seat["model"],
-    }
+    return {**runnable, "mode": "ask", "resolved_model": seat["model"], "model_id": seat["model"]}
 
 
 def execute_readonly_plan_seat(
@@ -323,24 +330,18 @@ def execute_readonly_plan_seat(
         record_dispatch_telemetry(
             Path(project_root), pool=seat["pool"], model=seat["model"], role=seat["seat"],
             ok=ok, semantic_state=semantic, error_code=error_code, timed_out=timed_out,
-            duration_ms=(outcome or {}).get("duration_ms"),
-            credit_multiplier=seat.get("credit_multiplier"),
-            initial_role=seat["seat"], escalated=False, dispatch_id=dispatch_id,
-            attempt_index=1, now_ts=now_ts, project_id=project_id, anchor_id=plan_id,
-            origin_family=seat["origin_family"], policy_digest=policy_digest,
-            source_kind="automated_plan_review", task_terminal=True,
+            duration_ms=(outcome or {}).get("duration_ms"), credit_multiplier=seat.get("credit_multiplier"),
+            initial_role=seat["seat"], escalated=False, dispatch_id=dispatch_id, attempt_index=1,
+            now_ts=now_ts, project_id=project_id, anchor_id=plan_id, origin_family=seat["origin_family"],
+            policy_digest=policy_digest, source_kind="automated_plan_review", task_terminal=True,
         )
     except (OSError, ValueError):
         pass
     if not ok:
-        raise PlanCrossReviewEngineError(
-            "plan_review_seat_execution_failed",
-            f"{seat['seat']} ({seat['pool']}:{seat['model']}) failed: {error_code or semantic}",
-        )
+        raise PlanCrossReviewEngineError("plan_review_seat_execution_failed", f"{seat['seat']} ({seat['pool']}:{seat['model']}) failed: {error_code or semantic}")
     return {
-        "seat": seat["seat"], "pool": seat["pool"], "model": seat["model"],
-        "origin_family": seat["origin_family"], "reply_text": reply,
-        "duration_ms": (outcome or {}).get("duration_ms"), "dispatch_id": dispatch_id,
+        "seat": seat["seat"], "pool": seat["pool"], "model": seat["model"], "origin_family": seat["origin_family"],
+        "reply_text": reply, "duration_ms": (outcome or {}).get("duration_ms"), "dispatch_id": dispatch_id,
     }
 
 
@@ -358,11 +359,11 @@ def build_automated_review_summary(
     return {
         "schema": AUTOMATED_PLAN_REVIEW_RECEIPT_SCHEMA, "ok": approved, "approved": approved,
         "project_id": project_id, "plan_id": pid, "state": finalized["state"],
-        "review_scope": sr.get("effective_scope", "major"),
-        "requested_review_scope": sr.get("requested_scope", "major"),
+        "review_scope": sr.get("effective_scope", "major"), "requested_review_scope": sr.get("requested_scope", "major"),
+        "review_depth": sr.get("review_depth", "deep"), "min_formal_seats": int(sr.get("min_formal_seats", 2)),
         "escalated_from_routine": bool(sr.get("escalated_from_routine", False)),
-        "escalation_reason": sr.get("escalation_reason"),
-        "effective_audit_role_min_tiers": tiers,
+        "escalated_to_major": bool(sr.get("escalated_to_major", sr.get("escalated_from_routine", False))),
+        "escalation_reason": sr.get("escalation_reason"), "effective_audit_role_min_tiers": tiers,
         "cross_review_mode": effective_mode, "rounds_executed": 2 if sealed.get("r2_triggered") else 1,
         "plan_sha256": plan_sha, "base_commit": resolved_base, "plan_source_file": plan_rel,
         "frozen_plan_path": str(frozen_file), "ledger_path": str(target_ledger),

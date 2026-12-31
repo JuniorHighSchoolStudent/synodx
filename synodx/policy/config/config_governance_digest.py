@@ -96,8 +96,18 @@ def _governance_payload(source: Mapping) -> dict:
         normalize_routine_package_review_policy,
         source.get("routine_package_review_policy"),
     )
-    if routine_policy != default_routine_package_review_policy():
-        payload["routine_package_review_policy"] = routine_policy
+    routine_defaults = default_routine_package_review_policy()
+    if routine_policy != routine_defaults:
+        compact_routine = dict(routine_policy)
+        for opt_key in (
+            "min_formal_seats",
+            "milestone_enabled",
+            "milestone_max_write_set_files",
+            "milestone_min_formal_seats",
+        ):
+            if compact_routine.get(opt_key) == routine_defaults[opt_key]:
+                compact_routine.pop(opt_key, None)
+        payload["routine_package_review_policy"] = compact_routine
     return payload
 
 

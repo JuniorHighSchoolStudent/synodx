@@ -101,8 +101,14 @@ def _build_approval_receipt(key: str, plan: dict, conv: dict, ts: int) -> dict:
         body["review_scope"] = plan["review_scope"]
         body["requested_review_scope"] = plan.get("requested_review_scope", plan["review_scope"])
         body["escalated_from_routine"] = bool(plan.get("escalated_from_routine", False))
+        if "escalated_to_major" in plan:
+            body["escalated_to_major"] = bool(plan.get("escalated_to_major", False))
         body["escalation_reason"] = plan.get("escalation_reason")
         body["effective_audit_role_min_tiers"] = dict(resolve_record_role_min_tiers(plan))
+        if plan.get("review_depth") is not None:
+            body["review_depth"] = plan["review_depth"]
+        if plan.get("min_formal_seats") is not None:
+            body["min_formal_seats"] = int(plan["min_formal_seats"])
     if plan.get("advisory_submissions"):
         body["advisory_seats"] = _receipt_advisory_seat_refs(
             plan["advisory_submissions"], include_tier_version=scoped)
@@ -322,70 +328,6 @@ def _apply_r2_replacement_mutation(
     return roster
 
 
-def _check_plan_record_bindings_extra(
-    record: dict | None,
-    receipt: dict,
-    plan_id: str,
-    *,
-    expected_review_scope: str | None = None,
-    expected_write_set: object = None,
-    expected_audit_role_min_tiers: Mapping[str, str] | None = None,
-    expected_require_r2: bool | None = None,
-    allow_legacy_unbound_plan: bool = False,
-) -> str | None:
-    """Validate scope, per-role min tiers, write_set subset, and R2 completeness."""
-    rec_scope = receipt.get("review_scope") or "major"
-    if record is not None:
-        led_scope = record.get("review_scope") or "major"
-        if rec_scope != led_scope:
-            return "review_scope_mismatch"
-        if resolve_record_role_min_tiers(record) != resolve_record_role_min_tiers(receipt):
-            return "review_scope_mismatch"
-    if expected_review_scope == "major" and rec_scope == "routine":
-        return "routine_receipt_forbidden_for_major"
-    need_r2 = (
-        expected_require_r2 is True
-        or (expected_require_r2 is None and expected_review_scope == "major")
-    )
-    if need_r2:
-        if record is None:
-            return "plan_ledger_missing_or_unverifiable"
-        req_seats = set(record.get("required_seats") or ())
-        r2_led = {str(s.get("seat") or "") for s in (record.get("r2_submissions") or ()) if isinstance(s, dict)}
-        r2_rec = {str(s.get("seat") or "") for s in (receipt.get("r2_seats") or ()) if isinstance(s, dict)}
-        if not req_seats or not req_seats.issubset(r2_led) or not req_seats.issubset(r2_rec):
-            return "plan_r2_cross_review_required"
-    if expected_audit_role_min_tiers is not None:
-        exp_tiers = dict(expected_audit_role_min_tiers)
-        frozen_tiers = resolve_record_role_min_tiers(record if record is not None else receipt)
-        for role_key in ("REVIEW", "SUP"):
-            req_t = exp_tiers.get(role_key, "tier_s1")
-            got_t = frozen_tiers.get(role_key, "tier_s1")
-            if AUDIT_RANK.get(got_t, 0) < AUDIT_RANK.get(req_t, AUDIT_RANK["tier_s1"]):
-                return "plan_role_min_tier_insufficient"
-        seat_rows = (
-            list((record.get("r1_submissions") or ()) if record is not None else ())
-            + list((record.get("r2_submissions") or ()) if record is not None else ())
-        )
-        for sub in seat_rows:
-            if not isinstance(sub, dict):
-                return "plan_role_min_tier_insufficient"
-            seat_name = str(sub.get("seat") or "")
-            sub_tier = _normalized_roster_tier(sub)
-            need_tier = min_tier_for_seat(seat_name, exp_tiers)
-            if sub_tier is None or AUDIT_RANK.get(sub_tier, 0) < AUDIT_RANK[need_tier]:
-                return "plan_role_min_tier_insufficient"
-    if expected_write_set is not None:
-        norm_exp, ws_err = validate_raw_write_set(expected_write_set)
-        if ws_err is not None or not norm_exp:
-            return "write_set_outside_approved_plan"
-        if record is None:
-            return "plan_ledger_missing_or_unverifiable"
-        approved_raw = (record.get("anchor") or {}).get("write_set")
-        if not (allow_legacy_unbound_plan and record.get("review_scope") is None and not approved_raw):
-            norm_app, app_err = validate_raw_write_set(approved_raw)
-            if app_err is not None or not norm_app:
-                return "approved_plan_missing_write_set"
-            if not {p.casefold() for p in norm_exp}.issubset({p.casefold() for p in norm_app}):
-                return "write_set_outside_approved_plan"
-    return None
+from synodx.orchestration.plan_review.plan_review_scope_binding import (
+    _check_plan_record_bindings_extra,
+)

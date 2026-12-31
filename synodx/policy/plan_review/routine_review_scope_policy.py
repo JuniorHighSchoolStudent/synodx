@@ -5,12 +5,22 @@ from __future__ import annotations
 import fnmatch
 import hashlib
 import json
-import os
-import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from synodx.policy.allocator.capability_discovery_allocator import ADVISORY_ROLE_RE
+from synodx.policy.plan_review.review_scope_cascade_rules import (
+    DEFAULT_MILESTONE_MAX_WRITE_SET_FILES,
+    MAJOR_ROLE_MIN_TIERS,
+    REVIEW_SCOPE_CORE_GATE_PATHS,
+    REVIEW_SCOPE_RANK,
+    RoutineReviewScopePolicyError,
+    VALID_REVIEW_DEPTHS,
+    VALID_REVIEW_SCOPES,
+    _norm_pattern,
+    _normalize_single_rel_path,
+    validate_raw_write_set,
+)
 from synodx.runtime.evidence.capability_evidence_tiers import (
     AUDIT_RANK,
     CURRENT_TIER_TAXONOMY_VERSION,
@@ -18,44 +28,15 @@ from synodx.runtime.evidence.capability_evidence_tiers import (
     parse_tier_taxonomy_version,
 )
 
-VALID_REVIEW_SCOPES = frozenset({"major", "routine"})
 ROUTINE_ALLOWED_MIN_TIERS = frozenset({"tier_s1", "tier_s2"})
 ROUTINE_ALLOWED_CROSS_MODES = frozenset({"on_disagreement", "always"})
+ROUTINE_ALLOWED_MIN_FORMAL_SEATS = frozenset({1, 2})
 DEFAULT_ROUTINE_MAX_WRITE_SET_FILES = 8
 MAX_ROUTINE_WRITE_SET_LIMIT = 64
-_MAJOR_ROLE_MIN_TIERS = {"REVIEW": "tier_s1", "SUP": "tier_s1"}
-_CTRL_RE = re.compile(r"[\x00-\x1f\x7f]")
-_WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:")
+_MAJOR_ROLE_MIN_TIERS = dict(MAJOR_ROLE_MIN_TIERS)
 
-# Minimal Layer-2 floor of core governance/gate files; Layer-6 callers pass live CORE_GATE_FILES to union.
-DEFAULT_CORE_GATE_PATHS: frozenset[str] = frozenset({
-    "AGENTS.md",
-    "pyproject.toml",
-    ".github/workflows/ci.yml",
-    "synodx/policy/plan_review/routine_review_scope_policy.py",
-    "synodx/orchestration/plan_review/plan_review_gate_checker.py",
-    "synodx/orchestration/sessions/handshake_evidence_verifier.py",
-    "synodx/interfaces/cli/dispatch_working_tree_scope.py",
-    "synodx/interfaces/cli/dispatch_working_tree_runner.py",
-    "synodx/interfaces/governance/verification.py",
-    "synodx/interfaces/governance/verification_helpers.py",
-    "synodx/interfaces/governance/verify_change_routing.py",
-    "synodx/interfaces/governance/verify_shard_runner.py",
-    "synodx/interfaces/governance/gate_plan_and_policy.py",
-    "synodx/interfaces/governance/arch_layer_catalog.py",
-    "synodx/interfaces/governance/code_size_and_bloat_gate.py",
-    "synodx/interfaces/governance/semantic_ssot_gate.py",
-})
-
-
-class RoutineReviewScopePolicyError(ValueError):
-    """Deterministic validation error for routine review scope policy."""
-
-    code: str
-
-    def __init__(self, code: str, message: str = "") -> None:
-        self.code = code
-        super().__init__(message or code)
+# Re-exported Layer-2 SSOT for review-scope escalation across all plan-review consumers.
+DEFAULT_CORE_GATE_PATHS: frozenset[str] = REVIEW_SCOPE_CORE_GATE_PATHS
 
 
 def default_routine_package_review_policy() -> dict:
@@ -64,6 +45,10 @@ def default_routine_package_review_policy() -> dict:
         "plan_cross_review_mode": "on_disagreement",
         "audit_role_min_tiers": {"REVIEW": "tier_s2", "SUP": "tier_s2"},
         "max_write_set_files": DEFAULT_ROUTINE_MAX_WRITE_SET_FILES,
+        "min_formal_seats": 2,
+        "milestone_enabled": False,
+        "milestone_max_write_set_files": DEFAULT_MILESTONE_MAX_WRITE_SET_FILES,
+        "milestone_min_formal_seats": 2,
     }
 
 
@@ -106,6 +91,8 @@ def normalize_routine_package_review_policy(
     allowed_keys = {
         "enabled", "plan_cross_review_mode",
         "audit_role_min_tiers", "max_write_set_files",
+        "min_formal_seats", "milestone_enabled",
+        "milestone_max_write_set_files", "milestone_min_formal_seats",
     }
     if set(raw.keys()) - allowed_keys:
         raise RoutineReviewScopePolicyError("routine_package_review_policy_invalid")
@@ -118,6 +105,18 @@ def normalize_routine_package_review_policy(
     max_files = raw.get("max_write_set_files", base["max_write_set_files"])
     if type(max_files) is not int or max_files < 1 or max_files > MAX_ROUTINE_WRITE_SET_LIMIT:
         raise RoutineReviewScopePolicyError("routine_package_review_policy_invalid")
+    min_seats = raw.get("min_formal_seats", base["min_formal_seats"])
+    if type(min_seats) is not int or min_seats not in ROUTINE_ALLOWED_MIN_FORMAL_SEATS:
+        raise RoutineReviewScopePolicyError("routine_package_review_policy_invalid")
+    milestone_enabled = raw.get("milestone_enabled", base["milestone_enabled"])
+    if type(milestone_enabled) is not bool:
+        raise RoutineReviewScopePolicyError("routine_package_review_policy_invalid")
+    milestone_max = raw.get("milestone_max_write_set_files", base["milestone_max_write_set_files"])
+    if type(milestone_max) is not int or milestone_max < 1 or milestone_max > MAX_ROUTINE_WRITE_SET_LIMIT:
+        raise RoutineReviewScopePolicyError("routine_package_review_policy_invalid")
+    milestone_min_seats = raw.get("milestone_min_formal_seats", base["milestone_min_formal_seats"])
+    if type(milestone_min_seats) is not int or milestone_min_seats not in ROUTINE_ALLOWED_MIN_FORMAL_SEATS:
+        raise RoutineReviewScopePolicyError("routine_package_review_policy_invalid")
     role_tiers = _normalize_role_min_tiers(
         raw.get("audit_role_min_tiers"), taxonomy_version=ver
     )
@@ -126,64 +125,11 @@ def normalize_routine_package_review_policy(
         "plan_cross_review_mode": mode,
         "audit_role_min_tiers": role_tiers,
         "max_write_set_files": max_files,
+        "min_formal_seats": min_seats,
+        "milestone_enabled": milestone_enabled,
+        "milestone_max_write_set_files": milestone_max,
+        "milestone_min_formal_seats": milestone_min_seats,
     }
-
-
-def _normalize_single_rel_path(item: object) -> str | None:
-    if not isinstance(item, str):
-        return None
-    if not item or item != item.strip() or not item.strip():
-        return None
-    if _CTRL_RE.search(item) or "\x00" in item:
-        return None
-    if _WINDOWS_DRIVE_RE.match(item) or item.startswith(("/", "\\")) or os.path.isabs(item):
-        return None
-    posix = item.replace("\\", "/")
-    while posix.startswith("./"):
-        posix = posix[2:]
-    posix = posix.rstrip("/")
-    if not posix or "//" in posix:
-        return None
-    parts = posix.split("/")
-    if any(part in ("", ".", "..") for part in parts):
-        return None
-    return "/".join(parts)
-
-
-def validate_raw_write_set(raw_write_set: object) -> tuple[list[str], str | None]:
-    """Validate raw write_set BEFORE any lossy filtering; return (normalized, err_code)."""
-    if raw_write_set is None:
-        return [], "write_set_missing"
-    if isinstance(raw_write_set, str):
-        if not raw_write_set.strip():
-            return [], "write_set_missing"
-        items: Sequence[object] = raw_write_set.split(",")
-    elif isinstance(raw_write_set, Sequence) and not isinstance(raw_write_set, (bytes, bytearray)):
-        if len(raw_write_set) == 0:
-            return [], "write_set_missing"
-        items = raw_write_set
-    else:
-        return [], "write_set_unsafe_path"
-    normalized: list[str] = []
-    seen: set[str] = set()
-    for raw in items:
-        clean = _normalize_single_rel_path(raw)
-        if clean is None:
-            return [], "write_set_unsafe_path"
-        key = clean.casefold()
-        if key not in seen:
-            seen.add(key)
-            normalized.append(clean)
-    if not normalized:
-        return [], "write_set_missing"
-    return normalized, None
-
-
-def _norm_pattern(raw: str) -> str:
-    text = raw.strip().replace("\\", "/")
-    while text.startswith("./"):
-        text = text[2:]
-    return text.rstrip("/")
 
 
 def _is_directory_prefix_write_set(
@@ -233,9 +179,13 @@ def _major_result(
 ) -> dict:
     return {
         "requested_scope": requested, "effective_scope": "major",
-        "escalated_from_routine": escalated, "escalation_reason": reason,
+        "escalated_from_routine": bool(escalated and requested == "routine"),
+        "escalated_to_major": bool(escalated),
+        "escalation_reason": reason,
         "effective_cross_review_mode": "always",
         "effective_audit_role_min_tiers": dict(_MAJOR_ROLE_MIN_TIERS),
+        "min_formal_seats": 2,
+        "review_depth": "deep",
         "normalized_write_set": list(normalized_ws or ()),
     }
 
@@ -254,16 +204,27 @@ def resolve_effective_review_scope(
     if requested_scope == "major":
         return _major_result("major", normalized_ws=norm_ws if ws_err is None else [])
     policy = normalize_routine_package_review_policy(cfg.get("routine_package_review_policy"))
-    if policy["enabled"] is not True:
+    if requested_scope == "milestone":
+        if policy["enabled"] is not True or policy["milestone_enabled"] is not True:
+            return _major_result(
+                "milestone", escalated=True, reason="milestone_policy_disabled", normalized_ws=norm_ws,
+            )
+    elif policy["enabled"] is not True:
         return _major_result("routine", escalated=True, reason="routine_policy_disabled", normalized_ws=norm_ws)
     if ws_err is not None:
-        return _major_result("routine", escalated=True, reason=ws_err)
-    if len(norm_ws) > int(policy["max_write_set_files"]):
-        return _major_result("routine", escalated=True, reason="write_set_exceeds_routine_limit", normalized_ws=norm_ws)
+        return _major_result(requested_scope, escalated=True, reason=ws_err)
+    if requested_scope == "routine" and len(norm_ws) > int(policy["max_write_set_files"]):
+        return _major_result(
+            "routine", escalated=True, reason="write_set_exceeds_routine_limit", normalized_ws=norm_ws,
+        )
+    if requested_scope == "milestone" and len(norm_ws) > int(policy["milestone_max_write_set_files"]):
+        return _major_result(
+            "milestone", escalated=True, reason="write_set_exceeds_milestone_limit", normalized_ws=norm_ws,
+        )
     protected = cfg.get("protected_paths") or ()
     if any(_matches_protected_path(path, protected) for path in norm_ws):
-        return _major_result("routine", escalated=True, reason="touches_protected_path", normalized_ws=norm_ws)
-    core_union_cf = {_norm_pattern(p).casefold() for p in DEFAULT_CORE_GATE_PATHS}
+        return _major_result(requested_scope, escalated=True, reason="touches_protected_path", normalized_ws=norm_ws)
+    core_union_cf = {_norm_pattern(p).casefold() for p in REVIEW_SCOPE_CORE_GATE_PATHS}
     for item in core_gate_files or ():
         if isinstance(item, str) and item.strip():
             core_union_cf.add(_norm_pattern(item).casefold())
@@ -272,16 +233,57 @@ def resolve_effective_review_scope(
         or any(cg.startswith(p_cf + "/") or p_cf.startswith(cg + "/") for cg in core_union_cf)
         for path in norm_ws
     ):
-        return _major_result("routine", escalated=True, reason="touches_core_gate_file", normalized_ws=norm_ws)
+        return _major_result(requested_scope, escalated=True, reason="touches_core_gate_file", normalized_ws=norm_ws)
     if _is_directory_prefix_write_set(raw_write_set, norm_ws, project_root=project_root):
-        return _major_result("routine", escalated=True, reason="directory_write_set_requires_major", normalized_ws=norm_ws)
+        return _major_result(
+            requested_scope, escalated=True, reason="directory_write_set_requires_major", normalized_ws=norm_ws,
+        )
+    eff_mode = policy["plan_cross_review_mode"]
+    strategy = str(cfg.get("audit_quorum_shortage_strategy") or "strict_hold").strip()
+    raw_min = int(
+        policy["min_formal_seats"] if requested_scope == "routine" else policy["milestone_min_formal_seats"]
+    )
+    min_seats = max(2, raw_min) if (eff_mode == "always" or strategy in ("strict_hold", "hold")) else raw_min
     return {
-        "requested_scope": "routine", "effective_scope": "routine",
-        "escalated_from_routine": False, "escalation_reason": None,
-        "effective_cross_review_mode": policy["plan_cross_review_mode"],
+        "requested_scope": requested_scope, "effective_scope": requested_scope,
+        "escalated_from_routine": False, "escalated_to_major": False, "escalation_reason": None,
+        "effective_cross_review_mode": eff_mode,
         "effective_audit_role_min_tiers": dict(policy["audit_role_min_tiers"]),
+        "min_formal_seats": min_seats,
+        "review_depth": "lightweight" if requested_scope == "routine" else "deep",
         "normalized_write_set": norm_ws,
     }
+
+
+def resolve_minimum_required_review_scope(
+    effective_config: Mapping | None,
+    raw_write_set: object,
+    *,
+    requested_scope: str | None = None,
+    core_gate_files: Sequence[str] | set[str] | frozenset[str] | None = None,
+    project_root: str | Path | None = None,
+) -> dict:
+    """Resolve the minimum authorized scope for raw_write_set (routine -> milestone -> major)."""
+    if requested_scope is not None:
+        return resolve_effective_review_scope(
+            effective_config, requested_scope=requested_scope, raw_write_set=raw_write_set,
+            core_gate_files=core_gate_files, project_root=project_root,
+        )
+    routine_res = resolve_effective_review_scope(
+        effective_config, requested_scope="routine", raw_write_set=raw_write_set,
+        core_gate_files=core_gate_files, project_root=project_root,
+    )
+    if routine_res["effective_scope"] == "routine":
+        return routine_res
+    if routine_res.get("escalation_reason") == "write_set_exceeds_routine_limit":
+        cfg = effective_config if isinstance(effective_config, Mapping) else {}
+        policy = normalize_routine_package_review_policy(cfg.get("routine_package_review_policy"))
+        if policy["enabled"] is True and policy["milestone_enabled"] is True:
+            return resolve_effective_review_scope(
+                effective_config, requested_scope="milestone", raw_write_set=raw_write_set,
+                core_gate_files=core_gate_files, project_root=project_root,
+            )
+    return routine_res
 
 
 def compute_review_scope_binding_digest(
@@ -326,7 +328,7 @@ def resolve_record_role_min_tiers(record: Mapping | None) -> dict[str, str]:
     if not isinstance(record, Mapping):
         return dict(_MAJOR_ROLE_MIN_TIERS)
     scope = record.get("review_scope")
-    if scope != "routine":
+    if scope not in ("routine", "milestone"):
         return dict(_MAJOR_ROLE_MIN_TIERS)
     raw = record.get("effective_audit_role_min_tiers")
     if not isinstance(raw, Mapping):
@@ -377,11 +379,11 @@ def plan_requires_r2_cross_review(
     if isinstance(plan_rec.get("r2_seat_roster"), Mapping) and plan_rec.get("r2_seat_roster"):
         return True
     scope = plan_rec.get("review_scope")
-    if scope == "routine":
+    if scope in ("routine", "milestone"):
         anchor = plan_rec.get("anchor") if isinstance(plan_rec.get("anchor"), Mapping) else {}
         resolved = resolve_effective_review_scope(
             effective,
-            requested_scope="routine",
+            requested_scope=scope,
             raw_write_set=anchor.get("write_set"),
             core_gate_files=core_gate_files,
             project_root=project_root,

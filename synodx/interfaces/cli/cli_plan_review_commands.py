@@ -6,6 +6,7 @@ from pathlib import Path
 from synodx.interfaces.governance.verification_helpers import CORE_GATE_FILES
 from synodx.orchestration.plan_review.automated_plan_review_runner import run_automated_plan_cross_review
 from synodx.orchestration.plan_review.plan_cross_review_engine import PlanCrossReviewEngineError, check_plan_approval_gate, discover_project_config_for_plan_review, finalize_plan_review, freeze_plan_candidate, get_visible_plan_review, seal_r1_and_start_r2, start_blind_round1, submit_advisory_review, submit_r1_review, submit_r2_cross_review
+from synodx.orchestration.plan_review.plan_review_scope_binding import resolve_project_bound_gate_context
 from synodx.policy.plan_review.plan_cross_review_policy import PlanCrossReviewPolicyError
 from synodx.storage.ledgers.store_locked_json import atomic_write_json
 from synodx.storage.ledgers.store_plan_cross_review import PlanCrossReviewCorruptError, PlanCrossReviewLockError
@@ -36,7 +37,7 @@ def register_plan_review_subcommand(commands) -> None:
     actions = commands.add_parser('plan-review').add_subparsers(
         dest='plan_review_action', required=True)
     _leaf(actions, 'freeze', _LEDGER, _SPEC_FILE,
-          (('--review-scope',), {'choices': ('major', 'routine'), 'default': None}),
+          (('--review-scope',), {'choices': ('major', 'milestone', 'routine'), 'default': None}),
           _NOW, _OUTPUT)
     _leaf(actions, 'start-r1', _LEDGER, _PLAN_ID, _NOW, _OUTPUT)
     _leaf(actions, 'submit-r1', _LEDGER, _PLAN_ID, _SPEC_FILE, _NOW, _OUTPUT)
@@ -50,6 +51,7 @@ def register_plan_review_subcommand(commands) -> None:
           (('--actor-role',), {'default': 'viewer'}),
           (('--actor-family',), {}), (('--actor-seat',), {}), _OUTPUT)
     _leaf(actions, 'check-gate',
+          (('--project', '--project-root'), {'dest': 'project_root', 'type': Path, 'default': None}),
           (('--receipt',), {'type': Path}),
           (('--ledger',), {'type': Path}),
           (('--plan-id',), {}),
@@ -69,7 +71,7 @@ def register_plan_review_subcommand(commands) -> None:
           (('--external-priors-json',), {}),
           (('--no-require-external-priors',), {'action': 'store_true'}),
           (('--cross-review-mode',), {'choices': ('always', 'on_disagreement'), 'default': None}),
-          (('--review-scope',), {'choices': ('major', 'routine'), 'default': 'major'}),
+          (('--review-scope',), {'choices': ('major', 'milestone', 'routine'), 'default': 'major'}),
           (('--supersedes',), {}),
           (('--probe-budget',), {'type': int}),
           (('--refresh-stale',), {'action': 'store_true'}),
@@ -170,10 +172,24 @@ def _status(args) -> dict:
 
 
 def _check_gate(args) -> dict:
+    resolved_root, live_eff, ctx_err = resolve_project_bound_gate_context(
+        getattr(args, 'project_root', None),
+        ledger_path=args.ledger,
+        receipt_path=args.receipt,
+    )
+    if ctx_err is not None:
+        return {
+            'ok': False,
+            'code': 'blocked_by_plan_review',
+            'reason': ctx_err,
+            'plan_id': args.plan_id,
+        }
     return check_plan_approval_gate(
         receipt_path=args.receipt, ledger_path=args.ledger, plan_id=args.plan_id,
         expected_plan_sha256=args.expected_plan_sha256,
         expected_base_commit=args.expected_base_commit,
+        effective_config=live_eff,
+        project_root=resolved_root,
     )
 
 
