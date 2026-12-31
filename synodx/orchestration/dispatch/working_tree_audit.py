@@ -11,17 +11,17 @@ import subprocess
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from synodx.orchestration.dispatch.dispatch_prompt_helpers import (
-    _normalize_write_set,
-    _packaged_fail,
-)
+from synodx.orchestration.dispatch.dispatch_prompt_helpers import _normalize_write_set, _packaged_fail
 from synodx.policy.allocator.capability_discovery_allocator import ADVISORY_ROLE_RE
+from synodx.policy.plan_review.working_tree_quorum_rules import (
+    is_passing_verdict_for_role, validate_wp_receipt_payload, working_tree_logical_audit_id, working_tree_wave_id,
+)
 from synodx.policy.routing.user_selection_policy import DEFAULT_PACKAGED_CONTEXT_MAX_BYTES
-from synodx.runtime.paths import reject_reparse_chain, resolve_project_runtime_dir
+from synodx.runtime.io_primitives import atomic_write_bytes
+from synodx.runtime.paths import is_reparse_point, reject_reparse_chain, resolve_project_runtime_dir
+from synodx.storage.ledgers.store_project_capability_matrix import encode_model_key
 
 _SAFE_TOKEN_RE = re.compile(r'[^A-Za-z0-9_.-]+')
-_FORMAL_PASSING_VERDICTS = frozenset({'PASS', 'SUPPORT'})
-_ADVISORY_COMPLETED_VERDICTS = frozenset({'PASS', 'CLEAR', 'CONCERNS'})
 
 
 def _safe_slug(text: str, fallback: str) -> str:
@@ -73,17 +73,36 @@ def compute_working_tree_anchor(project_root: Path,
     }
 
 
-def default_working_tree_staging_paths(project_root: Path, wp_id: str,
-                                       role: str, *,
-                                       run_id: str | None = None) -> tuple[Path, Path]:
-    """Allocate safe gitignored staging files for a working-tree audit seat."""
-    base = (resolve_project_runtime_dir(Path(project_root).resolve())
-            / 'self-host-audits' / _safe_slug(wp_id, 'wt-audit'))
-    if isinstance(run_id, str) and run_id.strip():
-        base = base / _safe_slug(run_id, 'run')
-    base.mkdir(parents=True, exist_ok=True)
-    role_slug = _safe_slug(role, 'seat')
-    return base / f'{role_slug}-raw.md', base / f'{role_slug}-wp-receipt.json'
+def canonical_working_tree_run_dir(project_root: Path, wp_id: str, *, run_id: str | None = None) -> Path:
+    """Compute canonical staging run directory without creating directories."""
+    base = resolve_project_runtime_dir(Path(project_root).resolve()) / 'self-host-audits' / _safe_slug(wp_id, 'wt-audit')
+    return (base / _safe_slug(run_id, 'run')) if isinstance(run_id, str) and run_id.strip() else base
+
+
+def canonical_working_tree_staging_paths(project_root: Path, wp_id: str, role: str, *, run_id: str | None = None) -> tuple[Path, Path]:
+    base = canonical_working_tree_run_dir(project_root, wp_id, run_id=run_id)
+    slug = _safe_slug(role, 'seat')
+    return base / f'{slug}-raw.md', base / f'{slug}-wp-receipt.json'
+
+
+def default_working_tree_staging_paths(project_root: Path, wp_id: str, role: str, *, run_id: str | None = None) -> tuple[Path, Path]:
+    raw_p, wp_p = canonical_working_tree_staging_paths(project_root, wp_id, role, run_id=run_id)
+    raw_p.parent.mkdir(parents=True, exist_ok=True)
+    return raw_p, wp_p
+
+
+def write_working_tree_run_plan(project_root: Path, staging_dir: Path, payload: Mapping) -> tuple[Path, str]:
+    rt_dir = resolve_project_runtime_dir(Path(project_root).resolve()).resolve()
+    staging_dir.mkdir(parents=True, exist_ok=True)
+    reject_reparse_chain(staging_dir)
+    if is_reparse_point(staging_dir) or not staging_dir.resolve().is_relative_to(rt_dir):
+        raise ValueError('working_tree_run_plan_outside_runtime')
+    target = staging_dir / 'run-plan.json'
+    if target.exists() or target.is_symlink():
+        raise ValueError('working_tree_run_plan_collision')
+    raw = (json.dumps(dict(payload), sort_keys=True, separators=(',', ':'), ensure_ascii=False) + '\n').encode('utf-8')
+    atomic_write_bytes(target, raw, prefix='.run-plan.json.')
+    return target, hashlib.sha256(raw).hexdigest()
 
 
 def write_role_bound_audit_prompt(staging_raw_path: Path, role: str,
@@ -176,6 +195,8 @@ def build_working_tree_seat_args(args, root: Path, wp_id: str, slice_id: str,
     seat_args.audit_exec_seat, seat_args.audit_seat_pool = role, locked_pool
     seat_args._auto_preallocated_pool = bool(locked_pool)
     seat_args.wp_id, seat_args.slice_id = wp_id, slice_id
+    seat_args.wave_id = working_tree_wave_id(run_id)
+    seat_args.logical_audit_id = working_tree_logical_audit_id(run_id, role)
     seat_args.code_anchor = str(anchor['code_anchor'])
     seat_args.write_set, seat_args._structured_write_set = list(write_set), True
     seat_args.raw_output, seat_args.wp_audit_receipt = raw_path, wp_path
@@ -184,69 +205,55 @@ def build_working_tree_seat_args(args, root: Path, wp_id: str, slice_id: str,
     return seat_args, raw_path, wp_path
 
 
-def _expected_verdicts_for_role(role: str) -> tuple[str, tuple[str, ...]]:
-    if ADVISORY_ROLE_RE.match(role):
-        return 'ADVISORY_VERDICT: ', tuple(_ADVISORY_COMPLETED_VERDICTS)
-    if role == 'REVIEW' or role.startswith('REVIEW-'):
-        return 'VERDICT: ', ('PASS', 'CHANGES_REQUESTED')
-    if role == 'SUP' or role.startswith('SUP-'):
-        return 'VERDICT: ', ('SUPPORT', 'BLOCK')
-    return 'VERDICT: ', ()
-
-
-def verify_working_tree_wp_receipt(wp_path: Path, raw_path: Path, *, role: str, wp_id: str,
-                                   code_anchor: str, dispatch_receipt: Mapping) -> tuple[str | None, str | None]:
-    """Validate WP audit receipt cryptographic, identity, and raw-verdict bindings."""
+def _verify_working_tree_wp_receipt_detail(
+    wp_path: Path, raw_path: Path, *, role: str, wp_id: str, code_anchor: str,
+    dispatch_receipt: Mapping, slice_id: str | None = None, run_id: str | None = None,
+) -> tuple[dict | None, str | None]:
     try:
         if not wp_path.is_file() or not raw_path.is_file():
             return None, 'wp_receipt_missing'
-        payload = json.loads(wp_path.read_text(encoding='utf-8'))
-        raw_bytes = raw_path.read_bytes()
-        raw_sha = hashlib.sha256(raw_bytes).hexdigest()
-        raw_text = raw_bytes.decode('utf-8')
+        wp_bytes, raw_bytes = wp_path.read_bytes(), raw_path.read_bytes()
+        payload, raw_text = json.loads(wp_bytes.decode('utf-8')), raw_bytes.decode('utf-8')
     except (OSError, ValueError):
         return None, 'wp_receipt_unreadable'
-    if not isinstance(payload, Mapping) or payload.get('schema') != 'wp-audit-receipt/1':
-        return None, 'wp_receipt_schema_invalid'
     exec_blk = dispatch_receipt.get('execution') if isinstance(dispatch_receipt.get('execution'), Mapping) else {}
     exec_seat = exec_blk.get('executed_seat') if isinstance(exec_blk.get('executed_seat'), Mapping) else {}
-    out_blk = dispatch_receipt.get('output') if isinstance(dispatch_receipt.get('output'), Mapping) else None
-    wp_seat = payload.get('seat') if isinstance(payload.get('seat'), Mapping) else {}
-    exp_id, exp_pool, exp_model = dispatch_receipt.get('dispatch_id'), exec_seat.get('pool'), exec_seat.get('model_id')
-    exp_fam, got_fam = str(exec_seat.get('family') or '').strip().lower(), str(wp_seat.get('family') or '').strip().lower()
-    out_bad = isinstance(out_blk, Mapping) and (
-        ('sha256' in out_blk and out_blk.get('sha256') != raw_sha)
-        or ('bytes' in out_blk and out_blk.get('bytes') != len(raw_bytes)))
-    if (out_bad or payload.get('wp_id') != wp_id or payload.get('code_anchor_commit') != code_anchor
-            or not isinstance(exp_id, str) or not exp_id.strip() or payload.get('dispatch_id') != exp_id
-            or wp_seat.get('role') != role or not exp_pool or wp_seat.get('pool') != exp_pool
-            or not exp_model or wp_seat.get('model_id') != exp_model or not exp_fam or got_fam != exp_fam
-            or payload.get('raw_receipt_sha256') != raw_sha):
+    exp_id, exp_pool, exp_model = dispatch_receipt.get('dispatch_id'), str(exec_seat.get('pool') or '').strip(), str(exec_seat.get('model_id') or '').strip()
+    if not isinstance(exp_id, str) or not exp_id.strip() or not exp_pool or not exp_model:
         return None, 'wp_receipt_binding_mismatch'
-    verdict = payload.get('verdict')
-    if not isinstance(verdict, str) or not (v := verdict.strip()):
-        return None, 'wp_receipt_verdict_missing'
-    prefix, role_allowed = _expected_verdicts_for_role(role)
-    first = next((l.strip() for l in raw_text.splitlines() if l.strip()), '')
-    if v not in role_allowed or first != f'{prefix}{v}':
-        return None, 'wp_receipt_binding_mismatch'
-    return v, None
+    meta, err = validate_wp_receipt_payload(
+        payload, raw_text=raw_text, raw_sha=hashlib.sha256(raw_bytes).hexdigest(), raw_len=len(raw_bytes),
+        role=role, code_anchor=code_anchor, expected_pool=exp_pool, expected_model=exp_model,
+        expected_family=str(exec_seat.get('family') or ''), expected_profile_id=encode_model_key(exp_pool, exp_model),
+        expected_wp_id=wp_id, expected_slice_id=slice_id, expected_dispatch_id=exp_id,
+        expected_wave_id=(working_tree_wave_id(run_id) if run_id else None),
+        expected_logical_audit_id=(working_tree_logical_audit_id(run_id, role) if run_id else None),
+        output_block=dispatch_receipt.get('output') if isinstance(dispatch_receipt.get('output'), Mapping) else None,
+        exec_seat=exec_seat, dispatch_receipt=dispatch_receipt, strict_mode=bool(run_id),
+    )
+    return ({**meta, 'wp_receipt_sha256': hashlib.sha256(wp_bytes).hexdigest()}, None) if (err is None and meta is not None) else (None, err or 'wp_receipt_binding_mismatch')
 
 
-def summarize_working_tree_seat_result(role: str, code: int, receipt: Mapping, raw_path: Path,
-                                       wp_path: Path, *, wp_id: str, code_anchor: str) -> dict:
-    """Verify WP receipt bindings and summarize a formal or 0-weight advisory seat."""
+def verify_working_tree_wp_receipt(wp_path: Path, raw_path: Path, *, role: str, wp_id: str, code_anchor: str, dispatch_receipt: Mapping) -> tuple[str | None, str | None]:
+    meta, err = _verify_working_tree_wp_receipt_detail(wp_path, raw_path, role=role, wp_id=wp_id, code_anchor=code_anchor, dispatch_receipt=dispatch_receipt)
+    return (meta['verdict'], None) if meta is not None else (None, err)
+
+
+def summarize_working_tree_seat_result(role: str, code: int, receipt: Mapping, raw_path: Path, wp_path: Path, *,
+                                       wp_id: str, code_anchor: str, slice_id: str | None = None, run_id: str | None = None) -> dict:
     exec_block = receipt.get('execution') if isinstance(receipt.get('execution'), Mapping) else {}
     seat = exec_block.get('executed_seat') if isinstance(exec_block.get('executed_seat'), Mapping) else {}
-    is_adv = bool(ADVISORY_ROLE_RE.match(role))
-    verdict, bind_err = (verify_working_tree_wp_receipt(
-        wp_path, raw_path, role=role, wp_id=wp_id, code_anchor=code_anchor, dispatch_receipt=receipt)
-        if code == 0 else (None, None))
-    passed = bool(code == 0 and bind_err is None and verdict in (_ADVISORY_COMPLETED_VERDICTS if is_adv else _FORMAL_PASSING_VERDICTS))
+    is_adv = bool(ADVISORY_ROLE_RE.fullmatch(role))
+    meta, bind_err = (_verify_working_tree_wp_receipt_detail(wp_path, raw_path, role=role, wp_id=wp_id, code_anchor=code_anchor, dispatch_receipt=receipt, slice_id=slice_id, run_id=run_id) if code == 0 else (None, None))
+    verdict = meta['verdict'] if meta else None
     return {
-        'role': role, 'ok': passed, 'exit_code': code, 'advisory_only': is_adv, 'voting_weight': 0 if is_adv else 1,
-        'status': receipt.get('status'), 'verdict': verdict, 'pool': seat.get('pool'), 'model_id': seat.get('model_id'),
-        'family': seat.get('family'), 'profile_id': seat.get('profile_id'), 'dispatch_id': receipt.get('dispatch_id'),
+        'role': role, 'ok': bool(code == 0 and bind_err is None and verdict and is_passing_verdict_for_role(role, verdict)),
+        'exit_code': code, 'advisory_only': is_adv, 'voting_weight': 0 if is_adv else 1, 'status': receipt.get('status'),
+        'verdict': verdict, 'pool': seat.get('pool'), 'model_id': seat.get('model_id'), 'family': seat.get('family'),
+        'profile_id': meta['profile_id'] if meta else seat.get('profile_id'), 'tier': meta['tier'] if meta else None,
+        'tier_taxonomy_version': meta['tier_taxonomy_version'] if meta else None, 'wp_receipt_sha256': meta['wp_receipt_sha256'] if meta else None,
+        'dispatch_id': receipt.get('dispatch_id'), 'wave_id': working_tree_wave_id(run_id) if run_id else None,
+        'logical_audit_id': working_tree_logical_audit_id(run_id, role) if run_id else None,
         'duration_ms': exec_block.get('duration_ms'), 'error_code': receipt.get('code') or exec_block.get('error_code') or bind_err,
         'raw_output_path': str(raw_path), 'wp_audit_receipt_path': str(wp_path),
     }

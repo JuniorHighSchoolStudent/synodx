@@ -30,6 +30,7 @@ REVIEW_SCOPE_CORE_GATE_PATHS: frozenset[str] = frozenset({
     "tests/__init__.py",
     "synodx/policy/plan_review/review_scope_cascade_rules.py",
     "synodx/policy/plan_review/routine_review_scope_policy.py",
+    "synodx/policy/plan_review/working_tree_quorum_rules.py",
     "synodx/orchestration/plan_review/plan_review_gate_checker.py",
     "synodx/orchestration/plan_review/plan_review_scope_binding.py",
     "synodx/orchestration/sessions/handshake_evidence_verifier.py",
@@ -65,6 +66,45 @@ def is_canonical_review_seat(seat: str) -> bool:
 
 def is_canonical_supervisor_seat(seat: str) -> bool:
     return bool(_SUP_SEAT_RE.fullmatch(str(seat or "").strip()))
+
+
+_ADVISORY_COMPLETED_VERDICTS: tuple[str, ...] = ("PASS", "CLEAR", "CONCERNS")
+
+
+def expected_verdicts_for_role(role: str) -> tuple[str, tuple[str, ...]]:
+    text = str(role or "").strip()
+    if ADVISORY_ROLE_RE.fullmatch(text):
+        return "ADVISORY_VERDICT: ", _ADVISORY_COMPLETED_VERDICTS
+    if is_canonical_review_seat(text):
+        return "VERDICT: ", ("PASS", "CHANGES_REQUESTED")
+    if is_canonical_supervisor_seat(text):
+        return "VERDICT: ", ("SUPPORT", "BLOCK")
+    return "VERDICT: ", ()
+
+
+def is_passing_verdict_for_role(role: str, verdict: str) -> bool:
+    text, v = str(role or "").strip(), str(verdict or "").strip().upper()
+    if ADVISORY_ROLE_RE.fullmatch(text):
+        return v in _ADVISORY_COMPLETED_VERDICTS
+    if is_canonical_review_seat(text):
+        return v == "PASS"
+    return v == "SUPPORT" if is_canonical_supervisor_seat(text) else False
+
+
+def classify_seat_row(seat: Mapping) -> tuple[str | None, str | None]:
+    if not isinstance(seat, Mapping):
+        return None, "review_receipt_integrity_failed"
+    role = str(seat.get("role") or "").strip()
+    if ADVISORY_ROLE_RE.fullmatch(role):
+        vw = seat.get("voting_weight")
+        if seat.get("advisory_only") is True and type(vw) is int and vw == 0:
+            return "advisory", None
+        return None, "review_receipt_integrity_failed"
+    if is_canonical_review_seat(role) or is_canonical_supervisor_seat(role):
+        vw = seat.get("voting_weight", 1)
+        if seat.get("advisory_only") is not True and type(vw) is int and vw == 1:
+            return "formal", None
+    return None, "review_receipt_integrity_failed"
 
 
 def validate_formal_plan_seats(

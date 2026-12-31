@@ -176,11 +176,14 @@ class SelfHostingDogfoodLoopTests(unittest.TestCase):
             disp_id = f'dsp-{role.lower()}'
             forged = bool((tamper_state or {}).get('tamper'))
             Path(seat_args.wp_audit_receipt).write_text(json.dumps({
-                'schema': 'wp-audit-receipt/1', 'wp_id': seat_args.wp_id,
+                'schema': 'wp-audit-receipt/1', 'tier_taxonomy_version': 2,
+                'wp_id': seat_args.wp_id, 'slice_id': seat_args.slice_id,
+                'wave_id': getattr(seat_args, 'wave_id', None),
+                'logical_audit_id': getattr(seat_args, 'logical_audit_id', None),
                 'code_anchor_commit': seat_args.code_anchor,
                 'dispatch_id': 'forged-id' if forged else disp_id,
                 'seat': {'role': role, 'pool': pool, 'model_id': model,
-                         'family': fam, 'profile_id': f'{pool}:{model}'},
+                         'family': fam, 'profile_id': f'{pool}:{model}', 'tier': 'tier_s1'},
                 'verdict': verdict,
                 'raw_receipt_sha256': hashlib.sha256(raw_bytes).hexdigest(),
             }), encoding='utf-8')
@@ -188,7 +191,7 @@ class SelfHostingDogfoodLoopTests(unittest.TestCase):
                 'status': 'dispatched', 'dispatch_id': disp_id,
                 'execution': {'duration_ms': 120, 'executed_seat': {
                     'role': role, 'pool': pool, 'model_id': model,
-                    'family': fam, 'profile_id': f'{pool}:{model}',
+                    'family': fam, 'profile_id': f'{pool}:{model}', 'tier': 'tier_s1',
                 }},
             }, 0
 
@@ -198,6 +201,7 @@ class SelfHostingDogfoodLoopTests(unittest.TestCase):
         task_path = self.root / 'brief.md'
         task_path.write_text('# Review Brief\nCheck tracked.py.\n', encoding='utf-8')
         seat_families = {'REVIEW-1': ('pool-codex', 'm-codex', 'openai'),
+                         'REVIEW-2': ('pool-xai', 'm-grok', 'xai'),
                          'SUP-1': ('pool-deepseek', 'm-ds', 'deepseek')}
         tamper_state = {'tamper': False}
         fake_fn, seen = self._make_fake_audit_fn(seat_families, tamper_state=tamper_state)
@@ -205,7 +209,7 @@ class SelfHostingDogfoodLoopTests(unittest.TestCase):
             project_root=self.root, policy=None, task_file=task_path,
             plan_draft=False, audit_exec_seat=None, advisory_bridge_raw=None,
             ephemeral_worktree=False, author_family=['gemini'],
-            write_set=['tracked.py'], audit_roles='REVIEW-1,SUP-1',
+            write_set=['tracked.py'], audit_roles='REVIEW-1,REVIEW-2,SUP-1',
             wp_id='WP-SELF-HOST', slice_id='SLICE-DOGFOOD',
             formal_seat_family=[], probe_budget='0', probe_all_pools=False,
         )
@@ -213,15 +217,15 @@ class SelfHostingDogfoodLoopTests(unittest.TestCase):
         self.assertEqual(code, 0, receipt)
         self.assertEqual(receipt['schema'], WORKING_TREE_AUDIT_SCHEMA)
         self.assertTrue(receipt['all_passed'])
-        self.assertEqual(seen['exclude_families'], [[], ['openai']])
-        self.assertEqual(seen['budgets'], [0, 0])
+        self.assertEqual(seen['exclude_families'], [[], ['openai'], ['openai', 'xai']])
+        self.assertEqual(seen['budgets'], [0, 0, 0])
         wp_doc = json.loads(Path(receipt['seats'][0]['wp_audit_receipt_path']).read_text(encoding='utf-8'))
         per_seat_disp = Path(receipt['seats'][0]['wp_audit_receipt_path']).parent / 'REVIEW-1-dispatch-receipt.json'
         self.assertTrue(per_seat_disp.is_file())
         self.assertEqual(json.loads(per_seat_disp.read_text(encoding='utf-8'))['dispatch_id'], wp_doc['dispatch_id'])
         self.assertIn('VERDICT: PASS', seen['prompts']['REVIEW-1'])
         self.assertIn('VERDICT: SUPPORT', seen['prompts']['SUP-1'])
-        self.assertEqual(receipt['distinct_formal_families'], ['deepseek', 'openai'])
+        self.assertEqual(receipt['distinct_formal_families'], ['deepseek', 'openai', 'xai'])
 
         adv_only_args = SimpleNamespace(**{**vars(args), 'audit_roles': 'ADVISORY-1'})
         with self.assertRaisesRegex(ValueError, 'formal_audit_roles_required'):
@@ -242,6 +246,7 @@ class SelfHostingDogfoodLoopTests(unittest.TestCase):
         task_path = self.root / 'brief.md'
         task_path.write_text('# Review Brief\n', encoding='utf-8')
         seat_families = {'REVIEW-1': ('pool-codex', 'm-codex', 'openai'),
+                         'REVIEW-2': ('pool-xai', 'm-grok', 'xai'),
                          'SUP-1': ('pool-deepseek', 'm-ds', 'deepseek')}
         fake_fn, seen = self._make_fake_audit_fn(seat_families)
         large_ws = []
@@ -253,14 +258,14 @@ class SelfHostingDogfoodLoopTests(unittest.TestCase):
             project_root=self.root, policy=None, task_file=task_path,
             plan_draft=False, audit_exec_seat=None, advisory_bridge_raw=None,
             ephemeral_worktree=False, author_family=['gemini'],
-            write_set=[','.join(large_ws)], audit_roles='REVIEW-1,SUP-1',
+            write_set=[','.join(large_ws)], audit_roles='REVIEW-1,REVIEW-2,SUP-1',
             wp_id='WP-LARGE', slice_id='SLICE-LARGE',
             formal_seat_family=[], probe_budget='0', probe_all_pools=False,
         )
         promoted_rec, promoted_code = run_working_tree_audit_quorum(large_args, fake_fn)
         self.assertEqual(promoted_code, 0, promoted_rec)
         self.assertTrue(promoted_rec['overflow_rerouted_to_readonly_repo'])
-        self.assertEqual(seen['modes'], [('readonly_repo', True), ('readonly_repo', True)])
+        self.assertEqual(seen['modes'], [('readonly_repo', True), ('readonly_repo', True), ('readonly_repo', True)])
 
         from synodx.interfaces.remote.mcp_orchestration_tools import _build_review_namespace
         glob_cfg = self.root / 'custom-global.json'
@@ -356,6 +361,7 @@ class SelfHostingDogfoodLoopTests(unittest.TestCase):
             (self.root / rel).write_text('x = 1\n', encoding='utf-8')
             large_ws.append(rel)
         seat_families = {'REVIEW-1': ('pool-codex', 'm-codex', 'openai'),
+                         'REVIEW-2': ('pool-xai', 'm-grok', 'xai'),
                          'SUP-1': ('pool-deepseek', 'm-ds', 'deepseek')}
         base_fn, _ = self._make_fake_audit_fn(seat_families)
         seen_seat_args: list[object] = []
@@ -370,14 +376,14 @@ class SelfHostingDogfoodLoopTests(unittest.TestCase):
             project_root=self.root, policy=proj_cfg, task_file=task_path,
             plan_draft=False, audit_exec_seat=None, advisory_bridge_raw=None,
             ephemeral_worktree=False, author_family=['gemini'],
-            write_set=[','.join(large_ws)], audit_roles='REVIEW-1,SUP-1',
+            write_set=[','.join(large_ws)], audit_roles='REVIEW-1,REVIEW-2,SUP-1',
             wp_id='WP-CAP0', slice_id='SLICE-CAP0',
             formal_seat_family=[], probe_budget=None, probe_all_pools=False,
         )
         rec, code = run_working_tree_audit_quorum(args, budgeted_fn)
         self.assertEqual(code, 0, rec)
         self.assertFalse(rec['overflow_rerouted_to_readonly_repo'])
-        self.assertEqual([s.probe_budget for s in seen_seat_args], [4, 3])
+        self.assertEqual([s.probe_budget for s in seen_seat_args], [4, 3, 2])
         self.assertFalse(_should_eager_background_probe(seen_seat_args[0], {}))
         self.assertFalse(_should_eager_background_probe(seen_seat_args[1], {}))
 
@@ -515,6 +521,7 @@ class SelfHostingDogfoodLoopTests(unittest.TestCase):
 
         fake_plan = {
             'REVIEW-1': {'pool': 'p1', 'model': 'm1', 'family': 'fam-1', 'is_advisory': False},
+            'REVIEW-2': {'pool': 'p3', 'model': 'm3', 'family': 'fam-3', 'is_advisory': False},
             'SUP-1': {'pool': 'p2', 'model': 'm2', 'family': 'fam-2', 'is_advisory': False},
             'ADVISORY-1': {'pool': 'p-adv', 'model': 'm-adv', 'family': 'fam-author',
                            'is_advisory': True, 'required_tool_access': 'any'},
@@ -523,7 +530,7 @@ class SelfHostingDogfoodLoopTests(unittest.TestCase):
             project_root=self.root, policy=None, task_file=task_path,
             plan_draft=False, audit_exec_seat=None, advisory_bridge_raw=None,
             ephemeral_worktree=False, author_family=['fam-author'],
-            write_set=['tracked.py'], audit_roles='REVIEW-1,SUP-1,ADVISORY-1',
+            write_set=['tracked.py'], audit_roles='REVIEW-1,REVIEW-2,SUP-1,ADVISORY-1',
             wp_id='WP-EXPLICIT-RO', slice_id='SLICE-DOGFOOD',
             formal_seat_family=[], probe_budget='0', probe_all_pools=False,
             require_readonly_repo=True,
@@ -612,7 +619,7 @@ class SelfHostingDogfoodLoopTests(unittest.TestCase):
         parsed = parser.parse_args([
             'dispatch', '--working-tree-audit', '--task-file', str(task_p),
             '--project-root', str(self.root), '--author-family', 'gemini',
-            '--write-set', 'tracked.py', '--audit-roles', 'REVIEW-1,SUP-1',
+            '--write-set', 'tracked.py', '--audit-roles', 'REVIEW-1,REVIEW-2,SUP-1',
             '--probe-budget', '0',
         ])
         self.assertFalse(getattr(parsed, '_audit_purpose_explicit', False))
@@ -625,7 +632,7 @@ class SelfHostingDogfoodLoopTests(unittest.TestCase):
             return {'status': 'hold', 'code': 'audit_seat_unavailable'}, 1
 
         run_working_tree_audit_quorum(parsed, _capture_fn)
-        self.assertEqual(seen_purposes, ['diff_review', 'diff_review'])
+        self.assertEqual(seen_purposes, ['diff_review', 'diff_review', 'diff_review'])
 
     def test_unicode_deleted_diff_matrix_derived_readiness_and_single_seat_wt_drift(self) -> None:
         import sys
@@ -941,9 +948,10 @@ class SelfHostingDogfoodLoopTests(unittest.TestCase):
             us = hashlib.sha256(ub).hexdigest()
             ur_p.write_bytes(ub)
             uw_p.write_text(json.dumps({
-                'schema': 'wp-audit-receipt/1', 'wp_id': 'WP-R27', 'code_anchor_commit': 'b' * 40,
+                'schema': 'wp-audit-receipt/1', 'tier_taxonomy_version': 2,
+                'wp_id': 'WP-R27', 'code_anchor_commit': 'b' * 40,
                 'dispatch_id': f'd-{u_role}', 'verdict': u_verd, 'raw_receipt_sha256': us,
-                'seat': {'role': u_role, 'pool': 'p1', 'model_id': 'm1', 'family': 'openai'},
+                'seat': {'role': u_role, 'pool': 'p1', 'model_id': 'm1', 'family': 'openai', 'tier': 'tier_s1'},
             }), encoding='utf-8')
             ud = {'status': 'dispatched', 'dispatch_id': f'd-{u_role}', 'output': {'sha256': us, 'bytes': len(ub)},
                   'execution': {'duration_ms': 10, 'executed_seat': {'role': u_role, 'pool': 'p1', 'model_id': 'm1', 'family': 'openai', 'profile_id': 'p1:m1'}}}

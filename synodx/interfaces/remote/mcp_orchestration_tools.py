@@ -29,7 +29,7 @@ def build_coop_review_working_tree_schema(schema_builder) -> dict:
             'author_family': text, 'write_set': strings, 'task_file': text,
             'task_markdown': text, 'trellis_task': text, 'audit_roles': text,
             'audit_purpose': text, 'context_mode': text,
-            'review_scope': {'type': 'string', 'enum': ['major', 'routine']},
+            'review_scope': {'type': 'string', 'enum': ['major', 'milestone', 'routine']},
             'wp_id': text, 'slice_id': text, 'refresh_stale': flag,
             'require_readonly_repo': flag,
         },

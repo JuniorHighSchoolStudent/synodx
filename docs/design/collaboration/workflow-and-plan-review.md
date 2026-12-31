@@ -3,7 +3,7 @@
 - **范围**：承接原 `docs/design.md` §8.5（工作流推荐、协同设计与多方评审）、`plan-review` 编码前置跨家族门禁合同与 §11 判据 #31、#32、#33、#34。
 - **维护责任 / 权威**：从属 [docs/design.md](../../design.md#85-工作流推荐协同设计与多方评审) 与 [AGENTS.md](../../../AGENTS.md)，由协作评审层维护者更新。
 - **状态**：有效（`plan-review` 引擎与门禁已实现；通用 `workflow-design` 自动化推荐模板持续演进）。
-- **来源**：`synodx/orchestration/plan_review/{plan_cross_review_engine,plan_review_scope_binding,automated_plan_review_runner,automated_plan_review_seats}.py`、`synodx/policy/plan_review/{plan_cross_review_policy,review_scope_cascade_rules,routine_review_scope_policy}.py`、`synodx/interfaces/cli/dispatch_working_tree_scope.py`、`synodx/storage/ledgers/store_plan_cross_review.py`。
+- **来源**：`synodx/orchestration/plan_review/plan_cross_review_engine.py`、`synodx/policy/plan_review/{plan_cross_review_policy,working_tree_quorum_rules}.py`、`synodx/orchestration/dispatch/working_tree_audit.py`、`synodx/orchestration/sessions/handshake_evidence_verifier.py`、`synodx/interfaces/cli/dispatch_working_tree_{scope,runner}.py`、`synodx/storage/ledgers/store_plan_cross_review.py`。
 
 ## 1. 编码前置方案交叉评审引擎（`plan-review`，`implemented`）
 
@@ -29,14 +29,18 @@ freeze (semantic-anchor/1) → start-r1 → Blind R1 (独立盲审) → seal-r1
   - **fail-closed 向上升级与禁写前置拦截**：显式 `milestone` 在 `enabled=False` 或 `milestone_enabled=False` 时在配置锁内先于账本写入直接拒绝（`milestone_policy_disabled`）；原始 `write_set` 缺失或越界、超文件上限、命中 `protected_paths`、`REVIEW_SCOPE_CORE_GATE_PATHS` 或目录前缀时自动升级 `major`。
   - **外部先验归因**：风险分层、路径路由与思考深度原则参考 Google Small CLs、GitHub CODEOWNERS（`https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners`）、NIST SP 800-53B、OpenAI Reasoning Guide、Google Gemini Models、Anthropic Building Effective Agents 与 DeepSeek Thinking Mode；Opt-In 1R 阈值、8/24 上限与分级格为 SynodX 本地治理合同。
   - **全消费方项目绑定与实时重算**：`plan_review_scope_binding.py` 统一校验单席/多席角色构成、每席 `(origin_family, capability_tier)` 对账、实时整份锚点 `write_set` 重算及单调分级格（`routine < milestone < major`）；`dispatch`、`handshake`、`dispatch_wave_validation`、`gate_plan_and_policy`、`Desktop ExitPlanMode`、`CLI check-gate`、`Trace`（共享 Layer-2 `inspect_manifest_write_set` 内部覆盖校验）与 `L3 bootstrap` 全链一致。
+  - **工作区单审治理、不可变 `run-plan.json` 与握手核验（`working_tree_quorum_rules.py`、`working_tree_audit.py`、`dispatch_working_tree_{scope,runner}.py`、`handshake_evidence_verifier.py`）**：
+    - CLI `--review-scope` 与 MCP `coop_review_working_tree` 支持 `major`/`milestone`/`routine`；显式 `milestone` 未启用时前置拒绝（`milestone_policy_disabled`），`routine`/`milestone` 仅向正式席透传 `tier_s2` 下限，0 票权顾问席始终保持旗舰 `tier_s1`；`advisory_seats_enabled: false` 在入口即阻断显式 `ADVISORY-*` 角色（`advisory_seats_disabled`）。
+    - 非 `strict_hold`/`hold` 且 `routine_package_review_policy.plan_cross_review_mode = "on_disagreement"`（嵌套 `always` 禁用 `1R`，顶层 `plan_cross_review_mode = "always"` 可与嵌套 `on_disagreement` 并存）且显式配置 `min_formal_seats=1` / `milestone_min_formal_seats=1` 时，工作区审计默认派发单席 `REVIEW-1`，单次读取 WP 绑定 `tier`、`tier_taxonomy_version`、`profile_id` 与 `wp_receipt_sha256`；非短缺多席组合仍强制完整配置下限，`strict_hold`/`hold` 在默认与显式配置来源均强制全量法定人数。
+    - 席位启动前在规范 staging 目录写入不可变 `run-plan.json`，冻结 `author_families`、`wave_id`（`wt-run:<run_id>`）、`logical_audit_ids`（`wt-seat:<run_id>:<role>`）、`required_formal_roles`、`dispatched_roles` 与 `shortage_triggered`/`shortage_strategy`；严格握手据此核验规范目录、WP 摘要、角色专属判词、家族互斥、同源短缺顾问与准确短缺下限，旧版无新标记多席 `major` 回执由孤立兼容分支（`resolve_legacy_working_tree_formal_floors`）承接且永不进入 `1R`。
 - **方案评审停滞升级熔断与冻结阈值治理（`plan_review_stall.py` & `plan_cross_review_engine*.py`）**：
   - **冻结阈值不可变与锁序**：`freeze_plan_candidate` 在 `global -> project -> ledger` 锁序下读取并落盘 `effective_max_review_stall_rounds`（支持 `coordination/project-config.json` 遗留 Git 仓及 `expected_max_review_stall_rounds` 漂移校验）；`finalize_plan_review` 严格沿用已冻结阈值（在途评审不受冻结后改配置影响），无冻结值的旧记录回退实时配置。
   - **统一熔断谓词与零探针前置拦截**：`evaluate_plan_stall_blocked` 以 `min(bound_rounds, live_rounds)` 与持久化 `escalation_required` 锁存统一拦截 `freeze(supersedes)`、`supersede_plan_review`、自动评审前置 `preflight_plan_review_supersedes_stall`（停滞时零探针零审监且账本原字节不动）及 Dashboard `_run_plan_review_route`（透传并校验 `supersedes`）；允许替换未完成中断头节点并保留祖先连续计数，`stall_evaluation` 暴露 `open_blocker_ids`、`zero_blocker_stall` 与 `stall_escalation_action`。
   - **Owner 授权恢复与 CLI 防覆写**：停滞恢复仅限 Dashboard `POST /api/v1/plan-reviews/resume-stalled` 经 `_require_owner` 鉴权执行，校验 `changes_requested` 状态、停滞状态与防重复恢复，并对自定义 `ledger_path` 执行严格项目根目录约束；`cli_plan_review_commands.py` 拦截 `--output` / `--receipt-output` 与显式/默认/`check-gate` 同级账本路径碰撞（`output_path_collides_with_ledger`）。
 - **物理子包分工**：
   - L4 编排层：`synodx/orchestration/plan_review/{plan_review_primitives,plan_review_scope_binding,plan_review_roster_and_receipt,plan_review_gate_checker,automated_plan_review_seats,automated_plan_review_runner}.py`；
-  - L2 策略层：`synodx/policy/plan_review/{plan_review_policy_primitives,plan_review_submissions,plan_review_r2_submissions,plan_review_convergence,plan_review_visibility_and_seats,plan_review_grounding_and_prompts,review_scope_cascade_rules,routine_review_scope_policy}.py`（源模块保留完整兼容门面）；
-  - L6 消费与工作区审监作用域：`synodx/interfaces/cli/dispatch_working_tree_scope.py`。
+  - L2 策略层：`synodx/policy/plan_review/{plan_review_policy_primitives,plan_review_submissions,plan_review_r2_submissions,plan_review_convergence,plan_review_visibility_and_seats,plan_review_grounding_and_prompts,review_scope_cascade_rules,routine_review_scope_policy,working_tree_quorum_rules}.py`（源模块保留完整兼容门面）；
+  - L6 消费与工作区审监作用域：`synodx/interfaces/cli/{dispatch_working_tree_scope,dispatch_working_tree_runner}.py`。
 
 ## 2. 工作流推荐、业务解耦与多方发布条件（§8.5）
 

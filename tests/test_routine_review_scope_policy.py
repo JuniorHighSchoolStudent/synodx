@@ -205,11 +205,15 @@ class RoutineReviewScopePolicyTests(unittest.TestCase):
                 disp_id = f"disp-{seat}"
                 seat_obj = {
                     "role": seat, "pool": f"p-{seat}", "model_id": f"m-{seat}",
-                    "family": fam, "profile_id": f"p-{seat}:m-{seat}",
+                    "family": fam, "profile_id": f"p-{seat}:m-{seat}", "tier": "tier_s1",
                 }
                 wp_p.write_text(json.dumps({
                     "schema": "wp-audit-receipt/1",
+                    "tier_taxonomy_version": 2,
                     "wp_id": seat_args.wp_id,
+                    "slice_id": seat_args.slice_id,
+                    "wave_id": getattr(seat_args, "wave_id", None),
+                    "logical_audit_id": getattr(seat_args, "logical_audit_id", None),
                     "dispatch_id": disp_id,
                     "code_anchor_commit": seat_args.code_anchor,
                     "verdict": verdict,
@@ -290,7 +294,7 @@ class RoutineReviewScopePolicyTests(unittest.TestCase):
             )
             self.assertEqual(
                 specs["coop_review_working_tree"]["properties"]["review_scope"]["enum"],
-                ["major", "routine"],
+                ["major", "milestone", "routine"],
             )
             resp = handle_mcp_request(
                 {

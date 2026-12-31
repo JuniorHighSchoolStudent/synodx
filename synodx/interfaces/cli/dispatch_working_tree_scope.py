@@ -11,10 +11,17 @@ from synodx.orchestration.plan_review.automated_plan_review_runner import defaul
 from synodx.orchestration.plan_review.plan_binding_verifier import _plan_receipt_candidates, _resolve_approved_plan_binding
 from synodx.orchestration.plan_review.plan_cross_review_engine import check_plan_approval_gate
 from synodx.policy.allocator.capability_discovery_allocator import ADVISORY_ROLE_RE
-from synodx.policy.plan_review.review_scope_cascade_rules import inspect_manifest_write_set
+from synodx.policy.plan_review.review_scope_cascade_rules import (
+    RoutineReviewScopePolicyError,
+    inspect_manifest_write_set,
+)
 from synodx.policy.plan_review.routine_review_scope_policy import (
     resolve_effective_review_scope,
     resolve_minimum_required_review_scope,
+)
+from synodx.policy.plan_review.working_tree_quorum_rules import (
+    evaluate_working_tree_entry_quorum,
+    evaluate_working_tree_result_quorum,
 )
 from synodx.runtime.evidence.capability_evidence_tiers import CURRENT_TIER_TAXONOMY_VERSION
 from synodx.runtime.paths import is_reparse_point, reject_reparse_chain, resolve_project_runtime_dir
@@ -214,9 +221,11 @@ def resolve_working_tree_audit_scope(
         core_gate_files=CORE_GATE_FILES,
         project_root=project_root,
     )
+    if requested == "milestone" and scope_res.get("escalation_reason") == "milestone_policy_disabled":
+        raise RoutineReviewScopePolicyError("milestone_policy_disabled")
     run_args = copy.copy(args)
     scoped_sel = dict(config_view.get("selection_policy") or {})
-    if scope_res["effective_scope"] == "routine":
+    if scope_res["effective_scope"] in ("routine", "milestone"):
         role_tiers = dict(scope_res["effective_audit_role_min_tiers"])
         run_args._effective_audit_role_min_tiers = role_tiers
         scoped_sel["audit_role_min_tiers"] = role_tiers
@@ -227,43 +236,17 @@ def resolve_working_tree_audit_scope(
     return run_args, scoped_view, scope_res
 
 
-def _quorum_strictly_declared(config_view: Mapping) -> bool:
-    prov = config_view.get("provenance") if isinstance(config_view, Mapping) else None
-    if not isinstance(prov, Mapping):
-        return False
-    return any(
-        prov.get(k) not in (None, "default")
-        for k in ("quorum_min_reviewers", "quorum_min_supervisors", "audit_quorum_shortage_strategy")
-    )
-
-
 def validate_working_tree_entry_quorum(
     config_view: Mapping,
     roles: tuple[str, ...],
     *,
     explicit_roles: bool,
+    scope_res: Mapping | None = None,
 ) -> None:
-    """Enforce formal seat floor and declared project per-role quorum at entry."""
-    formal = [r for r in roles if not ADVISORY_ROLE_RE.fullmatch(r)]
-    if not formal:
-        raise ValueError("formal_audit_roles_required")
-    rev_cnt = sum(1 for r in formal if r.upper().startswith("REVIEW"))
-    sup_cnt = sum(1 for r in formal if r.upper().startswith("SUP"))
-    if len(formal) < 2 or rev_cnt < 1 or sup_cnt < 1:
-        raise ValueError("insufficient_formal_audit_roles")
+    """Enforce unified formal seat floor, advisory enablement, and 1R eligibility at entry."""
+    _ = explicit_roles
     effective = config_view.get("effective") if isinstance(config_view, Mapping) else {}
-    strategy = str(effective.get("audit_quorum_shortage_strategy") or "strict_hold").strip()
-    min_rev = int(effective.get("quorum_min_reviewers", 2))
-    min_sup = int(effective.get("quorum_min_supervisors", 1))
-    if not explicit_roles or _quorum_strictly_declared(config_view):
-        if strategy in ("strict_hold", "hold"):
-            if rev_cnt < min_rev or sup_cnt < min_sup:
-                raise ValueError("insufficient_formal_audit_roles")
-        else:
-            s_rev = max(1, int(effective.get("quorum_shortage_min_reviewers", 1)))
-            s_sup = max(1, int(effective.get("quorum_shortage_min_supervisors", 1)))
-            if rev_cnt < s_rev or sup_cnt < s_sup:
-                raise ValueError("insufficient_formal_audit_roles")
+    evaluate_working_tree_entry_quorum(effective, roles, scope_res=scope_res)
 
 
 def validate_working_tree_result_quorum(
@@ -274,39 +257,14 @@ def validate_working_tree_result_quorum(
     explicit_roles: bool,
     shortage_triggered: bool = False,
     shortage_strategy: str | None = None,
+    scope_res: Mapping | None = None,
 ) -> tuple[bool, list[str], bool]:
-    """Validate formal seat count, disjoint families, and effective per-role quorum."""
-    formal_rows = [r for r in seat_rows if not ADVISORY_ROLE_RE.fullmatch(str(r.get("role") or ""))]
-    adv_rows = [r for r in seat_rows if ADVISORY_ROLE_RE.fullmatch(str(r.get("role") or ""))]
-    formal_fams = [str(r["family"]).strip().lower() for r in formal_rows if r.get("family")]
-    distinct_formal = sorted(set(formal_fams))
-    author_set = {str(a).strip().lower() for a in authors if str(a).strip()}
-    family_collision = len(distinct_formal) < len(formal_fams) or bool(set(distinct_formal) & author_set)
-    rev_ok = sum(1 for r in formal_rows if str(r.get("role") or "").upper().startswith("REVIEW") and r.get("ok"))
-    sup_ok = sum(1 for r in formal_rows if str(r.get("role") or "").upper().startswith("SUP") and r.get("ok"))
+    """Validate formal seat count, disjoint families, tiers, and effective per-role quorum."""
+    _ = explicit_roles
     effective = config_view.get("effective") if isinstance(config_view, Mapping) else {}
-    strategy = str(effective.get("audit_quorum_shortage_strategy") or "strict_hold").strip()
-    req_rev = 1
-    req_sup = 1
-    if not explicit_roles or _quorum_strictly_declared(config_view):
-        if strategy in ("strict_hold", "hold") or not shortage_triggered:
-            req_rev = int(effective.get("quorum_min_reviewers", 2))
-            req_sup = int(effective.get("quorum_min_supervisors", 1))
-        else:
-            req_rev = max(1, int(effective.get("quorum_shortage_min_reviewers", 1)))
-            req_sup = max(1, int(effective.get("quorum_shortage_min_supervisors", 1)))
-    adv_ok = True
-    if shortage_triggered and shortage_strategy in ("advisory_plus_1r1s", "advisory_plus_2r1s_degraded"):
-        adv_ok = any(bool(r.get("ok")) for r in adv_rows)
-    quorum_ok = (
-        len(formal_rows) >= 2
-        and len(distinct_formal) >= 2
-        and len(distinct_formal) == len(formal_rows)
-        and not family_collision
-        and rev_ok >= req_rev
-        and sup_ok >= req_sup
-        and adv_ok
-        and all(bool(r.get("ok")) for r in seat_rows)
+    quorum_ok, distinct_formal, family_collision, _err = evaluate_working_tree_result_quorum(
+        effective, seat_rows, authors, scope_res=scope_res,
+        shortage_triggered=shortage_triggered, shortage_strategy=shortage_strategy,
     )
     return quorum_ok, distinct_formal, family_collision
 
@@ -362,8 +320,8 @@ def _probed_used(pb) -> int:
     return int(raw or 0) if isinstance(raw, int) and not isinstance(raw, bool) else 0
 
 
-def _propagate_scope_tiers(src_args, dst_args) -> None:
-    tiers = getattr(src_args, "_effective_audit_role_min_tiers", None)
+def _propagate_scope_tiers(src_args, dst_args, *, is_advisory: bool = False) -> None:
+    tiers = None if is_advisory else getattr(src_args, "_effective_audit_role_min_tiers", None)
     if isinstance(tiers, Mapping) and tiers:
         dst_args._effective_audit_role_min_tiers = dict(tiers)
     elif hasattr(dst_args, "_effective_audit_role_min_tiers"):

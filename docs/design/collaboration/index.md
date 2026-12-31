@@ -26,7 +26,7 @@
 - **跨提交摘要解释**：切换 `DEFAULT_ADVISORY_SEATS_ENABLED` 默认值前后，相同 `effective_policy_digest` 反映的是不同隐式默认语义，必须结合 `base_commit` / revision 解释；任何显式 `advisory_seats_enabled: false` 与默认开启态均产生不同的治理摘要（`compute_effective_governance_policy_digest`），不得跨版本混同。
 - **付费 0 票权顾问成本硬上限（`implemented`）**：同源 0 票权付费顾问受 `advisory_paid_cost_cap_ratio`（默认 `0.20`，相对正式执行+正式审监成本）硬上限约束；恰达上限放行，超限优先免费或合规替代，必需顾问无合规替代时显式 `HOLD`（`advisory_paid_cost_cap_exceeded`），不更新任何欠额。选路与欠额语义见 [选路与成本均衡合同](../scheduler/selection-and-cost.md)。
 - **可配置更高法定人数**：产品默认值绝非不可配置硬编码；用户可按需配置 `3R+2S` 等更高法定人数，法定人数与短缺下限均为可配整数（`quorum_min_reviewers >= 2`、`quorum_min_supervisors >= 1`，短缺分支按项目配置人数泛化），缺角色引用、低于下限或类型非法均 fail-closed 拒绝。
-- **Opt-In 1R 方案评审边界**：仅在非 `strict_hold`/`hold` 项目于 `routine_package_review_policy` 显式开启 `min_formal_seats=1` 或 `milestone_enabled=true` + `milestone_min_formal_seats=1` 且满足 `on_disagreement` 与写集门禁时，方案评审允许单席异族 `REVIEW-1`（`tier_s2`+）；`strict_hold`/`hold` 与 `major` 始终保持 `>= 2` 正式席及 `REVIEW+SUP`。
+- **Opt-In 1R 方案与工作区评审边界**：仅在非 `strict_hold`/`hold` 项目于 `routine_package_review_policy` 显式开启 `min_formal_seats=1` 或 `milestone_enabled=true` + `milestone_min_formal_seats=1` 且满足嵌套 `on_disagreement` 与写集门禁时，方案评审与工作区审监允许单席异族 `REVIEW-1`（`tier_s2`+）；`strict_hold`/`hold`（无论默认或显式配置来源）、非短缺多席组合与 `major` 始终保持完整正式席下限及 `REVIEW+SUP`，且 `advisory_seats_enabled: false` 在工作区入口直接拒派显式 `ADVISORY-*` 席位，活动短缺强制要求至少一席同源 `tier_s1` 0 票权顾问。
 
 ## 3. 评审、接收与独立监督者（`supervisor`）
 
