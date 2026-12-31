@@ -3,6 +3,12 @@
 from collections.abc import Mapping
 
 from synodx.runtime.discovery.preflight_probe_builder import EVIDENCE_TIERS
+from synodx.runtime.evidence.capability_evidence_store import (
+    READONLY_MEDIATION_META_KEYS,
+    _row_probe_watermark,
+    strip_readonly_mediation_meta,
+)
+from synodx.runtime.io_primitives import HEX64_ANY_RE as _HEX64_RE
 
 EVIDENCE_POLICY_KEY = 'capability_evidence_policy'
 _KNOWN_FIELDS = frozenset({
@@ -266,3 +272,127 @@ def with_dispatch_evidence_defaults(policy: Mapping | None, *,
     effective['change_driven_reprobe'] = reprobe
     meta['change_driven_reprobe_source'] = reprobe_source
     return effective, meta
+
+
+_VALID_MEDIATION_STATES = frozenset({'readonly_fs_exclusive', 'unmediated_readonly'})
+
+
+def validate_readonly_mediation_proof(
+    mediation=None, adapter_version=None, mechanism=None, artifact_sha256=None,
+) -> dict:
+    """Validate optional positive readonly-FS mediation proof fields fail-closed."""
+    if all(v is None for v in (mediation, adapter_version, mechanism, artifact_sha256)):
+        return {}
+    if mediation == 'unmediated_readonly' and all(
+            v is None for v in (adapter_version, mechanism, artifact_sha256)):
+        return {'verified_readonly_fs_mediation': 'unmediated_readonly'}
+    if mediation != 'readonly_fs_exclusive':
+        raise ValueError('verified_readonly_fs_mediation_invalid')
+    if not isinstance(adapter_version, str) or not adapter_version.strip():
+        raise ValueError('verified_adapter_version_invalid')
+    if not isinstance(mechanism, str) or not mechanism.strip():
+        raise ValueError('verified_mediation_mechanism_invalid')
+    sha = artifact_sha256.strip().lower() if isinstance(artifact_sha256, str) else ''
+    if not _HEX64_RE.fullmatch(sha):
+        raise ValueError('verified_adapter_artifact_sha256_invalid')
+    return {
+        'verified_readonly_fs_mediation': 'readonly_fs_exclusive',
+        'verified_adapter_version': adapter_version.strip(),
+        'verified_mediation_mechanism': mechanism.strip(),
+        'verified_adapter_artifact_sha256': sha,
+    }
+
+
+def extract_valid_readonly_mediation_meta(
+    existing, *, executor_fingerprint: str | None,
+    now_ts: int | None = None, check_expiry: bool = True,
+) -> dict | None:
+    """Extract valid non-extending 6-key positive mediation proof, or None fail-closed."""
+    if not isinstance(existing, Mapping) or existing.get('status') != 'valid':
+        return None
+    fp = executor_fingerprint.strip() if isinstance(executor_fingerprint, str) else ''
+    ex_fp = existing.get('executor_fingerprint')
+    if not fp or not isinstance(ex_fp, str) or ex_fp.strip() != fp:
+        return None
+    if (existing.get('verified_tool_access') != 'readonly_repo'
+            or existing.get('verified_sensitive_read_isolation') != 'enforced'):
+        return None
+    try:
+        proof = validate_readonly_mediation_proof(
+            existing.get('verified_readonly_fs_mediation'),
+            existing.get('verified_adapter_version'),
+            existing.get('verified_mediation_mechanism'),
+            existing.get('verified_adapter_artifact_sha256'),
+        )
+    except ValueError:
+        return None
+    if proof.get('verified_readonly_fs_mediation') != 'readonly_fs_exclusive':
+        return None
+    is_real_inv = existing.get('evidence_origin') == 'real_invocation'
+    rec = existing.get('verified_readonly_fs_mediation_recorded_at')
+    if type(rec) is not int:
+        rec = None if is_real_inv else existing.get('recorded_at')
+    exp = existing.get('verified_readonly_fs_mediation_expires_at')
+    if type(exp) is not int:
+        exp = None if is_real_inv else existing.get('expires_at')
+    if type(rec) is not int or type(exp) is not int:
+        return None
+    if check_expiry and type(now_ts) is int and exp <= now_ts:
+        return None
+    return {
+        **proof,
+        'verified_readonly_fs_mediation_recorded_at': rec,
+        'verified_readonly_fs_mediation_expires_at': exp,
+    }
+
+
+def apply_monotonic_global_probe_watermark(
+    existing, new_row: Mapping, *, extra_probe_ts: int | None = None,
+) -> dict:
+    """Persist non-regressing `last_probe_recorded_at` across probe/stale/renewal global writes."""
+    out = dict(new_row)
+    cands = [
+        ts for ts in (
+            _row_probe_watermark(existing),
+            _row_probe_watermark(out),
+            extra_probe_ts if type(extra_probe_ts) is int else None,
+        )
+        if type(ts) is int
+    ]
+    if cands:
+        out['last_probe_recorded_at'] = max(cands)
+    return out
+
+
+def reconcile_project_local_mediation_on_merge(
+    picked, *, local_row, global_row, require_global_present: bool = False,
+) -> dict:
+    """Keep mediation proof strictly project-local and invalidated by global probe watermarks."""
+    out = strip_readonly_mediation_meta(picked) if isinstance(picked, Mapping) else {}
+    if out.get('status') != 'valid' or not isinstance(local_row, Mapping):
+        return out
+    local_fp = local_row.get('executor_fingerprint')
+    if not isinstance(local_fp, str) or not local_fp.strip():
+        return out
+    local_med = extract_valid_readonly_mediation_meta(
+        local_row, executor_fingerprint=local_fp, check_expiry=False)
+    if local_med is None:
+        return out
+    proof_rec = local_med['verified_readonly_fs_mediation_recorded_at']
+    if not isinstance(global_row, Mapping):
+        return out if require_global_present else {**out, **local_med}
+    global_probe_ts = _row_probe_watermark(global_row)
+    if require_global_present and global_probe_ts is None:
+        return out
+    if global_probe_ts is not None and global_probe_ts > proof_rec:
+        return out
+    g_rec = global_row.get('recorded_at')
+    global_ts = g_rec if type(g_rec) is int else 0
+    if global_ts < proof_rec or (
+        global_row.get('status') == 'valid'
+        and global_row.get('executor_fingerprint') == local_fp
+        and global_row.get('verified_tool_access') == 'readonly_repo'
+        and global_row.get('verified_sensitive_read_isolation') == 'enforced'
+    ):
+        return {**out, **local_med}
+    return out

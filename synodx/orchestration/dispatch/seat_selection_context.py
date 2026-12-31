@@ -208,6 +208,8 @@ def _prepare_seat_candidates_impl(selection, executors, selection_policy, prior,
     wanted, cooldown_skipped = filter_cooldowns(
         wanted, active_cooldowns, now_ts, expected_fps=expected_fps,
         refresh_stale=refresh_stale)
+    for item in wanted:
+        item['_selection_now_ts'] = now_ts
     change_driven, _ = change_driven_reprobe_enabled(evidence_policy)
     return wanted, skipped, cooldown_skipped, expected_fps, conflict_keys, change_driven
 
@@ -264,6 +266,8 @@ def _selection_body_for_candidates_impl(
     quota_gated = quota_gated_fn or _quota_gated
     build_body = build_selection_body_fn or _build_selection_body
     merged_skips = merged_skips_fn or _merged_skips
+    for item in wanted:
+        item['_project_root'] = root
     candidates, quota_skipped = quota_gated(
         wanted, usable, quota, multipliers, project_root=root,
         prior=prior, expected_fps=fingerprints)

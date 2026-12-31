@@ -50,3 +50,6 @@
   - 目录缓存升级为 `catalog-probe-cache/2`，结构为 `pools: {<pool>: {spec_sha256, cached_at_epoch, result}}` 并保留顶层汇总 `cached_at_epoch` 供矩阵读者消费；每池按自身规格摘要校验，单池规格变更或跳过仅使该池缓存失效，其余健康池继续命中且命中不刷新 `cached_at_epoch`；保留跨仓全局缓存 `~/.synodx/model-probes-cache.json` 复用，旧整包 v1 缓存可读并在下次保存时自动迁移；
   - `_select_audit_seat_auto()` 经 `with_dispatch_evidence_defaults()` 填充 7 天默认 TTL，禁止写入 `expires_at=None`；过期证据由 `read_valid_evidence()` / `plan_retests()` 按 TTL 拒绝并触发重探，不静默续期。
 - **持久化角色域欠额与账本**：`project-capability-matrix/1` 新增 `pool_deficits.exec` 与 `pool_deficits.audit`（每池 `{deficit, updated_at}`）、有界 `applied_attempt_ids` 幂等集与独立 `audit_reservations` 计数，冷却记录持久化于 `model_cooldowns`，目录缓存顶层 `cached_at_epoch` 纳入矩阵摘要稳定性；欠额衰减与逐席写账规则见 [selection-and-cost.md](selection-and-cost.md)。
+- **项目本地只读中介证明归属与全局单调探针水位（`capability_evidence_policy.py` / `evidence_ledger_core.py` / `evidence_renewal.py`）**：
+  - 6 项 `READONLY_MEDIATION_META_KEYS` 严格仅归属项目本地账本（不写入也不信任宿主共享全局账本）；被动续期（`real_invocation`）保持原始 `(verified_readonly_fs_mediation_recorded_at, verified_readonly_fs_mediation_expires_at)` 不展期并继承全局单调 `last_probe_recorded_at`。
+  - 延迟 `mark_stale` 与探针写盘单调推进 `last_probe_recorded_at`，共享模式下全局不可读或水位高于本地证明时间戳时 fail-closed 剥离 6 项中介键同时保留常规存活态。

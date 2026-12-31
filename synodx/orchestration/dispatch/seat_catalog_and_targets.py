@@ -284,7 +284,26 @@ def _declared_mode_profile(executors, pool, model, mode) -> dict | None:
 
 def _audit_capability_entry(entry, executors, pool, model) -> dict:
     ask = _declared_mode_profile(executors, pool, model, 'ask')
-    return {**entry, **_ask_capability_metadata(ask)}
+    ask_fp = compute_executor_fingerprint(ask, mode='ask') if ask is not None else None
+    return {**entry, **_ask_capability_metadata(ask), '_ask_profile': ask, '_ask_fingerprint': ask_fp}
+
+
+def _evidence_capabilities(item, evidence, meta) -> tuple[str, str]:
+    """Resolve ledger-evidenced tool access and SRI; declared potential never leaks."""
+    declared_ta = meta.get('declared_tool_access')
+    verified_ta = evidence.get('verified_tool_access')
+    tool_access = ('readonly_repo' if declared_ta == 'readonly_repo'
+                   and verified_ta == 'readonly_repo' else 'none')
+    declared_sri = meta.get('declared_sri')
+    verified_sri = evidence.get('verified_sensitive_read_isolation')
+    if declared_sri == 'enforced' and verified_sri == 'enforced':
+        return tool_access, 'enforced'
+    if verified_sri in ('not_applicable', 'unverified_host_user'):
+        return tool_access, verified_sri
+    if verified_sri == 'enforced' and declared_sri != 'enforced':
+        return tool_access, 'unverified_host_user'
+    return tool_access, ('unverified_host_user' if declared_sri == 'enforced'
+                         else 'not_applicable')
 
 
 def _append_audit_or_skip_invalid(wanted, skipped, entry, executors, pool, model,

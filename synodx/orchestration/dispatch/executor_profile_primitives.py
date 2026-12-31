@@ -1,7 +1,13 @@
 """Executor-profile primitives: capability constants and dispatch profile errors."""
 
+import hashlib
+import json
+import os
 import re
+import subprocess
+import sys
 from collections.abc import Mapping
+from pathlib import Path
 
 _UNSUPPORTED = 'unsupported'
 _SUPPORTED = 'supported'
@@ -150,3 +156,43 @@ _CAPABILITY_KEY_GROUPS = (
     (('recommended_roles', 'excluded_roles'), 'executor_role_fit_invalid'),
     (('max_input_chars', 'max_input_bytes', 'attachment_delivery'), 'executor_input_limits_invalid'),
 )
+_INTERPRETER_VERIFY_CACHE: dict[tuple[str, str], bool] = {}
+
+
+def _is_verified_cpython_311_plus(py_exe: Path, py_exe_sha: str) -> bool:
+    """Verify `py_exe` IS the actual CPython >= 3.11 binary (fail-closed on forwarding shims/older/non-CPython)."""
+    try:
+        real_target = os.path.realpath(str(py_exe))
+    except OSError:
+        return False
+    cache_key = (os.path.normcase(real_target), py_exe_sha)
+    cached = _INTERPRETER_VERIFY_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+    try:
+        self_real = os.path.realpath(sys.executable)
+        if os.path.normcase(self_real) == cache_key[0]:
+            ok = sys.implementation.name == 'cpython' and sys.version_info >= (3, 11)
+            _INTERPRETER_VERIFY_CACHE[cache_key] = ok
+            return ok
+    except OSError:
+        pass
+    try:
+        kwargs = {'capture_output': True, 'stdin': subprocess.DEVNULL, 'timeout': 5}
+        if os.name == 'nt':
+            kwargs['creationflags'] = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+        probe = 'import json,os,sys;print(json.dumps([sys.implementation.name,sys.version_info[0],sys.version_info[1],os.path.realpath(sys.executable)]))'
+        proc = subprocess.run([str(py_exe), '-I', '-c', probe], **kwargs)
+        data = json.loads((proc.stdout or b'').decode('utf-8', 'replace').strip()) if proc.returncode == 0 else None
+        ok = (
+            isinstance(data, list) and len(data) == 4
+            and data[0] == 'cpython'
+            and type(data[1]) is int and type(data[2]) is int and (data[1], data[2]) >= (3, 11)
+            and isinstance(data[3], str) and bool(data[3])
+            and os.path.normcase(os.path.realpath(data[3])) == cache_key[0]
+            and hashlib.sha256(Path(data[3]).read_bytes()).hexdigest() == py_exe_sha
+        )
+    except (OSError, ValueError, subprocess.SubprocessError):
+        ok = False
+    _INTERPRETER_VERIFY_CACHE[cache_key] = ok
+    return ok

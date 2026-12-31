@@ -51,6 +51,7 @@
 
 - **跨用户环境发现与三级配置回退**：`runtime_environment_discovery.py` 的 `resolve_runtime_executable` 支持裁剪 `PATH` 与额外 shim 目录，`discover_user_environment` 采集分层证据并将异常配置归入 `quarantined_profiles`；`runtime_model_probe.py` 支持项目级 → `~/.synodx/model-probes.json` → 主项目缓存三级只读回退与 24h 目录缓存。
 - **声明式执行器档案与能力边界（`dispatch_executor_profile.py`）**：支持项目级 `.git/synodx/turn-executors.json` → `~/.synodx/turn-executors.json` 回退；`load_turn_executors` 强制校验 `declared_readonly` 为布尔值（`observe` 只读项目拒绝未声明执行器）；`ask`/`work` 能力边界诚实区分 `tool_access`、`execution_style` 与 `sensitive_read_isolation`（详参 [audit-capability-routing.md](design/scheduler/audit-capability-routing.md)）。
+  - 客户端中介只读证明（`readonly_fs_mediation`）：拒绝 `--agent-profile` 中 `dontAsk`/`bypassPermissions`/`auto` 绕过模式，且须匹配 `synodx/**/*.py` 与绝对路径后端可执行工件 SHA-256 及项目本地未过期指纹证明。
 - **ACP v1 与只读补丁桥接（`acp-exec` / `patch-apply-exec`）**：`acp_exec_bridge.py` 提供品牌中立 ACP v1 JSON-RPC over stdio 探测、流式执行、权限仲裁、精确 `observed_model_id` 与结构化 Token 用量提取（`runtime_usage_extractor.py`）；`patch-apply-exec` 承接只读模型的结构化补丁受控落地。
 - **ACP 只读预算权限仲裁原语（`acp_usage_catalog.py` / `acp_tool_policy.py`）**：`normalize_readonly_budget_limit` 严格保留显式 `0` 并拒绝 `bool`/负数/非整数；`select_permission_outcome` 在粘滞熔断（显式 `circuit_broken=True` 或 `stats.readonly_budget_circuit_broken=True`）时跨 `policy` 无条件返回 `cancelled` 且零文件系统访问。
 - **ACP 预算启用期非持久拒批与零目录扫描**：启用只读预算时，全部拒批出口仅选 `reject_once` 否则 `cancelled`（绝不选 `reject_always`），放行仅选 `allow_once`（绝不回退 `allow_always`）；字节预算下零 `os.scandir` 拒绝未计量目录搜索、非 `read`、无路径、缺失 `workspace_root` 与目录读取，并如实标注 `readonly_byte_budget_enforcement="client_fs_return_bytes_only"`。

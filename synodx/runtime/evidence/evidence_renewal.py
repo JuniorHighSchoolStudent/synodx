@@ -2,9 +2,17 @@
 
 import copy
 from pathlib import Path
+from synodx.runtime.evidence.capability_evidence_policy import (
+    READONLY_MEDIATION_META_KEYS,
+    apply_monotonic_global_probe_watermark,
+    extract_valid_readonly_mediation_meta,
+    reconcile_project_local_mediation_on_merge,
+    strip_readonly_mediation_meta,
+)
 from synodx.runtime.evidence.capability_evidence_store import (
     HOST_SHARED_TIERS,
     load_evidence_records,
+    load_global_evidence_records,
     update_evidence_records,
     update_global_evidence_records,
 )
@@ -15,6 +23,7 @@ from synodx.runtime.evidence.evidence_ledger_core import (
     _identity,
     _load_effective_records,
     _optional_fingerprint,
+    _pick_merged_row,
     _row_ts,
     _should_use_global,
 )
@@ -75,7 +84,10 @@ def _apply_renewal(records: dict, *, pool_id: str, model_id: str,
                    evidence_tier: str, now_ts: int, ttl_seconds: int,
                    barrier_ts: int, executor_fingerprint: str | None,
                    min_expires_at=None,
-                   fallback_meta_row: dict | None = None) -> tuple[bool, dict | None]:
+                   fallback_meta_row: dict | None = None,
+                   is_global: bool = False,
+                   global_pre: dict | None = None,
+                   require_global_present: bool = False) -> tuple[bool, dict | None]:
     existing = records.get(pool_id, {}).get(model_id, {}).get(evidence_tier)
     if _is_guarded_by_newer_stale(existing, barrier_ts):
         return False, copy.deepcopy(existing)
@@ -87,6 +99,16 @@ def _apply_renewal(records: dict, *, pool_id: str, model_id: str,
                     or 'verified_sensitive_read_isolation' not in row)
     if missing_meta and isinstance(fallback_meta_row, dict):
         _copy_verified_readonly_meta(fallback_meta_row, row, executor_fingerprint)
+    if is_global:
+        row = apply_monotonic_global_probe_watermark(existing, strip_readonly_mediation_meta(row))
+    else:
+        merged_local = _pick_merged_row(
+            existing, global_pre, require_global_present=require_global_present)
+        med = extract_valid_readonly_mediation_meta(
+            merged_local, executor_fingerprint=executor_fingerprint,
+            now_ts=now_ts, check_expiry=True)
+        if med is not None:
+            row.update(med)
     records.setdefault(pool_id, {}).setdefault(model_id, {})[evidence_tier] = row
     return True, dict(row)
 
@@ -134,7 +156,8 @@ def _compensate_renewal(update_fn, *, pool_id: str, model_id: str,
 
 def _finalize_local_renewal(root: Path, *, pool_id: str, model_id: str,
                             evidence_tier: str, now_ts: int, barrier_ts: int,
-                            local_exp, global_exp,
+                            local_row: dict | None, local_exp, global_exp,
+                            global_row: dict | None,
                             global_written: bool) -> tuple[str, dict | None]:
     state = {}
 
@@ -144,13 +167,24 @@ def _finalize_local_renewal(root: Path, *, pool_id: str, model_id: str,
         if _is_guarded_by_newer_stale(cur, barrier_ts):
             state.update(status='local_stale', row=copy.deepcopy(cur))
             raise _RenewalAborted()
-        if not _is_tentative_renewal(cur, now_ts, barrier_ts):
+        if not isinstance(cur, dict) or cur != local_row:
             state.update(status='renewed',
                          row=copy.deepcopy(cur) if isinstance(cur, dict) else None)
             raise _RenewalAborted()
+        updated = dict(cur)
+        changed = False
         if (global_written and type(global_exp) is int
                 and type(local_exp) is int and global_exp > local_exp):
-            updated = {**cur, 'expires_at': global_exp}
+            updated['expires_at'] = global_exp
+            changed = True
+        if global_written and any(k in updated for k in READONLY_MEDIATION_META_KEYS):
+            reconciled = reconcile_project_local_mediation_on_merge(
+                dict(updated), local_row=updated, global_row=global_row,
+                require_global_present=True)
+            if not any(k in reconciled for k in READONLY_MEDIATION_META_KEYS):
+                updated = strip_readonly_mediation_meta(updated)
+                changed = True
+        if changed:
             tiers[evidence_tier] = updated
             state.update(status='renewed', row=dict(updated))
             return records
@@ -169,7 +203,10 @@ def _renew_store(update_fn, *, pool_id: str, model_id: str,
                  evidence_tier: str, now_ts: int, ttl_seconds: int,
                  barrier_ts: int, executor_fingerprint: str | None,
                  min_expires_at=None,
-                 fallback_meta_row: dict | None = None) -> tuple[bool, dict | None]:
+                 fallback_meta_row: dict | None = None,
+                 is_global: bool = False,
+                 global_pre: dict | None = None,
+                 require_global_present: bool = False) -> tuple[bool, dict | None]:
     state = {}
 
     def mutate(records: dict) -> dict:
@@ -179,7 +216,9 @@ def _renew_store(update_fn, *, pool_id: str, model_id: str,
             ttl_seconds=ttl_seconds, barrier_ts=barrier_ts,
             executor_fingerprint=executor_fingerprint,
             min_expires_at=min_expires_at,
-            fallback_meta_row=fallback_meta_row)
+            fallback_meta_row=fallback_meta_row,
+            is_global=is_global, global_pre=global_pre,
+            require_global_present=require_global_present)
         state.update(renewed=renewed, row=row)
         if not renewed:
             raise _RenewalAborted()
@@ -239,21 +278,28 @@ def renew_evidence_on_invocation(
     if _is_guarded_by_newer_stale(local_existing, barrier_ts):
         return _renewal_result(
             False, row=local_existing, reason='guarded_by_newer_stale', **result)
+    use_global = evidence_tier in HOST_SHARED_TIERS and _should_use_global(root, sync_global)
+    global_pre = None
+    if use_global:
+        raw_g = load_global_evidence_records().get(pool_id, {}).get(model_id, {}).get(evidence_tier)
+        global_pre = copy.deepcopy(raw_g) if isinstance(raw_g, dict) else None
     effective_existing = _load_effective_records(
         root, sync_global).get(pool_id, {}).get(model_id, {}).get(evidence_tier)
     args['fallback_meta_row'] = effective_existing
     renewed, local_row = _renew_store(
-        lambda mutate: update_evidence_records(root, mutate), **args)
+        lambda mutate: update_evidence_records(root, mutate),
+        global_pre=global_pre, require_global_present=use_global, **args)
     if not renewed:
         return _renewal_result(
             False, row=local_row, reason='guarded_by_newer_stale', **result)
     local_exp = local_row.get('expires_at') if isinstance(local_row, dict) else None
-    use_global = evidence_tier in HOST_SHARED_TIERS and _should_use_global(root, sync_global)
     global_written = False
     global_expires = None
+    global_row = None
     if use_global:
         renewed, row = _renew_store(
-            update_global_evidence_records, min_expires_at=local_exp, **args)
+            update_global_evidence_records, min_expires_at=local_exp,
+            is_global=True, **args)
         if not renewed:
             _compensate_renewal(
                 lambda mutate: update_evidence_records(root, mutate),
@@ -264,11 +310,13 @@ def renew_evidence_on_invocation(
             return _renewal_result(
                 False, row=local_after or row, reason='guarded_by_newer_stale', **result)
         global_written = True
+        global_row = row if isinstance(row, dict) else None
         global_expires = row.get('expires_at') if isinstance(row, dict) else None
     status, final_row = _finalize_local_renewal(
         root, pool_id=pool_id, model_id=model_id, evidence_tier=evidence_tier,
-        now_ts=now_ts, barrier_ts=barrier_ts, local_exp=local_exp,
-        global_exp=global_expires, global_written=global_written)
+        now_ts=now_ts, barrier_ts=barrier_ts, local_row=local_row,
+        local_exp=local_exp, global_exp=global_expires,
+        global_row=global_row, global_written=global_written)
     if status == 'local_stale':
         if global_written:
             _compensate_renewal(

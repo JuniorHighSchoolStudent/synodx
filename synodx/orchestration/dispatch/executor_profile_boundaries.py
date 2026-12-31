@@ -1,11 +1,20 @@
 """Executor-profile permission boundaries: readonly tool access and approval modes."""
 
 import json
+import re
+import time
 from collections.abc import Mapping, Sequence
 
+from synodx.orchestration.dispatch.executor_profile_capabilities import _resolve_current_adapter_artifact_sha256
 from synodx.orchestration.dispatch.executor_profile_env_paths import _checked_policy_path, _effective_argv, _entry_blocked_env_keys, _entry_policy_env, _flag_values, _resolved_policy_mode, _validate_external_policy_files
 from synodx.orchestration.dispatch.executor_profile_primitives import DispatchProfileError, _ALLOWED_AGENT_PROFILE_TOOLS, _AUTO_APPROVE_MARKERS, _FORBIDDEN_READONLY_SUBSTRINGS, _TOOLS_LINE_RE, _YAML_ITEM_RE
 from synodx.orchestration.dispatch.executor_profile_resolution import resolve_entry_for_mode
+from synodx.runtime.evidence.capability_evidence_policy import extract_valid_readonly_mediation_meta
+
+CURRENT_ACP_ADAPTER_VERSION = 'acp-stdio/1'
+CURRENT_ACP_MEDIATION_MECHANISM = 'acp_client_permission_policy'
+_BYPASS_PERMISSION_MODES = frozenset({'dontask', 'bypasspermissions', 'auto'})
+_PERMISSION_MODE_LINE_RE = re.compile(r'^\s*permission_mode\s*:\s*(.+?)\s*$', re.IGNORECASE)
 
 
 def _has_forbidden_readonly_token(argv: Sequence[str]) -> bool:
@@ -59,8 +68,19 @@ def _parse_agent_profile_tools(text: str) -> list[str]:
     return []
 
 
+def _agent_profile_has_bypass_permission_mode(text: str) -> bool:
+    for line in text.splitlines():
+        match = _PERMISSION_MODE_LINE_RE.match(line)
+        if match is None:
+            continue
+        raw = match.group(1).split('#', 1)[0].strip().strip('"\'').lower()
+        if raw in _BYPASS_PERMISSION_MODES:
+            return True
+    return False
+
+
 def _validate_readonly_agent_profile(raw_path: str, *, env=None,
-                                     mode=None, blocked_env_keys=()) -> None:
+                                     mode=None, blocked_env_keys=()) -> bool:
     target = _checked_policy_path(
         raw_path, env, mode, blocked_env_keys=blocked_env_keys)
     try:
@@ -70,6 +90,7 @@ def _validate_readonly_agent_profile(raw_path: str, *, env=None,
     tools = _parse_agent_profile_tools(text)
     if not tools or any(tool not in _ALLOWED_AGENT_PROFILE_TOOLS for tool in tools):
         raise DispatchProfileError('readonly_agent_profile_invalid')
+    return _agent_profile_has_bypass_permission_mode(text)
 
 
 def _validate_readonly_repo_boundary(ask_view: Mapping, sri) -> None:
@@ -91,12 +112,14 @@ def _validate_readonly_repo_boundary(ask_view: Mapping, sri) -> None:
     for settings_val in _flag_values(argv, '--settings'):
         _validate_readonly_settings_file(
             settings_val, env=entry_env, mode='ask', blocked_env_keys=blocked)
+    has_bypass_mode = False
     for profile_val in _flag_values(argv, '--agent-profile'):
-        _validate_readonly_agent_profile(
-            profile_val, env=entry_env, mode='ask', blocked_env_keys=blocked)
+        if _validate_readonly_agent_profile(
+                profile_val, env=entry_env, mode='ask', blocked_env_keys=blocked):
+            has_bypass_mode = True
     if sri is not None and sri not in ('enforced', 'unverified_host_user'):
         raise DispatchProfileError('sensitive_read_isolation_invalid')
-    if sri == 'enforced' and not acp_readonly:
+    if sri == 'enforced' and (not acp_readonly or has_bypass_mode):
         raise DispatchProfileError('readonly_sensitive_isolation_unverified')
 
 
@@ -221,3 +244,33 @@ def infer_work_approval_mode(entry: Mapping | None) -> str:
     if work_view is not None and _has_auto_approve_marker(_effective_argv(work_view)):
         return 'auto_approve'
     return 'unknown'
+
+
+def resolve_readonly_fs_mediation(
+    entry: Mapping | None, *, evidence_row: Mapping | None = None,
+    expected_fingerprint: str | None = None, now_ts: int | None = None,
+    project_root=None,
+) -> str:
+    """Return 'readonly_fs_exclusive' iff static checks, artifact hash, and unexpired ledger proof all match."""
+    try:
+        if (validate_readonly_tool_access(entry) != 'readonly_repo'
+                or resolve_sensitive_read_isolation(entry) != 'enforced'):
+            return 'unmediated_readonly'
+    except DispatchProfileError:
+        return 'unmediated_readonly'
+    ask_view = resolve_entry_for_mode(entry, 'ask')
+    artifact_sha = _resolve_current_adapter_artifact_sha256(ask_view, project_root=project_root)
+    if not artifact_sha or not isinstance(evidence_row, Mapping):
+        return 'unmediated_readonly'
+    ts = int(time.time()) if now_ts is None else int(now_ts)
+    exp = evidence_row.get('expires_at')
+    if evidence_row.get('status') != 'valid' or type(exp) is not int or exp <= ts:
+        return 'unmediated_readonly'
+    med = extract_valid_readonly_mediation_meta(
+        evidence_row, executor_fingerprint=expected_fingerprint, now_ts=ts, check_expiry=True)
+    if (med is None
+            or med['verified_adapter_version'] != CURRENT_ACP_ADAPTER_VERSION
+            or med['verified_mediation_mechanism'] != CURRENT_ACP_MEDIATION_MECHANISM
+            or med['verified_adapter_artifact_sha256'] != artifact_sha):
+        return 'unmediated_readonly'
+    return 'readonly_fs_exclusive'

@@ -43,7 +43,8 @@
 - **执行器 `ask` 能力边界诚实解析**：`dispatch_executor_profile.py`（`validate_readonly_tool_access()`、`resolve_sensitive_read_isolation()`、`resolve_executor_execution_style()`）统一合并执行器基线与 `mode_overrides.ask`，精确区分：
   - `tool_access`（ask 侧）：`"none"` / `"readonly_repo"`（未声明兼容态标 `legacy_unspecified`）；
   - `execution_style`：`"packaged_context_only"` / `"packaged_context_patch_apply"` / `"interactive_tools"`（未声明标 `"unspecified"`）；
-  - `sensitive_read_isolation`：`"enforced"` / `"unverified_host_user"`（`tool_access == "none"` 时不适用）。
+  - `sensitive_read_isolation`：`"enforced"` / `"unverified_host_user"`（`tool_access == "none"` 时不适用；`--agent-profile` 含 `dontAsk`/`bypassPermissions`/`auto` 时拒绝 `"enforced"`）；
+  - `readonly_fs_mediation`（`resolve_readonly_fs_mediation`）：仅当静态检查通过、已实证 CPython 3.11+ `-m synodx` 包树与绝对路径后端工件 SHA-256 命中且项目本地未过期指纹匹配证明齐全时返回 `"readonly_fs_exclusive"`，否则 `"unmediated_readonly"`。
 - **审监波次辅助子包分工**：`synodx/interfaces/cli/dispatch_audit_wave.py` 将选席、子集规划、执行、预检、短缺重绑/恢复/派发与派发循环辅助函数委托给 `synodx/interfaces/cli/audit_wave_{seat_selection,subset_planning,execution,preflight,shortage_rebind,shortage_recovery,shortage_dispatch,dispatch_loop}.py`。
 
 ## 2. 能力路由、同源 0 票权顾问与 v2 短缺快照

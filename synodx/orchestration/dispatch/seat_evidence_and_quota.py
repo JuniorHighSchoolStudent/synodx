@@ -11,7 +11,8 @@ from synodx.storage.ledgers.store_project_capability_matrix import (
     ProjectCapabilityMatrixError, encode_model_key, load_project_known_quota,
     mark_project_model_quota, resolve_project_matrix_path,
 )
-from synodx.orchestration.dispatch.seat_catalog_and_targets import _extract_fingerprint_str
+from synodx.orchestration.dispatch.dispatch_executor_profile import resolve_readonly_fs_mediation
+from synodx.orchestration.dispatch.seat_catalog_and_targets import _evidence_capabilities, _extract_fingerprint_str
 from synodx.orchestration.dispatch.seat_coverage_probes import _EXEC_ROLE_RANK
 from synodx.orchestration.dispatch.seat_probe_cooldown import (
     _filter_hard_fault_and_quarantined_eligible, _release_half_open_claims,
@@ -258,24 +259,6 @@ def _usable_evidence(project_root, wanted, *, now_ts, refresh_stale, prober_part
     return usable, retests, skipped
 
 
-def _evidence_capabilities(item, evidence, meta) -> tuple[str, str]:
-    """Resolve ledger-evidenced tool access and SRI; declared potential never leaks."""
-    declared_ta = meta.get('declared_tool_access')
-    verified_ta = evidence.get('verified_tool_access')
-    tool_access = ('readonly_repo' if declared_ta == 'readonly_repo'
-                   and verified_ta == 'readonly_repo' else 'none')
-    declared_sri = meta.get('declared_sri')
-    verified_sri = evidence.get('verified_sensitive_read_isolation')
-    if declared_sri == 'enforced' and verified_sri == 'enforced':
-        return tool_access, 'enforced'
-    if verified_sri in ('not_applicable', 'unverified_host_user'):
-        return tool_access, verified_sri
-    if verified_sri == 'enforced' and declared_sri != 'enforced':
-        return tool_access, 'unverified_host_user'
-    return tool_access, ('unverified_host_user' if declared_sri == 'enforced'
-                         else 'not_applicable')
-
-
 def _candidate_capability_fields(item, evidence) -> dict:
     """Attach evidenced capability fields only when ask profile metadata exists."""
     if item.get('has_ask_profile') is not True:
@@ -284,9 +267,17 @@ def _candidate_capability_fields(item, evidence) -> dict:
         'declared_tool_access', 'declared_sri', 'execution_style',
         'recommended_roles', 'excluded_roles')}
     tool_access, sri = _evidence_capabilities(item, evidence, meta)
+    mediation = resolve_readonly_fs_mediation(
+        item.get('_ask_profile'),
+        evidence_row=evidence,
+        expected_fingerprint=item.get('_ask_fingerprint'),
+        now_ts=item.get('_selection_now_ts'),
+        project_root=item.get('_project_root'),
+    )
     return {
         'tool_access': tool_access,
         'sensitive_read_isolation': sri,
+        'readonly_fs_mediation': mediation,
         'execution_style': item.get('execution_style') or 'unspecified',
         'recommended_roles': list(item.get('recommended_roles') or ()),
         'excluded_roles': list(item.get('excluded_roles') or ()),

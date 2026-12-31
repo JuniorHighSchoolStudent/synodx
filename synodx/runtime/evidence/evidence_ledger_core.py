@@ -3,9 +3,24 @@
 import copy
 from collections.abc import Iterable, Mapping
 from pathlib import Path
-from synodx.runtime.evidence.capability_evidence_policy import valid_evidence_source
+from synodx.runtime.evidence.capability_evidence_policy import (
+    READONLY_MEDIATION_META_KEYS,
+    apply_monotonic_global_probe_watermark,
+    reconcile_project_local_mediation_on_merge,
+    strip_readonly_mediation_meta,
+    valid_evidence_source,
+    validate_readonly_mediation_proof,
+)
 from synodx.runtime.evidence.capability_evidence_store import (
     HOST_SHARED_TIERS,
+    _VALID_SENSITIVE_ISOLATION,
+    _VALID_TOOL_ACCESS,
+    _expected_fingerprint_for,
+    _fingerprint_mismatched,
+    _optional_choice,
+    _optional_fingerprint,
+    _validate_record_metadata,
+    evidence_fingerprint_changed,
     load_evidence_records,
     load_global_evidence_records,
     update_evidence_records,
@@ -19,12 +34,6 @@ RETEST_REASONS = frozenset({
     'missing', 'expired', 'stale', 'expiry_unknown', 'refresh_due', 'forced',
     'config_changed',
 })
-
-
-_VALID_TOOL_ACCESS = frozenset({'none', 'readonly_repo', 'legacy_unspecified', 'not_applicable'})
-
-
-_VALID_SENSITIVE_ISOLATION = frozenset({'enforced', 'unverified_host_user', 'not_applicable'})
 
 
 def _identity(value, field) -> str:
@@ -54,31 +63,39 @@ def _valid_barrier_ts(row: dict) -> int:
     return _row_ts(row, stale=False)
 
 
-def _pick_merged_row(local_row: dict | None, global_row: dict | None) -> dict | None:
+def _pick_merged_row(local_row: dict | None, global_row: dict | None, *,
+                     require_global_present: bool = False) -> dict | None:
     if local_row is None:
-        return None if global_row is None else dict(global_row)
+        return None if global_row is None else strip_readonly_mediation_meta(global_row)
     if global_row is None:
-        return dict(local_row)
+        return reconcile_project_local_mediation_on_merge(
+            local_row, local_row=local_row, global_row=None,
+            require_global_present=require_global_present)
     local_stale = local_row.get('status') == 'stale'
     global_stale = global_row.get('status') == 'stale'
     if local_stale and global_stale:
         global_newer = _row_ts(global_row, stale=True) > _row_ts(local_row, stale=True)
-        return dict(global_row if global_newer else local_row)
-    if local_stale or global_stale:
+        picked = dict(global_row if global_newer else local_row)
+    elif local_stale or global_stale:
         stale_row, valid_row = (local_row, global_row) if local_stale else (global_row, local_row)
         stale_ts = _row_ts(stale_row, stale=True)
         valid_ts = _valid_barrier_ts(valid_row)
-        return dict(stale_row if stale_ts >= valid_ts else valid_row)
-    local_exp = local_row.get('expires_at')
-    global_exp = global_row.get('expires_at')
-    local_key = (_row_ts(local_row, stale=False), local_exp if type(local_exp) is int else -1)
-    global_key = (_row_ts(global_row, stale=False), global_exp if type(global_exp) is int else -1)
-    return dict(global_row if global_key > local_key else local_row)
+        picked = dict(stale_row if stale_ts >= valid_ts else valid_row)
+    else:
+        local_exp = local_row.get('expires_at')
+        global_exp = global_row.get('expires_at')
+        local_key = (_row_ts(local_row, stale=False), local_exp if type(local_exp) is int else -1)
+        global_key = (_row_ts(global_row, stale=False), global_exp if type(global_exp) is int else -1)
+        picked = dict(global_row if global_key > local_key else local_row)
+    return reconcile_project_local_mediation_on_merge(
+        picked, local_row=local_row, global_row=global_row,
+        require_global_present=require_global_present)
 
 
 def _merge_evidence_records(local_records: dict, global_records: dict) -> dict:
     merged = copy.deepcopy(local_records)
-    for pool, models in global_records.items():
+    seen_shared: set[tuple[str, str, str]] = set()
+    for pool, models in (global_records or {}).items():
         if not isinstance(models, dict):
             continue
         for model, tiers in models.items():
@@ -87,9 +104,19 @@ def _merge_evidence_records(local_records: dict, global_records: dict) -> dict:
             for tier, global_row in tiers.items():
                 if tier in HOST_SHARED_TIERS and isinstance(global_row, dict):
                     local_row = merged.get(pool, {}).get(model, {}).get(tier)
-                    picked = _pick_merged_row(local_row, global_row)
+                    picked = _pick_merged_row(local_row, global_row, require_global_present=True)
                     if picked is not None:
                         merged.setdefault(pool, {}).setdefault(model, {})[tier] = picked
+                    seen_shared.add((pool, model, tier))
+    for pool, models in list(merged.items()):
+        if not isinstance(models, dict):
+            continue
+        for model, tiers in list(models.items()):
+            if not isinstance(tiers, dict):
+                continue
+            for tier, local_row in list(tiers.items()):
+                if tier in HOST_SHARED_TIERS and (pool, model, tier) not in seen_shared and isinstance(local_row, dict):
+                    tiers[tier] = _pick_merged_row(local_row, None, require_global_present=True)
     return merged
 
 
@@ -122,38 +149,6 @@ def _row(now_ts: int, ttl_seconds: int | None, source: str, status: str,
     return row
 
 
-def _optional_fingerprint(value) -> str | None:
-    if value is None:
-        return None
-    if not isinstance(value, str) or not value.strip():
-        raise ValueError('executor_fingerprint_invalid')
-    return value.strip()
-
-
-def _optional_choice(value, allowed: frozenset, error_code: str) -> str | None:
-    if value is None:
-        return None
-    if not isinstance(value, str) or value.strip() not in allowed:
-        raise ValueError(error_code)
-    return value.strip()
-
-
-def _validate_record_metadata(executor_fingerprint, evidence_origin,
-                              last_invoked_at, verified_tool_access=None,
-                              verified_sensitive_read_isolation=None):
-    fingerprint = _optional_fingerprint(executor_fingerprint)
-    if evidence_origin not in (None, 'probe', 'real_invocation'):
-        raise ValueError('evidence_origin_invalid')
-    if last_invoked_at is not None and type(last_invoked_at) is not int:
-        raise ValueError('last_invoked_at_invalid')
-    tool_access = _optional_choice(
-        verified_tool_access, _VALID_TOOL_ACCESS, 'verified_tool_access_invalid')
-    isolation = _optional_choice(
-        verified_sensitive_read_isolation, _VALID_SENSITIVE_ISOLATION,
-        'verified_sensitive_read_isolation_invalid')
-    return fingerprint, tool_access, isolation
-
-
 def record_evidence(project_root, *, pool: str, model: str, evidence_tier: str,
                     now_ts: int, ttl_seconds: int | None, source: str = 'fresh',
                     status: str = 'valid', failure_reason: str | None = None,
@@ -162,6 +157,10 @@ def record_evidence(project_root, *, pool: str, model: str, evidence_tier: str,
                     last_invoked_at: int | None = None,
                     verified_tool_access: str | None = None,
                     verified_sensitive_read_isolation: str | None = None,
+                    verified_readonly_fs_mediation: str | None = None,
+                    verified_adapter_version: str | None = None,
+                    verified_mediation_mechanism: str | None = None,
+                    verified_adapter_artifact_sha256: str | None = None,
                     sync_global: bool | None = None) -> dict:
     """Persist one evidence row keyed by ``(pool, model, evidence_tier)``."""
     if type(now_ts) is not int:
@@ -177,6 +176,9 @@ def record_evidence(project_root, *, pool: str, model: str, evidence_tier: str,
     fingerprint, tool_access, isolation = _validate_record_metadata(
         executor_fingerprint, evidence_origin, last_invoked_at,
         verified_tool_access, verified_sensitive_read_isolation)
+    med_proof = validate_readonly_mediation_proof(
+        verified_readonly_fs_mediation, verified_adapter_version,
+        verified_mediation_mechanism, verified_adapter_artifact_sha256)
     pool_id, model_id = _identity(pool, 'pool'), _identity(model, 'model')
     root = Path(project_root)
     row = _row(now_ts, ttl_seconds, source, status, failure_reason)
@@ -190,16 +192,28 @@ def record_evidence(project_root, *, pool: str, model: str, evidence_tier: str,
         row['verified_tool_access'] = tool_access
     if isolation is not None:
         row['verified_sensitive_read_isolation'] = isolation
+    if med_proof:
+        row.update(med_proof)
+        if med_proof.get('verified_readonly_fs_mediation') == 'readonly_fs_exclusive':
+            row['verified_readonly_fs_mediation_recorded_at'] = row['recorded_at']
+            row['verified_readonly_fs_mediation_expires_at'] = row['expires_at']
 
-    def mutate(records: dict) -> dict:
+    def mutate_local(records: dict) -> dict:
         existing = records.get(pool_id, {}).get(model_id, {}).get(evidence_tier)
         records.setdefault(pool_id, {}).setdefault(model_id, {})[evidence_tier] = \
             _guard_record_write(existing, row)
         return records
 
-    update_evidence_records(root, mutate)
+    def mutate_global(records: dict) -> dict:
+        existing = records.get(pool_id, {}).get(model_id, {}).get(evidence_tier)
+        guarded = strip_readonly_mediation_meta(_guard_record_write(existing, row))
+        records.setdefault(pool_id, {}).setdefault(model_id, {})[evidence_tier] = \
+            apply_monotonic_global_probe_watermark(existing, guarded)
+        return records
+
+    update_evidence_records(root, mutate_local)
     if evidence_tier in HOST_SHARED_TIERS and _should_use_global(root, sync_global):
-        update_global_evidence_records(mutate)
+        update_global_evidence_records(mutate_global)
     return dict(row)
 
 
@@ -208,56 +222,6 @@ def _rows(records: dict):
         for model, tiers in models.items():
             for tier, row in tiers.items():
                 yield (pool, model, tier), row
-
-
-def _fingerprint_mismatched(row, expected_fp) -> bool:
-    require_present, req_tool, req_sri = False, None, None
-    if isinstance(expected_fp, Mapping):
-        require_present = bool(expected_fp.get('require_present'))
-        req_tool = expected_fp.get('required_tool_access')
-        req_sri = expected_fp.get('required_sensitive_isolation')
-        expected_fp = expected_fp.get('fingerprint')
-    if not isinstance(row, Mapping):
-        return False
-    if isinstance(expected_fp, str) and expected_fp.strip():
-        actual = row.get('executor_fingerprint')
-        if not isinstance(actual, str) or not actual.strip():
-            if require_present:
-                return True
-        elif actual.strip() != expected_fp.strip():
-            return True
-    if isinstance(req_tool, str) and req_tool and row.get('verified_tool_access') != req_tool:
-        return True
-    if (isinstance(req_sri, str) and req_sri
-            and row.get('verified_sensitive_read_isolation') != req_sri):
-        return True
-    return False
-
-
-def _expected_fingerprint_for(expected_fingerprints, pool: str, model: str,
-                              tier: str):
-    if not isinstance(expected_fingerprints, Mapping):
-        return None
-    for key in ((pool, model, tier), (pool, model),
-                f'{pool}:{model}', f'{pool}/{model}', model):
-        if key in expected_fingerprints:
-            return expected_fingerprints[key]
-    nested = expected_fingerprints.get(pool)
-    if isinstance(nested, Mapping) and model in nested:
-        return nested[model]
-    return None
-
-
-def evidence_fingerprint_changed(row: Mapping | None, expected_fp) -> bool:
-    """True only when both row and expected fingerprints are non-empty and differ."""
-    if not isinstance(row, Mapping):
-        return False
-    raw_expected = (expected_fp.get('fingerprint')
-                    if isinstance(expected_fp, Mapping) else expected_fp)
-    expected = raw_expected.strip() if isinstance(raw_expected, str) else ''
-    raw_actual = row.get('executor_fingerprint')
-    actual = raw_actual.strip() if isinstance(raw_actual, str) else ''
-    return bool(expected and actual and actual != expected)
 
 
 def read_merged_evidence_rows(project_root, *,
@@ -333,10 +297,21 @@ def _apply_stale_row(existing: dict | None, *, reason: str | None,
                      now_ts: int) -> dict:
     if existing is None:
         return _row(now_ts, None, 'fresh', 'stale', reason)
-    stale_row = dict(existing)
+    stale_row = strip_readonly_mediation_meta(existing)
     stale_row.update(status='stale', failure_reason=reason, stale_marked_at=now_ts)
-    picked = _pick_merged_row(existing, stale_row)
-    return picked if picked is not None else stale_row
+    if existing.get('status') == 'stale':
+        picked = dict(stale_row if now_ts >= _row_ts(existing, stale=True) else existing)
+        return strip_readonly_mediation_meta(picked)
+    if now_ts >= _valid_barrier_ts(existing):
+        return stale_row
+    out = dict(existing)
+    proof_rec = out.get('verified_readonly_fs_mediation_recorded_at')
+    if type(proof_rec) is not int and out.get('evidence_origin') != 'real_invocation':
+        proof_rec = out.get('recorded_at')
+    if any(k in out for k in READONLY_MEDIATION_META_KEYS) and (
+            type(proof_rec) is not int or proof_rec <= now_ts):
+        out = strip_readonly_mediation_meta(out)
+    return out
 
 
 def _mark_global_stale(pool_id: str, model_id: str, text: str | None,
@@ -344,20 +319,21 @@ def _mark_global_stale(pool_id: str, model_id: str, text: str | None,
     if evidence_tier is not None and evidence_tier not in HOST_SHARED_TIERS:
         return
 
+    def _stale_global_entry(existing) -> dict:
+        updated = strip_readonly_mediation_meta(_apply_stale_row(
+            existing if isinstance(existing, dict) else None, reason=text, now_ts=now_ts))
+        return apply_monotonic_global_probe_watermark(existing, updated, extra_probe_ts=now_ts)
+
     def mutate_global(records: dict) -> dict:
         tiers = records.setdefault(pool_id, {}).setdefault(model_id, {})
         if evidence_tier is not None:
-            existing = tiers.get(evidence_tier)
-            tiers[evidence_tier] = _apply_stale_row(
-                existing if isinstance(existing, dict) else None,
-                reason=text, now_ts=now_ts)
+            tiers[evidence_tier] = _stale_global_entry(tiers.get(evidence_tier))
             return records
         for tier, row in list(tiers.items()):
             if tier in HOST_SHARED_TIERS and isinstance(row, dict):
-                tiers[tier] = _apply_stale_row(row, reason=text, now_ts=now_ts)
-        existing = tiers.get('verified_readonly_invocation')
-        tiers['verified_readonly_invocation'] = _apply_stale_row(
-            existing if isinstance(existing, dict) else None, reason=text, now_ts=now_ts)
+                tiers[tier] = _stale_global_entry(row)
+        tiers['verified_readonly_invocation'] = _stale_global_entry(
+            tiers.get('verified_readonly_invocation'))
         return records
 
     update_global_evidence_records(mutate_global)

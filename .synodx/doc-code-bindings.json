@@ -88,14 +88,14 @@
       "required_headings": [
         "根据配置清单与能力推荐"
       ],
-      "doc_sha256": "c7e00ae8c8b62a361602101c6305ed39a7d8724cd2aebfec26249c72af214b5a",
+      "doc_sha256": "f432745675dc397c0429703b6943d608e4b5405714f3788d36ceafd057579138",
       "bound_code_paths": [
         "synodx/orchestration/dispatch/acp_exec_bridge.py",
         "synodx/orchestration/dispatch/dispatch_executor_profile.py",
         "synodx/telemetry/watchdog/headless_subprocess_watchdog.py",
         "synodx/runtime/discovery/runtime_environment_discovery.py"
       ],
-      "bound_code_digest": "e355cb161722e3b3a4f89660dc7e79a6b0ff356f654b40a3bf4475fd93d413ef"
+      "bound_code_digest": "9c688111c4b6405f7b6a785a08596346f44c097dbec9f17e28a3175931ac5021"
     },
     {
       "doc_slot": "architecture_diagrams",
@@ -271,13 +271,13 @@
       "path": "docs/design/scheduler/probe-lifecycle.md",
       "owner_role": "design_contract_owner",
       "required_headings": [],
-      "doc_sha256": "2f6c28d45cce4d060328fae1efbf948084b593b52bed328bc41a9eb49bfb06e2",
+      "doc_sha256": "068c732e58245eaddb88306fd0c237c261ade174b8fc12e9644469b08c88d4c4",
       "bound_code_paths": [
         "synodx/runtime/evidence/capability_evidence_ledger.py",
         "synodx/runtime/evidence/capability_evidence_policy.py",
         "synodx/orchestration/dispatch/dispatch_probe.py"
       ],
-      "bound_code_digest": "6dd93540f40909e4d90263829c3dcc0957e4f9b96a68a9003b44d56bf9f2a1da"
+      "bound_code_digest": "a0a41f40fd486c78029676cd0afe12cc5fd143e72997c04f6f1ade1de4d05e78"
     },
     {
       "doc_slot": "design_scheduler_cascade_free_first",
@@ -296,13 +296,13 @@
       "path": "docs/design/scheduler/audit-capability-routing.md",
       "owner_role": "design_contract_owner",
       "required_headings": [],
-      "doc_sha256": "dfef1e70ad9bb2fc51dd93c1c0eacdf7f0b424a34dbf12f2c2b10d122aae5836",
+      "doc_sha256": "e7ebe964035b2ffcd7f424e78e67589c9e107e11f03fc7d721610bcf3fdab920",
       "bound_code_paths": [
         "synodx/interfaces/cli/dispatch_audit_wave.py",
         "synodx/orchestration/dispatch/dispatch_executor_profile.py",
         "synodx/orchestration/dispatch/dispatch_prompt.py"
       ],
-      "bound_code_digest": "594916d62d9c49fa8e38cac68e3edc712a9e53a3e8cc4968896935d760dbdf42"
+      "bound_code_digest": "456883991a49fd9e87e1bd4a55a57c6127f2be076ec484eda39c31e763fa443a"
     },
     {
       "doc_slot": "design_scheduler_multi_project_hub",
