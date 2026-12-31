@@ -555,6 +555,109 @@ class FastTieredAccelerationTests(unittest.TestCase):
             self.assertEqual(adv_after["superseded_by"], "routine-r6-v2")
             self.assertTrue(any("routine-r6-v1" in p for p in seen_prompts))
 
+    def test_fast2_routine_code_advisory_only_fastpath_and_fail_closed(self) -> None:
+        from types import SimpleNamespace
+        from synodx.interfaces.cli.dispatch_working_tree_runner import run_working_tree_audit_quorum
+        from synodx.policy.plan_review.working_tree_quorum_rules import validate_run_plan_binding
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "fast2-code"
+            _init_advisory_repo(self, repo, require_plan=False)
+            eff = load_effective_config(repo)["effective"]
+            # Default is formal -> zero digest drift & code_min_formal_seats == 1 (1R)
+            sr_def = resolve_effective_review_scope(eff, requested_scope="routine", raw_write_set=["src/feat.py"])
+            self.assertEqual((sr_def["routine_code_review_mode"], sr_def["code_min_formal_seats"], sr_def["prevent_routine_s1_spillover"]), ("formal", 1, False))
+
+            # Enable routine_code_review_mode=advisory_only + prevent_routine_s1_spillover=True
+            cfg_path = repo / ".git" / "synodx" / "project-config.json"
+            cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+            cfg["routine_package_review_policy"]["routine_code_review_mode"] = "advisory_only"
+            cfg["routine_package_review_policy"]["prevent_routine_s1_spillover"] = True
+            cfg_path.write_text(json.dumps(cfg), encoding="utf-8")
+            eff2 = load_effective_config(repo)["effective"]
+            sr_adv = resolve_effective_review_scope(eff2, requested_scope="routine", raw_write_set=["src/feat.py"])
+            self.assertEqual((sr_adv["routine_code_review_mode"], sr_adv["code_min_formal_seats"], sr_adv["prevent_routine_s1_spillover"]), ("advisory_only", 0, True))
+            # Fail-closed on milestone, major, protected path, core gate, strict_hold
+            sr_ms = resolve_effective_review_scope(eff2, requested_scope="milestone", raw_write_set=["src/feat.py"])
+            self.assertEqual((sr_ms["routine_code_review_mode"], sr_ms["prevent_routine_s1_spillover"]), ("formal", False))
+            sr_prot = resolve_effective_review_scope({**eff2, "protected_paths": ["AGENTS.md"]}, requested_scope="routine", raw_write_set=["AGENTS.md"])
+            self.assertEqual((sr_prot["effective_scope"], sr_prot["routine_code_review_mode"], sr_prot["code_min_formal_seats"]), ("major", "formal", 2))
+            sr_strict = resolve_effective_review_scope({**eff2, "audit_quorum_shortage_strategy": "strict_hold"}, requested_scope="routine", raw_write_set=["src/feat.py"])
+            self.assertEqual((sr_strict["routine_code_review_mode"], sr_strict["code_min_formal_seats"]), ("formal", 2))
+
+            # End-to-end working-tree audit dispatches ONLY free ADVISORY-1 (max_credit_multiplier=0.0)
+            (repo / "src" / "feat.py").write_text("X = 2\n", encoding="utf-8")
+            task_f = repo / "task.md"
+            task_f.write_text("# Routine Task\n", encoding="utf-8")
+            seen_calls: list[tuple[str, object]] = []
+
+            def _make_stub(verdict: str):
+                def _stub(seat_args):
+                    seen_calls.append((seat_args.audit_exec_seat, getattr(seat_args, "max_credit_multiplier", None)))
+                    raw_p, wp_p = Path(seat_args.raw_output), Path(seat_args.wp_audit_receipt)
+                    raw_txt = f"ADVISORY_VERDICT: {verdict}\nLooks fine.\n"
+                    raw_p.write_text(raw_txt, encoding="utf-8")
+                    import hashlib
+                    raw_sha = hashlib.sha256(raw_p.read_bytes()).hexdigest()
+                    wp_doc = {
+                        "schema": "wp-audit-receipt/1", "tier_taxonomy_version": 2, "wp_id": seat_args.wp_id,
+                        "slice_id": seat_args.slice_id, "dispatch_id": "disp-adv-1",
+                        "wave_id": seat_args.wave_id, "logical_audit_id": seat_args.logical_audit_id,
+                        "code_anchor_commit": seat_args.code_anchor, "raw_receipt_sha256": raw_sha,
+                        "verdict": verdict,
+                        "seat": {"role": seat_args.audit_exec_seat, "pool": "gemini-web-pool", "model_id": "neon",
+                                 "family": "google-gemini", "profile_id": "gemini-web-pool:neon",
+                                 "tier": "tier_s1", "advisory_only": True, "voting_weight": 0},
+                    }
+                    wp_p.write_text(json.dumps(wp_doc), encoding="utf-8")
+                    return {"dispatch_id": "disp-adv-1", "status": "dispatched", "process_spawned": True,
+                            "execution": {"executed_seat": wp_doc["seat"]}}, 0
+                return _stub
+
+            base_ns = SimpleNamespace(
+                project_root=str(repo), task_file=str(task_f), review_scope="routine",
+                author_family="google-gemini", write_set=["src/feat.py"], _structured_write_set=True,
+                audit_roles=None, audit_purpose="diff_review", _audit_purpose_explicit=False,
+                global_config_path=None, policy=None, receipt=None, output=None, raw_output=None,
+                wp_audit_receipt=None, wp_id="WT-FAST2", slice_id="S-FAST2", code_anchor=None, base_commit=None,
+            )
+            rec_ok, code_ok = run_working_tree_audit_quorum(base_ns, _make_stub("PASS"))
+            self.assertEqual((code_ok, rec_ok["all_passed"], rec_ok["status"]), (0, True, "passed"))
+            self.assertEqual(seen_calls, [("ADVISORY-1", 0.0)])
+            self.assertEqual((rec_ok["routine_code_review_mode"], rec_ok["advisory_only_fastpath"], rec_ok["formal_quorum_satisfied"], rec_ok["required_formal_roles"]), ("advisory_only", True, False, []))
+            # Formal handshake binding STILL rejects 0-formal-seat advisory_only run-plan (anti-spoofing!)
+            rp = json.loads(Path(rec_ok["run_plan_path"]).read_text(encoding="utf-8"))
+            self.assertEqual(validate_run_plan_binding(eff2, rec_ok, rp, ["ADVISORY-1"], [], code_anchor=rec_ok["working_tree_anchor"]["code_anchor"], rec_scope="routine"), "review_receipt_integrity_failed")
+
+            # CONCERNS verdict MUST block (all_passed=False, status=changes_requested)
+            rec_bad, code_bad = run_working_tree_audit_quorum(base_ns, _make_stub("CONCERNS"))
+            self.assertEqual((code_bad, rec_bad["all_passed"], rec_bad["status"]), (2, False, "changes_requested"))
+
+    def test_fast2_prevent_routine_s1_spillover_filter_and_digest(self) -> None:
+        from synodx.interfaces.cli.dispatch_working_tree_scope import filter_routine_s1_spillover_models
+        from synodx.policy.plan_review.routine_review_scope_policy import allowed_tiers_for_seat
+
+        self.assertEqual(allowed_tiers_for_seat("REVIEW-1", {"REVIEW": "tier_s2"}, prevent_s1_spillover=False), ("tier_s1", "tier_s2"))
+        self.assertEqual(allowed_tiers_for_seat("REVIEW-1", {"REVIEW": "tier_s2"}, prevent_s1_spillover=True), ("tier_s2",))
+        models = [
+            {"backend_pool_id": "codex-chatgpt-pool", "model_id": "gpt-6.3-astra", "capability_tier": "tier_s1", "credit_multiplier": 1.0},
+            {"backend_pool_id": "gemini-web-pool", "model_id": "neon", "capability_tier": "tier_s1", "credit_multiplier": 0.0},
+            {"backend_pool_id": "codebuddy-pool", "model_id": "glm-5.4", "capability_tier": "tier_s2", "credit_multiplier": 0.3},
+        ]
+        eff = {"model_credit_multipliers": {"neon": 0.0}}
+        kept = filter_routine_s1_spillover_models(models, {}, eff)
+        self.assertEqual([m["model_id"] for m in kept], ["neon", "glm-5.4"])
+        # Default routine_code_review_mode=formal & prevent_routine_s1_spillover=False produce ZERO digest drift
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "dig"
+            _init_advisory_repo(self, repo, require_plan=False)
+            eff_a = load_effective_config(repo)["effective"]
+            d_default = compute_effective_governance_policy_digest(eff_a)
+            eff_b = {**eff_a, "routine_package_review_policy": {**eff_a["routine_package_review_policy"], "routine_code_review_mode": "advisory_only"}}
+            self.assertNotEqual(d_default, compute_effective_governance_policy_digest(eff_b))
+            eff_c = {**eff_a, "routine_package_review_policy": {**eff_a["routine_package_review_policy"], "prevent_routine_s1_spillover": True}}
+            self.assertNotEqual(d_default, compute_effective_governance_policy_digest(eff_c))
+
 
 if __name__ == "__main__":
     unittest.main()

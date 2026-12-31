@@ -264,6 +264,13 @@ def build_working_tree_audit_receipt(
         'requested_review_scope': scope_res['requested_scope'],
         'review_depth': scope_res['review_depth'],
         'min_formal_seats': int(scope_res['min_formal_seats']),
+        'routine_code_review_mode': str(scope_res.get('routine_code_review_mode') or 'formal'),
+        'advisory_only_fastpath': bool(
+            scope_res.get('routine_code_review_mode') == 'advisory_only'
+            and not rp_info['required_formal_roles']
+        ),
+        'formal_quorum_satisfied': bool(all_ok and rp_info['required_formal_roles']),
+        'prevent_routine_s1_spillover': bool(scope_res.get('prevent_routine_s1_spillover')),
         'escalated_from_routine': bool(scope_res['escalated_from_routine']),
         'escalated_to_major': bool(scope_res['escalated_to_major']),
         'escalation_reason': scope_res['escalation_reason'],
@@ -299,7 +306,11 @@ def resolve_working_tree_audit_status(
         return 'quorum_family_collision'
     if all_ok:
         return 'passed'
-    if any(row.get('verdict') and not row.get('ok') for row in seat_rows):
+    if any(
+        (row.get('verdict') and not row.get('ok'))
+        or str(row.get('verdict') or '').strip().upper() == 'CONCERNS'
+        for row in seat_rows
+    ):
         return 'changes_requested'
     if any(row.get('status') == 'hold' for row in seat_rows):
         return 'hold'

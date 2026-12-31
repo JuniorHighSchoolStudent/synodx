@@ -386,3 +386,15 @@ def inspect_manifest_write_set(
     union_ws = sorted({*top_ws, *wp_ws, *commit_files}) or None
     declared_ws = union_ws if (top_ws or wp_ws) else None
     return declared_ws, union_ws, reasons
+
+
+def is_advisory_only_code_scope_eligible(effective: Mapping | None, scope_res: Mapping | None) -> bool:
+    """True when an L1 routine code audit is authorized for zero-paid advisory-only fast-path."""
+    cfg = effective if isinstance(effective, Mapping) else {}
+    strat = str(cfg.get("audit_quorum_shortage_strategy") or "strict_hold").strip()
+    return bool(
+        isinstance(scope_res, Mapping) and strat not in ("strict_hold", "hold")
+        and cfg.get("advisory_seats_enabled", True) is not False
+        and scope_res.get("effective_scope") == "routine" and scope_res.get("escalated_to_major") is not True
+        and scope_res.get("routine_code_review_mode") == "advisory_only" and scope_res.get("code_min_formal_seats") == 0
+    )

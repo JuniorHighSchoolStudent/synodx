@@ -243,6 +243,10 @@ def _select_audit_seat_auto(root, args, config_view, fields, seat_req,
             raise ValueError('audit_author_family_required')
         authors = tuple(sorted(author_ctx['formal_exclude_families']))
     scan = _scan_project(root, effective, _use_global_probe_fallbacks(root))
+    scan_models = scan.get('models')
+    if not is_adv and getattr(args, '_prevent_routine_s1_spillover', False):
+        from synodx.interfaces.cli.dispatch_working_tree_scope import filter_routine_s1_spillover_models
+        scan_models = filter_routine_s1_spillover_models(scan_models, selection_policy, effective)
     executors = _load_executors(args, root, _use_global_executor_fallbacks(root))
     evidence_policy, _ = with_dispatch_evidence_defaults(
         resolve_evidence_policy(effective),
@@ -257,7 +261,7 @@ def _select_audit_seat_auto(root, args, config_view, fields, seat_req,
             int(adv_kw.get('advisory_seat_count') or 1), _advisory_role_index(role))
         req_for_select['_explicit_advisory_target'] = True
     sel = select_seats(
-        root, models=scan.get('models'), selection_policy=selection_policy,
+        root, models=scan_models, selection_policy=selection_policy,
         executors=executors, exec_roles=(),
         audit_roles=() if is_adv else (role,),
         author_families=authors,

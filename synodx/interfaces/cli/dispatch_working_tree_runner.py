@@ -23,13 +23,10 @@ from synodx.interfaces.cli.dispatch_working_tree_promotion import (
     settle_overflow_budget_for_outcome, should_decouple_working_tree_advisory,
 )
 from synodx.interfaces.cli.dispatch_working_tree_scope import (
-    _ensure_matrix_initialized, _probed_used, _propagate_scope_tiers,
-    _resolve_audit_write_set_with_raw, resolve_working_tree_audit_scope,
-    validate_working_tree_entry_quorum, validate_working_tree_result_quorum,
-)
+    _ensure_matrix_initialized, _probed_used, _propagate_scope_tiers, _resolve_audit_write_set_with_raw,
+    filter_routine_s1_spillover_models, resolve_working_tree_audit_scope, validate_working_tree_entry_quorum, validate_working_tree_result_quorum)
 from synodx.orchestration.dispatch.dispatch_executor_profile import (
-    DispatchProfileError, capture_git_workspace_snapshot, snapshots_content_differ,
-)
+    DispatchProfileError, capture_git_workspace_snapshot, snapshots_content_differ)
 from synodx.orchestration.dispatch.dispatch_prompt import dump_json_bytes, load_task_prompt
 from synodx.orchestration.dispatch.dispatch_seats import select_seats
 from synodx.orchestration.dispatch.seat_probe_simulation import _normalize_budget_state
@@ -46,13 +43,10 @@ if not hasattr(_wta, 'validate_explicit_working_tree_anchor'):
         'freeze_working_tree_run_plan', 'plan_advisory_diff_attachments', 'reject_working_tree_output_collision',
         'resolve_working_tree_audit_status', 'summarize_working_tree_seat_result', 'validate_explicit_working_tree_anchor'))
 from synodx.policy.allocator.capability_discovery_allocator import ADVISORY_ROLE_RE
-from synodx.policy.plan_review.working_tree_quorum_rules import (
-    is_single_reviewer_scope_eligible, shortage_requires_advisory,
-)
+from synodx.policy.plan_review.review_scope_cascade_rules import is_advisory_only_code_scope_eligible
+from synodx.policy.plan_review.working_tree_quorum_rules import is_single_reviewer_scope_eligible, shortage_requires_advisory
 from synodx.policy.quorum.dispatch_quorum import resolve_audit_seats
-from synodx.runtime.evidence.capability_evidence_policy import (
-    resolve_evidence_policy, with_dispatch_evidence_defaults,
-)
+from synodx.runtime.evidence.capability_evidence_policy import resolve_evidence_policy, with_dispatch_evidence_defaults
 from synodx.runtime.evidence.capability_evidence_tiers import CURRENT_TIER_TAXONOMY_VERSION
 
 WORKING_TREE_AUDIT_SCHEMA = 'working-tree-audit-receipt/1'
@@ -65,12 +59,7 @@ _COLD_START_SELECTION_ERRORS = frozenset({
 _maybe_promote_overflow_to_readonly = maybe_promote_overflow_to_readonly
 
 
-def _invoke_seat_with_cold_start_retry(
-    seat_args,
-    dispatch_audit_fn: Callable,
-    *,
-    max_probe_rounds: int = 3,
-) -> tuple[dict, int]:
+def _invoke_seat_with_cold_start_retry(seat_args, dispatch_audit_fn: Callable, *, max_probe_rounds: int = 3) -> tuple[dict, int]:
     last_err: Exception | None = None
     pb_state = getattr(seat_args, '_probe_budget_state', None)
     any_true, all_false = False, True
@@ -155,8 +144,12 @@ def _preallocate_parallel_audit_plan(
             any(reqs[r]['required_tool_access'] == 'readonly_repo' for r in explicit_adv)
             if explicit_adv else adv_tpl['required_tool_access'] == 'readonly_repo'
         )
+        scan_models = (
+            filter_routine_s1_spillover_models(scan.get('models'), config_view.get('selection_policy'), effective)
+            if getattr(args, '_prevent_routine_s1_spillover', False) else scan.get('models')
+        )
         sel = select_seats(
-            root, models=scan.get('models'), selection_policy=config_view.get('selection_policy') or {},
+            root, models=scan_models, selection_policy=config_view.get('selection_policy') or {},
             executors=executors, exec_roles=(), audit_roles=formal_roles, author_families=tuple(authors),
             now_ts=now_ts, refresh_stale=bool(getattr(args, 'refresh_stale', False)), evidence_policy=ev_policy,
             quota_evidence=quota, prior_pool_usage=prior_pool, prior_audit_usage=prior_audit,
@@ -353,7 +346,11 @@ def run_working_tree_audit_quorum(
     shared_budget = _OverflowBudget(policy_max)
     matrix_auto_synced = _ensure_matrix_initialized(root, scoped_view)
     explicit_roles = bool(getattr(scoped_args, 'audit_roles', None))
+    adv_code_fastpath = (not explicit_roles and is_advisory_only_code_scope_eligible(scoped_view.get('effective'), scope_res))
+    if adv_code_fastpath:
+        scoped_args.max_credit_multiplier = 0.0
     roles = (tuple(_roles(scoped_args.audit_roles)) if explicit_roles
+             else ('ADVISORY-1',) if adv_code_fastpath
              else ('REVIEW-1',) if is_single_reviewer_scope_eligible(scoped_view.get('effective'), scope_res)
              else resolve_audit_seats(scoped_view)[0])
     if not roles:

@@ -107,6 +107,8 @@ def _governance_payload(source: Mapping) -> dict:
             "milestone_min_formal_seats",
             "allow_working_tree_metric_sync_exemption",
             "routine_plan_review_mode",
+            "routine_code_review_mode",
+            "prevent_routine_s1_spillover",
         ):
             if compact_routine.get(opt_key) == routine_defaults[opt_key]:
                 compact_routine.pop(opt_key, None)

@@ -8,7 +8,8 @@ from synodx.policy.allocator.allocator_shortage_policy import ADVISORY_SHORTAGE_
 from synodx.policy.allocator.capability_discovery_allocator import ADVISORY_ROLE_RE
 from synodx.policy.plan_review.review_scope_cascade_rules import (
     MAJOR_ROLE_MIN_TIERS, classify_seat_row, expected_verdicts_for_role,
-    is_canonical_review_seat, is_canonical_supervisor_seat, is_passing_verdict_for_role,
+    is_advisory_only_code_scope_eligible, is_canonical_review_seat,
+    is_canonical_supervisor_seat, is_passing_verdict_for_role,
 )
 from synodx.policy.plan_review.routine_review_scope_policy import allowed_tiers_for_seat
 from synodx.policy.routing.user_selection_policy import UNKNOWN_FAMILY_SENTINELS
@@ -19,9 +20,8 @@ from synodx.runtime.evidence.capability_evidence_tiers import (
 WT_WAVE_PREFIX, WT_LOGICAL_PREFIX = "wt-run:", "wt-seat:"
 _ALLOWED_DEGRADED_TIERS = frozenset({"tier_s2", "tier_e1"})
 NEW_RECEIPT_ONLY_FIELDS = frozenset({
-    "run_plan_path", "run_plan_sha256", "required_formal_roles",
-    "shortage_triggered", "shortage_strategy",
-    "review_depth", "min_formal_seats", "escalated_to_major",
+    "run_plan_path", "run_plan_sha256", "required_formal_roles", "shortage_triggered",
+    "shortage_strategy", "review_depth", "min_formal_seats", "escalated_to_major",
 })
 NEW_SEAT_ONLY_FIELDS = frozenset({"wp_receipt_sha256", "tier", "tier_taxonomy_version"})
 
@@ -89,13 +89,11 @@ def validate_working_tree_shortage_state(
 
 def is_single_reviewer_scope_eligible(effective: Mapping | None, scope_res: Mapping | None) -> bool:
     cfg = effective if isinstance(effective, Mapping) else {}
+    strat = str(cfg.get("audit_quorum_shortage_strategy") or "strict_hold").strip()
     return bool(
-        isinstance(scope_res, Mapping)
-        and str(cfg.get("audit_quorum_shortage_strategy") or "strict_hold").strip() not in ("strict_hold", "hold")
-        and scope_res.get("effective_scope") in ("routine", "milestone")
-        and scope_res.get("escalated_to_major") is not True
-        and scope_res.get("effective_cross_review_mode") == "on_disagreement"
-        and scope_res.get("min_formal_seats") == 1
+        isinstance(scope_res, Mapping) and strat not in ("strict_hold", "hold")
+        and scope_res.get("effective_scope") in ("routine", "milestone") and scope_res.get("escalated_to_major") is not True
+        and scope_res.get("effective_cross_review_mode") == "on_disagreement" and scope_res.get("min_formal_seats") == 1
     )
 
 
@@ -118,7 +116,6 @@ def resolve_working_tree_formal_floors(
 
 
 def resolve_legacy_working_tree_formal_floors(effective: Mapping | None) -> tuple[int, int]:
-    """Legacy-only multi-seat floor resolver (strict_mode=False; NEVER allows 1R)."""
     cfg = effective if isinstance(effective, Mapping) else {}
     if str(cfg.get("audit_quorum_shortage_strategy") or "strict_hold").strip() in ADVISORY_SHORTAGE_STRATEGIES:
         return max(1, int(cfg.get("quorum_shortage_min_reviewers", 1))), max(1, int(cfg.get("quorum_shortage_min_supervisors", 1)))
@@ -312,6 +309,8 @@ def evaluate_working_tree_entry_quorum(effective: Mapping | None, roles: Sequenc
         raise ValueError("advisory_seats_disabled")
     formal = [str(r) for r in roles if not ADVISORY_ROLE_RE.fullmatch(str(r))]
     if not formal:
+        if roles and is_advisory_only_code_scope_eligible(cfg, scope_res):
+            return
         raise ValueError("formal_audit_roles_required")
     if any(not (is_canonical_review_seat(r) or is_canonical_supervisor_seat(r)) for r in formal):
         raise ValueError("invalid_audit_seat_role")
@@ -327,9 +326,8 @@ def evaluate_working_tree_entry_quorum(effective: Mapping | None, roles: Sequenc
 
 
 def _count_passing_and_shortage_adv(
-    formal_rows: Sequence[Mapping], adv_rows: Sequence[Mapping], *,
-    require_ok_flag: bool, shortage_triggered: bool, shortage_strategy: str | None,
-    authors: Sequence[object] | None, formal_fams: Sequence[str],
+    formal_rows: Sequence[Mapping], adv_rows: Sequence[Mapping], *, require_ok_flag: bool,
+    shortage_triggered: bool, shortage_strategy: str | None, authors: Sequence[object] | None, formal_fams: Sequence[str],
 ) -> tuple[int, int, bool, bool]:
     def _row_pass(r: Mapping) -> bool:
         return (not require_ok_flag or r.get("ok") is True) and is_passing_verdict_for_role(str(r.get("role") or ""), str(r.get("verdict") or ""))
@@ -359,15 +357,17 @@ def evaluate_working_tree_result_quorum(
     distinct_formal, collision = sorted(set(formal_fams)), has_formal_family_collision(formal_fams, authors)
     if (s_err := validate_working_tree_shortage_state(effective, shortage_triggered=shortage_triggered, shortage_strategy=shortage_strategy)) is not None:
         return False, distinct_formal, collision, s_err
+    if not formal_rows and is_advisory_only_code_scope_eligible(effective, scope_res):
+        t_ok, t_err = validate_working_tree_seat_tiers(seat_rows, effective=effective, scope_res=scope_res)
+        a_ok = bool(adv_rows) and all(r.get("ok") is True and str(r.get("verdict") or "").strip().upper() in ("PASS", "CLEAR") for r in adv_rows)
+        return bool(t_ok and a_ok), [], False, (None if (t_ok and a_ok) else t_err)
     req_rev, req_sup, is_1r = resolve_working_tree_formal_floors(
         effective, formal_roles=[str(r.get("role") or "").strip() for r in formal_rows],
-        scope_res=scope_res, shortage_triggered=shortage_triggered, shortage_strategy=shortage_strategy,
-    )
+        scope_res=scope_res, shortage_triggered=shortage_triggered, shortage_strategy=shortage_strategy)
     tiers_ok, tier_err = validate_working_tree_seat_tiers(seat_rows, effective=effective, scope_res=scope_res, shortage_triggered=shortage_triggered, shortage_strategy=shortage_strategy)
     rev_ok, sup_ok, all_formal_ok, adv_ok = _count_passing_and_shortage_adv(
         formal_rows, adv_rows, require_ok_flag=True, shortage_triggered=shortage_triggered,
-        shortage_strategy=shortage_strategy, authors=authors, formal_fams=formal_fams,
-    )
+        shortage_strategy=shortage_strategy, authors=authors, formal_fams=formal_fams)
     quorum_ok = len(formal_rows) >= (1 if is_1r else 2) and len(distinct_formal) == len(formal_rows) and not collision and tiers_ok and rev_ok >= req_rev and sup_ok >= req_sup and adv_ok and all_formal_ok
     return quorum_ok, distinct_formal, collision, (None if quorum_ok else tier_err)
 

@@ -270,6 +270,12 @@ def _audit_seat_and_profile(root, args, config_view, fields, now_ts):
         probed_taxonomy_version=probed_version)
     from synodx.policy.plan_review.routine_review_scope_policy import allowed_tiers_for_seat
     scope_tiers = getattr(args, '_effective_audit_role_min_tiers', None)
+    prevent_s1 = (not ADVISORY_ROLE_RE.fullmatch(fields['role'])
+                  and bool(getattr(args, '_prevent_routine_s1_spillover', False)))
+    if prevent_s1 and tier == 'tier_s1':
+        from synodx.interfaces.cli.dispatch_working_tree_scope import _model_credit_multiplier
+        if _model_credit_multiplier(catalog_profile, effective.get('model_credit_multipliers')) > 0.0:
+            raise ValueError('routine_s1_spillover_blocked')
     allowed_scope_tiers = (
         allowed_tiers_for_seat(fields['role'], scope_tiers)
         if isinstance(scope_tiers, Mapping) else ('tier_s1',)

@@ -238,8 +238,13 @@ def resolve_working_tree_audit_scope(
             scoped_sel["cost_balance_mode"] = "cost_first"
             scoped_eff["ranking_preference"] = "cost_first"
             scoped_eff["cost_balance_mode"] = "cost_first"
-    elif hasattr(run_args, "_effective_audit_role_min_tiers"):
-        delattr(run_args, "_effective_audit_role_min_tiers")
+            run_args._prevent_routine_s1_spillover = bool(scope_res.get("prevent_routine_s1_spillover"))
+        else:
+            run_args._prevent_routine_s1_spillover = False
+    else:
+        run_args._prevent_routine_s1_spillover = False
+        if hasattr(run_args, "_effective_audit_role_min_tiers"):
+            delattr(run_args, "_effective_audit_role_min_tiers")
     scoped_view = {**config_view, "effective": scoped_eff, "selection_policy": scoped_sel}
     return run_args, scoped_view, scope_res
 
@@ -334,6 +339,49 @@ def _propagate_scope_tiers(src_args, dst_args, *, is_advisory: bool = False) -> 
         dst_args._effective_audit_role_min_tiers = dict(tiers)
     elif hasattr(dst_args, "_effective_audit_role_min_tiers"):
         delattr(dst_args, "_effective_audit_role_min_tiers")
+    dst_args._prevent_routine_s1_spillover = (
+        False if is_advisory else bool(getattr(src_args, "_prevent_routine_s1_spillover", False))
+    )
+
+
+def _model_credit_multiplier(row: Mapping, multipliers: Mapping | None) -> float:
+    mults = multipliers if isinstance(multipliers, Mapping) else {}
+    pool = str(row.get("backend_pool_id") or row.get("pool") or "").strip()
+    model = str(row.get("model_id") or row.get("model") or "").strip()
+    for key in (f"{pool}:{model}" if pool and model else "", model, pool):
+        if key and key in mults and isinstance(mults[key], (int, float)) and not isinstance(mults[key], bool):
+            return float(mults[key])
+    raw = row.get("credit_multiplier")
+    return float(raw) if isinstance(raw, (int, float)) and not isinstance(raw, bool) else 1.0
+
+
+def filter_routine_s1_spillover_models(
+    models: object, selection_policy: Mapping | None, effective: Mapping | None,
+) -> list:
+    """Drop paid tier_s1 candidates so routine tier_s2 reviews never silently burn S1 quota."""
+    if not isinstance(models, Sequence) or isinstance(models, (str, bytes)):
+        return []
+    from synodx.runtime.evidence.capability_evidence_tiers import derive_tier, resolve_item_taxonomy_version
+
+    sel = selection_policy if isinstance(selection_policy, Mapping) else {}
+    eff = effective if isinstance(effective, Mapping) else {}
+    overrides = sel.get("model_tier_overrides") or {}
+    mults = eff.get("model_credit_multipliers")
+    kept = []
+    for row in models:
+        if not isinstance(row, Mapping):
+            continue
+        pool = str(row.get("backend_pool_id") or row.get("pool") or "").strip()
+        model = str(row.get("model_id") or row.get("model") or "").strip()
+        tier = derive_tier(
+            model, model_tier_overrides=overrides, probed_tier=row.get("capability_tier"),
+            pool=pool, allow_prior=False,
+            probed_taxonomy_version=resolve_item_taxonomy_version(row, default=1),
+        )
+        if tier == "tier_s1" and _model_credit_multiplier(row, mults) > 0.0:
+            continue
+        kept.append(row)
+    return kept
 
 
 def resolve_manifest_write_set(manifest, violations, *, flag_fn) -> tuple[list[str] | None, list[str] | None]:
