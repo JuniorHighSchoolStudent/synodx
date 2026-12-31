@@ -16,6 +16,12 @@
 
 ### Added
 
+- **四级风险分级审监与零付费小包加速闭环（Track A + FAST-1 / FAST-2）**：
+  - 落地 4 级风险分级策略（`routine` / `milestone` / `major` + 终态 `lookback`），支持常规小包 `1R` 单审（`min_formal_seats=1`）、`on_disagreement` 跳过冗余 R2、`allow_working_tree_metric_sync_exemption` 纯指标同步豁免及 `stall_evaluation` 停滞熔断；
+  - 落地 `verify --changed --staged` 精确暂存索引快照验证、常规小包 `cost_first` 优先选路、可选 0 付费额度方案与代码快车道（`routine_plan_review_mode: "advisory_only"`、`routine_code_review_mode: "advisory_only"`）及 `prevent_routine_s1_spillover` 防 `tier_s2` 静默溢出消耗 `tier_s1` 付费额度（受保护路径与核心门禁保持 fail-closed 强制正式审监）。
+- **多 WP 隔离工作树并行波次派发与受信任验证器闭环（Track B）**：
+  - 新增 Layer 4 `wave_worktree_integrator.py` 原子多 WP 并行集成器（两阶段验证全部通过后按冻结基线与 CAS 一次性合入，任一 WP 失败或冲突全波次零写入回滚）；
+  - 新增 CLI `synodx dispatch --wave-manifest`（`wave-dispatch-manifest/1`、`--wave-dry-run`、持久租约隔离与 `head_commit` 锚定）、项目级受信任验证器白名单 `approved_verifiers` / `verifier_id` 与第 24 个 `stdio` MCP 工具 `coop_dispatch_wave`（强制 `require_approved_verifier=True` 拒收原始 `verify_cmd` 并将失败回执映射为 MCP `isError=true`）。
 - **桌面会话四维防冲突续接与 `.git/synodx` 零侵入状态生命周期统一收口**：新增 `desktop_session_preflight.py` / `coop_session_preflight`（第 17 个 MCP 工具）与 `synodx session desktop-{preflight,register,rotate}`、`handshake-{offer,inbox,transition}` CLI 对等入口，在拉起未归档新对话前按单向锁序核验活动会话、握手占锁、存活 `(owner_pid, create_time_ns)` 进程与宿主并发运行态，内嵌 `launch_contract` 强制共享工作树以空闲态安全续接并阻断活跃 `native_session_id` 重复抢绑；
   同步新增 `runtime_root_layout.py` 双布局 GC 扫描/执行（兼容 `coordination/.runtime` 并保护 `.git/synodx` 全部账本与 `*.lock` inode）、`ephemeral_worktree_lease.py` 沙箱 OS 租约与基线清单（`gc prune-ephemeral` 防误删未回写改动）、`ledger_retention_compactor.py` 双账本不动点紧凑归档（`gc compact-ledgers` 保留永久墓碑与幂等重放），并将桌面会话与握手单零副作用接入 `session_lifecycle_projector`、`inbox show`、`/api/v1/inbox` 与控制台 `multi_agent_collaboration` 实时投影。
 - **产品自举开发（Dogfooding）能力闭环**：为 `project-status` 新增零参数实时自举就绪度与源池/配额/冷却自检模式（支持 `--sync` 自动初始化能力矩阵）；为 `dispatch` 新增 `--working-tree` / `--working-tree-audit`（按 `HEAD + write_set` 内容摘要生成确定性快照锚点，支持在未提交工作区上一键调度多席异族源池审监并校验零漂移）与 `--ephemeral-worktree`（在脏工作区上自动构建隔离 Git Worktree 覆盖沙箱并在验证通过后按 `write_set` + CAS 原子回流补丁）；在 `mcp_stdio_server.py` 扩展 `coop_self_host_status`、`coop_review_working_tree` 与 `coop_verify_changed` 三个编排工具，并沉淀仓内自举技能 `.agents/skills/synodx-dogfood/SKILL.md` 与 `AGENTS.md` 自举优先规范。
