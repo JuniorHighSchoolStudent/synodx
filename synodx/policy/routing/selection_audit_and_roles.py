@@ -15,6 +15,7 @@ INLINE_FIRST_AUDIT_PURPOSES = frozenset({
 })
 VALID_REQUIRED_TOOL_ACCESS = frozenset({"any", "readonly_repo"})
 VALID_ADVISORY_SEAT_TOOL_ACCESS = frozenset({"inherit", "any", "readonly_repo"})
+VALID_EFFORT_LEVELS = frozenset({"low", "medium", "high", "xhigh"})
 DEFAULT_PACKAGED_CONTEXT_MAX_BYTES = 196608
 _AUDIT_CAPABILITY_POLICY_CHOICES = {
     "default_context_mode": VALID_AUDIT_CONTEXT_MODES,
@@ -31,11 +32,13 @@ _AUDIT_CAPABILITY_POLICY_BOOL_FIELDS = (
     "allow_attachment_offload", "audit_auto_failover_enabled",
     "audit_lazy_reprobe_on_config_changed",
     "allow_auto_overflow_to_readonly_repo",
+    "allow_unmediated_readonly_overflow",
 )
 _AUDIT_CAPABILITY_POLICY_FIELDS = frozenset({
     *_AUDIT_CAPABILITY_POLICY_CHOICES,
     *_AUDIT_CAPABILITY_POLICY_INT_RANGES,
     *_AUDIT_CAPABILITY_POLICY_BOOL_FIELDS,
+    "audit_purpose_effort_overrides",
 })
 def default_audit_capability_policy() -> dict:
     return {
@@ -50,9 +53,23 @@ def default_audit_capability_policy() -> dict:
         "audit_max_failover_attempts": 1,
         "audit_lazy_reprobe_on_config_changed": False,
         "allow_auto_overflow_to_readonly_repo": True,
+        "allow_unmediated_readonly_overflow": False,
+        "audit_purpose_effort_overrides": {},
     }
 def _audit_capability_invalid():
     raise SelectionPolicyError("audit_capability_policy_invalid")
+def _normalize_purpose_effort_overrides(raw) -> dict[str, str]:
+    if not isinstance(raw, Mapping):
+        _audit_capability_invalid()
+    out: dict[str, str] = {}
+    for key in sorted(raw, key=str):
+        if not isinstance(key, str) or key not in VALID_AUDIT_PURPOSES:
+            _audit_capability_invalid()
+        value = raw[key]
+        if not isinstance(value, str) or value not in VALID_EFFORT_LEVELS:
+            _audit_capability_invalid()
+        out[key] = value
+    return out
 def normalize_audit_capability_policy(raw) -> dict:
     if raw is None:
         return default_audit_capability_policy()
@@ -78,7 +95,36 @@ def normalize_audit_capability_policy(raw) -> dict:
             if type(raw[key]) is not bool:
                 _audit_capability_invalid()
             result[key] = raw[key]
+    if "audit_purpose_effort_overrides" in raw:
+        result["audit_purpose_effort_overrides"] = _normalize_purpose_effort_overrides(
+            raw["audit_purpose_effort_overrides"]
+        )
     return result
+def resolve_honest_audit_effort(
+    audit_purpose: str,
+    *,
+    supported_efforts=None,
+    audit_policy: Mapping | None = None,
+) -> tuple[str | None, str]:
+    """Return `(effort, reason)` only when override is configured and model-supported."""
+    if audit_purpose not in VALID_AUDIT_PURPOSES:
+        raise SelectionPolicyError("audit_purpose_invalid")
+    policy = normalize_audit_capability_policy(audit_policy)
+    override = policy["audit_purpose_effort_overrides"].get(audit_purpose)
+    if override is None:
+        return None, "no_purpose_override"
+    if isinstance(supported_efforts, (list, tuple, set, frozenset)):
+        normalized = [
+            item.strip().lower() for item in supported_efforts
+            if isinstance(item, str) and item.strip().lower() in VALID_EFFORT_LEVELS
+        ]
+    else:
+        normalized = []
+    if not normalized:
+        return None, "model_efforts_undeclared"
+    if override in normalized:
+        return override, "purpose_override_applied"
+    return None, "purpose_override_unsupported_by_model"
 def resolve_audit_capability_requirement(
     role: str,
     *,

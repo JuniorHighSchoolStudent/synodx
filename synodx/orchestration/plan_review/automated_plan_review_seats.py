@@ -12,13 +12,18 @@ from synodx.policy.plan_review.plan_review_grounding_and_prompts import (
 )
 
 from synodx.orchestration.dispatch.dispatch_executor_profile import (
-    DispatchProfileError, effective_entry, evaluate_semantic_state, match_executor_profile,
-    resolve_entry_for_mode, semantic_failure_patterns, validate_executor_model_identity,
+    DispatchProfileError, effective_entry, evaluate_semantic_state,
+    match_executor_profile, resolve_entry_for_mode, semantic_failure_patterns,
+    validate_executor_model_identity,
 )
 from synodx.orchestration.dispatch.dispatch_seats import select_seats
 from synodx.orchestration.mobile.mobile_task_executor import load_turn_executors, run_declarative_executor
 from synodx.orchestration.plan_review.plan_review_primitives import (
     PlanCrossReviewEngineError, _extract_allocated_plan_seats, build_plan_review_allocation_snapshot,
+)
+from synodx.orchestration.plan_review.plan_review_seat_metadata import (
+    _prepare_frozen_plan_run, build_automated_review_summary, enrich_plan_seat_metadata,
+    executor_has_effort_slot, project_executors_for_plan_effort, resolve_seat_runnable_effort,
 )
 from synodx.orchestration.projects.project_capability_matrix import fallback_runtime_paths, sync_project_capability_matrix
 from synodx.policy.allocator.capability_discovery_allocator import ADVISORY_ROLE_RE
@@ -33,7 +38,7 @@ from synodx.policy.routing.pool_gate_policy import evaluate_pool_gate
 from synodx.policy.routing.selection_audit_and_roles import (
     evaluate_pool_role_allowed, resolve_audit_capability_requirement,
 )
-from synodx.runtime.discovery.runtime_model_probe import probe_all_pools
+from synodx.runtime.discovery.runtime_model_probe import probe_all_pools_cache_first
 from synodx.runtime.evidence.capability_evidence_policy import resolve_evidence_policy, with_dispatch_evidence_defaults
 from synodx.runtime.evidence.capability_evidence_tiers import (
     CURRENT_TIER_TAXONOMY_VERSION, normalize_capability_tier, resolve_item_taxonomy_version,
@@ -97,7 +102,10 @@ def _discover_models_for_plan_review(
     root: Path, effective: Mapping, global_config_path: Path | None = None,
 ) -> list[dict] | None:
     fallbacks = fallback_runtime_paths("model-probes.json", global_config_path=global_config_path, target_root=root)
-    probes = probe_all_pools(root, force=False, fallback_paths=fallbacks, effective_config=dict(effective))
+    probes, _origin = probe_all_pools_cache_first(
+        root, force=False, fallback_paths=fallbacks, effective_config=dict(effective),
+        allow_live_probe=True, allow_stale_fallback=False,
+    )
     models = [
         {**row, "pool": str(row.get("pool") or pool).strip()}
         for pool, item in (probes or {}).items()
@@ -140,6 +148,7 @@ def _call_plan_review_select_seats(
     executors: Sequence[Mapping], ev_policy: Mapping, formal_roles: Sequence[str],
     tainted_families: Sequence[str], now_ts: int, refresh_stale: bool,
     probe_budget: int, allow_probe: bool, include_advisory: bool,
+    quota_evidence: Mapping | None = None,
 ) -> dict:
     audit_policy = effective.get("audit_capability_policy")
     reqs = {
@@ -150,11 +159,15 @@ def _call_plan_review_select_seats(
     }
     req_ro = any(r.get("required_tool_access") == "readonly_repo" for r in reqs.values())
     adv_kw = _advisory_kwargs(effective) if include_advisory else {"advisory_seats_enabled": False}
+    known_quota = (
+        quota_evidence if isinstance(quota_evidence, Mapping)
+        else load_project_known_quota(root, include_quota_origin=True)
+    )
     return select_seats(
         root, models=scanned_models, selection_policy=selection_policy,
         executors=executors, exec_roles=(), audit_roles=tuple(formal_roles),
         author_families=tuple(tainted_families), now_ts=now_ts, refresh_stale=refresh_stale,
-        evidence_policy=ev_policy, quota_evidence=load_project_known_quota(root),
+        evidence_policy=ev_policy, quota_evidence=known_quota,
         pool_concurrency_limits=effective.get("pool_concurrency_limits") or None,
         model_credit_multipliers=effective.get("model_credit_multipliers"),
         active_cooldowns=load_project_active_cooldowns(root, now_ts=now_ts),
@@ -186,22 +199,30 @@ def allocate_plan_review_quorum(
     role_min_tiers = sr["effective_audit_role_min_tiers"]
     scanned_models = _discover_models_for_plan_review(root, effective, global_config_path=global_config_path)
     _ensure_matrix_synced(root, config_view, scanned_models=scanned_models, global_config_path=global_config_path, project_config_path=project_config_path, now_ts=ts)
-    executors = _load_executors_with_fallback(root, global_config_path=global_config_path)
-    if not executors:
+    raw_executors = _load_executors_with_fallback(root, global_config_path=global_config_path)
+    if not raw_executors:
         raise PlanCrossReviewEngineError("plan_review_executors_missing", "no turn-executors.json configured")
+    executors = project_executors_for_plan_effort(
+        raw_executors, scanned_models=scanned_models,
+        audit_policy=effective.get("audit_capability_policy"),
+    )
     ev_policy, _ = with_dispatch_evidence_defaults(resolve_evidence_policy(effective))
     eff_scope, min_seats = str(sr.get("effective_scope") or "major"), int(sr.get("min_formal_seats") or 2)
     formal_roles = _formal_roles_for_config(effective, audit_roles, min_formal_seats=min_seats, effective_scope=eff_scope)
     budget = effective.get("probe_budget_per_dispatch", 2) if probe_budget is None else int(probe_budget)
+    known_quota = load_project_known_quota(root, include_quota_origin=True)
     selection = _call_plan_review_select_seats(
         root, effective=effective, selection_policy=snap["scoped_selection_policy"],
         scanned_models=scanned_models, executors=executors, ev_policy=ev_policy,
         formal_roles=formal_roles, tainted_families=tainted_families, now_ts=ts,
-        refresh_stale=refresh_stale, probe_budget=budget, allow_probe=True, include_advisory=True,
+        refresh_stale=refresh_stale, probe_budget=budget, allow_probe=True,
+        include_advisory=True, quota_evidence=known_quota,
     )
-    formal_seats, advisory_seats = _extract_allocated_plan_seats(
+    raw_formal, raw_advisory = _extract_allocated_plan_seats(
         selection, role_min_tiers=role_min_tiers, min_formal_seats=min_seats, require_supervisor=(eff_scope == "major"),
     )
+    formal_seats = [enrich_plan_seat_metadata(s, scanned_models=scanned_models, selection=selection) for s in raw_formal]
+    advisory_seats = [enrich_plan_seat_metadata(s, scanned_models=scanned_models, selection=selection) for s in raw_advisory]
     return {
         "project_root": str(root), "now_ts": ts, "scoped_selection_policy": snap["scoped_selection_policy"],
         "config_view": config_view, "effective": effective, "scope_resolution": sr,
@@ -248,18 +269,23 @@ def select_r2_replacement_candidate(
     scoped_policy = quorum.get("scoped_selection_policy")
     root_raw = quorum.get("project_root")
     if root_raw and isinstance(scoped_policy, Mapping) and isinstance(quorum.get("evidence_policy"), Mapping):
+        known_quota = load_project_known_quota(Path(root_raw), include_quota_origin=True)
         sel = _call_plan_review_select_seats(
             Path(root_raw), effective=effective, selection_policy=scoped_policy,
             scanned_models=quorum.get("scanned_models"), executors=executors,
             ev_policy=quorum["evidence_policy"], formal_roles=(failed_seat,),
             tainted_families=tuple(sorted(blocked)),
             now_ts=int(quorum.get("now_ts") or time.time()),
-            refresh_stale=False, probe_budget=0, allow_probe=False, include_advisory=False,
+            refresh_stale=False, probe_budget=0, allow_probe=False,
+            include_advisory=False, quota_evidence=known_quota,
         )
         assigned = ((sel.get("allocation") or {}).get("audit_assignments") or {}).get(failed_seat)
         if not isinstance(assigned, Mapping):
             return None
-        return _cand_from_row(assigned, failed_seat, allowed, executors)
+        cand = _cand_from_row(assigned, failed_seat, allowed, executors)
+        return (None if cand is None else enrich_plan_seat_metadata(
+            cand, scanned_models=quorum.get("scanned_models"), selection=sel, assigned_candidate=assigned,
+        ))
     sel = quorum.get("selection") if isinstance(quorum.get("selection"), Mapping) else {}
     pool_rows = list(quorum.get("scanned_models") or ())
     for key in ("selected_profiles", "classified_candidates", "advisory_seats"):
@@ -303,9 +329,16 @@ def execute_readonly_plan_seat(
     project_root: Path, *, seat: Mapping, executors: Sequence[Mapping], prompt: str,
     evidence_policy: Mapping, policy_digest: str, project_id: str, plan_id: str,
     round_label: str, now_ts: int, executor_runner=None,
+    audit_policy: Mapping | None = None, review_scope: str | None = None,
+    prefix_cache_sha256: str | None = None,
 ) -> dict:
     """Invoke one read-only external reviewer CLI seat and record dispatch telemetry."""
-    runnable = _resolve_readonly_runnable(executors, seat)
+    raw_entry = match_executor_profile(executors, seat["pool"], seat["model"], mode="ask")
+    base_runnable = _resolve_readonly_runnable(executors, seat)
+    runnable, eff_effort, eff_reason = resolve_seat_runnable_effort(
+        base_runnable, seat, audit_policy, project_root=Path(project_root),
+        now_ts=now_ts, raw_entry=raw_entry,
+    )
     runner = run_declarative_executor if executor_runner is None else executor_runner
     dispatch_id = f"plan-{round_label.lower()}-{uuid.uuid4().hex[:10]}"
     outcome = runner(
@@ -326,6 +359,12 @@ def execute_readonly_plan_seat(
         error_code = error_code or "empty_reply"
     ok = exit_code == 0 and semantic == "ok" and bool(reply.strip())
     timed_out = bool((outcome or {}).get("killed_tree") or (outcome or {}).get("stall_reason"))
+    quota_origin = seat.get("quota_origin") if isinstance(seat.get("quota_origin"), str) else None
+    sched_decision: dict = {}
+    if type(seat.get("quota_exhausted")) is bool:
+        sched_decision["quota_exhausted"] = seat["quota_exhausted"]
+    if quota_origin:
+        sched_decision["quota_origin"] = quota_origin
     try:
         record_dispatch_telemetry(
             Path(project_root), pool=seat["pool"], model=seat["model"], role=seat["seat"],
@@ -333,7 +372,10 @@ def execute_readonly_plan_seat(
             duration_ms=(outcome or {}).get("duration_ms"), credit_multiplier=seat.get("credit_multiplier"),
             initial_role=seat["seat"], escalated=False, dispatch_id=dispatch_id, attempt_index=1,
             now_ts=now_ts, project_id=project_id, anchor_id=plan_id, origin_family=seat["origin_family"],
-            policy_digest=policy_digest, source_kind="automated_plan_review", task_terminal=True,
+            policy_digest=policy_digest, source_kind="cli_dispatch", plan_id=plan_id, task_terminal=True,
+            scheduling_decision=sched_decision or None, review_scope=review_scope,
+            reasoning_effort=eff_effort, prefix_cache_sha256=prefix_cache_sha256,
+            quota_origin=quota_origin,
         )
     except (OSError, ValueError):
         pass
@@ -342,59 +384,5 @@ def execute_readonly_plan_seat(
     return {
         "seat": seat["seat"], "pool": seat["pool"], "model": seat["model"], "origin_family": seat["origin_family"],
         "reply_text": reply, "duration_ms": (outcome or {}).get("duration_ms"), "dispatch_id": dispatch_id,
+        "reasoning_effort": eff_effort, "effort_resolution_reason": eff_reason, "quota_origin": quota_origin,
     }
-
-
-def build_automated_review_summary(
-    *, project_id: str, pid: str, effective_mode: str, plan_sha: str, resolved_base: str,
-    plan_rel: str | None, frozen_file: Path, target_ledger: Path, target_receipt: Path,
-    tainted: list[str], priors: dict, quorum: Mapping, sealed: Mapping,
-    r1_subs: Sequence[Mapping], r2_subs: Sequence[Mapping], adv_subs: Sequence[Mapping],
-    finalized: Mapping,
-) -> dict:
-    approved = finalized["state"] == "approved" and finalized.get("receipt") is not None
-    sr = quorum.get("scope_resolution") if isinstance(quorum.get("scope_resolution"), Mapping) else {}
-    tiers = dict(sr.get("effective_audit_role_min_tiers") or {"REVIEW": "tier_s1", "SUP": "tier_s1"})
-    seat_row = lambda s: {"seat": s["seat"], "pool": s["pool"], "model": s["model"], "origin_family": s["origin_family"]}
-    return {
-        "schema": AUTOMATED_PLAN_REVIEW_RECEIPT_SCHEMA, "ok": approved, "approved": approved,
-        "project_id": project_id, "plan_id": pid, "state": finalized["state"],
-        "review_scope": sr.get("effective_scope", "major"), "requested_review_scope": sr.get("requested_scope", "major"),
-        "review_depth": sr.get("review_depth", "deep"), "min_formal_seats": int(sr.get("min_formal_seats", 2)),
-        "escalated_from_routine": bool(sr.get("escalated_from_routine", False)),
-        "escalated_to_major": bool(sr.get("escalated_to_major", sr.get("escalated_from_routine", False))),
-        "escalation_reason": sr.get("escalation_reason"), "effective_audit_role_min_tiers": tiers,
-        "cross_review_mode": effective_mode, "rounds_executed": 2 if sealed.get("r2_triggered") else 1,
-        "plan_sha256": plan_sha, "base_commit": resolved_base, "plan_source_file": plan_rel,
-        "frozen_plan_path": str(frozen_file), "ledger_path": str(target_ledger),
-        "approval_receipt_path": str(target_receipt) if approved else None,
-        "tainted_families": tainted, "external_priors": priors,
-        "formal_seats": [seat_row(s) for s in quorum["formal_seats"]],
-        "advisory_seats": [seat_row(s) for s in quorum["advisory_seats"]],
-        "r1_bundle_sha256": sealed["r1_bundle_sha256"],
-        "r1_verdicts": {s["seat"]: s["verdict"] for s in r1_subs},
-        "r2_verdicts": {s["seat"]: s["verdict"] for s in r2_subs},
-        "advisory_verdicts": {s["seat"]: s["verdict"] for s in adv_subs},
-        "convergence": finalized["convergence"], "approval_receipt": finalized["receipt"],
-    }
-
-
-def _prepare_frozen_plan_run(
-    root: Path, pid: str, raw_plan: str, priors: Mapping, quorum: Mapping,
-    ledger_path: Path | None, receipt_output: Path | None, supersedes: str | None,
-    write_set: Sequence[str] | None, *, default_ledger_fn, confine_fn, stamp_fn,
-    load_prior_fn, emit_fn, format_fn,
-) -> tuple[str, str, bytes, str, Path, Path, dict | None, list[str]]:
-    project_id = str(quorum["effective"].get("project_id") or root.name)
-    stamped_plan, stamped_bytes, plan_sha = stamp_fn(raw_plan, quorum["policy_digest"], priors)
-    raw_ledger = Path(ledger_path) if ledger_path is not None else default_ledger_fn(root)
-    target_ledger = confine_fn(root, raw_ledger, "invalid_ledger_path")
-    prior_ctx = load_prior_fn(target_ledger, supersedes)
-    emit_fn(format_fn(pid, quorum, prior_ctx))
-    default_rec = resolve_project_runtime_dir(root) / "plan-reviews" / pid / "plan-approval-receipt.json"
-    raw_receipt = Path(receipt_output) if receipt_output is not None else default_rec
-    target_receipt = confine_fn(root, raw_receipt, "invalid_receipt_path")
-    ws_clean = list((quorum.get("scope_resolution") or {}).get("normalized_write_set") or ())
-    if not ws_clean and write_set is not None:
-        ws_clean = [str(p).strip() for p in write_set if isinstance(p, str) and str(p).strip()]
-    return project_id, stamped_plan, stamped_bytes, plan_sha, target_ledger, target_receipt, prior_ctx, ws_clean

@@ -206,13 +206,16 @@ def build_selection_catalog(models) -> list[dict]:
         fam = resolve_effective_family(model)
         ver = resolve_item_taxonomy_version(model, container_ver, default=1)
         tier = normalize_capability_tier(model.get('capability_tier'), taxonomy_version=ver)
-        profiles.append({
+        profile_row = {
             'profile_id': encode_model_key(pool, model_id), 'runtime_id': str(model.get('runtime') or pool),
             'model_id': model_id, 'exact_model_id': model_id, 'backend_pool_id': pool,
             'origin_family': fam, 'declared_family': clean_df, 'observed_model_id': obs, 'model_source': model.get('model_source') or 'official',
             'capability_tier': tier,
             'tier_taxonomy_version': CURRENT_TIER_TAXONOMY_VERSION,
-            'available': model.get('available', True)})
+            'available': model.get('available', True)}
+        if isinstance(model.get('supported_efforts'), (list, tuple)):
+            profile_row['supported_efforts'] = list(model['supported_efforts'])
+        profiles.append(profile_row)
     return profiles
 
 _selection_profiles = build_selection_catalog
@@ -336,6 +339,8 @@ def _classify_package_impl(selected, executors, overrides, prior, *,
         for key in ('default_auto_call_disabled', 'explicit_pool_bound_roles'):
             if key in profile:
                 entry[key] = profile[key]
+        if isinstance(profile.get('supported_efforts'), (list, tuple)):
+            entry['supported_efforts'] = list(profile['supported_efforts'])
         found = False
         for mode, kind, evidence_tier in mode_specs:
             entry_profile = match_executor_profile(executors, pool, model, mode=mode)

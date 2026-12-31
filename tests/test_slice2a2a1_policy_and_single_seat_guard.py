@@ -108,7 +108,7 @@ def _init_repo_with_file(root: Path, rel: str, content: bytes) -> tuple[str, str
 class Slice2A2a1PolicyAndSingleSeatGuardTests(unittest.TestCase):
     def test_ac1_eleven_key_schema_predicate_truth_table_and_cross_version_digests(self) -> None:
         defaults = usp.default_audit_capability_policy()
-        self.assertEqual(len(defaults), 11)
+        self.assertEqual(len(defaults), 13)
         self.assertIs(defaults["allow_auto_overflow_to_readonly_repo"], True)
         for bad in (1, 0, "false", None):
             with self.assertRaisesRegex(usp.SelectionPolicyError, "audit_capability_policy_invalid"):

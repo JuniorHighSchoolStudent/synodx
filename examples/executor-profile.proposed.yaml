@@ -26,6 +26,9 @@ selection_policy:
   audit_role_min_tiers:
     REVIEW-: tier_s1
     SUP: tier_s1
+  audit_capability_policy:
+    allow_unmediated_readonly_overflow: false
+    audit_purpose_effort_overrides: {}
 
 profiles:
   exec_pool_primary:

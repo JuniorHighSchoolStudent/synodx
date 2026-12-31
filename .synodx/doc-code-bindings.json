@@ -36,7 +36,7 @@
         "使用规则、发布门禁与许可证",
         "文档与深入阅读导航"
       ],
-      "doc_sha256": "8312a526e73d8598559c7550adcf1cb28a24c1c838c406bda742935b0eb163a6",
+      "doc_sha256": "cf6b813901e45464f4a14335fc1e48f7b77fdf0a9719f90c552a72dd9d17d3ff",
       "bound_code_paths": [
         "synodx/interfaces/cli/cli.py",
         "synodx/interfaces/cli/cli_commands.py"
@@ -57,7 +57,7 @@
         "7.6.1 关键受治文档全生命周期管理合同",
         "13. 研究来源与当前交付边界"
       ],
-      "doc_sha256": "d95077b3c86b7c65ad2b2393d5e123a0cb47116a3c46747bf591f5f6f12ac7df",
+      "doc_sha256": "2a41ec6d9dda9167500ac70ed1d2972cb75c0af9e963d22fd2da395b7546db6a",
       "bound_code_paths": [
         "synodx/interfaces/governance/arch_layer_catalog.py"
       ],
@@ -74,7 +74,7 @@
         "受管产品切片矩阵",
         "历史交付入口"
       ],
-      "doc_sha256": "428e92616f75eae4fe102f690ee6d7ac2ebb7ccebe853eb2fe3e9cc50b7fdddc",
+      "doc_sha256": "cae248bc5d8d769af0884a2f8197f367582439ed6317e6b74277e86bb8df884a",
       "bound_code_paths": [
         "synodx/interfaces/governance/collaboration_status_projector.py",
         "synodx/interfaces/governance/doc_truth_auditor.py"
@@ -88,7 +88,7 @@
       "required_headings": [
         "根据配置清单与能力推荐"
       ],
-      "doc_sha256": "14be22bd59484fc1c3b362aa018d0fddfdfc3d73657ccd1741917e3181bf1fc9",
+      "doc_sha256": "c7e00ae8c8b62a361602101c6305ed39a7d8724cd2aebfec26249c72af214b5a",
       "bound_code_paths": [
         "synodx/orchestration/dispatch/acp_exec_bridge.py",
         "synodx/orchestration/dispatch/dispatch_executor_profile.py",
@@ -102,7 +102,7 @@
       "path": "docs/diagrams/index.html",
       "owner_role": "visual_aid_owner",
       "required_headings": [],
-      "doc_sha256": "f82901c04aeb7fbec6688b4817adf3083cfd59d63c7750d1aae7a77e9bacab50",
+      "doc_sha256": "2e749b8649284aad71a2c2a7085a08e4ef0255262e68e4e0cd566a42becee60c",
       "bound_code_paths": [
         "synodx/interfaces/governance/arch_layer_catalog.py",
         "synodx/interfaces/governance/doc_hygiene_auditor.py",
@@ -139,7 +139,7 @@
       "path": "docs/diagrams/06-multi-agent-dag-and-watchdog.svg",
       "owner_role": "visual_aid_owner",
       "required_headings": [],
-      "doc_sha256": "fdc72cb2318a1af00bb3a51746f233b888619cbc42105dfe3b8d05212bf6cce4",
+      "doc_sha256": "5eb4a0736c61f8804c066f0f8ac2f204b4d2ff7f29939da64f365c278ca271b9",
       "bound_code_paths": [
         "synodx/interfaces/governance/doc_hygiene_auditor.py",
         "synodx/interfaces/governance/doc_truth_auditor.py",
@@ -153,13 +153,13 @@
       "path": "examples/executor-profile.proposed.yaml",
       "owner_role": "config_example_owner",
       "required_headings": [],
-      "doc_sha256": "0ebb259ace9d03cf15d67911198f5d316fabb11c9aee30025bf8e75716beb443",
+      "doc_sha256": "c786af88401aa79b834997fd8000e49d4537fd2fd8cb828ef5765108a8d23076",
       "bound_code_paths": [
         "synodx/interfaces/governance/doc_hygiene_auditor.py",
         "synodx/policy/routing/pool_gate_policy.py",
         "synodx/policy/routing/user_selection_policy.py"
       ],
-      "bound_code_digest": "0121c2f847eb84e92c756622c63cf20aec7525ef218fabd31f9fe0e00589a745"
+      "bound_code_digest": "a237e6ad1aeffdff85157102f644fb9a3260f67589950ca2fae8d04a85d10013"
     },
     {
       "doc_slot": "pyproject_packaging",
@@ -258,13 +258,13 @@
       "path": "docs/design/scheduler/selection-and-cost.md",
       "owner_role": "design_contract_owner",
       "required_headings": [],
-      "doc_sha256": "9853e40eeebfd135422fc3a3711dea936bc611d5a4f287eb825144eb6f51b6eb",
+      "doc_sha256": "9b3174010577fde926d1ae9c6b5e702de162806054270f48f304393401b29310",
       "bound_code_paths": [
         "synodx/policy/allocator/capability_discovery_allocator.py",
         "synodx/policy/routing/cost_quota_policy.py",
         "synodx/policy/routing/user_selection_policy.py"
       ],
-      "bound_code_digest": "49a9457368d4857fe65ba72c9351fc4f275425d15d123698e71fb9b9ec15716a"
+      "bound_code_digest": "eb809244fad4bcc461be9e0f4b0328e902d3090838a73fc24cab2b21d3309f9a"
     },
     {
       "doc_slot": "design_scheduler_probe_lifecycle",
@@ -296,7 +296,7 @@
       "path": "docs/design/scheduler/audit-capability-routing.md",
       "owner_role": "design_contract_owner",
       "required_headings": [],
-      "doc_sha256": "497d555ff4dd551ffacf5f97e02f85a69db6e4772239987377d9559d8d2f1d42",
+      "doc_sha256": "dfef1e70ad9bb2fc51dd93c1c0eacdf7f0b424a34dbf12f2c2b10d122aae5836",
       "bound_code_paths": [
         "synodx/interfaces/cli/dispatch_audit_wave.py",
         "synodx/orchestration/dispatch/dispatch_executor_profile.py",

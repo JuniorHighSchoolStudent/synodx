@@ -189,11 +189,16 @@ def _resolve_quota(args, root) -> tuple[dict, dict]:
         quota = _quota_evidence(args.quota_evidence)
         return quota, {'file': str(args.quota_evidence), 'declared_entries': len(quota)}
     try:
-        raw_quota = load_project_known_quota(root, include_credit_metadata=True)
+        raw_quota = load_project_known_quota(
+            root, include_credit_metadata=True, include_quota_origin=True,
+        )
     except TypeError:
-        raw_quota = load_project_known_quota(root)
+        try:
+            raw_quota = load_project_known_quota(root, include_credit_metadata=True)
+        except TypeError:
+            raw_quota = load_project_known_quota(root)
     quota = {
-        key: {**dict(row), 'quota_origin': 'matrix_persisted'}
+        key: {**dict(row), 'quota_origin': str(row.get('quota_origin') or 'matrix_persisted')}
         if isinstance(row, Mapping) else row
         for key, row in (raw_quota or {}).items()
     }

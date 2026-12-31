@@ -1,13 +1,13 @@
 # 审监能力路由、同源零票权顾问预检与离线打包上下文合同
 
-- **范围**：定义 Layer 2 `audit_capability_policy` 真实 11 键 Schema、审监执行器 `ask` 能力边界解析、按 `audit_purpose` 的零品牌硬编码选路、离线 Git 确定性打包与溢出升档门禁、v2 短缺快照对称复算、探测预算/7 天 TTL 贯通、同源 0 票权付费顾问成本上限及并发审监波次子命令 `audit-wave`。
+- **范围**：定义 Layer 2 `audit_capability_policy` 真实 13 键 Schema、审监执行器 `ask` 能力边界解析、按 `audit_purpose` 的零品牌硬编码选路、离线 Git 确定性打包与溢出升档门禁、v2 短缺快照对称复算、探测预算/7 天 TTL 贯通、同源 0 票权付费顾问成本上限及并发审监波次子命令 `audit-wave`。
 - **维护责任 / 权威**：从属 [docs/design.md](../../design.md#7-调度与恢复合同) 与 [AGENTS.md](../../../AGENTS.md)，由调度器合同维护者更新。
-- **状态**：有效（11 键 Schema 与 `user_selection_policy.py` 当前实现逐键一致；审监默认 `eager_background_probe=False`、7 天默认 TTL、同源 0 票权付费顾问 20% 成本上限与显式 `HOLD` 均已实现）。
+- **状态**：有效（13 键 Schema 与 `user_selection_policy.py` 当前实现逐键一致；审监默认 `eager_background_probe=False`、7 天默认 TTL、同源 0 票权付费顾问 20% 成本上限与显式 `HOLD` 均已实现）。
 - **来源**：`synodx/policy/routing/user_selection_policy.py`、`synodx/orchestration/dispatch/dispatch_executor_profile.py`、`synodx/orchestration/dispatch/dispatch_prompt.py`、`synodx/interfaces/cli/dispatch_audit_wave.py`、`synodx/interfaces/cli/dispatch_command.py`。
 
-## 1. Layer 2 `audit_capability_policy` 唯一真实 Schema（11 键）
+## 1. Layer 2 `audit_capability_policy` 唯一真实 Schema（13 键）
 
-`user_selection_policy.py`（`default_audit_capability_policy()`、`normalize_audit_capability_policy()`、`resolve_audit_capability_requirement()`、`evaluate_overflow_readonly_promotion()`）定义 `audit_capability_policy` 并在 `layered_config_manager.py` 中注册为 `PROJECT_ONLY` 字典字段，纳入 `effective_policy_digest`：
+`user_selection_policy.py`（`default_audit_capability_policy()`、`normalize_audit_capability_policy()`、`resolve_audit_capability_requirement()`、`resolve_honest_audit_effort()`、`evaluate_overflow_readonly_promotion()`）定义 `audit_capability_policy` 并在 `layered_config_manager.py` 中注册为 `PROJECT_ONLY` 字典字段，纳入 `effective_policy_digest`：
 
 | 配置键 | 允许类型 / 取值范围 | 默认值 |
 |---|---|---|
@@ -21,9 +21,11 @@
 | `audit_auto_failover_enabled` | 布尔 | `true` |
 | `audit_max_failover_attempts` | 整数 `0..3` | `1` |
 | `audit_lazy_reprobe_on_config_changed` | 布尔 | `false` |
-| `allow_auto_overflow_to_readonly_repo` | 布尔 | `true`（`false` 时阻断单席与波次 `auto` 溢出升档至 `readonly_repo`；工作区预检见 2A-2b） |
+| `allow_auto_overflow_to_readonly_repo` | 布尔 | `true`（`false` 时阻断单席与波次 `auto` 溢出升档至 `readonly_repo`） |
+| `allow_unmediated_readonly_overflow` | 布尔 | `false`（Slice 3B 落地策略与摘要边界；Slice 3C 接入无中介只读溢出 fail-closed 阻断） |
+| `audit_purpose_effort_overrides` | 字典 `VALID_AUDIT_PURPOSES -> VALID_EFFORT_LEVELS`（`low`/`medium`/`high`/`xhigh`，按键排序规范化） | `{}`（仅在模型声明 `supported_efforts`、执行器含 `{effort}` 槽且指纹钉扎证据一致时下发） |
 
-- **Schema 逐键核对**：上表 11 键与 `user_selection_policy.py` 当前实现 100% 一致；传入 `None` 返回默认字典，非映射、未知键（`audit_capability_policy_unknown_field`）、显式 `null` 或非法取值均 fail-closed 拒绝（`audit_capability_policy_invalid`）。
+- **Schema 逐键核对**：上表 13 键与 `user_selection_policy.py` 当前实现 100% 一致；传入 `None` 返回默认字典，非映射、未知键（`audit_capability_policy_unknown_field`）、显式 `null` 或非法取值均 fail-closed 拒绝（`audit_capability_policy_invalid`）。
 - **SSOT 与归一化边界**：Layer 4 打包构建器（`dispatch_prompt.build_packaged_repo_context`、`working_tree_audit.build_working_tree_packaged_context`）共享 `DEFAULT_PACKAGED_CONTEXT_MAX_BYTES = 196608` 默认值；Layer 6 `_audit_capability_policy()` 统一经 `normalize_audit_capability_policy()` 归一化。
 - **统一溢出与防误升档**：Layer 2 `evaluate_overflow_readonly_promotion()` 恒返 `{"applicable", "is_auto_escalation", "allowed", "reason"}`（仅 `requested=="auto"` 且 `effective=="packaged_repo"` 时 `applicable=True`，已有 `readonly_repo` 下界时 `is_auto_escalation=False`）；单席只读下界溢出免预算浅拷贝重绑并 fail-closed 复检 `p_err2`，波次 `_try_wave_failure_recovery` 治理否决优先，识别 `overflow_to_readonly_repo_blocked` 并去重记规范原因。
 - **波次三态启动与重排**：`audit_wave_execution` 严格按 `bool` 透传/持久化三态 `process_spawned`；三态跨 `outcome`/`payload`/`payload.execution` 解析，冲突归 `None`（不授权未启动槽位释放），`qualified_stop_proven is True` 与治理否决优先不变；只读下界溢出免预算重排（未启动时 `exclude_profile=False`）；`audit_wave_seat_selection` 消费 `advisory_role` 排除集。
@@ -32,11 +34,10 @@
 - **`hold` 持久化隔离与结算**：暂存持久化失败挂 `_hold_persist_failed` 仅隔离该席、跳过恢复发布并清空 `receipt`（不中断兄弟席，必需顾问保留延期）；付费结算遇三态冲突保守计费。
 - **兄弟隔离预锁校验**：`audit_wave_artifacts._publish_terminal_seat_artifacts` 在加 `_archive_lock_for_requests` 前经 `_validate_pre_lock_isolation` 校验暂存目录（`<git_common_dir>/synodx/wave-publish-staging/`）与真实归档锁路径均位于未解析 `.git/synodx` 内或工作树外。
 - **同卷原子发布与清理**：重绑、盖章与跨卷回退经 `_write_bytes_isolated_atomic` 委托 `atomic_write_bytes(..., temp_dir=...)`（跨盘 `EXDEV` fail-closed），按 `raw_output`→`wp_audit_receipt`→`receipt` 逐文件原子发布并在 `finally` 清理暂存目录（无跨文件回滚，恢复须用新路径或对账；工作区预检见 2A-2b）。
-- **默认值与 11 键升级双摘要合同**：`selection_policy_evaluator.py` 与 `config_governance_digest.py` 均以“完整归一化字典整体等于默认”决定是否省略 `audit_capability_policy`，因此选择摘要与 `effective_policy_digest` 遵循：
-  - ① 省略整个策略（或全部键等于当前 11 键默认）：两项摘要零漂移（`_BASE_POLICY_DIGEST` 不变）；
-  - ② 其他字段非默认且省略 `packaged_context_max_bytes` 或 `allow_auto_overflow_to_readonly_repo`：归一化字典含当前默认键值，跨版本升级后两项摘要有意 fail-closed 变化；
-  - ③ 显式声明 `{"packaged_context_max_bytes": 65536}`、持久化含 `65536` 的旧版完整 10 键默认字典或显式声明 `{"allow_auto_overflow_to_readonly_repo": false}`：两项摘要变化（注：含 `196608` 的 10 键默认字典升级至 11 键后归一化等于当前默认，两项摘要不变）；
-  - ④ 显式声明 `65536` 且同时含其他非默认字段在同版本下保持确定，跨 10→11 键升级后因新增第 11 键进入归一化字典而变化。
+- **默认值与 13 键升级双摘要合同**：`selection_policy_evaluator.py` 与 `config_governance_digest.py` 均以“完整归一化字典整体等于当前默认”决定是否省略 `audit_capability_policy`，因此选择摘要与 `effective_policy_digest` 遵循：
+  - ① 省略整个策略（或全部键等于当前 13 键默认）：两项摘要零漂移（`_BASE_POLICY_DIGEST` 不变）；
+  - ② 含任一非默认键（含 `allow_unmediated_readonly_overflow=true` 或非空 `audit_purpose_effort_overrides`）：完整归一化 13 键字典并入两项摘要，确定性变化；
+  - ③ 显式声明旧值（如 `packaged_context_max_bytes: 65536` 或 `allow_auto_overflow_to_readonly_repo: false`）：两项摘要变化；历史 10/11 键全默认字典升级至 13 键后归一化等于当前默认，两项摘要保持不变。
 - **失配与预算约束**：摘要变化的既有回执由 `plan_policy_digest_mismatch` fail-closed 要求重验/重审，运行中 attempt 保持冻结配置（`policy_drift` 拦截）；`snapshot_bytes + diff_bytes ∈ (65536, 196608]` 仅保证构建器本身不溢出，最终是否升档仍受完整提示与执行器预算约束。
 - **支持审监用途（`VALID_AUDIT_PURPOSES`）**：`general`、`plan_review`、`architecture_review`、`spec_contract_audit`、`diff_review`、`repo_audit`、`cross_family_second_opinion`；其中 `plan_review`、`architecture_review`、`spec_contract_audit`、`cross_family_second_opinion` 属于 `INLINE_FIRST_AUDIT_PURPOSES`。
 - **执行器 `ask` 能力边界诚实解析**：`dispatch_executor_profile.py`（`validate_readonly_tool_access()`、`resolve_sensitive_read_isolation()`、`resolve_executor_execution_style()`）统一合并执行器基线与 `mode_overrides.ask`，精确区分：

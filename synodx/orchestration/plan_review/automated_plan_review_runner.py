@@ -16,6 +16,10 @@ from synodx.orchestration.plan_review.automated_plan_review_seats import (
     _prepare_frozen_plan_run, allocate_plan_review_quorum, build_automated_review_summary,
     execute_readonly_plan_seat, select_r2_replacement_candidate,
 )
+from synodx.orchestration.plan_review.plan_review_seat_metadata import (
+    build_r2_sub_payload as _build_r2_sub_payload,
+    finalize_and_emit_plan_summary,
+)
 from synodx.orchestration.plan_review.plan_cross_review_engine import (
     MAX_PLAN_MARKDOWN_BYTES, PlanCrossReviewEngineError, _load_plan_text,
     _resolve_base_commit, finalize_plan_review, freeze_plan_candidate,
@@ -33,11 +37,11 @@ from synodx.policy.config.layered_config_manager import (
 from synodx.policy.plan_review.plan_cross_review_policy import PlanCrossReviewPolicyError
 from synodx.policy.plan_review.plan_review_grounding_and_prompts import (
     build_plan_r1_blind_prompt, build_plan_r2_cross_prompt, build_plan_review_shared_prefix,
-    parse_plan_r1_reply, parse_plan_r2_reply, validate_architecture_external_priors,
+    compute_shared_prefix_sha256, parse_plan_r1_reply, parse_plan_r2_reply,
+    validate_architecture_external_priors, verify_r1_r2_prefix_byte_identity,
 )
 from synodx.runtime.evidence.capability_evidence_tiers import CURRENT_TIER_TAXONOMY_VERSION
 from synodx.runtime.paths import resolve_project_runtime_dir
-from synodx.storage.ledgers.store_locked_json import atomic_write_json
 
 
 def default_plan_review_ledger_path(project_root: Path | str) -> Path:
@@ -63,23 +67,6 @@ def _enforce_prior_anti_downgrade(
     return False
 
 
-def _build_r2_sub_payload(
-    seat: Mapping, parsed: Mapping, plan_sha256: str, r1_bundle_sha256: str, *, replacement: bool = False,
-) -> dict:
-    payload = {
-        "seat": seat["seat"], "origin_family": seat["origin_family"],
-        "actor_id": seat.get("actor_id") or f"{seat['pool']}:{seat['model']}",
-        "capability_tier": seat["capability_tier"], "tier_taxonomy_version": CURRENT_TIER_TAXONOMY_VERSION,
-        "plan_sha256": plan_sha256, "r1_bundle_sha256": r1_bundle_sha256,
-        "verdict": parsed["verdict"], "summary": parsed["summary"],
-        "cross_examinations": parsed["cross_examinations"],
-        "retracted_finding_ids": list(parsed["retracted_finding_ids"]), "new_findings": parsed["new_findings"],
-    }
-    if replacement:
-        payload["replacement"] = True
-    return payload
-
-
 def _publish_exclusive_frozen_plan(
     root: Path, pid: str, stamped_bytes: bytes, expected_sha: str, target_receipt: Path,
 ) -> tuple[Path, Path, Path]:
@@ -99,13 +86,15 @@ def _publish_exclusive_frozen_plan(
 def _run_r1_wave(
     root: Path, *, quorum: Mapping, shared_prefix: str, ledger_path: Path, plan_id: str,
     plan_sha256: str, artifact_dir: Path, project_id: str, ts: int, executor_runner,
+    prefix_cache_sha256: str | None = None, seat_run_metadata: dict | None = None,
 ) -> tuple[list[dict], list[dict]]:
     all_seats = [*quorum["formal_seats"], *quorum["advisory_seats"]]
     sr = quorum.get("scope_resolution") if isinstance(quorum.get("scope_resolution"), Mapping) else {}
-    review_depth = str(sr.get("review_depth") or "deep")
-    single_reviewer = len(quorum["formal_seats"]) == 1
+    review_depth, single_reviewer = str(sr.get("review_depth") or "deep"), len(quorum["formal_seats"]) == 1
+    eff_scope = str(sr.get("effective_scope") or "major")
+    audit_policy = (quorum.get("effective") or {}).get("audit_capability_policy")
 
-    def _one_r1(seat: Mapping) -> tuple[Mapping, str, str, dict]:
+    def _one_r1(seat: Mapping) -> tuple[Mapping, str, str, dict, dict]:
         def _exec():
             prompt = build_plan_r1_blind_prompt(
                 shared_prefix, seat=seat["seat"], is_advisory=seat["is_advisory"],
@@ -115,8 +104,10 @@ def _run_r1_wave(
                 root, seat=seat, executors=quorum["executors"], prompt=prompt,
                 evidence_policy=quorum["evidence_policy"], policy_digest=quorum["policy_digest"],
                 project_id=project_id, plan_id=plan_id, round_label="R1", now_ts=ts,
-                executor_runner=executor_runner,
+                executor_runner=executor_runner, audit_policy=audit_policy,
+                review_scope=eff_scope, prefix_cache_sha256=prefix_cache_sha256,
             )
+            meta = {k: out.get(k) for k in ("reasoning_effort", "effort_resolution_reason", "quota_origin")}
             try:
                 parsed = parse_plan_r1_reply(out["reply_text"], seat=seat["seat"], is_advisory=seat["is_advisory"])
             except PlanCrossReviewPolicyError as parse_err:
@@ -124,8 +115,8 @@ def _run_r1_wave(
                     raise
                 return seat, prompt, out["reply_text"], {
                     "advisory_parse_error": getattr(parse_err, "code", str(parse_err)),
-                }
-            return seat, prompt, out["reply_text"], parsed
+                }, meta
+            return seat, prompt, out["reply_text"], parsed, meta
         return run_seat_with_progress("R1", seat, _exec)
 
     with ThreadPoolExecutor(max_workers=max(1, len(all_seats))) as pool:
@@ -134,7 +125,9 @@ def _run_r1_wave(
     # Blind barrier closed: persist R1 transcripts only after all seats have finished executing.
     formal_subs: list[dict] = []
     advisory_subs: list[dict] = []
-    for seat, prompt_text, raw_reply, parsed in results:
+    for seat, prompt_text, raw_reply, parsed, meta in results:
+        if isinstance(seat_run_metadata, dict):
+            seat_run_metadata[seat["seat"]] = meta
         (artifact_dir / f"R1-{seat['seat']}-prompt.md").write_bytes(prompt_text.encode("utf-8"))
         (artifact_dir / f"R1-{seat['seat']}-raw.md").write_bytes(raw_reply.encode("utf-8"))
         base_sub = {
@@ -167,6 +160,7 @@ def _exec_one_r2_seat(
     root: Path, *, seat: Mapping, quorum: Mapping, shared_prefix: str, plan_id: str,
     r1_bundle_sha256: str, own_r1: Mapping, peers: list[Mapping], artifact_dir: Path,
     project_id: str, ts: int, executor_runner, suffix: str = "",
+    prefix_cache_sha256: str | None = None,
 ) -> dict:
     sname = seat["seat"]
     peer_fids = [f["finding_id"] for p in peers for f in (p.get("findings") or ())]
@@ -174,13 +168,22 @@ def _exec_one_r2_seat(
     prompt = build_plan_r2_cross_prompt(
         shared_prefix, seat=sname, r1_bundle_sha256=r1_bundle_sha256, own_r1=own_r1, peer_r1_submissions=peers,
     )
-    (artifact_dir / f"R2-{sname}{suffix}-prompt.md").write_text(prompt, encoding="utf-8")
+    r1_file = artifact_dir / f"R1-{sname}-prompt.md"
+    if not r1_file.is_file():
+        raise PlanCrossReviewPolicyError("plan_review_r1_prompt_missing", f"missing R1 prompt artifact: {r1_file.name}")
+    r1_prompt = r1_file.read_bytes().decode("utf-8")
+    verified_sha = verify_r1_r2_prefix_byte_identity(r1_prompt, prompt, shared_prefix)
+    sr = quorum.get("scope_resolution") if isinstance(quorum.get("scope_resolution"), Mapping) else {}
+    (artifact_dir / f"R2-{sname}{suffix}-prompt.md").write_bytes(prompt.encode("utf-8"))
     out = execute_readonly_plan_seat(
         root, seat=seat, executors=quorum["executors"], prompt=prompt,
         evidence_policy=quorum["evidence_policy"], policy_digest=quorum["policy_digest"],
         project_id=project_id, plan_id=plan_id, round_label="R2", now_ts=ts, executor_runner=executor_runner,
+        audit_policy=(quorum.get("effective") or {}).get("audit_capability_policy"),
+        review_scope=str(sr.get("effective_scope") or "major"),
+        prefix_cache_sha256=prefix_cache_sha256 or verified_sha,
     )
-    (artifact_dir / f"R2-{sname}{suffix}-raw.md").write_text(out["reply_text"], encoding="utf-8")
+    (artifact_dir / f"R2-{sname}{suffix}-raw.md").write_bytes(out["reply_text"].encode("utf-8"))
     return parse_plan_r2_reply(out["reply_text"], seat=sname, peer_finding_ids=peer_fids, own_finding_ids=own_fids)
 
 
@@ -190,6 +193,7 @@ def _run_r2_replacements(
     r1_bundle_sha256: str, r1_subs: Sequence[Mapping], r1_by_seat: Mapping[str, Mapping],
     artifact_dir: Path, project_id: str, ts: int, executor_runner,
     occupied: set[str], tainted: Sequence[str], scoped: bool,
+    prefix_cache_sha256: str | None = None,
 ) -> list[dict]:
     added: list[dict] = []
     for seat, orig_err in failed:
@@ -215,6 +219,7 @@ def _run_r2_replacements(
                 plan_id=plan_id, r1_bundle_sha256=r1_bundle_sha256,
                 own_r1=r1_by_seat[sname], peers=peers, artifact_dir=artifact_dir,
                 project_id=project_id, ts=ts, executor_runner=executor_runner, suffix="-replace",
+                prefix_cache_sha256=prefix_cache_sha256,
             ))
         except Exception as rep_err:
             raise PlanCrossReviewEngineError("cross_review_seat_replacement_unavailable", str(rep_err)) from rep_err
@@ -227,7 +232,7 @@ def _run_r2_wave(
     root: Path, *, quorum: Mapping, shared_prefix: str, ledger_path: Path, plan_id: str,
     plan_sha256: str, r1_bundle_sha256: str, r1_subs: Sequence[Mapping], artifact_dir: Path,
     project_id: str, ts: int, executor_runner, tainted: Sequence[str] = (),
-    scoped: bool = True,
+    scoped: bool = True, prefix_cache_sha256: str | None = None,
 ) -> list[dict]:
     r1_by_seat = {str(item["seat"]): item for item in r1_subs}
     formal_seats = quorum["formal_seats"]
@@ -242,6 +247,7 @@ def _run_r2_wave(
                     plan_id=plan_id, r1_bundle_sha256=r1_bundle_sha256,
                     own_r1=r1_by_seat[sname], peers=peers, artifact_dir=artifact_dir,
                     project_id=project_id, ts=ts, executor_runner=executor_runner,
+                    prefix_cache_sha256=prefix_cache_sha256,
                 )
             )
             return seat, parsed, None
@@ -267,6 +273,7 @@ def _run_r2_wave(
             r1_subs=r1_subs, r1_by_seat=r1_by_seat, artifact_dir=artifact_dir,
             project_id=project_id, ts=ts, executor_runner=executor_runner,
             occupied=occupied, tainted=tainted, scoped=scoped,
+            prefix_cache_sha256=prefix_cache_sha256,
         ))
     return r2_subs
 
@@ -285,17 +292,7 @@ def _preflight_supersedes_stall_gate(
 
 
 def _finalize_and_emit_summary(artifact_dir: Path, **kwargs) -> dict:
-    finalized = kwargs["finalized"]
-    emit_plan_review_progress(
-        f"finalized plan_id={kwargs['pid']} state={finalized['state']} "
-        f"open_blockers={finalized['convergence'].get('open_blocker_ids')} approved={finalized['state'] == 'approved'}"
-    )
-    summary_doc = build_automated_review_summary(**kwargs)
-    if isinstance(finalized.get("stall_evaluation"), Mapping):
-        summary_doc["stall_evaluation"] = dict(finalized["stall_evaluation"])
-        summary_doc["stall_escalation_action"] = str(finalized["stall_evaluation"].get("stall_escalation_action") or "continue")
-    atomic_write_json(artifact_dir / "automated-plan-review-receipt.json", summary_doc, prefix=".auto-plan-rev-")
-    return summary_doc
+    return finalize_and_emit_plan_summary(artifact_dir, emit_fn=emit_plan_review_progress, **kwargs)
 
 
 def run_automated_plan_cross_review(
@@ -362,10 +359,12 @@ def run_automated_plan_cross_review(
         goal_digest=goal, acceptance_criteria=criteria, write_set=ws_clean or None,
         external_priors=priors["entries"], plan_markdown=stamped_plan, prior_convergence_context=prior_ctx,
     )
+    prefix_sha, seat_run_meta = compute_shared_prefix_sha256(shared_prefix), {}
     r1_subs, adv_subs = _run_r1_wave(
         root, quorum=quorum, shared_prefix=shared_prefix, ledger_path=target_ledger,
         plan_id=pid, plan_sha256=plan_sha, artifact_dir=artifact_dir, project_id=project_id,
-        ts=ts, executor_runner=executor_runner,
+        ts=ts, executor_runner=executor_runner, prefix_cache_sha256=prefix_sha,
+        seat_run_metadata=seat_run_meta,
     )
     sealed = seal_r1_and_start_r2(target_ledger, plan_id=pid, now_ts=ts)
     emit_plan_review_progress(
@@ -378,6 +377,7 @@ def run_automated_plan_cross_review(
             plan_id=pid, plan_sha256=plan_sha, r1_bundle_sha256=sealed["r1_bundle_sha256"],
             r1_subs=r1_subs, artifact_dir=artifact_dir, project_id=project_id, ts=ts,
             executor_runner=executor_runner, tainted=tainted, scoped=(review_scope is not None),
+            prefix_cache_sha256=prefix_sha,
         ) if sealed.get("r2_triggered") else []
     )
     finalized = finalize_plan_review(
@@ -390,5 +390,6 @@ def run_automated_plan_cross_review(
         resolved_base=resolved_base, plan_rel=plan_rel, frozen_file=frozen_file,
         target_ledger=target_ledger, target_receipt=target_receipt, tainted=tainted,
         priors=priors, quorum=quorum, sealed=sealed, r1_subs=r1_subs, r2_subs=r2_subs,
-        adv_subs=adv_subs, finalized=finalized,
+        adv_subs=adv_subs, finalized=finalized, prefix_cache_sha256=prefix_sha,
+        seat_run_metadata=seat_run_meta,
     )

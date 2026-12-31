@@ -310,8 +310,10 @@ def _candidate_impl(item, evidence, quota, cost, cost_source, expected_fps=None,
         'available': True, 'quota_exhausted': quota.get('quota_exhausted'),
         'expires_at': evidence['expires_at'], 'credit_multiplier': cost, 'cost_source': cost_source,
         'preferred_rank': item.get('preferred_rank'), 'bound_roles': list(item.get('bound_roles') or ()),
-        'supported_efforts': [], 'executor_fingerprint': fingerprint,
+        'supported_efforts': list(item.get('supported_efforts') or ()), 'executor_fingerprint': fingerprint,
     }
+    if isinstance(quota.get('quota_origin'), str) and quota['quota_origin'].strip():
+        result['quota_origin'] = quota['quota_origin'].strip()
     for key in ('default_auto_call_disabled', 'explicit_pool_bound_roles'):
         if key in item:
             result[key] = item[key]
@@ -320,9 +322,8 @@ def _candidate_impl(item, evidence, quota, cost, cost_source, expected_fps=None,
 
 
 def _candidate(item, evidence, quota, cost, cost_source, expected_fps=None) -> dict:
-    return _candidate_impl(
-        item, evidence, quota, cost, cost_source, expected_fps=expected_fps,
-        extract_fingerprint_str_fn=_extract_fingerprint_str)
+    return _candidate_impl(item, evidence, quota, cost, cost_source, expected_fps=expected_fps,
+                           extract_fingerprint_str_fn=_extract_fingerprint_str)
 
 
 def _resolve_cost(quota, multipliers, item, *, prior=None):
@@ -394,7 +395,6 @@ def _quota_gated_impl(wanted, usable, quota_evidence, multipliers, project_root=
 
 def _quota_gated(wanted, usable, quota_evidence, multipliers, project_root=None,
                  prior=None, expected_fps=None):
-    return _quota_gated_impl(
-        wanted, usable, quota_evidence, multipliers, project_root=project_root,
-        prior=prior, expected_fps=expected_fps,
-        candidate_fn=_candidate, resolve_cost_fn=_resolve_cost)
+    return _quota_gated_impl(wanted, usable, quota_evidence, multipliers, project_root=project_root,
+                             prior=prior, expected_fps=expected_fps,
+                             candidate_fn=_candidate, resolve_cost_fn=_resolve_cost)
