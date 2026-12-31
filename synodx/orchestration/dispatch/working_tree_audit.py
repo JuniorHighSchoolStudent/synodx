@@ -25,6 +25,7 @@ from synodx.policy.allocator.capability_discovery_allocator import ADVISORY_ROLE
 from synodx.policy.plan_review.working_tree_quorum_rules import (
     is_passing_verdict_for_role, validate_wp_receipt_payload, working_tree_logical_audit_id, working_tree_wave_id,
 )
+from synodx.runtime.git_metric_diff import verify_metric_sync_evidence_live
 from synodx.runtime.io_primitives import atomic_write_bytes
 from synodx.runtime.paths import is_reparse_point, reject_reparse_chain, resolve_project_runtime_dir
 from synodx.storage.ledgers.store_project_capability_matrix import encode_model_key
@@ -221,10 +222,15 @@ def reject_working_tree_output_collision(project_root: Path, write_set: Sequence
 def freeze_working_tree_run_plan(
     root: Path, wp_id: str, slice_id: str, run_id: str, code_anchor: str,
     scope_res: Mapping, authors: list[str], active_roles: tuple[str, ...],
-    shortage_meta: Mapping,
+    shortage_meta: Mapping, *, anchor: Mapping | None = None,
 ) -> dict:
     """Freeze immutable run-plan metadata for a working-tree audit quorum."""
     formal_roles = [r for r in active_roles if not ADVISORY_ROLE_RE.fullmatch(r)]
+    ev_map = scope_res.get('metric_sync_evidence') if isinstance(scope_res, Mapping) else None
+    exempt_paths = list(scope_res.get('metric_sync_exempt_paths') or ()) if isinstance(scope_res, Mapping) else []
+    if isinstance(ev_map, Mapping) and ev_map:
+        if not verify_metric_sync_evidence_live(root, ev_map, anchor=anchor):
+            raise ValueError('working_tree_metric_sync_drifted')
     payload = {
         'schema': 'working-tree-audit-run-plan/1', 'wp_id': wp_id, 'slice_id': slice_id,
         'run_id': run_id, 'wave_id': working_tree_wave_id(run_id), 'code_anchor': code_anchor,
@@ -234,6 +240,9 @@ def freeze_working_tree_run_plan(
         'shortage_triggered': bool(shortage_meta.get('triggered')),
         'shortage_strategy': shortage_meta.get('strategy') if shortage_meta.get('triggered') else None,
     }
+    if isinstance(ev_map, Mapping) and ev_map:
+        payload['metric_sync_exempt_paths'] = sorted(exempt_paths)
+        payload['metric_sync_evidence'] = dict(ev_map)
     rp_path, rp_sha = write_working_tree_run_plan(
         root, canonical_working_tree_run_dir(root, wp_id, run_id=run_id), payload)
     return {'run_plan_path': str(rp_path), 'run_plan_sha256': rp_sha, 'required_formal_roles': formal_roles}
@@ -271,6 +280,10 @@ def build_working_tree_audit_receipt(
         'family_collision': family_collision, 'working_tree_anchor': anchor_before,
         'working_tree_drifted': drifted, 'seats': seat_rows,
     }
+    ev_map = scope_res.get('metric_sync_evidence') if isinstance(scope_res, Mapping) else None
+    if isinstance(ev_map, Mapping) and ev_map:
+        rec['metric_sync_exempt_paths'] = sorted(scope_res.get('metric_sync_exempt_paths') or ())
+        rec['metric_sync_evidence'] = dict(ev_map)
     if advisory_warnings:
         rec['advisory_warnings'] = [dict(w) for w in advisory_warnings]
     return rec

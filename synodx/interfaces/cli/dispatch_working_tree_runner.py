@@ -203,7 +203,7 @@ def _execute_parallel_seats(
         root, canonical_working_tree_run_dir(root, wp_id, run_id=run_id), write_set,
         cand_roles=cand_roles, decoupled_roles=decoupled_roles, caller_roles=roles, require_advisory=req_adv,
     )
-    rp_info = _freeze_run_plan(root, wp_id, slice_id, run_id, code_anchor, scope_res, authors, active_roles, shortage_meta)
+    rp_info = _freeze_run_plan(root, wp_id, slice_id, run_id, code_anchor, scope_res, authors, active_roles, shortage_meta, anchor=anchor)
     formal_plan_fams = sorted({v['family'] for v in plan.values() if not v.get('is_advisory') and v['family']})
     jobs, preset_rows = [], []
     wt_keys = dict(getattr(args, '_wt_reserved_budget_keys', None) or {})
@@ -280,7 +280,7 @@ def _execute_seats(args, root: Path, config_view: Mapping, roles: tuple[str, ...
         root, canonical_working_tree_run_dir(root, wp_id, run_id=run_id), write_set,
         cand_roles=roles, decoupled_roles=decoupled_roles, caller_roles=roles, require_advisory=False,
     )
-    rp_info = _freeze_run_plan(root, wp_id, slice_id, run_id, code_anchor, scope_res, authors, active_roles, {})
+    rp_info = _freeze_run_plan(root, wp_id, slice_id, run_id, code_anchor, scope_res, authors, active_roles, {}, anchor=anchor)
     seat_rows, formal_fams, shared_pb = [], list(base_formal), _normalize_budget_state(rem_budget, None)
     wt_keys = dict(getattr(args, '_wt_reserved_budget_keys', None) or {})
     for role in active_roles:
@@ -335,6 +335,11 @@ def run_working_tree_audit_quorum(
     if not authors:
         raise ValueError('audit_author_family_required')
     write_set, raw_ws = _resolve_audit_write_set_with_raw(run_base, root)
+    anchor_before = compute_working_tree_anchor(root, write_set)
+    validate_explicit_working_tree_anchor(
+        getattr(run_base, 'code_anchor', None), anchor_before['code_anchor'],
+        getattr(run_base, 'base_commit', None), anchor_before['head_commit'],
+    )
     scoped_args, scoped_view, scope_res = resolve_working_tree_audit_scope(
         run_base, config_view, write_set=write_set, raw_write_set=raw_ws, project_root=root,
     )
@@ -346,11 +351,6 @@ def run_working_tree_audit_quorum(
     wave_budget = _resolve_probe_budget(scoped_args, scoped_view['effective'])
     policy_max = int(_audit_capability_policy(scoped_view.get('effective'))['max_wave_overflow_reroutes'])
     shared_budget = _OverflowBudget(policy_max)
-    anchor_before = compute_working_tree_anchor(root, write_set)
-    validate_explicit_working_tree_anchor(
-        getattr(scoped_args, 'code_anchor', None), anchor_before['code_anchor'],
-        getattr(scoped_args, 'base_commit', None), anchor_before['head_commit'],
-    )
     matrix_auto_synced = _ensure_matrix_initialized(root, scoped_view)
     explicit_roles = bool(getattr(scoped_args, 'audit_roles', None))
     roles = (tuple(_roles(scoped_args.audit_roles)) if explicit_roles

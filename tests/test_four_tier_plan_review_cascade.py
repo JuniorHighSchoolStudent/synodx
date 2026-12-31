@@ -729,16 +729,21 @@ class AC4ConcurrencyDisableAndDowngradeTests(unittest.TestCase):
 
     def test_downgrade_sanitization_and_all_state_ledger_detection(self) -> None:
         legacy_allowed = {"enabled", "plan_cross_review_mode", "audit_role_min_tiers", "max_write_set_files"}
-        new_keys = ("min_formal_seats", "milestone_enabled", "milestone_max_write_set_files", "milestone_min_formal_seats")
+        new_keys = (
+            "min_formal_seats", "milestone_enabled", "milestone_max_write_set_files",
+            "milestone_min_formal_seats", "allow_working_tree_metric_sync_exemption",
+        )
         for cfg in (
             default_routine_package_review_policy(),
             {**default_routine_package_review_policy(), "milestone_enabled": False, "min_formal_seats": 2},
+            {**default_routine_package_review_policy(), "allow_working_tree_metric_sync_exemption": True},
             {"enabled": True, "max_write_set_files": 6, "min_formal_seats": 2},
         ):
             sanitized = {k: v for k, v in cfg.items() if k not in new_keys}
             self.assertTrue(set(sanitized.keys()).issubset(legacy_allowed))
             norm = normalize_routine_package_review_policy(sanitized)
             self.assertEqual(norm["min_formal_seats"], 2)
+            self.assertFalse(norm["allow_working_tree_metric_sync_exemption"])
 
 
 if __name__ == "__main__":

@@ -220,6 +220,7 @@ def resolve_working_tree_audit_scope(
         raw_write_set=ws_input,
         core_gate_files=CORE_GATE_FILES,
         project_root=project_root,
+        allow_working_tree_metric_sync=True,
     )
     if requested == "milestone" and scope_res.get("escalation_reason") == "milestone_policy_disabled":
         raise RoutineReviewScopePolicyError("milestone_policy_disabled")

@@ -27,6 +27,7 @@ from synodx.runtime.evidence.capability_evidence_tiers import (
     normalize_capability_tier,
     parse_tier_taxonomy_version,
 )
+from synodx.runtime.git_metric_diff import detect_pure_metric_sync_evidence
 
 ROUTINE_ALLOWED_MIN_TIERS = frozenset({"tier_s1", "tier_s2"})
 ROUTINE_ALLOWED_CROSS_MODES = frozenset({"on_disagreement", "always"})
@@ -49,6 +50,7 @@ def default_routine_package_review_policy() -> dict:
         "milestone_enabled": False,
         "milestone_max_write_set_files": DEFAULT_MILESTONE_MAX_WRITE_SET_FILES,
         "milestone_min_formal_seats": 2,
+        "allow_working_tree_metric_sync_exemption": False,
     }
 
 
@@ -89,10 +91,9 @@ def normalize_routine_package_review_policy(
     if not isinstance(raw, Mapping):
         raise RoutineReviewScopePolicyError("routine_package_review_policy_invalid")
     allowed_keys = {
-        "enabled", "plan_cross_review_mode",
-        "audit_role_min_tiers", "max_write_set_files",
-        "min_formal_seats", "milestone_enabled",
-        "milestone_max_write_set_files", "milestone_min_formal_seats",
+        "enabled", "plan_cross_review_mode", "audit_role_min_tiers", "max_write_set_files",
+        "min_formal_seats", "milestone_enabled", "milestone_max_write_set_files",
+        "milestone_min_formal_seats", "allow_working_tree_metric_sync_exemption",
     }
     if set(raw.keys()) - allowed_keys:
         raise RoutineReviewScopePolicyError("routine_package_review_policy_invalid")
@@ -117,18 +118,16 @@ def normalize_routine_package_review_policy(
     milestone_min_seats = raw.get("milestone_min_formal_seats", base["milestone_min_formal_seats"])
     if type(milestone_min_seats) is not int or milestone_min_seats not in ROUTINE_ALLOWED_MIN_FORMAL_SEATS:
         raise RoutineReviewScopePolicyError("routine_package_review_policy_invalid")
-    role_tiers = _normalize_role_min_tiers(
-        raw.get("audit_role_min_tiers"), taxonomy_version=ver
-    )
+    allow_metric_sync = raw.get("allow_working_tree_metric_sync_exemption", base["allow_working_tree_metric_sync_exemption"])
+    if type(allow_metric_sync) is not bool:
+        raise RoutineReviewScopePolicyError("routine_package_review_policy_invalid")
+    role_tiers = _normalize_role_min_tiers(raw.get("audit_role_min_tiers"), taxonomy_version=ver)
     return {
-        "enabled": enabled,
-        "plan_cross_review_mode": mode,
-        "audit_role_min_tiers": role_tiers,
-        "max_write_set_files": max_files,
-        "min_formal_seats": min_seats,
-        "milestone_enabled": milestone_enabled,
-        "milestone_max_write_set_files": milestone_max,
+        "enabled": enabled, "plan_cross_review_mode": mode, "audit_role_min_tiers": role_tiers,
+        "max_write_set_files": max_files, "min_formal_seats": min_seats,
+        "milestone_enabled": milestone_enabled, "milestone_max_write_set_files": milestone_max,
         "milestone_min_formal_seats": milestone_min_seats,
+        "allow_working_tree_metric_sync_exemption": allow_metric_sync,
     }
 
 
@@ -187,6 +186,8 @@ def _major_result(
         "min_formal_seats": 2,
         "review_depth": "deep",
         "normalized_write_set": list(normalized_ws or ()),
+        "metric_sync_exempt_paths": [],
+        "metric_sync_evidence": {},
     }
 
 
@@ -195,6 +196,7 @@ def resolve_effective_review_scope(
     raw_write_set: object = None,
     core_gate_files: Sequence[str] | set[str] | frozenset[str] | None = None,
     project_root: str | Path | None = None,
+    allow_working_tree_metric_sync: bool = False,
 ) -> dict:
     """Resolve effective review scope with deterministic fail-closed escalation."""
     if not isinstance(requested_scope, str) or requested_scope not in VALID_REVIEW_SCOPES:
@@ -206,28 +208,30 @@ def resolve_effective_review_scope(
     policy = normalize_routine_package_review_policy(cfg.get("routine_package_review_policy"))
     if requested_scope == "milestone":
         if policy["enabled"] is not True or policy["milestone_enabled"] is not True:
-            return _major_result(
-                "milestone", escalated=True, reason="milestone_policy_disabled", normalized_ws=norm_ws,
-            )
+            return _major_result("milestone", escalated=True, reason="milestone_policy_disabled", normalized_ws=norm_ws)
     elif policy["enabled"] is not True:
         return _major_result("routine", escalated=True, reason="routine_policy_disabled", normalized_ws=norm_ws)
     if ws_err is not None:
         return _major_result(requested_scope, escalated=True, reason=ws_err)
-    if requested_scope == "routine" and len(norm_ws) > int(policy["max_write_set_files"]):
-        return _major_result(
-            "routine", escalated=True, reason="write_set_exceeds_routine_limit", normalized_ws=norm_ws,
-        )
-    if requested_scope == "milestone" and len(norm_ws) > int(policy["milestone_max_write_set_files"]):
-        return _major_result(
-            "milestone", escalated=True, reason="write_set_exceeds_milestone_limit", normalized_ws=norm_ws,
-        )
-    protected = cfg.get("protected_paths") or ()
-    if any(_matches_protected_path(path, protected) for path in norm_ws):
-        return _major_result(requested_scope, escalated=True, reason="touches_protected_path", normalized_ws=norm_ws)
     core_union_cf = {_norm_pattern(p).casefold() for p in REVIEW_SCOPE_CORE_GATE_PATHS}
     for item in core_gate_files or ():
         if isinstance(item, str) and item.strip():
             core_union_cf.add(_norm_pattern(item).casefold())
+    ev_map = (
+        detect_pure_metric_sync_evidence(project_root, norm_ws, core_union_cf)
+        if (allow_working_tree_metric_sync is True
+            and policy["allow_working_tree_metric_sync_exemption"] is True
+            and project_root is not None)
+        else {}
+    )
+    effective_ws = [p for p in norm_ws if p not in ev_map]
+    if requested_scope == "routine" and len(effective_ws) > int(policy["max_write_set_files"]):
+        return _major_result("routine", escalated=True, reason="write_set_exceeds_routine_limit", normalized_ws=norm_ws)
+    if requested_scope == "milestone" and len(effective_ws) > int(policy["milestone_max_write_set_files"]):
+        return _major_result("milestone", escalated=True, reason="write_set_exceeds_milestone_limit", normalized_ws=norm_ws)
+    protected = cfg.get("protected_paths") or ()
+    if any(_matches_protected_path(path, protected) for path in effective_ws):
+        return _major_result(requested_scope, escalated=True, reason="touches_protected_path", normalized_ws=norm_ws)
     if any(
         (p_cf := path.casefold()) in core_union_cf
         or any(cg.startswith(p_cf + "/") or p_cf.startswith(cg + "/") for cg in core_union_cf)
@@ -235,14 +239,10 @@ def resolve_effective_review_scope(
     ):
         return _major_result(requested_scope, escalated=True, reason="touches_core_gate_file", normalized_ws=norm_ws)
     if _is_directory_prefix_write_set(raw_write_set, norm_ws, project_root=project_root):
-        return _major_result(
-            requested_scope, escalated=True, reason="directory_write_set_requires_major", normalized_ws=norm_ws,
-        )
+        return _major_result(requested_scope, escalated=True, reason="directory_write_set_requires_major", normalized_ws=norm_ws)
     eff_mode = policy["plan_cross_review_mode"]
     strategy = str(cfg.get("audit_quorum_shortage_strategy") or "strict_hold").strip()
-    raw_min = int(
-        policy["min_formal_seats"] if requested_scope == "routine" else policy["milestone_min_formal_seats"]
-    )
+    raw_min = int(policy["min_formal_seats"] if requested_scope == "routine" else policy["milestone_min_formal_seats"])
     min_seats = max(2, raw_min) if (eff_mode == "always" or strategy in ("strict_hold", "hold")) else raw_min
     return {
         "requested_scope": requested_scope, "effective_scope": requested_scope,
@@ -252,6 +252,8 @@ def resolve_effective_review_scope(
         "min_formal_seats": min_seats,
         "review_depth": "lightweight" if requested_scope == "routine" else "deep",
         "normalized_write_set": norm_ws,
+        "metric_sync_exempt_paths": sorted(ev_map),
+        "metric_sync_evidence": ev_map,
     }
 
 

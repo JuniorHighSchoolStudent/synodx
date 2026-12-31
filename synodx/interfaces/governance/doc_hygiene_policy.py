@@ -9,12 +9,15 @@ from pathlib import Path
 
 from synodx.interfaces.governance.collaboration_doc_governance import DocGovernanceError
 from synodx.policy.config.layered_config_manager import EFFECTIVE_CONFIG_VIEW_SCHEMA, default_project_config_path
+from synodx.runtime.git_metric_diff import (
+    DOC_GOVERNANCE_POLICY_SCHEMA,
+    LIVE_METRIC_SUPPORTED as _ALLOWED_METRICS,
+    validate_live_metric_assertion_item,
+)
 
 DOC_GOVERNANCE_PLUGIN_ID = "builtin.doc_governance"
-DOC_GOVERNANCE_POLICY_SCHEMA = "doc-governance-policy/1"
 DEFAULT_POLICY_REL_PATH = ".synodx/doc-governance-policy.json"
 LEGACY_POLICY_REL_PATH = "coordination/doc-governance-policy.json"
-_ALLOWED_METRICS = frozenset({"python_module_count", "cli_subcommand_count"})
 _POLICY_KEYS = frozenset({
     "schema", "bindings_path", "package_dir", "forbidden_terms_by_path",
     "stale_phrases_by_path", "required_tokens_by_path",
@@ -222,25 +225,10 @@ def _changelog_requirements_by_path(raw):
 
 
 def _metric_assertion(item):
-    keys = {"metric", "paths", "pattern", "require_match"}
-    if not isinstance(item, Mapping) or set(item) - keys:
-        raise DocGovernanceError("invalid_doc_governance_policy")
-    metric, paths, pattern = item.get("metric"), item.get("paths"), item.get("pattern")
-    if not isinstance(metric, str) or metric not in _ALLOWED_METRICS:
-        raise DocGovernanceError("invalid_doc_governance_policy")
-    if not _sequence(paths) or not paths or not _text(pattern):
-        raise DocGovernanceError("invalid_doc_governance_policy")
-    required = item.get("require_match", True)
-    if not isinstance(required, bool):
-        raise DocGovernanceError("invalid_doc_governance_policy")
     try:
-        compiled = re.compile(pattern)
-    except re.error as err:
+        return validate_live_metric_assertion_item(item)
+    except ValueError as err:
         raise DocGovernanceError("invalid_doc_governance_policy") from err
-    if compiled.groups != 1:
-        raise DocGovernanceError("invalid_doc_governance_policy")
-    return {"metric": metric, "paths": [_clean_rel_path(path) for path in paths],
-            "pattern": pattern, "require_match": required}
 
 
 def validate_doc_governance_policy(policy: Mapping) -> dict:

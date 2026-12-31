@@ -19,6 +19,7 @@ from synodx.policy.plan_review.working_tree_quorum_rules import (
     working_tree_wave_id, wp_doc_has_strict_run_markers,
 )
 from synodx.policy.quorum.role_handshake_policy import RoleHandshakePolicyError, validate_revision_anchor
+from synodx.runtime.git_metric_diff import verify_metric_sync_evidence_live
 from synodx.runtime.paths import is_reparse_point, reject_reparse_chain, resolve_project_runtime_dir
 from synodx.storage.fencing.disjoint_writeset_claims import ClaimConflictError, normalize_rel_path, normalize_writeset
 from synodx.storage.ledgers.store_project_capability_matrix import encode_model_key
@@ -211,6 +212,30 @@ def _partition_receipt_seats(seats: object) -> tuple[list[Mapping], list[Mapping
     return disp_f, disp_a, any_h, any_ah
 
 
+def _resolve_receipt_scope_with_frozen_metric_sync(
+    root: Path, effective: Mapping, data: Mapping, run_plan: Mapping | None,
+    norm_rec_ws: Sequence[str], *, rec_scope: str, anchor: Mapping, strict_mode: bool,
+) -> dict:
+    keys = ("metric_sync_exempt_paths", "metric_sync_evidence")
+    has_any = any(k in data for k in keys) or (isinstance(run_plan, Mapping) and any(k in run_plan for k in keys))
+    if not has_any:
+        return resolve_effective_review_scope(effective, requested_scope=rec_scope, raw_write_set=norm_rec_ws, project_root=root, allow_working_tree_metric_sync=False)
+    if not strict_mode or not isinstance(run_plan, Mapping):
+        raise RoleHandshakePolicyError("review_receipt_integrity_failed")
+    rp_paths, rec_paths = run_plan.get("metric_sync_exempt_paths"), data.get("metric_sync_exempt_paths")
+    rp_ev, rec_ev = run_plan.get("metric_sync_evidence"), data.get("metric_sync_evidence")
+    if (not isinstance(rp_paths, list) or not rp_paths or not all(isinstance(p, str) and p.strip() for p in rp_paths)
+            or rp_paths != sorted(set(rp_paths)) or rec_paths != rp_paths
+            or not isinstance(rp_ev, Mapping) or not isinstance(rec_ev, Mapping)
+            or set(rp_ev.keys()) != set(rp_paths) or dict(rp_ev) != dict(rec_ev)
+            or not verify_metric_sync_evidence_live(root, rp_ev, anchor=anchor)):
+        raise RoleHandshakePolicyError("review_receipt_integrity_failed")
+    scope_res = resolve_effective_review_scope(effective, requested_scope=rec_scope, raw_write_set=norm_rec_ws, project_root=root, allow_working_tree_metric_sync=True)
+    if scope_res.get("metric_sync_exempt_paths") != rp_paths or scope_res.get("metric_sync_evidence") != dict(rp_ev):
+        raise RoleHandshakePolicyError("review_receipt_integrity_failed")
+    return scope_res
+
+
 def verify_review_receipt_file(project_root: Path, effective: Mapping, receipt_path_raw: str, expected_write_set: Sequence[str]) -> dict:
     """Verify working-tree-audit-receipt/1 seat evidence chain (supporting 1R, pass & rework receipts)."""
     root, rt_dir = project_root.resolve(), resolve_project_runtime_dir(project_root.resolve()).resolve()
@@ -246,8 +271,8 @@ def verify_review_receipt_file(project_root: Path, effective: Mapping, receipt_p
     strict_mode = bool(rec_scope in ("routine", "milestone") or any(k in data for k in NEW_RECEIPT_ONLY_FIELDS) or any(any(k in s for k in NEW_SEAT_ONLY_FIELDS) for s in data["seats"]) or any(wp_doc_has_strict_run_markers(b[2]) for _, b in (*f_bundles, *a_bundles)) or any_rp)
     v_formal = [_validate_seat_bundle(s, b, code_anchor=code_anchor, top_wp_id=top_wp, top_slice_id=top_sl, top_run_id=top_run, strict_mode=strict_mode, is_advisory=False) for s, b in f_bundles]
     v_adv = [_validate_seat_bundle(s, b, code_anchor=code_anchor, top_wp_id=top_wp, top_slice_id=top_sl, top_run_id=top_run, strict_mode=strict_mode, is_advisory=True) for s, b in a_bundles]
-    scope_res = resolve_effective_review_scope(effective, requested_scope=rec_scope, raw_write_set=norm_rec_ws, project_root=root)
     run_plan = _verify_strict_run_plan_files(root, rt_dir, effective, data, v_formal, v_adv, code_anchor=code_anchor, rec_scope=rec_scope) if strict_mode else None
+    scope_res = _resolve_receipt_scope_with_frozen_metric_sync(root, effective, data, run_plan, norm_rec_ws, rec_scope=rec_scope, anchor=anchor, strict_mode=strict_mode)
     quorum_passed, q_err = evaluate_handshake_receipt_quorum(effective, data, v_formal, v_adv, scope_res=scope_res, run_plan=run_plan, strict_mode=strict_mode, any_hold=any_hold, any_adv_hold=any_adv_hold)
     if q_err is not None:
         raise RoleHandshakePolicyError(q_err)
