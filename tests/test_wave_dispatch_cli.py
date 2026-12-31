@@ -273,6 +273,70 @@ class WaveDispatchCliTests(unittest.TestCase):
             self.assertEqual(res_bad["code"], "ephemeral_worktree_verification_failed")
             self.assertEqual((repo / "src/a.py").read_text(encoding="utf-8"), "WP-A = True\n")
 
+    def test_approved_verifiers_config_digest_and_verifier_id_precedence(self) -> None:
+        from synodx.interfaces.cli.dispatch_wave_manifest import resolve_wave_wp_verify_cmd
+        from synodx.policy.config.config_governance_digest import compute_effective_governance_policy_digest
+        from synodx.policy.config.config_field_primitives import normalize_approved_verifiers
+        from synodx.policy.config.config_patch_validators import LayeredConfigError
+        from synodx.policy.config.layered_config_manager import apply_config_patch, load_effective_config, read_project_layer_config
+
+        base_eff = {
+            "pool_gates": {}, "default_pool_enabled": True, "enforce_pool_gates": True,
+            "quorum_min_reviewers": 2, "quorum_min_supervisors": 1,
+            "allowed_audit_granularities": ["slice", "work_package"],
+            "allow_manual_audit_receipts": False, "audit_role_min_tiers": {"REVIEW": "tier_s1", "SUP": "tier_s1"},
+            "tier_taxonomy_version": 2,
+        }
+        d0 = compute_effective_governance_policy_digest(base_eff)
+        self.assertEqual(d0, compute_effective_governance_policy_digest({**base_eff, "approved_verifiers": {}}))
+        d1 = compute_effective_governance_policy_digest({**base_eff, "approved_verifiers": {"unit": "python -m unittest"}})
+        d2 = compute_effective_governance_policy_digest({**base_eff, "approved_verifiers": {"unit": "python -m unittest -v"}})
+        self.assertNotEqual(d0, d1)
+        self.assertNotEqual(d1, d2)
+        for bad in ({"bad id": "echo 1"}, {"ok": "echo 1\nrm -rf /"}, {"ok": ""}, "not-a-dict"):
+            with self.assertRaises(LayeredConfigError) as err:
+                normalize_approved_verifiers(bad)
+            self.assertEqual(err.exception.code, "approved_verifiers_invalid")
+
+        reg = {"unit": "python -m unittest a"}
+        self.assertEqual(resolve_wave_wp_verify_cmd({"verifier_id": "unit"}, reg, require_approved_verifier=True), ("python -m unittest a", "unit"))
+        for item, req_app, exp_code in (
+            ({"verify_cmd": "echo 1", "verifier_id": "unit"}, False, "invalid_wave_manifest"),
+            ({}, False, "wave_wp_verify_cmd_required"),
+            ({"verify_cmd": "echo 1"}, True, "wave_raw_verify_cmd_forbidden"),
+            ({"verifier_id": "missing"}, True, "unknown_approved_verifier"),
+        ):
+            with self.assertRaises(DispatchProfileError) as w_err:
+                resolve_wave_wp_verify_cmd(item, reg, require_approved_verifier=req_app)
+            self.assertEqual(w_err.exception.code, exp_code)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            _init_repo(self, repo)
+            _raw, sha = read_project_layer_config(repo)
+            apply_config_patch(repo, {"tier_taxonomy_version": 2, "approved_verifiers": {"unit-a": "python -m unittest a"}}, target_scope="project", expected_sha256=sha)
+            self.assertEqual(load_effective_config(repo)["effective"]["approved_verifiers"], {"unit-a": "python -m unittest a"})
+            manifest = {
+                "schema": WAVE_DISPATCH_MANIFEST_SCHEMA,
+                "work_packages": [{"wp_id": "WP-V", "declared_write_set": ["src/a.py"], "task_markdown": "edit a", "verifier_id": "unit-a"}],
+            }
+            seen_cmds: list[str] = []
+
+            def run_fn(wp_args):
+                seen_cmds.append(wp_args.verify_cmd)
+                sb = Path(wp_args.work_workspace)
+                (sb / "src/a.py").write_text("VERIFIED = True\n", encoding="utf-8", newline="\n")
+                return {
+                    "status": "dispatched", "dispatch_id": "d-v",
+                    "execution": {"exit_code": 0, "semantic_state": "ok", "qualified_stop_proven": True},
+                    "verification": _valid_verification(sb, wp_args.verify_cmd),
+                }, 0
+
+            res, code = run_wave_manifest_dispatch(_manifest_args(repo, repo / "unused.json"), dispatch_fn=run_fn, manifest_override=manifest, require_approved_verifier=True)
+            self.assertEqual((code, res["ok"], res["applied"]), (0, True, True))
+            self.assertEqual(seen_cmds, ["python -m unittest a"])
+            self.assertEqual((repo / "src/a.py").read_text(encoding="utf-8"), "VERIFIED = True\n")
+
 
 if __name__ == "__main__":
     unittest.main()

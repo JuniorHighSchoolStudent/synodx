@@ -557,6 +557,7 @@ class SelfHostingDogfoodLoopTests(unittest.TestCase):
         from synodx.runtime.evidence.capability_evidence_ledger import record_evidence
 
         # 1) R10-R1-B1: Child subprocess inheriting fd 1 inside tool_verify_changed must NOT write to fd 1 pipe!
+        sys.stdout.flush()
         r_fd, w_fd = os.pipe()
         saved_1 = os.dup(1)
         try:

@@ -5,11 +5,14 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 from collections.abc import Mapping
 from pathlib import Path
 
 from synodx.policy.config.config_patch_validators import LayeredConfigError, _finite
 from synodx.policy.config.config_schema_and_merge import _AUDIT_GRANULARITIES, _HOST_CHARS, _HOST_LABEL_RE, _PLUGIN_ID_RE, _SOURCES
+
+_VERIFIER_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 
 def _limits(value) -> dict:
@@ -228,3 +231,22 @@ def _allowed_hosts(value) -> list:
             seen.add(host)
             result.append(host)
     return result
+
+
+def normalize_approved_verifiers(value) -> dict[str, str]:
+    """Validate project-scoped named verifier registry (id -> single-line command)."""
+    if value is None:
+        return {}
+    if not isinstance(value, Mapping) or len(value) > 64:
+        raise LayeredConfigError("approved_verifiers_invalid")
+    out: dict[str, str] = {}
+    for raw_k, raw_v in value.items():
+        if not isinstance(raw_k, str) or not isinstance(raw_v, str):
+            raise LayeredConfigError("approved_verifiers_invalid")
+        key, cmd = raw_k.strip(), raw_v.strip()
+        if not key or not _VERIFIER_ID_RE.fullmatch(key) or key in out:
+            raise LayeredConfigError("approved_verifiers_invalid")
+        if not cmd or len(cmd) > 1024 or _has_control_chars(cmd):
+            raise LayeredConfigError("approved_verifiers_invalid")
+        out[key] = cmd
+    return dict(sorted(out.items()))

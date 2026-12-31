@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TOOL_NAMES = (
     "coop_status_snapshot", "coop_pool_gate", "coop_config_get", "coop_config_preview",
     "coop_config_apply", "coop_onboard_project", "coop_docs_audit",
-    "coop_self_host_status", "coop_review_plan", "coop_review_working_tree", "coop_verify_changed",
+    "coop_self_host_status", "coop_review_plan", "coop_review_working_tree", "coop_dispatch_wave", "coop_verify_changed",
     "coop_session_register", "coop_session_rotate", "coop_session_preflight",
     "coop_trellis_status", "coop_handshake_offer", "coop_handshake_inbox",
     "coop_handshake_transition", "coop_handshake_wait",
@@ -224,3 +224,125 @@ class SessionTests(unittest.TestCase):
             )
             self.assertTrue(bad_root["result"]["isError"])
             self.assertIn("invalid_project_root", bad_root["result"]["content"][0]["text"])
+
+    def test_coop_dispatch_wave_mcp_dry_run_verifier_and_raw_cmd_rejection(self):
+        import subprocess
+        import tempfile
+        from tests._owner_auth_helper import bind_testcase_owner_key, write_active_test_config
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp).resolve()
+            bind_testcase_owner_key(self, repo)
+            subprocess.run(["git", "-C", str(repo), "init"], capture_output=True, check=True)
+            subprocess.run(["git", "-C", str(repo), "config", "user.email", "t@example.com"], capture_output=True, check=True)
+            subprocess.run(["git", "-C", str(repo), "config", "user.name", "T"], capture_output=True, check=True)
+            (repo / "src").mkdir()
+            (repo / "src/a.py").write_text("A = 1\n", encoding="utf-8")
+            (repo / "src/b.py").write_text("B = 1\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(repo), "add", "."], capture_output=True, check=True)
+            subprocess.run(["git", "-C", str(repo), "commit", "-m", "init"], capture_output=True, check=True)
+            write_active_test_config(repo, {
+                "project_id": repo.name, "tier_taxonomy_version": 2,
+                "approved_verifiers": {"unit-a": "python -m unittest a", "unit-b": "python -m unittest b"},
+            })
+
+            # 1) Valid dry-run with project-approved verifier_id succeeds cleanly
+            ok_resp = handle_mcp_request(
+                {"jsonrpc": "2.0", "id": 31, "method": "tools/call",
+                 "params": {"name": "coop_dispatch_wave", "arguments": {
+                     "project_root": str(repo), "dry_run": True, "max_workers": 2,
+                     "work_packages": [
+                         {"wp_id": "WP-A", "declared_write_set": ["src/a.py"], "task_markdown": "edit a", "verifier_id": "unit-a"},
+                         {"wp_id": "WP-B", "declared_write_set": ["src/b.py"], "task_markdown": "edit b", "verifier_id": "unit-b"},
+                     ],
+                 }}},
+                project_root=ROOT,
+            )
+            self.assertFalse(ok_resp["result"]["isError"], ok_resp)
+            sc = ok_resp["result"]["structuredContent"]
+            self.assertEqual((sc["ok"], sc["status"], sc["wp_count"]), (True, "dry_run_ok", 2))
+
+            # 2) Raw verify_cmd is rejected fail-closed by require_approved_verifier=True
+            raw_resp = handle_mcp_request(
+                {"jsonrpc": "2.0", "id": 32, "method": "tools/call",
+                 "params": {"name": "coop_dispatch_wave", "arguments": {
+                     "project_root": str(repo), "dry_run": True,
+                     "work_packages": [
+                         {"wp_id": "WP-A", "declared_write_set": ["src/a.py"], "task_markdown": "edit a", "verify_cmd": "echo pwn"},
+                     ],
+                 }}},
+                project_root=ROOT,
+            )
+            self.assertTrue(raw_resp["result"]["isError"])
+            self.assertIn("wave_raw_verify_cmd_forbidden", raw_resp["result"]["content"][0]["text"])
+
+            # 3) Unknown verifier_id fails closed
+            unk_resp = handle_mcp_request(
+                {"jsonrpc": "2.0", "id": 33, "method": "tools/call",
+                 "params": {"name": "coop_dispatch_wave", "arguments": {
+                     "project_root": str(repo), "dry_run": True,
+                     "work_packages": [
+                         {"wp_id": "WP-A", "declared_write_set": ["src/a.py"], "task_markdown": "edit a", "verifier_id": "not-registered"},
+                     ],
+                 }}},
+                project_root=ROOT,
+            )
+            self.assertTrue(unk_resp["result"]["isError"])
+            self.assertIn("unknown_approved_verifier", unk_resp["result"]["content"][0]["text"])
+
+    def test_coop_dispatch_wave_mcp_maps_failure_receipts_to_is_error(self):
+        import subprocess
+        import tempfile
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp).resolve()
+            subprocess.run(["git", "-C", str(repo), "init"], capture_output=True, check=True)
+            subprocess.run(["git", "-C", str(repo), "config", "user.email", "t@example.com"], capture_output=True, check=True)
+            subprocess.run(["git", "-C", str(repo), "config", "user.name", "T"], capture_output=True, check=True)
+            (repo / "src").mkdir()
+            (repo / "src/a.py").write_text("A = 1\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(repo), "add", "."], capture_output=True, check=True)
+            subprocess.run(["git", "-C", str(repo), "commit", "-m", "init"], capture_output=True, check=True)
+            cfg_dir = repo / ".git" / "synodx"
+            cfg_dir.mkdir(parents=True, exist_ok=True)
+            (cfg_dir / "project-config.json").write_text(json.dumps({
+                "schema": "project-coop-config/1", "project_id": repo.name, "mode": "observe",
+                "tier_taxonomy_version": 2, "approved_verifiers": {"unit-a": "python -m unittest a"},
+            }), encoding="utf-8")
+
+            # 1) Observe-only refusal returns isError=True while preserving full structuredContent
+            obs_resp = handle_mcp_request(
+                {"jsonrpc": "2.0", "id": 34, "method": "tools/call",
+                 "params": {"name": "coop_dispatch_wave", "arguments": {
+                     "project_root": str(repo), "dry_run": False,
+                     "work_packages": [
+                         {"wp_id": "WP-A", "declared_write_set": ["src/a.py"], "task_markdown": "edit a", "verifier_id": "unit-a"},
+                     ],
+                 }}},
+                project_root=ROOT,
+            )
+            self.assertTrue(obs_resp["result"]["isError"], obs_resp)
+            obs_sc = obs_resp["result"]["structuredContent"]
+            self.assertEqual((obs_sc["ok"], obs_sc["exit_code"], obs_sc["code"]), (False, 1, "project_observe_only"))
+            self.assertNotIn("_mcp_is_error", obs_sc)
+
+            # 2) Verification-failed wave receipt maps to isError=True with full structuredContent
+            fake_fail = ({"schema": "wave-worktree-integration/1", "ok": False,
+                          "status": "aborted", "code": "ephemeral_worktree_verification_failed"}, 1)
+            with mock.patch("synodx.interfaces.cli.dispatch_wave_manifest.run_wave_manifest_dispatch", return_value=fake_fail):
+                fail_resp = handle_mcp_request(
+                    {"jsonrpc": "2.0", "id": 35, "method": "tools/call",
+                     "params": {"name": "coop_dispatch_wave", "arguments": {
+                         "project_root": str(repo), "dry_run": False,
+                         "work_packages": [
+                             {"wp_id": "WP-A", "declared_write_set": ["src/a.py"], "task_markdown": "edit a", "verifier_id": "unit-a"},
+                         ],
+                     }}},
+                    project_root=ROOT,
+                )
+            self.assertTrue(fail_resp["result"]["isError"], fail_resp)
+            fail_sc = fail_resp["result"]["structuredContent"]
+            self.assertEqual((fail_sc["ok"], fail_sc["exit_code"], fail_sc["code"]),
+                             (False, 1, "ephemeral_worktree_verification_failed"))
+            self.assertNotIn("_mcp_is_error", fail_sc)

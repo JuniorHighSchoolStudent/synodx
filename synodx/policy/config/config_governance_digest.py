@@ -16,6 +16,7 @@ from synodx.policy.plan_review.routine_review_scope_policy import (
 from synodx.policy.routing.user_selection_policy import apply_user_selection_policy, default_audit_capability_policy, normalize_audit_capability_policy
 from synodx.policy.config.config_alignment import EFFECTIVE_CONFIG_VIEW_SCHEMA
 from synodx.policy.config.config_field_primitives import _audit_granularities, _bool_field, _choice, _int_low, _int_range
+from synodx.policy.config.config_field_primitives import normalize_approved_verifiers
 from synodx.policy.config.config_patch_validators import LayeredConfigError, _changed, _degraded_fallback_tiers, _finite, _parse_layer_taxonomy_version
 from synodx.policy.config.config_schema_and_merge import _DEFAULT_PLAN_CROSS_REVIEW_MODE, _DEFAULT_QUORUM_SHORTAGE_STRATEGY, _GOVERNANCE_DIGEST_KEYS, _HOLD_ERRORS, _IN_FLIGHT, _PLAN_CROSS_REVIEW_MODES, _QUORUM_SHORTAGE_STRATEGIES, DEFAULT_ADVISORY_SEAT_COUNT, DEFAULT_ADVISORY_SEATS_ENABLED, DEFAULT_QUORUM_MIN_REVIEWERS, DEFAULT_QUORUM_MIN_SUPERVISORS, _canonical_digest, _invoke, shortage_advisory_allowed
 
@@ -110,6 +111,9 @@ def _governance_payload(source: Mapping) -> dict:
             if compact_routine.get(opt_key) == routine_defaults[opt_key]:
                 compact_routine.pop(opt_key, None)
         payload["routine_package_review_policy"] = compact_routine
+    verifiers = normalize_approved_verifiers(source.get("approved_verifiers"))
+    if verifiers:
+        payload["approved_verifiers"] = verifiers
     return payload
 
 

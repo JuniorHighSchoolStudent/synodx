@@ -52,7 +52,7 @@ from synodx.policy.routing.user_selection_policy import (
     normalize_pool_usage_weights,
     validate_selection_policy,
 )
-from synodx.policy.config.config_field_primitives import _allowed_hosts, _argv, _audit_granularities, _bool_field, _choice, _enabled_plugins, _int_low, _int_range, _limits, _paths, _plugin_configs, _port, _pricing_catalog_path, _public_prior_path, _sources, _text, _timeouts, _validate_float_policy
+from synodx.policy.config.config_field_primitives import _allowed_hosts, _argv, _audit_granularities, _bool_field, _choice, _enabled_plugins, _int_low, _int_range, _limits, _paths, _plugin_configs, _port, _pricing_catalog_path, _public_prior_path, _sources, _text, _timeouts, _validate_float_policy, normalize_approved_verifiers
 from synodx.policy.config.config_patch_validators import LayeredConfigError, _degraded_fallback_tiers, _parse_layer_taxonomy_version
 from synodx.policy.config.config_schema_and_merge import (
     DEFAULT_ADVISORY_SEAT_COUNT,
@@ -86,7 +86,7 @@ def build_default_effective_config(project_id: str, *, audit_cap_factory=None) -
         "audit_role_min_tiers": {"REVIEW": "tier_s1", "SUP": "tier_s1"},
         "capability_evidence_policy": {},
         "ranking_preference": "capability_first", "project_id": name, "mode": "observe",
-        "gate_commands": [], "protected_paths": [], "watchdog_idle_timeout_sec": 60.0,
+        "gate_commands": [], "approved_verifiers": {}, "protected_paths": [], "watchdog_idle_timeout_sec": 60.0,
         "watchdog_wall_timeout_sec": 300.0,
         "quorum_min_reviewers": DEFAULT_QUORUM_MIN_REVIEWERS,
         "quorum_min_supervisors": DEFAULT_QUORUM_MIN_SUPERVISORS,
@@ -220,6 +220,7 @@ def _validate_pricing_and_calibration(eff: dict) -> None:
         normalize_audit_capability_policy, eff["audit_capability_policy"])
     eff["routine_package_review_policy"] = _invoke(
         normalize_routine_package_review_policy, eff.get("routine_package_review_policy"))
+    eff["approved_verifiers"] = normalize_approved_verifiers(eff.get("approved_verifiers"))
 
 
 def _validate_effective(eff: dict, *, swimlanes_validator=None,

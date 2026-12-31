@@ -36,7 +36,7 @@
         "使用规则、发布门禁与许可证",
         "文档与深入阅读导航"
       ],
-      "doc_sha256": "926371299d71eca74370f265ce4c0dfc259dc9c05ec92e13b82c6caf6bc04f00",
+      "doc_sha256": "5f126a87f6a8b0610028efc7ac1540ecbb5a870875612c982b3c8a664e0a6ee2",
       "bound_code_paths": [
         "synodx/interfaces/cli/cli.py",
         "synodx/interfaces/cli/cli_commands.py"
@@ -171,7 +171,7 @@
         "synodx/interfaces/cli/cli.py",
         "synodx/interfaces/remote/mcp_stdio_server.py"
       ],
-      "bound_code_digest": "06ee740a19e6d09c5528333123a2fa7bf649b2cf7769cd343be94f26107183bc"
+      "bound_code_digest": "c25a87cdf944acd803e9a90927eeba717541ddf06d56253d5bd93e80d735d62a"
     },
     {
       "doc_slot": "changelog",
@@ -245,7 +245,7 @@
       "path": "docs/design/scheduler/wave-dag-and-trellis.md",
       "owner_role": "design_contract_owner",
       "required_headings": [],
-      "doc_sha256": "f2620303ac1861bc1c01dc00c279998b235e39f3fe007d27c0ba655d354b120a",
+      "doc_sha256": "d79066114f0afc24d00f3b11bc45c8c1986514123dd229759feed1b7b7adebb1",
       "bound_code_paths": [
         "synodx/orchestration/dispatch/business_dag_orchestrator.py",
         "synodx/storage/fencing/disjoint_writeset_claims.py",
@@ -424,7 +424,7 @@
       "path": "docs/design/console/remote-access.md",
       "owner_role": "design_contract_owner",
       "required_headings": [],
-      "doc_sha256": "3ce6a7508cb020d10f8a7da0a53a284d94ae4081d2961d9c18ef0c3d4c5323e0",
+      "doc_sha256": "001882b6f26b2a802c73e90c9fe54afe1c322850ebfcec6115280e3d2e063a93",
       "bound_code_paths": [
         "synodx/interfaces/api/api_mobile_feed_routes.py",
         "synodx/interfaces/remote/e2ee_blind_relay.py",
@@ -437,7 +437,7 @@
         "synodx/interfaces/remote/mobile_quick_connect.py",
         "synodx/interfaces/remote/public_tunnel_manager.py"
       ],
-      "bound_code_digest": "0ac7a2c5bfd578d3638ee2554c65296ebc85e9b8c143b074999de23850ff5b75"
+      "bound_code_digest": "869724ef1eb1d188a52d3746858ea3642104899acca918c2d8be77d98dc687e5"
     },
     {
       "doc_slot": "design_collaboration_desktop_handshake",

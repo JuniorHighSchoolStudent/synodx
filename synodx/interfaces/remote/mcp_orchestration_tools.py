@@ -314,3 +314,78 @@ def tool_verify_changed(project_root: Path, _global_path, _project_path,
             include_changed=True,
         )
     return {'ok': bool(ok), **details}
+
+
+def build_coop_dispatch_wave_schema(schema_fn):
+    """Closed JSON Schema for coop_dispatch_wave (remote callers MUST use approved verifier_id)."""
+    text, flag, integer = {'type': 'string'}, {'type': 'boolean'}, {'type': 'integer'}
+    strings = {'type': 'array', 'items': text}
+    wp_schema = {
+        'type': 'object',
+        'properties': {
+            'wp_id': text,
+            'declared_write_set': strings,
+            'task_file': text,
+            'task_markdown': text,
+            'verifier_id': text,
+            'exec_roles': text,
+            'complexity': {'type': 'string', 'enum': ['auto', 'simple', 'medium', 'complex']},
+            'author_family': strings,
+        },
+        'required': ['wp_id', 'declared_write_set', 'verifier_id'],
+        'additionalProperties': False,
+    }
+    return schema_fn({
+        'work_packages': {'type': 'array', 'items': wp_schema, 'minItems': 1},
+        'max_workers': {'type': 'integer', 'minimum': 1, 'maximum': 16},
+        'dry_run': flag,
+        'plan_approval_receipt': text,
+        'plan_id': text,
+        'plan_anchor_digest': text,
+        'review_scope': {'type': 'string', 'enum': ['major', 'milestone', 'routine']},
+        'slice_id': text,
+        'probe_budget': integer,
+        'refresh_stale': flag,
+    }, ('work_packages',))
+
+
+def tool_dispatch_wave(project_root: Path, global_path, project_path, args: Mapping) -> dict:
+    """Validate, dry-run, or execute a disjoint parallel worktree wave via project-approved verifiers."""
+    from synodx.interfaces.cli.dispatch_wave_manifest import (
+        WAVE_DISPATCH_MANIFEST_SCHEMA,
+        run_wave_manifest_dispatch,
+    )
+
+    root = Path(project_root).resolve()
+    raw_wps = args.get('work_packages')
+    if not isinstance(raw_wps, list) or not raw_wps:
+        raise ValueError('invalid_wave_manifest')
+    manifest: dict = {'schema': WAVE_DISPATCH_MANIFEST_SCHEMA, 'work_packages': list(raw_wps)}
+    for key in ('max_workers', 'plan_approval_receipt', 'plan_id', 'plan_anchor_digest'):
+        if args.get(key) is not None:
+            manifest[key] = args[key]
+    raw_scope = args.get('review_scope')
+    has_scope = isinstance(raw_scope, str) and bool(raw_scope.strip())
+    ns = SimpleNamespace(
+        project_root=root, global_config_path=global_path, policy=project_path,
+        wave_manifest=None, wave_max_workers=args.get('max_workers'),
+        wave_dry_run=bool(args.get('dry_run', False)),
+        review_scope=(raw_scope.strip() if has_scope else 'major'),
+        _review_scope_explicit=has_scope,
+        plan_approval_receipt=args.get('plan_approval_receipt'),
+        plan_id=args.get('plan_id'),
+        plan_anchor_digest=args.get('plan_anchor_digest'),
+        plan_ledger_path=None,
+        slice_id=args.get('slice_id'),
+        probe_budget=args.get('probe_budget'),
+        refresh_stale=bool(args.get('refresh_stale', False)),
+        receipt=None, output=None,
+    )
+    with _silence_stdout_and_fd1():
+        receipt, code = run_wave_manifest_dispatch(
+            ns, manifest_override=manifest, require_approved_verifier=True,
+        )
+    payload = {**receipt, 'exit_code': code}
+    if code != 0 or receipt.get('ok') is False:
+        payload['_mcp_is_error'] = True
+    return payload

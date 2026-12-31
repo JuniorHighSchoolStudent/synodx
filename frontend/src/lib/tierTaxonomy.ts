@@ -130,6 +130,7 @@ export const PROJECT_ONLY_CONFIG_FIELDS = new Set([
   'allowed_audit_granularities',
   'allow_manual_audit_receipts',
   'gate_commands',
+  'approved_verifiers',
   'protected_paths',
   'swimlanes',
   'workflow_stages',

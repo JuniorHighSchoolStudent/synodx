@@ -32,7 +32,7 @@ _MANIFEST_KEYS = frozenset({
 })
 _WP_KEYS = frozenset({
     "wp_id", "declared_write_set", "task_file", "task_markdown",
-    "verify_cmd", "exec_roles", "complexity", "author_family",
+    "verify_cmd", "verifier_id", "exec_roles", "complexity", "author_family",
 })
 _VALID_COMPLEXITIES = frozenset({"auto", "simple", "medium", "complex"})
 _UNCHECKED_DRY_RUN_GATES = ("executor_quota_and_liveness", "live_scheduler_lease_contention")
@@ -65,12 +65,47 @@ def _read_utf8_confined(path: Path, code: str) -> str:
     return text
 
 
-def _validate_single_wp_spec(root: Path, item: object) -> dict:
+def resolve_wave_wp_verify_cmd(
+    item: Mapping,
+    approved_verifiers: Mapping[str, str] | None = None,
+    *,
+    require_approved_verifier: bool = False,
+) -> tuple[str, str | None]:
+    """Resolve one WP verification command from raw verify_cmd or project-config verifier_id."""
+    has_cmd = item.get("verify_cmd") is not None
+    has_vid = item.get("verifier_id") is not None
+    if has_cmd and has_vid:
+        raise DispatchProfileError("invalid_wave_manifest")
+    if not has_cmd and not has_vid:
+        raise DispatchProfileError("wave_wp_verify_cmd_required")
+    if has_cmd:
+        if require_approved_verifier:
+            raise DispatchProfileError("wave_raw_verify_cmd_forbidden")
+        raw_cmd = item.get("verify_cmd")
+        if not isinstance(raw_cmd, str) or not raw_cmd.strip():
+            raise DispatchProfileError("wave_wp_verify_cmd_required")
+        return raw_cmd.strip(), None
+    raw_vid = item.get("verifier_id")
+    if not isinstance(raw_vid, str) or not raw_vid.strip():
+        raise DispatchProfileError("unknown_approved_verifier")
+    vid = raw_vid.strip()
+    reg = approved_verifiers if isinstance(approved_verifiers, Mapping) else {}
+    resolved = reg.get(vid)
+    if not isinstance(resolved, str) or not resolved.strip():
+        raise DispatchProfileError("unknown_approved_verifier")
+    return resolved.strip(), vid
+
+
+def _validate_single_wp_spec(
+    root: Path, item: object, *,
+    approved_verifiers: Mapping[str, str] | None = None,
+    require_approved_verifier: bool = False,
+) -> dict:
     if not isinstance(item, Mapping) or (set(item) - _WP_KEYS):
         raise DispatchProfileError("invalid_wave_manifest")
-    verify_cmd = item.get("verify_cmd")
-    if not isinstance(verify_cmd, str) or not verify_cmd.strip():
-        raise DispatchProfileError("wave_wp_verify_cmd_required")
+    verify_cmd, verifier_id = resolve_wave_wp_verify_cmd(
+        item, approved_verifiers, require_approved_verifier=require_approved_verifier,
+    )
     has_file = item.get("task_file") is not None
     has_md = item.get("task_markdown") is not None
     if has_file == has_md:
@@ -100,7 +135,8 @@ def _validate_single_wp_spec(root: Path, item: object) -> dict:
         "declared_write_set": item.get("declared_write_set"),
         "task_file": task_file,
         "task_markdown": task_markdown,
-        "verify_cmd": verify_cmd.strip(),
+        "verify_cmd": verify_cmd,
+        "verifier_id": verifier_id,
         "exec_roles": exec_roles.strip(),
         "complexity": complexity,
         "author_family": [a.strip() for a in authors],
@@ -112,6 +148,8 @@ def validate_wave_dispatch_manifest(
     manifest: Mapping,
     *,
     max_workers_override: int | None = None,
+    approved_verifiers: Mapping[str, str] | None = None,
+    require_approved_verifier: bool = False,
 ) -> dict:
     """Validate closed wave manifest schema, file confinement, and upfront pairwise disjointness."""
     root = Path(project_root).resolve()
@@ -125,7 +163,13 @@ def validate_wave_dispatch_manifest(
     raw_wps = manifest.get("work_packages")
     if not isinstance(raw_wps, list) or not raw_wps:
         raise DispatchProfileError("invalid_wave_manifest")
-    parsed_wps = [_validate_single_wp_spec(root, item) for item in raw_wps]
+    parsed_wps = [
+        _validate_single_wp_spec(
+            root, item, approved_verifiers=approved_verifiers,
+            require_approved_verifier=require_approved_verifier,
+        )
+        for item in raw_wps
+    ]
     noop = lambda *_a: None
     normalized, union_ws = validate_wave_work_packages(
         [{**wp, "runner": noop} for wp in parsed_wps], max_workers=raw_mw,
@@ -263,17 +307,24 @@ def _build_wp_dispatch_args(root: Path, base_args, wp: Mapping, sandbox_root: Pa
     )
 
 
-def run_wave_manifest_dispatch(args, *, dispatch_fn: Callable | None = None) -> tuple[dict, int]:
-    """Execute or dry-run a declarative CLI wave manifest through Layer 4 atomic wave integration."""
+def run_wave_manifest_dispatch(
+    args, *, dispatch_fn: Callable | None = None,
+    manifest_override: Mapping | None = None, require_approved_verifier: bool = False,
+) -> tuple[dict, int]:
+    """Execute or dry-run a declarative wave manifest through Layer 4 atomic wave integration."""
     root = Path(getattr(args, "project_root", ".") or ".").resolve()
     global_path = getattr(args, "global_config_path", None)
     project_path = getattr(args, "policy", None)
     dry_run = bool(getattr(args, "wave_dry_run", False))
-    manifest = _load_manifest_file(root, getattr(args, "wave_manifest"))
-    spec = validate_wave_dispatch_manifest(root, manifest, max_workers_override=getattr(args, "wave_max_workers", None))
+    manifest = dict(manifest_override) if manifest_override is not None else _load_manifest_file(root, getattr(args, "wave_manifest"))
+    effective = _load_effective_for_wave(root, global_path, project_path)
+    spec = validate_wave_dispatch_manifest(
+        root, manifest, max_workers_override=getattr(args, "wave_max_workers", None),
+        approved_verifiers=effective.get("approved_verifiers"),
+        require_approved_verifier=require_approved_verifier,
+    )
     if not dry_run:
         reject_working_tree_output_collision(root, spec["union_write_set"], getattr(args, "receipt", None), getattr(args, "output", None))
-    effective = _load_effective_for_wave(root, global_path, project_path)
     if effective.get("mode") != "active":
         return {"schema": WAVE_DISPATCH_DRY_RUN_SCHEMA if dry_run else "wave-worktree-integration/1",
                 "ok": False, "applied": False, "dry_run": dry_run, "status": "hold", "code": "project_observe_only",
