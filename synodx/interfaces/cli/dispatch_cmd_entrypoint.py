@@ -245,7 +245,11 @@ def execute_dispatch_subcommand(args) -> int:
                     getattr(args, 'raw_output', None), getattr(args, 'wp_audit_receipt', None))
             collision_checked = True
         _validate_execution_claim_args(args)
-        if getattr(args, 'working_tree_audit', False):
+        if getattr(args, 'wave_manifest', None) is not None:
+            from synodx.interfaces.cli.dispatch_wave_manifest import run_wave_manifest_dispatch
+            receipt, code = run_wave_manifest_dispatch(args)
+            collision_checked = True
+        elif getattr(args, 'working_tree_audit', False):
             receipt, code = run_working_tree_audit_quorum(args, _dispatch_audit)
         elif getattr(args, 'plan_draft', False):
             receipt, code = _run_plan_draft_command(args)

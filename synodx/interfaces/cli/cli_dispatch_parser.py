@@ -18,7 +18,14 @@ class _ExplicitChoiceAction(argparse.Action):
 
 def register_dispatch_subcommand(commands) -> None:
     command = commands.add_parser('dispatch')
-    command.add_argument('--task-file', type=Path, required=True)
+    task_group = command.add_mutually_exclusive_group(required=True)
+    task_group.add_argument('--task-file', type=Path, default=None)
+    task_group.add_argument('--wave-manifest', type=Path, default=None,
+                            help='JSON wave-dispatch-manifest/1 for parallel disjoint worktree execution')
+    command.add_argument('--wave-max-workers', type=int, default=None,
+                         help='override parallel worker count (1..16) for --wave-manifest')
+    command.add_argument('--wave-dry-run', action='store_true', default=False,
+                         help='validate --wave-manifest without spawning executors or writing host files')
     command.add_argument('--plan-draft', action='store_true',
                          help='read-only plan draft; no writes, votes or approvals')
     command.add_argument('--inline-file', action='append', type=Path, default=[])
@@ -207,6 +214,25 @@ def _parse_cli_write_set(args) -> list[str] | None:
 
 
 def _validate_execution_claim_args(args) -> None:
+    wave_manifest = getattr(args, 'wave_manifest', None)
+    wave_dry_run = bool(getattr(args, 'wave_dry_run', False))
+    wave_max_workers = getattr(args, 'wave_max_workers', None)
+    if wave_manifest is not None:
+        if (getattr(args, 'task_file', None) is not None
+                or getattr(args, 'working_tree', False) or getattr(args, 'working_tree_audit', False)
+                or getattr(args, 'plan_draft', False) or getattr(args, 'ephemeral_worktree', False)
+                or getattr(args, 'audit_exec_seat', None) is not None
+                or getattr(args, 'advisory_bridge_raw', None) is not None
+                or getattr(args, 'write_set', None) is not None
+                or getattr(args, 'work_workspace', None) is not None
+                or getattr(args, 'expected_exec_profile', None) is not None
+                or getattr(args, 'expected_exec_role', None) is not None):
+            raise ValueError('conflicting_wave_manifest_flags')
+        if wave_dry_run and (getattr(args, 'receipt', None) is not None or getattr(args, 'output', None) is not None):
+            raise ValueError('conflicting_wave_dry_run_output_flags')
+        return
+    if wave_dry_run or wave_max_workers is not None:
+        raise ValueError('wave_manifest_required')
     wt = bool(getattr(args, 'working_tree', False))
     wta = bool(getattr(args, 'working_tree_audit', False))
     adv = getattr(args, 'advisory_bridge_raw', None) is not None

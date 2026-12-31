@@ -209,6 +209,9 @@ def reap_dead_scheduler_leases(handshakes_dir: Path, ledger: dict) -> bool:
         return False
     changed = False
     for lid in sorted(list(leases.keys())):
+        rec = leases.get(lid)
+        if isinstance(rec, Mapping) and rec.get("state") == "worktree_isolated" and rec.get("stop_unproven") is True:
+            continue
         lease_file = handshakes_dir / "leases" / f"{lid}.lease"
         with _LOCAL_LEASE_LOCK:
             local_alive = lid in _ACTIVE_LOCAL_LEASES
@@ -266,6 +269,7 @@ def sweep_and_find_conflicting_scheduler_lease(
 def scheduler_write_claim_scope(
     project_root: Path | str, write_set: Sequence[str] | None, *,
     ledger_path: Path | str | None = None,
+    wave_control: dict | None = None,
 ):
     """Atomically check handshake/scheduler conflicts and hold a crash-safe write lease."""
     if not write_set:
@@ -302,13 +306,20 @@ def scheduler_write_claim_scope(
     if conflict is not None:
         yield conflict
         return
+    if isinstance(wave_control, dict):
+        wave_control["lease_id"] = lid
     try:
         yield None
     finally:
+        iso_ws = wave_control.get("isolate_write_set") if isinstance(wave_control, dict) else None
         with contextlib.suppress(Exception):
             with locked_file(target, lock_error_factory=RoleHandshakeLedgerLockError):
                 latest = _read_unlocked(target)
-                if latest.get("scheduler_leases", {}).pop(lid, None) is not None:
+                leases = latest.get("scheduler_leases") or {}
+                if iso_ws and lid in leases:
+                    leases[lid].update({"state": "worktree_isolated", "stop_unproven": True, "write_set": list(normalize_writeset(iso_ws))})
+                    _write_unlocked(target, latest)
+                elif leases.pop(lid, None) is not None:
                     _write_unlocked(target, latest)
         with _LOCAL_LEASE_LOCK:
             _ACTIVE_LOCAL_LEASES.discard(lid)

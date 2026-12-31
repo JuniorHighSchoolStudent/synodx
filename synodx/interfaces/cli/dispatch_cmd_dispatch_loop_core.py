@@ -203,6 +203,13 @@ def _dispatch(args) -> tuple[dict, int]:
 def _execute_dispatch_with_optional_sandbox(args, root, receipt, plan,
                                             role_steps, now_ts, state,
                                             resolved_ws):
+    parent_lid = getattr(args, '_parent_scheduler_lease_id', None)
+    if parent_lid is not None:
+        from synodx.orchestration.dispatch.wave_worktree_integrator import is_active_scheduler_lease_covering
+        if not is_active_scheduler_lease_covering(root, parent_lid, resolved_ws):
+            hold = {'code': 'scheduler_parent_lease_invalid', 'message': 'scheduler_parent_lease_invalid', 'gaps': ['scheduler_parent_lease_invalid']}
+            return {**receipt, 'status': 'hold', 'hold': hold}, 1
+        return _execute_sandbox_or_direct(args, root, receipt, plan, role_steps, now_ts, state, resolved_ws)
     from synodx.storage.ledgers.store_role_handshakes import scheduler_write_claim_scope
     with scheduler_write_claim_scope(root, resolved_ws) as hs_conflict:
         if hs_conflict is not None:
