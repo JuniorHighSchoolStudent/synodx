@@ -254,8 +254,13 @@ class SelfHostingDogfoodLoopTests(unittest.TestCase):
             rel = f'mod_{idx}.py'
             (self.root / rel).write_text(f'v = {idx}\n', encoding='utf-8')
             large_ws.append(rel)
+        cfg_path = self.root / 'allow-unmediated-overflow.json'
+        cfg_path.write_text(json.dumps({
+            'schema': 'project-coop-config/1', 'project_id': 'wt-overflow',
+            'audit_capability_policy': {'allow_unmediated_readonly_overflow': True},
+        }), encoding='utf-8')
         large_args = SimpleNamespace(
-            project_root=self.root, policy=None, task_file=task_path,
+            project_root=self.root, policy=cfg_path, task_file=task_path,
             plan_draft=False, audit_exec_seat=None, advisory_bridge_raw=None,
             ephemeral_worktree=False, author_family=['gemini'],
             write_set=[','.join(large_ws)], audit_roles='REVIEW-1,REVIEW-2,SUP-1',

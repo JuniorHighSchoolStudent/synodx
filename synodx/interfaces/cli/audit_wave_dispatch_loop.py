@@ -8,17 +8,18 @@ from pathlib import Path
 from typing import Any
 
 from synodx.policy.allocator import capability_discovery_allocator as cda
-from synodx.policy.routing.user_selection_policy import evaluate_overflow_readonly_promotion, evaluate_pool_role_allowed
+from synodx.policy.routing.user_selection_policy import evaluate_pool_role_allowed
 from synodx.runtime.io_primitives import atomic_write_json
 from synodx.interfaces.cli.audit_wave_advisory_plan import _advisory_budget_remaining, _cap_exceeded, _handle_advisory_cap, _optional_cap_omitted, _record_advisory_attempt_settlement, _update_formal_expected_cost
 from synodx.interfaces.cli.audit_wave_artifacts import _cleanup_staging_paths, _logical_audit_id
 from synodx.interfaces.cli.audit_wave_execution import _submit_audit_picks_impl
-from synodx.interfaces.cli.audit_wave_failover import _append_unique_reason, _build_failover_attempt_record, _has_governance_veto, _is_overflow_outcome, _is_overflow_policy_blocked_outcome, _merge_failover_records, _outcome_confirmed_not_spawned, _outcome_process_spawned_tristate, _record_advisory_warning, _seat_entry_from_outcome, _update_wave_attempt_counter
+from synodx.interfaces.cli.audit_wave_failover import _append_unique_reason, _build_failover_attempt_record, _has_governance_veto, _is_overflow_outcome, _merge_failover_records, _outcome_confirmed_not_spawned, _outcome_process_spawned_tristate, _overflow_policy_blocked_code, _record_advisory_warning, _seat_entry_from_outcome, _update_wave_attempt_counter
 from synodx.interfaces.cli.audit_wave_seat_selection import _AuditWaveHooks
-from synodx.interfaces.cli.audit_wave_shortage_dispatch import _dispatch_shortage_round_impl
+from synodx.interfaces.cli.audit_wave_shortage_dispatch import _dispatch_shortage_round_impl, _settle_uncommitted_overflow_reservations
 from synodx.interfaces.cli.audit_wave_shortage_rebind import _MAX_ADVISORY_ACL_RETRIES, _try_activate_shortage_impl
 from synodx.interfaces.cli.audit_wave_subset_planning import _pool_remaining_capacity
 from synodx.interfaces.cli.audit_wave_validation import _normalize_family
+from synodx.interfaces.cli.dispatch_working_tree_promotion import evaluate_wave_overflow_promotion, settle_role_overflow_reservation
 
 
 def _plan_advisory_picks_impl(
@@ -82,6 +83,9 @@ def _plan_advisory_picks_impl(
             for raw_seat in advisory_seats:
                 if not isinstance(raw_seat, Mapping):
                     continue
+                seat_role = str(raw_seat.get('role') or '').strip()
+                if seat_role and seat_role != target_role:
+                    continue
                 pid = str(raw_seat.get('profile_id') or '').strip()
                 pool = str(raw_seat.get('pool') or '').strip()
                 if not pid or pid in exclude_busy:
@@ -135,51 +139,54 @@ def _dispatch_package_round_impl(
     *,
     hooks: _AuditWaveHooks,
 ) -> bool:
-    if state.get('shortage_aborted') or state.get('advisory_cap_hold'):
-        return False
-    if (external_in_flight + len(active_futures)) >= max_parallel:
-        return False
-    if state['shortage_triggered']:
-        return _dispatch_shortage_round_impl(
-            executor, wp_id, state, busy, limits, max_parallel,
-            active_futures, active_profiles, active_pools,
-            isolated_profiles, pool_ids, external_in_flight, hooks=hooks,
-        )
-    dispatched = False
-    local_limits = dict(limits)
-    remaining_roles = [str(r).strip() for r in state['remaining_roles'] if str(r).strip()]
-    if remaining_roles:
-        excluded = set(state['author_families']) | set(state['selected_families'])
-        picks, full_permanent = hooks.plan_package_subset(
-            state, remaining_roles, excluded, busy, local_limits, isolated_profiles
-        )
-        if not full_permanent and _try_activate_shortage_impl(
-            state, remaining_roles, excluded, hooks=hooks
-        ):
+    try:
+        if state.get('shortage_aborted') or state.get('advisory_cap_hold'):
+            return False
+        if (external_in_flight + len(active_futures)) >= max_parallel:
+            return False
+        if state['shortage_triggered']:
             return _dispatch_shortage_round_impl(
-                executor, wp_id, state, busy, local_limits, max_parallel,
+                executor, wp_id, state, busy, limits, max_parallel,
                 active_futures, active_profiles, active_pools,
                 isolated_profiles, pool_ids, external_in_flight, hooks=hooks,
             )
-        if state.get('advisory_cap_hold'):
-            return dispatched
-        if picks and _submit_audit_picks_impl(
-            executor, wp_id, state, picks, max_parallel,
-            active_futures, active_profiles, active_pools, pool_ids,
-            external_in_flight, local_limits, is_advisory=False, hooks=hooks,
-        ):
-            dispatched = True
-    if not state['remaining_roles'] and state['remaining_advisory_roles'] and (external_in_flight + len(active_futures)) < max_parallel:
-        adv_picks = hooks.plan_advisory_picks(
-            state, busy | active_profiles, local_limits, active_pools, isolated_profiles
-        )
-        if adv_picks and _submit_audit_picks_impl(
-            executor, wp_id, state, adv_picks, max_parallel,
-            active_futures, active_profiles, active_pools, pool_ids,
-            external_in_flight, local_limits, is_advisory=True, hooks=hooks,
-        ):
-            dispatched = True
-    return dispatched
+        dispatched = False
+        local_limits = dict(limits)
+        remaining_roles = [str(r).strip() for r in state['remaining_roles'] if str(r).strip()]
+        if remaining_roles:
+            excluded = set(state['author_families']) | set(state['selected_families'])
+            picks, full_permanent = hooks.plan_package_subset(
+                state, remaining_roles, excluded, busy, local_limits, isolated_profiles
+            )
+            if not full_permanent and _try_activate_shortage_impl(
+                state, remaining_roles, excluded, hooks=hooks
+            ):
+                return _dispatch_shortage_round_impl(
+                    executor, wp_id, state, busy, local_limits, max_parallel,
+                    active_futures, active_profiles, active_pools,
+                    isolated_profiles, pool_ids, external_in_flight, hooks=hooks,
+                )
+            if state.get('advisory_cap_hold'):
+                return dispatched
+            if picks and _submit_audit_picks_impl(
+                executor, wp_id, state, picks, max_parallel,
+                active_futures, active_profiles, active_pools, pool_ids,
+                external_in_flight, local_limits, is_advisory=False, hooks=hooks,
+            ):
+                dispatched = True
+        if not state['remaining_roles'] and state['remaining_advisory_roles'] and (external_in_flight + len(active_futures)) < max_parallel:
+            adv_picks = hooks.plan_advisory_picks(
+                state, busy | active_profiles, local_limits, active_pools, isolated_profiles
+            )
+            if adv_picks and _submit_audit_picks_impl(
+                executor, wp_id, state, adv_picks, max_parallel,
+                active_futures, active_profiles, active_pools, pool_ids,
+                external_in_flight, local_limits, is_advisory=True, hooks=hooks,
+            ):
+                dispatched = True
+        return dispatched
+    finally:
+        _settle_uncommitted_overflow_reservations(wp_id, state, active_futures, hooks)
 
 
 def _settlement_process_spawned(outcome: Mapping[str, Any]) -> bool | None:
@@ -211,26 +218,23 @@ def _maybe_convert_blocked_overflow_to_hold(
         return outcome
     if _has_governance_veto(outcome) or not _outcome_confirmed_not_spawned(outcome):
         return outcome
-    is_blocked = _is_overflow_policy_blocked_outcome(outcome)
-    if not is_blocked and _is_overflow_outcome(outcome):
+    blocked_code = _overflow_policy_blocked_code(outcome)
+    if blocked_code is None and _is_overflow_outcome(outcome):
         reqs = state.get('role_requirements') or {}
         role_req = reqs.get(role) if isinstance(reqs, Mapping) else None
         if isinstance(role_req, Mapping) and not role_req.get('stripped_packaged_blocks'):
-            promo = evaluate_overflow_readonly_promotion(
-                state.get('audit_capability_policy'), seat_requirement=role_req,
-            )
-            is_blocked = bool(
-                promo['applicable'] and promo['is_auto_escalation'] and not promo['allowed']
-            )
-    if not is_blocked:
+            promo = evaluate_wave_overflow_promotion(state, role, role_req)
+            if promo['applicable'] and promo['is_auto_escalation'] and not promo['allowed']:
+                blocked_code = promo['reason'] or 'overflow_to_readonly_repo_blocked'
+    if blocked_code is None:
         return outcome
     wave_id = outcome.get('wave_id') or state.get('wave_id')
     logical_id = outcome.get('logical_audit_id') or _logical_audit_id(wave_id, wp_id, role)
     payload_copy = dict(raw_payload)
     payload_copy.update({
         'status': 'hold',
-        'error_code': 'overflow_to_readonly_repo_blocked',
-        'reason': 'overflow_to_readonly_repo_blocked',
+        'error_code': blocked_code,
+        'reason': blocked_code,
         'process_spawned': False,
     })
     for key, val in (
@@ -243,7 +247,7 @@ def _maybe_convert_blocked_overflow_to_hold(
             payload_copy[key] = val
     if isinstance(payload_copy.get('execution'), Mapping):
         exec_copy = dict(payload_copy['execution'])
-        exec_copy['error_code'] = 'overflow_to_readonly_repo_blocked'
+        exec_copy['error_code'] = blocked_code
         exec_copy['process_spawned'] = False
         payload_copy['execution'] = exec_copy
     staging = outcome.get('_staging_paths')
@@ -262,8 +266,8 @@ def _maybe_convert_blocked_overflow_to_hold(
     converted = {
         **outcome,
         'status': 'hold',
-        'error_code': 'overflow_to_readonly_repo_blocked',
-        'reason': 'overflow_to_readonly_repo_blocked',
+        'error_code': blocked_code,
+        'reason': blocked_code,
         'process_spawned': False,
         'payload': payload_copy,
     }
@@ -296,96 +300,78 @@ def _settle_advisory_completion(
     _record_advisory_attempt_settlement(state, role, cost, settlement)
 
 
+def _handle_one_completed_future(
+    wp_id: str, role: str, profile_id: str, pool_id: str, outcome: dict[str, Any],
+    state: dict[str, Any], active_profiles: set[str], active_pools: dict[str, int],
+    isolated_profiles: set[str], seats_out: dict[str, dict[str, dict[str, Any]]],
+    advisory_warnings: dict[str, list[dict[str, Any]]], hooks: _AuditWaveHooks,
+) -> None:
+    outcome = _maybe_convert_blocked_overflow_to_hold(wp_id, _update_wave_attempt_counter(state, role, outcome), state, role)
+    status = outcome.get('status', 'failed')
+    persist_failed = bool(outcome.get('_hold_persist_failed'))
+    is_advisory = bool(cda.ADVISORY_ROLE_RE.fullmatch(role))
+    ps_tristate = _outcome_process_spawned_tristate(outcome)
+    if persist_failed:
+        outcome = {**outcome, 'receipt': ''}
+        role_src = (state.get('advisory_role_sources') or {}).get(role)
+        status = 'hold' if (is_advisory and (role_src in ('explicit_required', 'shortage_required') or state.get('shortage_triggered'))) else 'failed'
+    if is_advisory:
+        _settle_advisory_completion(wp_id, role, status, outcome, state)
+    if persist_failed:
+        settle_role_overflow_reservation(state, role, ps_tristate)
+        isolated_profiles.add(profile_id)
+        active_profiles.add(profile_id)
+        _cleanup_staging_paths(outcome.get('_staging_paths') or {}, outcome.get('_final_paths') or {})
+    elif status == 'failed':
+        failed_record = _build_failover_attempt_record(role, outcome, state)
+        if hooks.try_wave_failure_recovery(wp_id, role, profile_id, pool_id, outcome, state, active_profiles, active_pools, isolated_profiles):
+            settle_role_overflow_reservation(state, role, ps_tristate, re_queued=True)
+            state.setdefault('failover_attempt_records', {}).setdefault(role, []).append(failed_record)
+            _cleanup_staging_paths(outcome.get('_staging_paths') or {}, outcome.get('_final_paths') or {})
+            return
+        settle_role_overflow_reservation(state, role, ps_tristate)
+        isolated_profiles.add(profile_id)
+        active_profiles.add(profile_id)
+    elif status == 'hold' and (_has_governance_veto(outcome) or not _outcome_confirmed_not_spawned(outcome)):
+        settle_role_overflow_reservation(state, role, ps_tristate)
+        isolated_profiles.add(profile_id)
+        active_profiles.add(profile_id)
+    else:
+        eff_ps = True if status == 'completed' and ps_tristate is None else ps_tristate
+        settle_role_overflow_reservation(state, role, eff_ps)
+        active_profiles.discard(profile_id)
+        if pool_id:
+            active_pools[pool_id] = max(0, active_pools.get(pool_id, 1) - 1)
+    if not persist_failed:
+        failover_records = _merge_failover_records(outcome.get('existing_failover_attempts'), (state.get('failover_attempt_records') or {}).get(role))
+        hooks.publish_terminal_seat_artifacts(outcome, failover_records)
+    resolved_profile = outcome.get('profile_id', profile_id)
+    entry = _seat_entry_from_outcome(outcome, status, resolved_profile)
+    seats_out[wp_id][role] = entry
+    if is_advisory:
+        _record_advisory_warning(wp_id, role, outcome, status, resolved_profile, entry['receipt'], state, advisory_warnings)
+    if state['shortage_triggered']:
+        expected_pid = (state['locked_advisory_profiles'] if is_advisory else state['locked_formal_profiles']).get(role)
+        if expected_pid and resolved_profile != expected_pid:
+            _append_unique_reason(state, 'shortage_decision_id_mismatch')
+    if outcome.get('reason'):
+        _append_unique_reason(state, f"{role}:{outcome['reason']}")
+
+
 def _handle_completed_futures_impl(
-    done: Any,
-    active_futures: dict[Any, tuple[str, str, str, str]],
-    active_profiles: set[str],
-    active_pools: dict[str, int],
-    isolated_profiles: set[str],
-    seats_out: dict[str, dict[str, dict[str, str]]],
-    pending: dict[str, dict[str, Any]],
-    advisory_warnings: dict[str, list[dict[str, Any]]],
-    *,
-    hooks: _AuditWaveHooks,
+    done: Any, active_futures: dict[Any, tuple[str, str, str, str]],
+    active_profiles: set[str], active_pools: dict[str, int],
+    isolated_profiles: set[str], seats_out: dict[str, dict[str, dict[str, str]]],
+    pending: dict[str, dict[str, Any]], advisory_warnings: dict[str, list[dict[str, Any]]],
+    *, hooks: _AuditWaveHooks,
 ) -> None:
     for done_fut in done:
         wp_id, role, profile_id, pool_id = active_futures.pop(done_fut)
-        state = pending[wp_id]
         try:
             outcome = done_fut.result()
         except Exception as exc:
-            outcome = {
-                'profile_id': profile_id,
-                'status': 'failed',
-                'receipt': '',
-                'reason': f'future_exception:{type(exc).__name__}:{exc}',
-            }
-        outcome = _update_wave_attempt_counter(state, role, outcome)
-        outcome = _maybe_convert_blocked_overflow_to_hold(wp_id, outcome, state, role)
-        status = outcome.get('status', 'failed')
-        persist_failed = bool(outcome.get('_hold_persist_failed'))
-        is_advisory = bool(cda.ADVISORY_ROLE_RE.fullmatch(role))
-        if persist_failed:
-            outcome = {**outcome, 'receipt': ''}
-            role_src = (state.get('advisory_role_sources') or {}).get(role)
-            if is_advisory and (
-                role_src in ('explicit_required', 'shortage_required')
-                or state.get('shortage_triggered')
-            ):
-                status = 'hold'
-            else:
-                status = 'failed'
-        if is_advisory:
-            _settle_advisory_completion(wp_id, role, status, outcome, state)
-        if persist_failed:
-            isolated_profiles.add(profile_id)
-            active_profiles.add(profile_id)
-            _cleanup_staging_paths(
-                outcome.get('_staging_paths') or {},
-                outcome.get('_final_paths') or {},
-            )
-        elif status == 'failed':
-            failed_record = _build_failover_attempt_record(role, outcome, state)
-            if hooks.try_wave_failure_recovery(
-                wp_id, role, profile_id, pool_id, outcome, state,
-                active_profiles, active_pools, isolated_profiles,
-            ):
-                state.setdefault('failover_attempt_records', {}).setdefault(
-                    role, []).append(failed_record)
-                _cleanup_staging_paths(
-                    outcome.get('_staging_paths') or {},
-                    outcome.get('_final_paths') or {},
-                )
-                continue
-            # Keep failed profile and pool occupancy isolated until stop is confirmed.
-            isolated_profiles.add(profile_id)
-            active_profiles.add(profile_id)
-        elif status == 'hold' and (
-            _has_governance_veto(outcome) or not _outcome_confirmed_not_spawned(outcome)
-        ):
-            isolated_profiles.add(profile_id)
-            active_profiles.add(profile_id)
-        else:
-            active_profiles.discard(profile_id)
-            if pool_id:
-                active_pools[pool_id] = max(0, active_pools.get(pool_id, 1) - 1)
-        if not persist_failed:
-            wave_failover = (state.get('failover_attempt_records') or {}).get(role)
-            failover_records = _merge_failover_records(
-                outcome.get('existing_failover_attempts'), wave_failover)
-            hooks.publish_terminal_seat_artifacts(outcome, failover_records)
-        resolved_profile = outcome.get('profile_id', profile_id)
-        entry = _seat_entry_from_outcome(outcome, status, resolved_profile)
-        seats_out[wp_id][role] = entry
-        if is_advisory:
-            _record_advisory_warning(
-                wp_id, role, outcome, status, resolved_profile,
-                entry['receipt'], state, advisory_warnings)
-        if state['shortage_triggered']:
-            locked_map = (state['locked_advisory_profiles'] if is_advisory
-                          else state['locked_formal_profiles'])
-            expected_pid = locked_map.get(role)
-            if expected_pid and resolved_profile != expected_pid:
-                _append_unique_reason(state, 'shortage_decision_id_mismatch')
-        if outcome.get('reason'):
-            _append_unique_reason(state, f"{role}:{outcome['reason']}")
+            outcome = {'profile_id': profile_id, 'status': 'failed', 'receipt': '', 'reason': f'future_exception:{type(exc).__name__}:{exc}'}
+        _handle_one_completed_future(
+            wp_id, role, profile_id, pool_id, outcome, pending[wp_id],
+            active_profiles, active_pools, isolated_profiles, seats_out, advisory_warnings, hooks,
+        )

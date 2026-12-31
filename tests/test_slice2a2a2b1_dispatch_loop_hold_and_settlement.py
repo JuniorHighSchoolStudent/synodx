@@ -112,6 +112,7 @@ class Slice2A2a2B1DispatchLoopHoldTests(unittest.TestCase):
             root = Path(tmp)
             for label, payload_err in (
                 ('upstream_blocked', 'overflow_to_readonly_repo_blocked'),
+                ('unmediated_blocked', 'overflow_unmediated_readonly_blocked'),
                 ('wave_policy_blocked', 'packaged_context_overflow_needs_reroute'),
             ):
                 with self.subTest(case=label):

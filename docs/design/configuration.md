@@ -82,3 +82,4 @@ Dashboard Control Center 按功能唯一职责划分 5 个配置分组，消除�
 | **运行监控与诊断** | 只读运行指标、多维统计与受权限约束的运维动作 | **零策略配置表单**；解除冷却、GC 与自举观测保留 Owner/Viewer 权限边界与本页可见反馈 |
 
 - **共享策略保存条（`#cc-policy-toolbar`）**：仅在「调度与审监策略」或「模型源池与能力」激活时可见，两个面板共享同一策略草稿与 CAS 写回；提交含能力等级或按档倍率的配置补丁时显式携带 `"tier_taxonomy_version": 2`。
+- **审监溢出升档默认安全边界**：`audit_capability_policy.allow_unmediated_readonly_overflow` 默认 `false`（仅正向 `readonly_fs_exclusive` 证明或显式开启时允许自动溢出升档，详见 [audit-capability-routing.md](scheduler/audit-capability-routing.md)）。

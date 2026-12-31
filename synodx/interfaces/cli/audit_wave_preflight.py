@@ -171,6 +171,7 @@ def _build_wave_state_impl(
         'pool_concurrency_limits': dict(entry['pool_concurrency_limits']),
         'audit_capability_policy': dict(dc._audit_capability_policy(entry['effective'])),
         'wp_id': wp_id,
+        'project_root': entry.get('root'),
         'advisory_seat_count': entry['advisory_seat_count'],
         'effective': entry['effective'],
         'shared_seen_outputs': shared_seen_outputs,

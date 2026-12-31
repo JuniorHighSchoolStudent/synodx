@@ -8,9 +8,13 @@ from typing import Any
 
 from synodx.policy.allocator import capability_discovery_allocator as cda
 from synodx.runtime.evidence.capability_evidence_tiers import CURRENT_TIER_TAXONOMY_VERSION
+from synodx.runtime.io_primitives import atomic_write_json
+from synodx.interfaces.cli.audit_wave_artifacts import _fallback_attempt_dispatch_id, _logical_audit_id, _publish_terminal_seat_artifacts, _staging_paths_for_attempt
 from synodx.interfaces.cli.audit_wave_execution import _submit_audit_picks_impl
+from synodx.interfaces.cli.audit_wave_failover import _append_unique_reason, _seat_entry_from_outcome
 from synodx.interfaces.cli.audit_wave_seat_selection import _AuditWaveHooks
 from synodx.interfaces.cli.audit_wave_shortage_recovery import _collect_locked_picks, _verify_shortage_lock_stability_impl
+from synodx.interfaces.cli.dispatch_working_tree_promotion import settle_overflow_budget_for_outcome
 
 
 def _dispatch_shortage_round_impl(
@@ -70,6 +74,104 @@ def _dispatch_shortage_round_impl(
     return dispatched
 
 
+def _publish_unsubmitted_overflow_hold(wp_id: str, role: str, state: dict[str, Any],
+                                       role_req: Mapping[str, Any], hooks: _AuditWaveHooks) -> None:
+    seats_ref = state.get('_seats_out_ref')
+    if isinstance(seats_ref, Mapping) and role in seats_ref:
+        return
+    req = (state.get('spec', {}).get('requests') or {}).get(role)
+    if req is None:
+        return
+    attempt_idx = max(1, int((state.get('attempt_counts') or {}).get(role, 0) or 1))
+    final_paths, staging_paths = _staging_paths_for_attempt(req, attempt_idx)
+    wave_id = state.get('wave_id')
+    logical_id = _logical_audit_id(wave_id, wp_id, role)
+    disp_id = _fallback_attempt_dispatch_id(wave_id, wp_id, role, attempt_idx)
+    code = (
+        'overflow_unmediated_readonly_blocked'
+        if role_req.get('require_readonly_fs_exclusive') is True
+        else 'overflow_to_readonly_repo_blocked'
+    )
+    payload = {
+        'status': 'hold', 'error_code': code, 'reason': code, 'process_spawned': False,
+        'dispatch_id': disp_id, 'attempt_index': attempt_idx,
+        **({'wave_id': wave_id} if wave_id else {}),
+        **({'logical_audit_id': logical_id} if logical_id else {}),
+        'execution': {'error_code': code, 'process_spawned': False, 'duration_ms': 0},
+    }
+    try:
+        atomic_write_json(staging_paths['receipt'], payload)
+    except OSError:
+        return
+    outcome = {
+        'profile_id': '', 'status': 'hold', 'receipt': str(final_paths['receipt']),
+        'reason': code, 'error_code': code, 'process_spawned': False,
+        'dispatch_id': disp_id, 'attempt_index': attempt_idx, 'payload': payload,
+        '_staging_paths': staging_paths, '_final_paths': final_paths,
+        **({'wave_id': wave_id} if wave_id else {}),
+        **({'logical_audit_id': logical_id} if logical_id else {}),
+    }
+    hooks.publish_terminal_seat_artifacts(
+        outcome, (state.get('failover_attempt_records') or {}).get(role) or [],
+    )
+    if isinstance(seats_ref, dict):
+        seats_ref[role] = _seat_entry_from_outcome(outcome, 'hold', '')
+    _append_unique_reason(state, f'{role}:{code}')
+
+
+def _settle_uncommitted_overflow_reservations(
+    wp_id: str,
+    state: dict[str, Any],
+    active_futures: Mapping[Any, tuple[str, str, str, str]],
+    hooks: _AuditWaveHooks,
+) -> None:
+    """Release uncommitted overflow budget keys for roles confirmed unsubmitted."""
+    reqs = state.get('role_requirements')
+    budget = state.get('overflow_budget')
+    if not isinstance(reqs, Mapping) or budget is None:
+        return
+    in_flight = {r for w, r, _, _ in active_futures.values() if w == wp_id}
+    wp_stopped = bool(state.get('shortage_aborted') or state.get('advisory_cap_hold'))
+    omitted = set(state.get('omitted_optional_advisory_roles') or ())
+    seats_ref = state.get('_seats_out_ref') if isinstance(state.get('_seats_out_ref'), Mapping) else {}
+    for role, role_req in reqs.items():
+        if not isinstance(role_req, dict):
+            continue
+        key = role_req.get('_overflow_budget_reservation_key')
+        if not key or role in in_flight:
+            continue
+        if role_req.get('_overflow_budget_unknown_spawn_retained') is True:
+            continue
+        is_adv = bool(cda.ADVISORY_ROLE_RE.fullmatch(role))
+        if wp_stopped or role in omitted or role in seats_ref:
+            settle_overflow_budget_for_outcome(budget, key, process_spawned=False)
+            role_req.pop('_overflow_budget_reservation_key', None)
+            continue
+        queue_key = 'remaining_advisory_roles' if is_adv else 'remaining_roles'
+        if role not in (state.get(queue_key) or ()):
+            settle_overflow_budget_for_outcome(budget, key, process_spawned=False)
+            role_req.pop('_overflow_budget_reservation_key', None)
+            continue
+        excl_fams = (
+            set(state.get('author_families') or ())
+            if is_adv else set(state.get('author_families') or ()) | set(state.get('selected_families') or ())
+        )
+        sel = hooks.select_for_state(
+            state, () if is_adv else [role], excl_fams, set(), {},
+            strict=True, advisory_role=(role if is_adv else None),
+        )
+        rows = (sel.get('advisory_seats') if is_adv else sel.get('audit_seats')) if isinstance(sel, Mapping) else ()
+        matched = any(isinstance(s, Mapping) and s.get('role') == role for s in (rows or ()))
+        if matched:
+            continue
+        settle_overflow_budget_for_outcome(budget, key, process_spawned=False)
+        role_req.pop('_overflow_budget_reservation_key', None)
+        state[queue_key] = [r for r in state[queue_key] if r != role]
+        if is_adv and (state.get('advisory_role_sources') or {}).get(role) == 'optional':
+            continue
+        _publish_unsubmitted_overflow_hold(wp_id, role, state, role_req, hooks)
+
+
 def _finalize_shortage_wp_impl(
     wp_id: str,
     state: dict[str, Any],
@@ -78,6 +180,19 @@ def _finalize_shortage_wp_impl(
 ) -> bool:
     """Populate shortage_decisions_out and return True if WP must be deferred."""
     qsr = state['shortage_resolution'] or {}
+    if state.get('shortage_aborted'):
+        locked_adv = state['locked_advisory_profiles']
+        adv_completed = [r for r in locked_adv if (wp_seats.get(r) or {}).get('status') == 'completed']
+        if (not locked_adv or len(adv_completed) != len(locked_adv)) and 'shortage_advisory_required_failed' not in state['reasons']:
+            state['reasons'].append('shortage_advisory_required_failed')
+        shortage_decisions_out[wp_id] = {
+            'status': 'aborted', 'aborted': True, 'triggered': True,
+            'strategy': qsr.get('strategy'), 'reason': 'shortage_decision_id_mismatch',
+            'prior_diagnostic_decision_id': qsr.get('allocation_decision_id'),
+            'effective_policy_digest': state['effective_policy_digest'],
+            'tier_taxonomy_version': qsr.get('tier_taxonomy_version', CURRENT_TIER_TAXONOMY_VERSION),
+        }
+        return True
     snapshot = state['shortage_capability_snapshot']
     if isinstance(snapshot, Mapping):
         snapshot = {**snapshot,

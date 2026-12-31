@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from synodx.policy.allocator import capability_discovery_allocator as cda
 from synodx.interfaces.cli.audit_wave_advisory_plan import _cap_exceeded, _handle_advisory_cap, _update_formal_expected_cost
 from synodx.interfaces.cli.audit_wave_seat_selection import _AuditWaveHooks
 from synodx.interfaces.cli.audit_wave_shortage_rebind import _pair_advisory_seats_with_acl, _rebind_shortage_decision
@@ -44,6 +45,8 @@ def _select_degraded_recovery_seat_impl(
         state['shortage_acl_rejected'],
         {},
         exclude_profiles=role_excluded,
+        advisory_role=tuple(state.get('expected_advisory_roles') or ()) or None,
+        apply_advisory_budget=False,
     )
     if not (isinstance(sel, Mapping) and sel.get('ok')):
         return None
@@ -54,9 +57,7 @@ def _select_degraded_recovery_seat_impl(
         and str(s.get('profile_id') or '') not in fixed_profiles
         and _normalize_family(s.get('family') or s.get('origin_family')) not in excl_fams
     ]
-    return next((s for s in candidates if s.get('role') == role), None) or (
-        candidates[0] if candidates else None
-    )
+    return next((s for s in candidates if s.get('role') == role), None)
 
 
 def _recover_advisory_shortage_roles_impl(
@@ -67,11 +68,15 @@ def _recover_advisory_shortage_roles_impl(
     recovered: set[str],
     *,
     hooks: _AuditWaveHooks,
+    cand_adv_profiles: dict[str, str] | None = None,
+    cand_adv_seats: dict[str, dict[str, Any]] | None = None,
+    cand_formal_seats: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> bool:
     """Re-select recovered advisory shortage roles while keeping remaining seats fixed."""
+    formal_src = cand_formal_seats if cand_formal_seats is not None else (state.get('locked_formal_seats') or {})
     locked_formal_pids = {
         str(s.get('profile_id') or '')
-        for s in (state.get('locked_formal_seats') or {}).values()
+        for s in formal_src.values()
         if isinstance(s, Mapping) and s.get('profile_id')
     }
     adv_select_excl = set(base_forbidden) - locked_formal_pids
@@ -83,27 +88,120 @@ def _recover_advisory_shortage_roles_impl(
         state['author_families'],
         state['shortage_acl_rejected'],
         {},
-        exclude_profiles=adv_select_excl, advisory_role=rec_adv[0],
+        exclude_profiles=adv_select_excl,
+        advisory_role=tuple(rec_adv),
+        apply_advisory_budget=True,
     )
     if _cap_exceeded(sel):
         _handle_advisory_cap(state, rec_adv[0])
         return False
     if not (isinstance(sel, Mapping) and sel.get('ok')):
         return False
-    target_adv = list(state['expected_advisory_roles']) or ['ADVISORY-1']
     matched_adv, _ = _pair_advisory_seats_with_acl(
-        sel.get('advisory_seats'), target_adv, state['selection_policy'],
+        sel.get('advisory_seats'), list(rec_adv), state['selection_policy'],
         state['shortage_acl_rejected'],
     )
+    staged: dict[str, tuple[str, dict[str, Any]]] = {}
+    seen_pids: set[str] = set()
     for role in rec_adv:
-        fresh_seat = matched_adv.get(role) or {}
-        fresh_pid = str(fresh_seat.get('profile_id') or '')
-        if not fresh_pid or fresh_pid in base_forbidden or fresh_pid in adv_select_excl:
+        fresh_seat = matched_adv.get(role)
+        fresh_pid = str(fresh_seat.get('profile_id') or '') if isinstance(fresh_seat, Mapping) else ''
+        if (not fresh_pid or fresh_pid in base_forbidden
+                or fresh_pid in adv_select_excl or fresh_pid in seen_pids):
             return False
-        state['locked_advisory_profiles'][role] = fresh_pid
-        state['locked_advisory_seats'][role] = fresh_seat
+        seen_pids.add(fresh_pid)
+        staged[role] = (fresh_pid, dict(fresh_seat))
+    prof_dst = cand_adv_profiles if cand_adv_profiles is not None else state['locked_advisory_profiles']
+    seat_dst = cand_adv_seats if cand_adv_seats is not None else state['locked_advisory_seats']
+    for role, (fresh_pid, fresh_seat) in staged.items():
+        prof_dst[role] = fresh_pid
+        seat_dst[role] = fresh_seat
         base_forbidden.add(fresh_pid)
+        if cand_adv_profiles is None:
+            recovered.discard(role)
+    return True
+
+
+def _validate_seats_against_joint_snapshot(
+    state: Mapping[str, Any],
+    joint_snap: Mapping[str, Any] | None,
+    cand_formal_seats: Mapping[str, Mapping[str, Any]],
+    cand_adv_seats: Mapping[str, Mapping[str, Any]],
+) -> bool:
+    """Verify every completed, in-flight, fixed, and recovered seat against joint snapshot."""
+    if not isinstance(joint_snap, Mapping):
+        return True
+    raw_rows = joint_snap.get('candidates')
+    if raw_rows is None:
+        raw_rows = joint_snap.get('entries')
+    if not isinstance(raw_rows, list) or not raw_rows:
+        return True
+    by_pid = {
+        str(r.get('profile_id') or '').strip(): r
+        for r in raw_rows
+        if isinstance(r, Mapping) and str(r.get('profile_id') or '').strip()
+    }
+    role_reqs = state.get('role_requirements') if isinstance(state.get('role_requirements'), Mapping) else {}
+    for seats_map in (cand_formal_seats, cand_adv_seats):
+        for role, seat in seats_map.items():
+            pid = str(seat.get('profile_id') or '').strip() if isinstance(seat, Mapping) else ''
+            row = by_pid.get(pid)
+            if not isinstance(row, Mapping):
+                return False
+            req = role_reqs.get(role)
+            if isinstance(req, Mapping):
+                ok, _ = cda.is_audit_candidate_eligible(row, **cda._eligibility_kwargs(req))
+                if not ok:
+                    return False
+    return True
+
+
+def _verify_and_publish_shortage_recovery(
+    state: dict[str, Any],
+    cand_formal_profiles: dict[str, str],
+    cand_formal_seats: dict[str, dict[str, Any]],
+    cand_adv_profiles: dict[str, str],
+    cand_adv_seats: dict[str, dict[str, Any]],
+    recovered: set[str],
+    to_discard: set[str],
+    hooks: _AuditWaveHooks,
+) -> bool:
+    joint_sel = hooks.select_for_state(
+        state, state['expected_formal_roles'], state['author_families'],
+        state['shortage_acl_rejected'], {},
+        advisory_role=tuple(state.get('expected_advisory_roles') or ()) or None,
+        apply_advisory_budget=False,
+    )
+    if not (isinstance(joint_sel, Mapping) and joint_sel.get('ok') is True):
+        return _abort_shortage_stability(state)
+    joint_snap = joint_sel.get('shortage_capability_snapshot')
+    joint_qsr = joint_sel.get('quorum_shortage_resolution')
+    reqs = state.get('role_requirements') if isinstance(state.get('role_requirements'), Mapping) else {}
+    needs_exclusive = any(
+        isinstance(r, Mapping) and r.get('require_readonly_fs_exclusive') is True
+        for r in reqs.values()
+    )
+    if needs_exclusive and (not isinstance(joint_snap, Mapping) or not isinstance(joint_qsr, Mapping)):
+        return _abort_shortage_stability(state)
+    target_snap = joint_snap if isinstance(joint_snap, Mapping) else state.get('shortage_capability_snapshot')
+    if not _validate_seats_against_joint_snapshot(state, target_snap, cand_formal_seats, cand_adv_seats):
+        return _abort_shortage_stability(state)
+    base_qsr = joint_qsr if isinstance(joint_qsr, Mapping) else state.get('shortage_resolution')
+    new_qsr, new_snap = (
+        _rebind_shortage_decision(base_qsr, target_snap, cand_formal_seats, cand_adv_seats)
+        if isinstance(base_qsr, Mapping) else (None, None)
+    )
+    state['locked_formal_profiles'] = cand_formal_profiles
+    state['locked_formal_seats'] = cand_formal_seats
+    state['locked_advisory_profiles'] = cand_adv_profiles
+    state['locked_advisory_seats'] = cand_adv_seats
+    _update_formal_expected_cost(state, state['locked_formal_seats'].values())
+    if new_qsr is not None:
+        state['shortage_resolution'] = new_qsr
+        state['shortage_capability_snapshot'] = new_snap
+    for role in to_discard:
         recovered.discard(role)
+    state['shortage_recovered_once'] = True
     return True
 
 
@@ -114,87 +212,66 @@ def _recover_shortage_roles_impl(
     *,
     hooks: _AuditWaveHooks,
 ) -> bool:
-    """Re-select only recovered shortage roles while keeping remaining seats fixed."""
-    fixed_formal = {
-        r: s for r, s in state['locked_formal_seats'].items()
-        if r not in recovered and s.get('profile_id')
-    }
-    fixed_adv = {
-        r: s for r, s in state['locked_advisory_seats'].items()
-        if r not in recovered and s.get('profile_id')
-    }
-    fixed_profiles = {
-        str(s['profile_id'])
-        for s in list(fixed_formal.values()) + list(fixed_adv.values())
-    }
+    """Re-select only recovered shortage roles in temp state and publish atomically."""
+    cand_formal_profiles = dict(state['locked_formal_profiles'])
+    cand_formal_seats = dict(state['locked_formal_seats'])
+    cand_adv_profiles = dict(state['locked_advisory_profiles'])
+    cand_adv_seats = dict(state['locked_advisory_seats'])
+    fixed_formal = {r: s for r, s in cand_formal_seats.items() if r not in recovered and s.get('profile_id')}
+    fixed_adv = {r: s for r, s in cand_adv_seats.items() if r not in recovered and s.get('profile_id')}
+    fixed_profiles = {str(s['profile_id']) for s in list(fixed_formal.values()) + list(fixed_adv.values())}
     fixed_formal_fams = {
-        _normalize_family(s.get('family') or s.get('origin_family'))
-        for s in fixed_formal.values()
+        _normalize_family(s.get('family') or s.get('origin_family')) for s in fixed_formal.values()
     } - {''}
     base_forbidden = set(state.get('used_profiles') or ()) | fixed_profiles
+    to_discard: set[str] = set()
 
     for role in [r for r in state['remaining_roles'] if r in recovered]:
         excl_fams = set(state['author_families']) | fixed_formal_fams
         excl_pids = set(base_forbidden) | set(excluded_map.get(role) or ())
         sel = hooks.select_for_state(
-            state,
-            [role],
-            excl_fams,
-            state['shortage_acl_rejected'],
-            {},
+            state, [role], excl_fams, state['shortage_acl_rejected'], {},
             exclude_profiles=excl_pids,
         )
         if not (isinstance(sel, Mapping) and sel.get('ok')):
             fresh_seat = _select_degraded_recovery_seat_impl(
-                state,
-                role,
-                excl_pids,
-                fixed_profiles,
-                excl_fams,
-                set(excluded_map.get(role) or ()),
-                hooks=hooks,
+                state, role, excl_pids, fixed_profiles, excl_fams,
+                set(excluded_map.get(role) or ()), hooks=hooks,
             )
             if fresh_seat is None:
                 return _abort_shortage_stability(state)
         else:
             fresh_seat = next(
-                (
-                    s for s in (sel.get('audit_seats') or ())
-                    if isinstance(s, Mapping) and s.get('role') == role
-                ),
+                (s for s in (sel.get('audit_seats') or ())
+                 if isinstance(s, Mapping) and s.get('role') == role),
                 None,
             )
         fresh_pid = str(fresh_seat.get('profile_id') or '') if isinstance(fresh_seat, Mapping) else ''
         if not fresh_pid or fresh_pid in excl_pids or fresh_pid in fixed_profiles:
             return _abort_shortage_stability(state)
-        state['locked_formal_profiles'][role] = fresh_pid
-        state['locked_formal_seats'][role] = fresh_seat
-        _update_formal_expected_cost(state, state['locked_formal_seats'].values())
+        cand_formal_profiles[role] = fresh_pid
+        cand_formal_seats[role] = dict(fresh_seat)
         fixed_profiles.add(fresh_pid)
         base_forbidden.add(fresh_pid)
         fam = _normalize_family(fresh_seat.get('family') or fresh_seat.get('origin_family'))
         if fam:
             fixed_formal_fams.add(fam)
-        recovered.discard(role)
+        to_discard.add(role)
 
     rec_adv = [r for r in state['remaining_advisory_roles'] if r in recovered]
-    if rec_adv and not _recover_advisory_shortage_roles_impl(
-        state, rec_adv, base_forbidden, excluded_map, recovered, hooks=hooks,
-    ):
-        return _abort_shortage_stability(state)
+    if rec_adv:
+        if not _recover_advisory_shortage_roles_impl(
+            state, rec_adv, base_forbidden, excluded_map, recovered, hooks=hooks,
+            cand_adv_profiles=cand_adv_profiles, cand_adv_seats=cand_adv_seats,
+            cand_formal_seats=cand_formal_seats,
+        ):
+            return _abort_shortage_stability(state)
+        to_discard.update(rec_adv)
 
-    qsr = state.get('shortage_resolution')
-    if isinstance(qsr, Mapping):
-        new_qsr, new_snap = _rebind_shortage_decision(
-            qsr,
-            state.get('shortage_capability_snapshot'),
-            state['locked_formal_seats'],
-            state['locked_advisory_seats'],
-        )
-        state['shortage_resolution'] = new_qsr
-        state['shortage_capability_snapshot'] = new_snap
-    state['shortage_recovered_once'] = True
-    return True
+    return _verify_and_publish_shortage_recovery(
+        state, cand_formal_profiles, cand_formal_seats, cand_adv_profiles,
+        cand_adv_seats, recovered, to_discard, hooks,
+    )
 
 
 def _verify_shortage_lock_stability_impl(
@@ -218,6 +295,8 @@ def _verify_shortage_lock_stability_impl(
         state['shortage_acl_rejected'],
         {},
         exclude_profiles=adv_exc or None,
+        advisory_role=tuple(state.get('expected_advisory_roles') or ()) or None,
+        apply_advisory_budget=False,
     )
     if not (isinstance(sel, Mapping) and sel.get('ok')):
         return _abort_shortage_stability(state)
@@ -235,38 +314,13 @@ def _verify_shortage_lock_stability_impl(
         sel.get('advisory_seats'), target_adv, state['selection_policy'],
         state['shortage_acl_rejected'],
     )
-    if state.get('shortage_recovered_once'):
-        qualified_formal = {
-            str(s.get('profile_id') or '')
-            for s in (sel.get('audit_seats') or ())
-            if isinstance(s, Mapping) and s.get('profile_id')
-        }
-        for role in state['remaining_roles']:
-            locked_pid = state['locked_formal_profiles'].get(role) or ''
-            if not locked_pid or locked_pid not in qualified_formal:
-                return _abort_shortage_stability(state)
-        qualified_adv = {
-            str(s.get('profile_id') or '')
-            for s in matched_adv.values()
-            if isinstance(s, Mapping) and s.get('profile_id')
-        }
-        for role in state['remaining_advisory_roles']:
-            locked_pid = state['locked_advisory_profiles'].get(role) or ''
-            if not locked_pid or locked_pid not in qualified_adv:
-                return _abort_shortage_stability(state)
-    else:
-        for role in state['remaining_roles']:
-            if (fresh_formal.get(role) or '') != state['locked_formal_profiles'].get(role):
-                return _abort_shortage_stability(state)
-        for role in state['remaining_advisory_roles']:
-            fresh_seat = matched_adv.get(role) or {}
-            if str(fresh_seat.get('profile_id') or '') != state['locked_advisory_profiles'].get(role):
-                return _abort_shortage_stability(state)
-    if isinstance(state.get('shortage_resolution'), dict):
-        if sel.get('allocation_decision_id'):
-            state['shortage_resolution']['allocation_decision_id'] = sel['allocation_decision_id']
-        if sel.get('capability_snapshot_digest'):
-            state['shortage_resolution']['capability_snapshot_digest'] = sel['capability_snapshot_digest']
+    for role in state['remaining_roles']:
+        if (fresh_formal.get(role) or '') != state['locked_formal_profiles'].get(role):
+            return _abort_shortage_stability(state)
+    for role in state['remaining_advisory_roles']:
+        fresh_seat = matched_adv.get(role) or {}
+        if str(fresh_seat.get('profile_id') or '') != state['locked_advisory_profiles'].get(role):
+            return _abort_shortage_stability(state)
     return True
 
 

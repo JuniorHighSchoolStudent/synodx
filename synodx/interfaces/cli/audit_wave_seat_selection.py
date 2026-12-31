@@ -5,7 +5,7 @@ from __future__ import annotations
 import contextvars
 import copy
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
@@ -118,7 +118,7 @@ def _capability_select_kwargs(
         'audit_role_requirements': audit_reqs,
         'required_tool_access': flat_ro,
         'advisory_required_tool_access': adv_ro,
-        'require_sensitive_read_isolation': any(
+        'require_sensitive_read_isolation': all(
             r.get('require_sensitive_read_isolation') is True for r in reqs),
         'audit_purpose': reqs[0].get('audit_purpose'),
     }
@@ -264,25 +264,46 @@ def _select_for_state_impl(
     *,
     strict: bool = False,
     exclude_profiles: Any = None,
-    advisory_role: str | None = None,
+    advisory_role: str | Sequence[str] | None = None,
+    apply_advisory_budget: bool = True,
     hooks: _AuditWaveHooks,
 ) -> dict[str, Any]:
     """Select seats with per-role requirements and occupied formal families."""
-    t_req = _ROLE_REQUIREMENTS_CTX.set(state.get('role_requirements'))
+    target_roles = (
+        (advisory_role.strip(),)
+        if isinstance(advisory_role, str) and advisory_role.strip()
+        else tuple(
+            r.strip() for r in (advisory_role or ())
+            if isinstance(r, str) and r.strip()
+        )
+    )
+    raw_reqs = state.get('role_requirements')
+    call_reqs = (
+        {k: dict(v) for k, v in raw_reqs.items() if isinstance(v, Mapping)}
+        if isinstance(raw_reqs, Mapping) else {}
+    )
+    for tr in target_roles:
+        entry = dict(call_reqs.get(tr) or {})
+        entry['_explicit_advisory_target'] = True
+        call_reqs[tr] = entry
+    t_req = _ROLE_REQUIREMENTS_CTX.set(call_reqs or None)
     t_fam = _FORMAL_AUDIT_FAMILIES_CTX.set(state.get('selected_families'))
     role_exc = state.get('role_excluded_profiles') or {}
     merged_exc = set(exclude_profiles or ())
     for r in roles:
         merged_exc.update(role_exc.get(r, ()))
-    if advisory_role is not None:
-        merged_exc.update(role_exc.get(advisory_role, ()))
+    for tr in target_roles:
+        merged_exc.update(role_exc.get(tr, ()))
     t_exc = _EXCLUDE_PROFILES_CTX.set(merged_exc or None)
     selector = hooks.select_remaining_strict if strict else hooks.select_remaining
     budget = None
-    if advisory_role is not None:
-        budget = {'formal_expected_cost': state['formal_expected_cost'],
-                  'advisory_budget_remaining': _advisory_budget_remaining(state),
-                  'require_advisory': state['advisory_role_sources'].get(advisory_role) != 'optional'}
+    if target_roles and apply_advisory_budget:
+        role_sources = state.get('advisory_role_sources') or {}
+        budget = {
+            'formal_expected_cost': state['formal_expected_cost'],
+            'advisory_budget_remaining': _advisory_budget_remaining(state),
+            'require_advisory': any(role_sources.get(r) != 'optional' for r in target_roles),
+        }
     t_budget = _ADVISORY_BUDGET_CTX.set(budget)
     try:
         result = selector(state['sample_req'], roles, excluded, busy, limits)

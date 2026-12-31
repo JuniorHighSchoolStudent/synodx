@@ -57,6 +57,7 @@ from synodx.interfaces.cli.dispatch_cmd_audit_preflight import (
     _audit_seat_deselected,
     _degraded_review_tier_allowed,
     _enforce_audit_readonly_preflight,
+    _raise_unmediated_overflow_blocked,
     resolve_audit_seat_capability,
 )
 
@@ -85,12 +86,15 @@ def _audit_seat_requirement(args, effective, fields: Mapping) -> dict:
     if not isinstance(preset, Mapping):
         return local_req
     merged = dict(preset)
-    req_sri = (bool(preset.get('require_sensitive_read_isolation'))
+    req_excl = preset.get('require_readonly_fs_exclusive') is True
+    req_sri = (req_excl or bool(preset.get('require_sensitive_read_isolation'))
                or bool(local_req.get('require_sensitive_read_isolation')))
     req_ro = (req_sri
               or preset.get('required_tool_access') == 'readonly_repo'
               or local_req.get('required_tool_access') == 'readonly_repo')
     merged['require_sensitive_read_isolation'] = req_sri
+    if req_excl:
+        merged['require_readonly_fs_exclusive'] = True
     if req_ro:
         merged['required_tool_access'] = 'readonly_repo'
     if (
@@ -206,10 +210,39 @@ def _audit_maybe_lazy_reprobe(root, args, config_view, fields, seat_req, now_ts,
     return read_valid_evidence(root, now_ts=now_ts)
 
 
+def _load_and_validate_audit_profile(root, args, fields, valid, now_ts, req_excl):
+    ev_row = valid.get((fields['pool'], fields['model'], 'verified_readonly_invocation'))
+    if not isinstance(ev_row, Mapping):
+        if req_excl:
+            _raise_unmediated_overflow_blocked('audit_readonly_evidence_missing')
+        raise ValueError('audit_readonly_evidence_missing')
+    ev_exp = ev_row.get('expires_at')
+    if req_excl and (type(ev_exp) is not int or ev_exp <= now_ts):
+        _raise_unmediated_overflow_blocked('audit_readonly_evidence_expired')
+    executors = _load_executors(args, root, _use_global_executor_fallbacks(root))
+    profile = match_executor_profile(executors, fields['pool'], fields['model'], mode='ask')
+    if (profile is None or profile.get('declared_readonly') is not True
+            or not isinstance(profile.get('modes'), (list, tuple))
+            or 'ask' not in profile['modes']):
+        if req_excl:
+            _raise_unmediated_overflow_blocked('audit_executor_not_readonly')
+        raise DispatchProfileError('audit_executor_not_readonly')
+    try:
+        validate_executor_model_identity(profile, fields['model'])
+    except DispatchProfileError as exc:
+        if req_excl and getattr(exc, 'code', None) == 'executor_resolved_model_mismatch':
+            _raise_unmediated_overflow_blocked('executor_resolved_model_mismatch')
+        raise
+    return profile
+
+
 def _audit_seat_and_profile(root, args, config_view, fields, now_ts):
     effective = config_view['effective']
     selection_policy = config_view.get('selection_policy') or {}
     seat_req = fields.get('_seat_req') or _audit_seat_requirement(args, effective, fields)
+    fields.setdefault('_seat_req', seat_req)
+    fields['_now_ts'] = now_ts
+    req_excl = seat_req.get('require_readonly_fs_exclusive') is True
     author_ctx = fields.get('_author_ctx') or _audit_author_context(args)
     scan = _scan_project(root, effective, _use_global_probe_fallbacks(root))
     raw_profiles = build_selection_catalog(scan.get('models'))
@@ -229,8 +262,7 @@ def _audit_seat_and_profile(root, args, config_view, fields, now_ts):
     if catalog_profile is None:
         raise ValueError('audit_seat_model_not_found')
     overrides = selection_policy.get('model_tier_overrides') or {}
-    probed_version = resolve_item_taxonomy_version(
-        catalog_profile, default=1)
+    probed_version = resolve_item_taxonomy_version(catalog_profile, default=1)
     tier = derive_tier(
         fields['model'], model_tier_overrides=overrides,
         probed_tier=catalog_profile.get('capability_tier'),
@@ -259,16 +291,7 @@ def _audit_seat_and_profile(root, args, config_view, fields, now_ts):
         raise ValueError('audit_seat_family_unknown')
     _audit_check_family_origin(fields['role'], family, author_ctx)
     valid = read_valid_evidence(root, now_ts=now_ts)
-    if (fields['pool'], fields['model'], 'verified_readonly_invocation') not in valid:
-        raise ValueError('audit_readonly_evidence_missing')
-    executors = _load_executors(args, root, _use_global_executor_fallbacks(root))
-    profile = match_executor_profile(
-        executors, fields['pool'], fields['model'], mode='ask')
-    if (profile is None or profile.get('declared_readonly') is not True
-            or not isinstance(profile.get('modes'), (list, tuple))
-            or 'ask' not in profile['modes']):
-        raise DispatchProfileError('audit_executor_not_readonly')
-    validate_executor_model_identity(profile, fields['model'])
+    profile = _load_and_validate_audit_profile(root, args, fields, valid, now_ts, req_excl)
     _audit_check_candidate_capability(profile, valid, fields, seat_req)
     valid = _audit_maybe_lazy_reprobe(
         root, args, config_view, fields, seat_req, now_ts, valid, profile)

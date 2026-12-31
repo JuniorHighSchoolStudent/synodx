@@ -132,6 +132,9 @@ class Slice2A2a1PolicyAndSingleSeatGuardTests(unittest.TestCase):
              {"applicable": True, "is_auto_escalation": False, "allowed": True, "reason": None}),
             ({"allow_auto_overflow_to_readonly_repo": True},
              {"requested_context_mode": "auto", "effective_context_mode": "packaged_repo", "required_tool_access": "any"},
+             {"applicable": True, "is_auto_escalation": True, "allowed": False, "reason": "overflow_unmediated_readonly_blocked"}),
+            ({"allow_auto_overflow_to_readonly_repo": True, "allow_unmediated_readonly_overflow": True},
+             {"requested_context_mode": "auto", "effective_context_mode": "packaged_repo", "required_tool_access": "any"},
              {"applicable": True, "is_auto_escalation": True, "allowed": True, "reason": None}),
             ({"allow_auto_overflow_to_readonly_repo": False},
              {"requested_context_mode": "auto", "effective_context_mode": "packaged_repo", "required_tool_access": "any"},
@@ -263,7 +266,11 @@ class Slice2A2a1PolicyAndSingleSeatGuardTests(unittest.TestCase):
             root = Path(tmp)
             base, head = _init_repo_with_file(root, "big.py", b"a" * 8000)
             policy_false = {**usp.default_audit_capability_policy(), "allow_auto_overflow_to_readonly_repo": False}
-            policy_true = {**usp.default_audit_capability_policy(), "allow_auto_overflow_to_readonly_repo": True}
+            policy_true = {
+                **usp.default_audit_capability_policy(),
+                "allow_auto_overflow_to_readonly_repo": True,
+                "allow_unmediated_readonly_overflow": True,
+            }
 
             def _simulate_wave_overflow(purpose: str, policy: dict, limit_bytes: int, pkg_max: int):
                 pol = {**policy, "packaged_context_max_bytes": pkg_max}
@@ -345,10 +352,11 @@ class Slice2A2a1PolicyAndSingleSeatGuardTests(unittest.TestCase):
             self.assertEqual(raw_req["required_tool_access"], "any")
             self.assertEqual(raw_state["remaining_roles"], [])
 
-            # 3) Positive control: diff_review overflow with allow_auto_overflow_to_readonly_repo=True recovers.
+            # 3) Positive control: diff_review overflow with explicit unmediated opt-in reserves budget & recovers.
             rec, used, req_after, rem = _simulate_wave_overflow("diff_review", policy_true, 65536, 4096)
             self.assertTrue(rec)
-            self.assertEqual(used, 1)
+            self.assertEqual(used, 0)
+            self.assertEqual(req_after.get("_overflow_budget_reservation_key"), "WP-1:REVIEW-1")
             self.assertEqual(rem, ["REVIEW-1"])
             self.assertEqual(req_after["required_tool_access"], "readonly_repo")
             self.assertEqual(req_after["effective_context_mode"], "readonly_repo")

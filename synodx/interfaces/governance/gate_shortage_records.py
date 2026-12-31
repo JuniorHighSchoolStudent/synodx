@@ -209,6 +209,8 @@ def _shortage_v2_row_ok(row, role, tier, allowed_tiers, *, is_advisory, reqs,
         required_tool_access=req.get("required_tool_access", "readonly_repo"),
         require_sensitive_read_isolation=(
             req.get("require_sensitive_read_isolation", False) is True),
+        require_readonly_fs_exclusive=(
+            req.get("require_readonly_fs_exclusive", False) is True),
         audit_purpose=req.get("audit_purpose"),
     )
     return eligible

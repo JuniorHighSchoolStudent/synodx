@@ -209,6 +209,7 @@ def evaluate_overflow_readonly_promotion(
     audit_policy: Mapping | None,
     *,
     seat_requirement: Mapping | None,
+    has_mediated_readonly_executor: bool | None = None,
 ) -> dict:
     """Evaluate whether a packaged-context overflow may escalate to readonly_repo."""
     policy = normalize_audit_capability_policy(audit_policy)
@@ -228,18 +229,26 @@ def evaluate_overflow_readonly_promotion(
             "allowed": True,
             "reason": None,
         }
-    if policy["allow_auto_overflow_to_readonly_repo"]:
+    if not policy["allow_auto_overflow_to_readonly_repo"]:
         return {
             "applicable": True,
             "is_auto_escalation": True,
-            "allowed": True,
-            "reason": None,
+            "allowed": False,
+            "reason": "overflow_to_readonly_repo_blocked",
+        }
+    if (not policy["allow_unmediated_readonly_overflow"]
+            and has_mediated_readonly_executor is not True):
+        return {
+            "applicable": True,
+            "is_auto_escalation": True,
+            "allowed": False,
+            "reason": "overflow_unmediated_readonly_blocked",
         }
     return {
         "applicable": True,
         "is_auto_escalation": True,
-        "allowed": False,
-        "reason": "overflow_to_readonly_repo_blocked",
+        "allowed": True,
+        "reason": None,
     }
 def _valid_role_rule(token: str) -> bool:
     if token in ("EXEC-E1", "EXEC-E2", "EXEC-E3", "REVIEW", "SUP", "EXEC", "AUDIT", "ADVISORY"):

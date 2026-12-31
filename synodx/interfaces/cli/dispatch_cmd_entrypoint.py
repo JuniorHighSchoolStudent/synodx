@@ -71,6 +71,50 @@ from synodx.interfaces.cli.dispatch_cmd_audit_runner import (
     _resolve_audit_attempt_context,
     _run_audit_single_attempt,
 )
+from synodx.interfaces.cli.dispatch_working_tree_promotion import _OVERFLOW_POLICY_BLOCKED_CODES
+
+
+class _TriStateSpawnLatch:
+    """Monotonic tri-state spawn witness across failover attempts in one seat dispatch."""
+
+    def __init__(self, audit_state: dict | None = None) -> None:
+        self._any_true = False
+        self._all_false = True
+        self._audit_state = audit_state
+
+    def observe(self, val: object) -> bool | None:
+        if val is True:
+            self._any_true, self._all_false = True, False
+        elif val is not False:
+            self._all_false = False
+        eff = True if self._any_true else (False if self._all_false else None)
+        if isinstance(self._audit_state, dict):
+            self._audit_state['process_spawned'] = eff
+        return eff
+
+    def value(self) -> bool | None:
+        return True if self._any_true else (False if self._all_false else None)
+
+    def stamp_error(self, err: Exception, *, default_val: bool | None = None) -> Exception:
+        raw = getattr(err, '_process_spawned', default_val)
+        err._process_spawned = self.observe(raw if type(raw) is bool else default_val)
+        return err
+
+
+def _prepare_attempt_staging(
+    args, root: Path, config_view, effective, fields, family, digest,
+    attempt_start_ts: int, staging_dir: Path | None, attempt_idx: int, frozen_pricing_bundle,
+):
+    try:
+        _resolve_safe_local_target(args.raw_output)
+    except OSError:
+        telemetry, credit_source, _ = _audit_telemetry_setup(
+            root, args, config_view, effective, fields, family, digest,
+            attempt_start_ts, pricing_bundle=frozen_pricing_bundle)
+        _emit_audit_raw_output_write_failed(
+            args, root, fields, telemetry, credit_source, timed_out=False, duration_ms=0)
+        raise
+    return _audit_staged_args(args, staging_dir, attempt_idx)
 
 
 def _dispatch_audit(args) -> tuple[dict, int]:
@@ -101,10 +145,10 @@ def _dispatch_audit(args) -> tuple[dict, int]:
                   if actual_task is not None else None)
     exclude_profiles: set[str] = set()
     failover_attempts: list[dict] = []
-    use_staging = max_retries > 0
-    tmp_ctx = tempfile.TemporaryDirectory(prefix='coop-audit-attempts-') if use_staging else None
+    tmp_ctx = tempfile.TemporaryDirectory(prefix='coop-audit-attempts-') if max_retries > 0 else None
     staging_dir = Path(tmp_ctx.name) if tmp_ctx is not None else None
     start_attempt_index = _audit_first_attempt_index(args)
+    spawn_latch = _TriStateSpawnLatch(getattr(args, '_audit_execution_state', None))
     try:
         frozen_pricing_bundle = _audit_pricing_bundle(root, config_view)
         for local_idx in range(1, max_retries + 2):
@@ -116,24 +160,24 @@ def _dispatch_audit(args) -> tuple[dict, int]:
             task_prompt = load_task_prompt(actual_task) if actual_task is not None else ''
             merged_materials = _merged_dispatch_materials(
                 getattr(args, 'inline_file', []) or [], root, ())
-            fields, eff_req, family, profile, prompt, materials, pkg_summary, rerouted = (
-                _resolve_audit_attempt_context(
-                    root, args, config_view, effective, base_fields, seat_req,
-                    author_ctx, tier_mode, attempt_start_ts, exclude_profiles,
-                    task_prompt, merged_materials, overflow_budget))
-            seat_req = eff_req
             try:
-                _resolve_safe_local_target(args.raw_output)
-            except OSError:
-                telemetry, credit_source, _ = _audit_telemetry_setup(
-                    root, args, config_view, effective, fields, family, digest,
-                    attempt_start_ts, pricing_bundle=frozen_pricing_bundle)
-                _emit_audit_raw_output_write_failed(
-                    args, root, fields, telemetry, credit_source,
-                    timed_out=False, duration_ms=0)
-                raise
-            attempt_args, staged_raw, staged_wp = _audit_staged_args(
-                args, staging_dir, attempt_idx)
+                fields, eff_req, family, profile, prompt, materials, pkg_summary, rerouted = (
+                    _resolve_audit_attempt_context(
+                        root, args, config_view, effective, base_fields, seat_req,
+                        author_ctx, tier_mode, attempt_start_ts, exclude_profiles,
+                        task_prompt, merged_materials, overflow_budget))
+            except Exception as sel_err:
+                raise spawn_latch.stamp_error(sel_err) from None
+            seat_req = eff_req
+            ov_key = fields.get('_overflow_budget_key')
+            try:
+                attempt_args, staged_raw, staged_wp = _prepare_attempt_staging(
+                    args, root, config_view, effective, fields, family, digest,
+                    attempt_start_ts, staging_dir, attempt_idx, frozen_pricing_bundle)
+            except Exception as pre_err:
+                if ov_key:
+                    overflow_budget.release(ov_key)
+                raise spawn_latch.stamp_error(pre_err, default_val=False) from None
             receipt, code, outcome_map, launch_err, disp_id = _run_audit_single_attempt(
                 attempt_args, root, config_view, effective, digest, fields, family,
                 profile, prompt, materials, task_label, attempt_start_ts,
@@ -141,6 +185,8 @@ def _dispatch_audit(args) -> tuple[dict, int]:
                 logical_audit_id=fields.get('logical_audit_id'),
                 wave_id=fields.get('wave_id'),
                 pricing_bundle=frozen_pricing_bundle)
+            raw_ps = outcome_map.get('process_spawned') if isinstance(outcome_map, dict) else None
+            spawn_latch.observe(raw_ps if type(raw_ps) is bool else (True if code == 0 and launch_err is None else None))
             if (local_idx <= max_retries
                     and _audit_can_failover(receipt, code, outcome_map, tier_mode, audit_policy)):
                 _record_audit_failover(
@@ -149,7 +195,7 @@ def _dispatch_audit(args) -> tuple[dict, int]:
                     attempt_idx, disp_id)
                 continue
             if launch_err is not None:
-                launch_err._process_spawned = bool(outcome_map.get('process_spawned', False))
+                launch_err._process_spawned = spawn_latch.value()
                 raise launch_err
             _stamp_staged_wp_audit_receipt(
                 staged_wp, dispatch_id=disp_id, attempt_index=attempt_idx,
@@ -159,18 +205,20 @@ def _dispatch_audit(args) -> tuple[dict, int]:
             _publish_staged_audit_files(args, root, staged_raw, staged_wp, receipt)
             _attach_audit_receipt_metadata(
                 receipt, seat_req, author_ctx, pkg_summary, failover_attempts, rerouted)
+            if isinstance(receipt, dict):
+                receipt['process_spawned'] = spawn_latch.value()
             return receipt, code
     finally:
         if tmp_ctx is not None:
             tmp_ctx.cleanup()
-    raise ValueError('audit_seat_unavailable')
+    raise spawn_latch.stamp_error(ValueError('audit_seat_unavailable'))
 
 
 def execute_dispatch_subcommand(args) -> int:
     audit_state = None
     if getattr(args, 'audit_exec_seat', None) is not None:
         audit_state = {'attempt_id': _audit_stable_attempt_id(copy.copy(args)),
-                       'process_spawned': False}
+                       'process_spawned': None}
         args._audit_execution_state = audit_state
     suppress_receipt = False
     has_ws_scope = bool(getattr(args, 'working_tree_audit', False) or getattr(args, 'working_tree', False)
@@ -207,14 +255,24 @@ def execute_dispatch_subcommand(args) -> int:
             receipt, code = _dispatch(args)
     except _ERRORS as error:
         suppress_receipt = bool(getattr(error, 'suppress_receipt_write', False)) or not collision_checked
+        err_code = getattr(error, 'code', None) or str(error)[:200]
+        raw_err_ps = getattr(error, '_process_spawned', None)
+        state_ps = audit_state['process_spawned'] if isinstance(audit_state, Mapping) else None
+        eff_ps = (
+            True if (state_ps is True or raw_err_ps is True)
+            else False if raw_err_ps is False
+            else state_ps if type(state_ps) is bool else None
+        )
+        is_overflow_hold = err_code in _OVERFLOW_POLICY_BLOCKED_CODES and eff_ps is False
+        status_val = 'hold' if is_overflow_hold else 'invalid_dispatch_request'
         receipt = {
-            'schema': _RECEIPT_SCHEMA, 'status': 'invalid_dispatch_request',
+            'schema': _RECEIPT_SCHEMA, 'status': status_val,
             'tier_taxonomy_version': CURRENT_TIER_TAXONOMY_VERSION,
-            'code': getattr(error, 'code', None) or str(error)[:200],
-            'message': str(error)[:400],
-            'scheduling_decision': _scheduling_decision(
-                'invalid_dispatch_request', {}, None),
+            'code': err_code, 'message': str(error)[:400],
+            'scheduling_decision': _scheduling_decision(status_val, {}, None),
         }
+        if audit_state is not None or type(eff_ps) is bool:
+            receipt['process_spawned'] = eff_ps
         renewal = getattr(error, 'evidence_renewal', None)
         if isinstance(renewal, Mapping):
             receipt['evidence_renewal'] = dict(renewal)
@@ -223,7 +281,7 @@ def execute_dispatch_subcommand(args) -> int:
             receipt['evidence_invalidation'] = dict(invalidation)
         if getattr(error, 'packaged_context_overflow', False):
             receipt['packaged_context_overflow'] = True
-        code = 2
+        code = 1 if is_overflow_hold else 2
     if audit_state is not None:
         receipt.setdefault('attempt_id', audit_state['attempt_id'])
         receipt.setdefault('process_spawned', audit_state['process_spawned'])

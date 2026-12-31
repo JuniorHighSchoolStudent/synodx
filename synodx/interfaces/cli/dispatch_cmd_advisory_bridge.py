@@ -204,6 +204,19 @@ def _audit_deficit_kwargs(args, root, effective) -> dict:
     return kwargs
 
 
+def _raise_advisory_unavailable(scan, locked_pool, sel, author_ctx) -> None:
+    if locked_pool:
+        adv_hold = sel.get('advisory_hold') or sel.get('hold')
+        if isinstance(adv_hold, Mapping) and adv_hold.get('code') == 'advisory_seat_not_same_origin':
+            raise ValueError('advisory_seat_not_same_origin')
+        same_fams = {f.strip().lower() for f in author_ctx['same_origin_families'] if isinstance(f, str) and f.strip()}
+        if any(p.get('backend_pool_id') == locked_pool and p.get('capability_tier') == 'tier_s1'
+               and str(p.get('origin_family') or '').strip().lower() not in same_fams
+               for p in build_selection_catalog(scan.get('models'))):
+            raise ValueError('advisory_seat_not_same_origin')
+    raise ValueError('advisory_seat_unavailable')
+
+
 def _select_audit_seat_auto(root, args, config_view, fields, seat_req,
                             author_ctx, now_ts, *,
                             exclude_profiles=frozenset()) -> tuple[str, str, bool]:
@@ -237,10 +250,12 @@ def _select_audit_seat_auto(root, args, config_view, fields, seat_req,
     prior_pool, prior_audit, _ = _prior_pool_usage(args, root)
     quota = _resolve_quota(args, root)[0]
     adv_kw = dict(_advisory_policy_kwargs(effective))
+    req_for_select = dict(seat_req)
     if is_adv:
         adv_kw['advisory_seats_enabled'] = True
         adv_kw['advisory_seat_count'] = max(
             int(adv_kw.get('advisory_seat_count') or 1), _advisory_role_index(role))
+        req_for_select['_explicit_advisory_target'] = True
     sel = select_seats(
         root, models=scan.get('models'), selection_policy=selection_policy,
         executors=executors, exec_roles=(),
@@ -264,7 +279,7 @@ def _select_audit_seat_auto(root, args, config_view, fields, seat_req,
         explicit_now_ts=getattr(args, 'now_ts', None) is not None,
         restrict_pools=frozenset({locked_pool}) if locked_pool else None,
         exclude_profiles=frozenset(exclude_profiles),
-        audit_role_requirements={role: seat_req},
+        audit_role_requirements={role: req_for_select},
         required_tool_access=seat_req['required_tool_access'],
         advisory_required_tool_access=seat_req['required_tool_access'],
         require_sensitive_read_isolation=seat_req['require_sensitive_read_isolation'],
@@ -273,26 +288,9 @@ def _select_audit_seat_auto(root, args, config_view, fields, seat_req,
     _capture_seat_competitors(fields, sel)
     if is_adv:
         adv_seats = sel.get('advisory_seats') or ()
-        chosen = next((s for s in adv_seats if s.get('role') == role),
-                      adv_seats[0] if adv_seats else None)
+        chosen = next((s for s in adv_seats if s.get('role') == role), None)
         if not isinstance(chosen, Mapping):
-            if locked_pool:
-                adv_hold = sel.get('advisory_hold') or sel.get('hold')
-                if isinstance(adv_hold, Mapping) and adv_hold.get('code') == 'advisory_seat_not_same_origin':
-                    raise ValueError('advisory_seat_not_same_origin')
-                same_fams = {
-                    f.strip().lower() for f in author_ctx['same_origin_families']
-                    if isinstance(f, str) and f.strip()
-                }
-                has_pool_s1 = any(
-                    p.get('backend_pool_id') == locked_pool
-                    and p.get('capability_tier') == 'tier_s1'
-                    and str(p.get('origin_family') or '').strip().lower() not in same_fams
-                    for p in build_selection_catalog(scan.get('models'))
-                )
-                if has_pool_s1:
-                    raise ValueError('advisory_seat_not_same_origin')
-            raise ValueError('advisory_seat_unavailable')
+            _raise_advisory_unavailable(scan, locked_pool, sel, author_ctx)
         return str(chosen['pool']), str(chosen.get('model') or chosen['model_id']), False
     audit_seats = sel.get('audit_seats') or ()
     chosen = next((s for s in audit_seats if s.get('role') == role), None)

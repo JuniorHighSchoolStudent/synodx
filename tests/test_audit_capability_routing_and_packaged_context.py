@@ -1051,7 +1051,10 @@ class PackagedRepoAndGateReplayTests(unittest.TestCase):
         ]
         _setup_single_seat_env(
             root, models, executors,
-            project_extra={"cost_balance_mode": "free_first_weighted"},
+            project_extra={
+                "cost_balance_mode": "free_first_weighted",
+                "audit_capability_policy": {"allow_unmediated_readonly_overflow": True},
+            },
         )
         _write_json(
             root / "quota.json",

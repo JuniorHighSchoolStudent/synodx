@@ -108,6 +108,9 @@ def _pair_advisory_seats_with_acl(
     seats_list = [dict(s) for s in (advisory_seats or ()) if isinstance(s, Mapping)]
     for role in target_roles:
         for seat in seats_list:
+            seat_role = str(seat.get('role') or '').strip()
+            if seat_role and seat_role != role:
+                continue
             pid = str(seat.get('profile_id') or '').strip()
             pool = str(seat.get('pool') or '').strip()
             if not pid or pid in used_profiles or pid in rejected:
@@ -170,7 +173,11 @@ def _resolve_shortage_advisory_acl_impl(
         if not newly_rejected or attempt >= _MAX_ADVISORY_ACL_RETRIES:
             return None
         rejected.update(newly_rejected)
-        next_sel = hooks.select_for_state(state, remaining_roles, excluded, rejected, {})
+        next_sel = hooks.select_for_state(
+            state, remaining_roles, excluded, rejected, {},
+            advisory_role=tuple(target_roles) or None,
+            apply_advisory_budget=False,
+        )
         if not (isinstance(next_sel, Mapping) and next_sel.get('ok')):
             return None
         current_sel = next_sel
@@ -230,7 +237,11 @@ def _try_activate_shortage_impl(
             or not (state['advisory_seats_enabled'] or state.get('shortage_advisory_allowed'))
             or state['shortage_strategy'] == 'strict_hold'):
         return False
-    base_sel = hooks.select_for_state(state, remaining_roles, excluded, set(), {})
+    base_sel = hooks.select_for_state(
+        state, remaining_roles, excluded, set(), {},
+        advisory_role=tuple(state.get('expected_advisory_roles') or ()) or None,
+        apply_advisory_budget=False,
+    )
     if _cap_exceeded(base_sel):
         role = next(iter(state['expected_advisory_roles']), 'ADVISORY-1')
         state['advisory_role_sources'][role] = 'shortage_required'

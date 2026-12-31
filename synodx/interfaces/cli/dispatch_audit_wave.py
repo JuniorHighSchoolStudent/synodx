@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from pathlib import Path
 from typing import Any
@@ -66,11 +66,13 @@ def _select_remaining_strict(req: Any, roles: Any, excluded: Any, busy: Any,
 def _select_for_state(
     state: dict[str, Any], roles: Any, excluded: Any, busy: Any, limits: Any,
     *, strict: bool = False, exclude_profiles: Any = None,
-    advisory_role: str | None = None,
+    advisory_role: str | Sequence[str] | None = None,
+    apply_advisory_budget: bool = True,
 ) -> dict[str, Any]:
     return _awss._select_for_state_impl(
         state, roles, excluded, busy, limits, strict=strict,
         exclude_profiles=exclude_profiles, advisory_role=advisory_role,
+        apply_advisory_budget=apply_advisory_budget,
         hooks=_wave_hooks())
 
 
@@ -234,6 +236,8 @@ def _run_locked_audit_wave(
     """Execute the whole preflighted wave while the orchestrator wave lock is held."""
     lock = threading.Lock()
     seats_out: dict[str, dict[str, dict[str, Any]]] = {wp_id: {} for wp_id in pending}
+    for wp_id, state in pending.items():
+        state['_seats_out_ref'] = seats_out[wp_id]
     advisory_warnings: dict[str, list[dict[str, Any]]] = {}
     active_profiles: set[str] = set()
     active_pools: dict[str, int] = {}

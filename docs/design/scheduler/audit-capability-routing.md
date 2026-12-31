@@ -68,7 +68,8 @@
 
 1. **打包与内联预算**（`packaged_context_max_bytes`、`packaged_context_max_files`）：在预算内且无禁入二进制时优先内联 `packaged_repo` 上下文。
 2. **执行器附件卸载预算**（`allow_attachment_offload` + 执行器档案 `attachment_delivery.{max_attachment_bytes,max_total_attachment_bytes,max_attachment_count}`）：内联超限时按执行器声明的附件上限确定性卸载，超限 fail-closed 不降级。
-3. **波次溢出升档与故障转移预算**（`max_wave_overflow_reroutes`、`audit_auto_failover_enabled`、`audit_max_failover_attempts`）：打包超限或命中二进制时自动升档需求至 `readonly_repo` 并按波次溢出重选预算重选独立读仓席位；无合格读仓席位返回结构化 Hold 诊断。
+3. **波次溢出升档与故障转移预算**（`max_wave_overflow_reroutes`、`audit_auto_failover_enabled`、`audit_max_failover_attempts`、`allow_unmediated_readonly_overflow`）：默认 `allow_unmediated_readonly_overflow=false` 阻断无 `readonly_fs_exclusive` 正向证明的静默升档（`overflow_unmediated_readonly_blocked`），全路径统一键值化预留/提交/释放；短缺恢复原子校验新快照与逐角色锁定，异常三态 `process_spawned` 全链路无损透传。
+- **差异与溢出升档子包**：`working_tree_diff.py` 与 `dispatch_working_tree_promotion.py` 承接工作区差异采集及独占中介升档结算。
 
 ## 4. `audit-wave` 并发审监波次与兄弟隔离
 

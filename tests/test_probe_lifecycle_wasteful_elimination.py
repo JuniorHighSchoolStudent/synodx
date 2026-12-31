@@ -501,6 +501,11 @@ class DispatchLifecycleTests(unittest.TestCase):
         args, _ = audit_fixture._parse_dispatch_args(ctx, extra=('--no-record-usage',))
         seat = {'profile_id': 'pool-a:model-a', 'pool': 'pool-a', 'model': 'model-a'}
         if overflow:
+            cfg_p = Path(ctx['repo']) / 'coordination' / 'project-config.json'
+            if cfg_p.is_file():
+                cfg_d = json.loads(cfg_p.read_text(encoding='utf-8'))
+                cfg_d.setdefault('audit_capability_policy', {})['allow_unmediated_readonly_overflow'] = True
+                cfg_p.write_text(json.dumps(cfg_d), encoding='utf-8')
             requirement = {'requested_context_mode': 'auto', 'required_tool_access': 'any',
                            'effective_context_mode': 'packaged_repo'}
             with patch.object(dispatch, '_prepare_audit_prompt', return_value=(
@@ -563,6 +568,7 @@ class DispatchLifecycleTests(unittest.TestCase):
                 'effective_context_mode': 'packaged_repo',
                 'required_tool_access': 'any',
             }
+            state['audit_capability_policy']['allow_unmediated_readonly_overflow'] = True
             state['overflow_budget'] = dispatch._OverflowBudget(1)
             state['locked_advisory_costs']['ADVISORY-1'] = 0.15
             state['locked_advisory_cost'] = 0.15

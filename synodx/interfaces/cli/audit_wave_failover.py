@@ -8,28 +8,25 @@ from pathlib import Path
 from typing import Any
 
 from synodx.policy.allocator import capability_discovery_allocator as cda
-from synodx.policy.routing.user_selection_policy import evaluate_overflow_readonly_promotion
 from synodx.interfaces.cli import dispatch_command as dc
 from synodx.runtime.evidence.capability_evidence_ledger import is_quota_or_billing_fault_reason
 from synodx.runtime.evidence.capability_evidence_tiers import CURRENT_TIER_TAXONOMY_VERSION, normalize_capability_tier, resolve_item_taxonomy_version
 from synodx.interfaces.cli.audit_wave_advisory_plan import _update_formal_expected_cost
 from synodx.interfaces.cli.audit_wave_artifacts import _payload_dispatch_id, _payload_duration_ms, _payload_error_code, _payload_execution
 from synodx.interfaces.cli.audit_wave_validation import _normalize_family
+from synodx.interfaces.cli.dispatch_working_tree_promotion import (
+    apply_overflow_promotion_to_seat_req,
+    evaluate_wave_overflow_promotion,
+    overflow_policy_blocked_code,
+)
 
 _NON_FAILOVER_STATUSES = frozenset({
-    'readonly_violation',
-    'model_identity_mismatch',
-    'observed_model_mismatch',
-    'cancelled',
-    'canceled',
-    'audit_readonly_snapshot_unavailable',
-    'readonly_snapshot_unavailable',
-    'working_tree_drifted',
+    'readonly_violation', 'model_identity_mismatch', 'observed_model_mismatch',
+    'cancelled', 'canceled', 'audit_readonly_snapshot_unavailable',
+    'readonly_snapshot_unavailable', 'working_tree_drifted',
 })
-
 _NON_FAILOVER_INVALIDATION_REASONS = frozenset({
-    'audit_workspace_mutated',
-    'observed_model_mismatch',
+    'audit_workspace_mutated', 'observed_model_mismatch',
 })
 
 
@@ -54,14 +51,14 @@ def _is_overflow_outcome(outcome: Mapping[str, Any]) -> bool:
     )
 
 
-def _is_overflow_policy_blocked_outcome(outcome: Mapping[str, Any]) -> bool:
-    if outcome.get('error_code') == 'overflow_to_readonly_repo_blocked':
-        return True
+def _overflow_policy_blocked_code(outcome: Mapping[str, Any]) -> str | None:
     payload = outcome.get('payload')
-    return (
-        isinstance(payload, Mapping)
-        and _payload_error_code(payload) == 'overflow_to_readonly_repo_blocked'
-    )
+    pc = _payload_error_code(payload) if isinstance(payload, Mapping) else None
+    return overflow_policy_blocked_code(outcome, pc)
+
+
+def _is_overflow_policy_blocked_outcome(outcome: Mapping[str, Any]) -> bool:
+    return _overflow_policy_blocked_code(outcome) is not None
 
 
 def _has_governance_veto(outcome: Mapping[str, Any]) -> bool:
@@ -140,12 +137,13 @@ def _release_failed_attempt_occupancy(
     if pool_id:
         active_pools[pool_id] = max(0, active_pools.get(pool_id, 1) - 1)
     state.get('used_profiles', set()).discard(profile_id)
-    state.get('locked_formal_profiles', {}).pop(role, None)
-    state.get('locked_advisory_profiles', {}).pop(role, None)
-    state.get('locked_formal_seats', {}).pop(role, None)
-    state.get('locked_advisory_seats', {}).pop(role, None)
-    if not cda.ADVISORY_ROLE_RE.fullmatch(role):
-        _update_formal_expected_cost(state, state.get('locked_formal_seats', {}).values())
+    if not state.get('shortage_triggered'):
+        state.get('locked_formal_profiles', {}).pop(role, None)
+        state.get('locked_advisory_profiles', {}).pop(role, None)
+        state.get('locked_formal_seats', {}).pop(role, None)
+        state.get('locked_advisory_seats', {}).pop(role, None)
+        if not cda.ADVISORY_ROLE_RE.fullmatch(role):
+            _update_formal_expected_cost(state, state.get('locked_formal_seats', {}).values())
     if exclude_profile:
         state.setdefault('role_excluded_profiles', {}).setdefault(role, set()).add(profile_id)
     if not cda.ADVISORY_ROLE_RE.fullmatch(role):
@@ -215,35 +213,36 @@ def _append_unique_reason(state: dict[str, Any], marker: str) -> None:
 
 
 def _try_wave_overflow_recovery(
-    role: str,
-    profile_id: str,
-    pool_id: str,
-    outcome: Mapping[str, Any],
-    role_req: dict[str, Any],
-    state: dict[str, Any],
-    active_profiles: set[str],
-    active_pools: dict[str, int],
-    is_advisory: bool,
+    role: str, profile_id: str, pool_id: str,
+    outcome: Mapping[str, Any], role_req: dict[str, Any], state: dict[str, Any],
+    active_profiles: set[str], active_pools: dict[str, int], is_advisory: bool,
+    *, wp_id: str | None = None,
 ) -> bool:
-    promo = evaluate_overflow_readonly_promotion(
-        state.get('audit_capability_policy'), seat_requirement=role_req)
-    if (not promo['applicable'] or role_req.get('stripped_packaged_blocks')):
+    if state.get('shortage_aborted') or state.get('advisory_cap_hold'):
+        return False
+    policy = state.get('audit_capability_policy')
+    excl_profs = set((state.get('role_excluded_profiles') or {}).get(role, ()))
+    if not _outcome_confirmed_not_spawned(outcome):
+        excl_profs.add(profile_id)
+    promo = evaluate_wave_overflow_promotion(state, role, role_req, exclude_profiles=excl_profs)
+    if not promo['applicable'] or role_req.get('stripped_packaged_blocks'):
         return False
     if promo['is_auto_escalation'] and not promo['allowed']:
-        _append_unique_reason(state, f'{role}:overflow_to_readonly_repo_blocked')
+        _append_unique_reason(state, f"{role}:{promo['reason'] or 'overflow_to_readonly_repo_blocked'}")
         return False
     if not _outcome_can_release_occupancy(outcome):
         return False
-    if not promo['is_auto_escalation']:
-        role_req['effective_context_mode'] = 'readonly_repo'
-        role_req['stripped_packaged_blocks'] = True
-    else:
+    updated = apply_overflow_promotion_to_seat_req(
+        role_req, policy, is_auto_escalation=promo['is_auto_escalation'], stripped_packaged_blocks=True,
+    )
+    if promo['is_auto_escalation']:
         budget = state.get('overflow_budget')
-        if budget is None or not budget.try_consume():
+        res_key = f"{wp_id or state.get('wp_id') or 'WP'}:{role}"
+        if budget is None or not budget.try_reserve(res_key):
             return False
-        role_req['required_tool_access'] = 'readonly_repo'
-        role_req['effective_context_mode'] = 'readonly_repo'
-        role_req['stripped_packaged_blocks'] = True
+        updated['_overflow_budget_reservation_key'] = res_key
+    role_req.clear()
+    role_req.update(updated)
     _release_failed_attempt_occupancy(
         role, profile_id, pool_id, outcome, state, active_profiles, active_pools,
         exclude_profile=not _outcome_confirmed_not_spawned(outcome),
@@ -267,10 +266,11 @@ def _try_wave_failure_recovery(
     isolated_profiles: set[str],
 ) -> bool:
     """Handle overflow escalation or confirmed-stop transient failover; return True if re-queued."""
-    if _has_governance_veto(outcome):
+    if _has_governance_veto(outcome) or state.get('shortage_aborted') or state.get('advisory_cap_hold'):
         return False
-    if _is_overflow_policy_blocked_outcome(outcome):
-        _append_unique_reason(state, f'{role}:overflow_to_readonly_repo_blocked')
+    blocked_code = _overflow_policy_blocked_code(outcome)
+    if blocked_code is not None:
+        _append_unique_reason(state, f'{role}:{blocked_code}')
         return False
     is_advisory = bool(cda.ADVISORY_ROLE_RE.fullmatch(role))
     reqs = state.get('role_requirements') or {}
@@ -278,7 +278,7 @@ def _try_wave_failure_recovery(
     if isinstance(role_req, dict) and _is_overflow_outcome(outcome):
         return _try_wave_overflow_recovery(
             role, profile_id, pool_id, outcome, role_req,
-            state, active_profiles, active_pools, is_advisory,
+            state, active_profiles, active_pools, is_advisory, wp_id=wp_id,
         )
 
     if _is_transient_failover_outcome(outcome):

@@ -18,6 +18,7 @@ from synodx.interfaces.cli.audit_wave_artifacts import _fallback_attempt_dispatc
 from synodx.interfaces.cli.audit_wave_seat_selection import _AuditWaveHooks
 from synodx.interfaces.cli.audit_wave_subset_planning import _pool_remaining_capacity
 from synodx.interfaces.cli.audit_wave_validation import _req_attr
+from synodx.interfaces.cli.dispatch_working_tree_promotion import _OVERFLOW_POLICY_BLOCKED_CODES
 
 
 def _clone_request_for_seat(
@@ -159,16 +160,16 @@ def _audit_exception_outcome(
         exc_code.strip() if isinstance(exc_code, str) and exc_code.strip()
         else type(exc).__name__
     )
-    if error_code == 'overflow_to_readonly_repo_blocked' and process_spawned is False:
+    if error_code in _OVERFLOW_POLICY_BLOCKED_CODES and process_spawned is False:
         hold_payload: dict[str, Any] = {
             'status': 'hold',
-            'error_code': 'overflow_to_readonly_repo_blocked',
-            'reason': 'overflow_to_readonly_repo_blocked',
+            'error_code': error_code,
+            'reason': error_code,
             'process_spawned': False,
             'dispatch_id': physical_dispatch_id,
             'attempt_index': normalized_attempt,
             'execution': {
-                'error_code': 'overflow_to_readonly_repo_blocked',
+                'error_code': error_code,
                 'process_spawned': False,
                 'duration_ms': duration_ms,
             },
@@ -176,9 +177,9 @@ def _audit_exception_outcome(
         }
         base = _audit_seat_outcome(
             meta, normalized_attempt, hold_payload, status='hold',
-            receipt=final_receipt, reason='overflow_to_readonly_repo_blocked',
+            receipt=final_receipt, reason=error_code,
             payload=hold_payload, dispatch_id=physical_dispatch_id,
-            error_code='overflow_to_readonly_repo_blocked',
+            error_code=error_code,
             duration_ms=duration_ms, **extra)
     else:
         base = _audit_seat_outcome(
@@ -270,31 +271,30 @@ def _execute_single_audit(
             reason=f'dispatch_failed:code={code}', error_code='dispatch_failed',
             dispatch_id=fallback_dispatch_id, duration_ms=duration_ms, **common)
     payload_copy = dict(payload)
-    _atomic_write_new_json(staging_paths['receipt'], payload_copy)
-    ps_extra = (
-        {'process_spawned': payload_copy['process_spawned']}
-        if type(payload_copy.get('process_spawned')) is bool else {}
-    )
-    if code != 0:
-        return _staged_outcome(
-            meta, attempt_idx, payload_copy, status='failed',
-            receipt=final_receipt, reason=f'dispatch_failed:code={code}',
-            payload=payload_copy, dispatch_id=fallback_dispatch_id,
-            error_code=_payload_error_code(payload_copy),
-            duration_ms=_payload_duration_ms(payload_copy), **ps_extra, **common)
-    ok, reason = _verify_audit_receipts(wp_id, role, seat, exec_req, payload)
-    if not ok:
-        return _staged_outcome(
-            meta, attempt_idx, payload_copy, status='failed',
-            receipt=final_receipt, reason=reason, payload=payload_copy,
-            dispatch_id=fallback_dispatch_id,
-            error_code=_payload_error_code(payload_copy) or reason,
-            duration_ms=_payload_duration_ms(payload_copy), **ps_extra, **common)
-    verdict = _read_wp_audit_verdict(exec_req) if cda.ADVISORY_ROLE_RE.fullmatch(role) else None
-    return _staged_outcome(
-        meta, attempt_idx, payload_copy, status='completed',
-        receipt=final_receipt, reason='', verdict=verdict,
-        payload=payload_copy, **common)
+    witness_extra: dict[str, Any] = {}
+    if type(payload_copy.get('process_spawned')) is bool:
+        witness_extra['process_spawned'] = payload_copy['process_spawned']
+    att_raw = payload_copy.get('attempt_id')
+    if isinstance(att_raw, str) and att_raw.strip():
+        witness_extra['attempt_id'] = att_raw.strip()
+    dur_ms = _payload_duration_ms(payload_copy)
+    base_kw = dict(payload=payload_copy, dispatch_id=fallback_dispatch_id, duration_ms=dur_ms, **witness_extra, **common)
+    try:
+        _atomic_write_new_json(staging_paths['receipt'], payload_copy)
+        if code != 0:
+            return _staged_outcome(meta, attempt_idx, payload_copy, status='failed', receipt=final_receipt,
+                                   reason=f'dispatch_failed:code={code}', error_code=_payload_error_code(payload_copy), **base_kw)
+        ok, reason = _verify_audit_receipts(wp_id, role, seat, exec_req, payload)
+        if not ok:
+            return _staged_outcome(meta, attempt_idx, payload_copy, status='failed', receipt=final_receipt,
+                                   reason=reason, error_code=_payload_error_code(payload_copy) or reason, **base_kw)
+        verdict = _read_wp_audit_verdict(exec_req) if cda.ADVISORY_ROLE_RE.fullmatch(role) else None
+    except Exception as exc:
+        return _staged_outcome(meta, attempt_idx, payload_copy, status='failed', receipt='',
+                               reason=f'staging_receipt_write_failed:{type(exc).__name__}',
+                               error_code='staging_receipt_write_failed', _hold_persist_failed=True, **base_kw)
+    return _staged_outcome(meta, attempt_idx, payload_copy, status='completed', receipt=final_receipt,
+                           reason='', verdict=verdict, payload=payload_copy, **witness_extra, **common)
 
 
 def _read_wp_audit_verdict(req: Any) -> str | None:

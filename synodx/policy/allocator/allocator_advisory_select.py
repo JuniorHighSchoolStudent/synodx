@@ -7,7 +7,7 @@ from collections.abc import Mapping
 
 from synodx.policy.routing.cost_quota_policy import free_first_cost_bucket
 from synodx.policy.config.model_selection_config_helper import RoleModelBindingAmbiguousError, _model_id, _pool_id, binding_explicitly_targets_pool, filter_role_bound_options, preferred_model_bonus
-from synodx.policy.routing.user_selection_policy import decay_pool_deficits, evaluate_pool_role_allowed, normalize_pool_usage_weights, normalize_prior_pool_usage
+from synodx.policy.routing.user_selection_policy import ADVISORY_ROLE_RE, decay_pool_deficits, evaluate_pool_role_allowed, normalize_pool_usage_weights, normalize_prior_pool_usage
 from synodx.policy.allocator.allocator_catalog import _AllocatorHooks, _P1_CAP_EPS, _catalog_universe, _eligibility_kwargs, _p1_inherited_formal_cost, _p1_number, _required_advisory, _role_audit_requirement, is_audit_candidate_eligible
 from synodx.policy.allocator.allocator_pool_prep import _ensure_generation_ranks, _prepare_pool
 from synodx.policy.allocator.allocator_shortage_policy import ADVISORY_ROLE_PREFIX, AllocationHoldError, _profile_id, _stripped_set, _tier
@@ -96,6 +96,20 @@ def _advisory_auto_call_allowed(cand, role, role_model_bindings):
         role, _pool_id(cand), _model_id(cand), role_model_bindings)
 
 
+def _advisory_role_sequence(count: int, audit_role_requirements) -> list[str]:
+    if isinstance(audit_role_requirements, Mapping):
+        explicit = [
+            role.strip()
+            for role, spec in audit_role_requirements.items()
+            if isinstance(role, str) and ADVISORY_ROLE_RE.fullmatch(role.strip())
+            and isinstance(spec, Mapping)
+            and spec.get("_explicit_advisory_target") is True
+        ]
+        if explicit:
+            return explicit
+    return [f"{ADVISORY_ROLE_PREFIX}{index}" for index in range(1, count + 1)]
+
+
 def select_advisory_seats(
     candidates: list[dict], *, count: int = 1,
     exclude_profiles: frozenset[str] = frozenset(),
@@ -158,8 +172,7 @@ def select_advisory_seats(
         cap_budget = remaining if cap_budget is None else min(cap_budget, remaining)
     selected, usage, used_profiles, used_families = [], {}, set(), set()
     used_adv_cost = 0.0
-    for index in range(1, count + 1):
-        role = f"{ADVISORY_ROLE_PREFIX}{index}"
+    for role in _advisory_role_sequence(count, audit_role_requirements):
         requirement = _role_audit_requirement(
             role, audit_role_requirements, required_tool_access,
             required_tool_access, require_sensitive_read_isolation, audit_purpose)

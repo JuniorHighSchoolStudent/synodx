@@ -150,6 +150,7 @@ def is_audit_candidate_eligible(
     *,
     required_tool_access: str = "any",
     require_sensitive_read_isolation: bool = False,
+    require_readonly_fs_exclusive: bool = False,
     audit_purpose: str | None = None,
 ) -> tuple[bool, str | None]:
     """Shared versioned eligibility contract for formal and advisory audit seats."""
@@ -158,6 +159,9 @@ def is_audit_candidate_eligible(
         return False, "tool_access_incompatible"
     if (require_sensitive_read_isolation is True
             and cand.get("sensitive_read_isolation") != "enforced"):
+        return False, "tool_access_incompatible"
+    if (require_readonly_fs_exclusive is True
+            and cand.get("readonly_fs_mediation") != "readonly_fs_exclusive"):
         return False, "tool_access_incompatible"
     excluded = set(cand.get("excluded_roles") or ())
     if ((audit_purpose and audit_purpose in excluded)
@@ -175,6 +179,8 @@ def _eligibility_kwargs(requirement):
         "required_tool_access": requirement.get("required_tool_access", "any"),
         "require_sensitive_read_isolation": requirement.get(
             "require_sensitive_read_isolation", False) is True,
+        "require_readonly_fs_exclusive": requirement.get(
+            "require_readonly_fs_exclusive", False) is True,
         "audit_purpose": requirement.get("audit_purpose"),
     }
 
@@ -188,17 +194,24 @@ def _role_audit_requirement(
     base = {
         "required_tool_access": (
             advisory_required_tool_access if is_advisory else required_tool_access),
-        "require_sensitive_read_isolation": bool(require_sensitive_read_isolation),
+        "require_sensitive_read_isolation": require_sensitive_read_isolation is True,
+        "require_readonly_fs_exclusive": False,
         "audit_purpose": audit_purpose,
         "effective_context_mode": None,
     }
     if isinstance(audit_role_requirements, Mapping):
         spec = audit_role_requirements.get(role)
         if isinstance(spec, Mapping):
-            for key in ("required_tool_access", "require_sensitive_read_isolation",
-                        "audit_purpose", "effective_context_mode"):
+            for key in ("required_tool_access", "audit_purpose",
+                        "effective_context_mode"):
                 if key in spec:
                     base[key] = spec[key]
+            if "require_sensitive_read_isolation" in spec:
+                base["require_sensitive_read_isolation"] = (
+                    spec["require_sensitive_read_isolation"] is True)
+            if "require_readonly_fs_exclusive" in spec:
+                base["require_readonly_fs_exclusive"] = (
+                    spec["require_readonly_fs_exclusive"] is True)
     return base
 
 

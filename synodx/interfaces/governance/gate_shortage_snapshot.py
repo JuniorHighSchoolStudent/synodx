@@ -202,6 +202,8 @@ def _snapshot_row_qualified(row, ref_ts, excluded, disabled_pools, *, role_req=N
             required_tool_access=role_req.get("required_tool_access", "any"),
             require_sensitive_read_isolation=(
                 role_req.get("require_sensitive_read_isolation", False) is True),
+            require_readonly_fs_exclusive=(
+                role_req.get("require_readonly_fs_exclusive", False) is True),
             audit_purpose=role_req.get("audit_purpose"),
         )
         return eligible

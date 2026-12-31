@@ -120,6 +120,7 @@ def _candidate_capability_signature(candidate: Mapping) -> tuple:
     return (
         candidate.get("tool_access"),
         candidate.get("sensitive_read_isolation"),
+        candidate.get("readonly_fs_mediation"),
         excluded,
     )
 

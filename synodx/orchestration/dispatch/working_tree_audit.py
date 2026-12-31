@@ -7,16 +7,24 @@ import hashlib
 import json
 import os
 import re
-import subprocess
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from synodx.orchestration.dispatch.dispatch_prompt_helpers import _normalize_write_set, _packaged_fail
+from synodx.orchestration.dispatch.working_tree_diff import (
+    _collect_working_tree_diff,
+    _untracked_unified_diff,
+    build_working_tree_packaged_context,
+    compute_working_tree_anchor,
+    plan_advisory_diff_attachments,
+    resolve_head_commit,
+    summarize_diff_attachment_budget,
+    write_working_tree_diff_attachment,
+    write_working_tree_diff_attachment_detail,
+)
 from synodx.policy.allocator.capability_discovery_allocator import ADVISORY_ROLE_RE
 from synodx.policy.plan_review.working_tree_quorum_rules import (
     is_passing_verdict_for_role, validate_wp_receipt_payload, working_tree_logical_audit_id, working_tree_wave_id,
 )
-from synodx.policy.routing.user_selection_policy import DEFAULT_PACKAGED_CONTEXT_MAX_BYTES
 from synodx.runtime.io_primitives import atomic_write_bytes
 from synodx.runtime.paths import is_reparse_point, reject_reparse_chain, resolve_project_runtime_dir
 from synodx.storage.ledgers.store_project_capability_matrix import encode_model_key
@@ -27,50 +35,6 @@ _SAFE_TOKEN_RE = re.compile(r'[^A-Za-z0-9_.-]+')
 def _safe_slug(text: str, fallback: str) -> str:
     cleaned = _SAFE_TOKEN_RE.sub('-', str(text or '').strip()).strip('-')
     return cleaned[:64] if cleaned else fallback
-
-
-def resolve_head_commit(project_root: Path) -> str:
-    """Resolve current Git HEAD 40-char commit SHA fail-closed."""
-    proc = subprocess.run(
-        ['git', '-C', str(project_root), 'rev-parse', '--verify', 'HEAD^{commit}'],
-        capture_output=True, text=True, check=False,
-    )
-    sha = (proc.stdout or '').strip().lower()
-    if proc.returncode != 0 or re.fullmatch(r'[0-9a-f]{40}', sha) is None:
-        raise ValueError('working_tree_head_unavailable')
-    return sha
-
-
-def compute_working_tree_anchor(project_root: Path,
-                                write_set: Sequence[str] | None) -> dict:
-    """Compute a deterministic 40-hex code_anchor over HEAD + write_set working-tree bytes."""
-    root = Path(project_root).resolve()
-    norm_ws, _bad = _normalize_write_set(write_set)
-    if not norm_ws:
-        raise ValueError('working_tree_write_set_required')
-    head_sha = resolve_head_commit(root)
-    files: list[dict] = []
-    for rel in sorted(dict.fromkeys(norm_ws)):
-        target = root / rel
-        reject_reparse_chain(target)
-        resolved = target.resolve(strict=False)
-        if resolved == root or root not in resolved.parents:
-            raise ValueError('invalid_writeset_path')
-        if target.is_file():
-            raw = target.read_bytes()
-            f_mode = os.lstat(target).st_mode & 0o7777
-            files.append({'path': rel, 'status': 'present', 'bytes': len(raw), 'mode': f_mode, 'sha256': hashlib.sha256(raw).hexdigest()})
-        elif not target.exists():
-            files.append({'path': rel, 'status': 'deleted', 'bytes': 0, 'mode': None, 'sha256': None})
-        else:
-            raise ValueError('packaged_context_unsupported_object')
-    canonical = json.dumps({'head_commit': head_sha, 'files': files}, sort_keys=True, separators=(',', ':'), ensure_ascii=True).encode('utf-8')
-    full_sha = hashlib.sha256(canonical).hexdigest()
-    return {
-        'mode': 'working_tree', 'head_commit': head_sha, 'code_anchor': full_sha[:40],
-        'working_tree_sha256': full_sha, 'file_count': len(files),
-        'write_set': [row['path'] for row in files], 'files': files,
-    }
 
 
 def canonical_working_tree_run_dir(project_root: Path, wp_id: str, *, run_id: str | None = None) -> Path:
@@ -137,30 +101,6 @@ def write_role_bound_audit_prompt(staging_raw_path: Path, role: str,
     target = staging_raw_path.parent / f'{staging_raw_path.stem}-prompt.md'
     target.write_text(header + base_prompt, encoding='utf-8')
     return target
-
-
-def write_working_tree_diff_attachment(project_root: Path, staging_dir: Path,
-                                       write_set: Sequence[str] | None,
-                                       *, max_bytes: int = 1048576) -> Path | None:
-    """Materialize a unified working-tree diff file for packaged-only advisory seats."""
-    root = Path(project_root).resolve()
-    norm_ws, _bad = _normalize_write_set(write_set)
-    if not norm_ws:
-        return None
-    present_texts: dict[str, str] = {}
-    for rel in norm_ws:
-        target = root / rel
-        if target.is_file() and not target.is_symlink():
-            try:
-                present_texts[rel] = target.read_bytes().decode('utf-8')
-            except (OSError, UnicodeDecodeError):
-                continue
-    diff_bytes, _err = _collect_working_tree_diff(root, norm_ws, present_texts, max_bytes)
-    if not diff_bytes:
-        return None
-    out = staging_dir / 'working-tree-advisory.diff'
-    out.write_bytes(diff_bytes)
-    return out
 
 
 def validate_explicit_working_tree_anchor(raw_anchor, computed_anchor: str,
@@ -246,9 +186,12 @@ def summarize_working_tree_seat_result(role: str, code: int, receipt: Mapping, r
     is_adv = bool(ADVISORY_ROLE_RE.fullmatch(role))
     meta, bind_err = (_verify_working_tree_wp_receipt_detail(wp_path, raw_path, role=role, wp_id=wp_id, code_anchor=code_anchor, dispatch_receipt=receipt, slice_id=slice_id, run_id=run_id) if code == 0 else (None, None))
     verdict = meta['verdict'] if meta else None
+    raw_ps = receipt.get('process_spawned') if isinstance(receipt, Mapping) else None
+    process_spawned = raw_ps if isinstance(raw_ps, bool) else (True if code == 0 else None)
     return {
         'role': role, 'ok': bool(code == 0 and bind_err is None and verdict and is_passing_verdict_for_role(role, verdict)),
         'exit_code': code, 'advisory_only': is_adv, 'voting_weight': 0 if is_adv else 1, 'status': receipt.get('status'),
+        'process_spawned': process_spawned,
         'verdict': verdict, 'pool': seat.get('pool'), 'model_id': seat.get('model_id'), 'family': seat.get('family'),
         'profile_id': meta['profile_id'] if meta else seat.get('profile_id'), 'tier': meta['tier'] if meta else None,
         'tier_taxonomy_version': meta['tier_taxonomy_version'] if meta else None, 'wp_receipt_sha256': meta['wp_receipt_sha256'] if meta else None,
@@ -275,123 +218,123 @@ def reject_working_tree_output_collision(project_root: Path, write_set: Sequence
                 raise err
 
 
-def _untracked_unified_diff(rel: str, text: str) -> bytes:
-    lines = text.splitlines()
-    hdr = f'diff --git a/{rel} b/{rel}\nnew file mode 100644\n--- /dev/null\n+++ b/{rel}\n@@ -0,0 +1,{len(lines)} @@\n'
-    return (hdr + ''.join(f'+{line}\n' for line in lines)).encode('utf-8')
-
-
-def _collect_working_tree_diff(root: Path, norm_ws: list[str],
-                               present_texts: Mapping[str, str],
-                               remaining_bytes: int) -> tuple[bytes | None, str | None]:
-    ht = subprocess.run(['git', '-C', str(root), '--literal-pathspecs', 'ls-tree', '-r', '-z',
-                         '--name-only', 'HEAD', '--', *norm_ws], capture_output=True, check=False)
-    lf = subprocess.run(['git', '-C', str(root), '--literal-pathspecs', 'ls-files', '-z',
-                         '--', *norm_ws], capture_output=True, check=False)
-    if ht.returncode != 0 or lf.returncode != 0:
-        return None, 'packaged_context_unsupported_object'
-    try:
-        in_head_or_index = {raw.decode('utf-8') for out in (ht.stdout, lf.stdout)
-                            for raw in out.split(b'\x00') if raw}
-    except UnicodeDecodeError:
-        return None, 'packaged_context_unsupported_object'
-    chunks: list[bytes] = []
-    if in_head_or_index:
-        diff_proc = subprocess.run(
-            ['git', '-C', str(root), '--literal-pathspecs', '-c', 'core.quotepath=false',
-             'diff', '--relative', '--no-ext-diff', '--no-textconv', '--no-color', 'HEAD', '--',
-             *sorted(in_head_or_index)],
-            capture_output=True, check=False,
-        )
-        if diff_proc.returncode != 0 or b'\x00' in diff_proc.stdout:
-            return None, 'packaged_context_unsupported_object'
-        try:
-            diff_proc.stdout.decode('utf-8')
-        except UnicodeDecodeError:
-            return None, 'packaged_context_unsupported_object'
-        chunks.append(diff_proc.stdout)
-    for rel in norm_ws:
-        if rel not in in_head_or_index and rel in present_texts:
-            chunks.append(_untracked_unified_diff(rel, present_texts[rel]))
-    diff_bytes = b''.join(chunks)
-    if len(diff_bytes) > remaining_bytes:
-        return None, 'packaged_context_exceeds_byte_limit'
-    return diff_bytes, None
-
-
-def build_working_tree_packaged_context(
-    project_root: Path | str,
-    *,
-    write_set: Sequence[str] | None,
-    code_anchor: str | None = None,
-    max_bytes: int = DEFAULT_PACKAGED_CONTEXT_MAX_BYTES,
-    max_files: int = 20,
+def freeze_working_tree_run_plan(
+    root: Path, wp_id: str, slice_id: str, run_id: str, code_anchor: str,
+    scope_res: Mapping, authors: list[str], active_roles: tuple[str, ...],
+    shortage_meta: Mapping,
 ) -> dict:
-    """Build packaged diff + live file blobs for uncommitted working-tree write_set."""
-    root = Path(project_root).resolve()
-    norm_ws, bad_ws = _normalize_write_set(write_set)
-    if not norm_ws:
-        return _packaged_fail('packaged_context_unsupported_object',
-                              unsupported_object=True, offending_paths=bad_ws or [])
-    if len(norm_ws) > max_files:
-        return _packaged_fail('packaged_context_exceeds_file_limit',
-                              overflow=True, file_count=len(norm_ws))
-    try:
-        anchor = compute_working_tree_anchor(root, norm_ws)
-    except ValueError as err:
-        return _packaged_fail(str(err))
-    if code_anchor is not None and code_anchor != anchor['code_anchor']:
-        return _packaged_fail('audit_code_anchor_mismatch')
-    anchor_sha = anchor['code_anchor']
-    blob_blocks: list[tuple[dict, str]] = []
-    present_texts: dict[str, str] = {}
-    deleted_paths: list[str] = []
-    snapshot_bytes = 0
-    for rel in norm_ws:
-        target = root / rel
-        try:
-            reject_reparse_chain(target)
-        except ValueError:
-            return _packaged_fail('packaged_context_unsupported_object',
-                                  unsupported_object=True, offending_paths=[rel])
-        if not target.exists():
-            deleted_paths.append(rel)
-            continue
-        raw = target.read_bytes()
-        if b'\x00' in raw:
-            return _packaged_fail('packaged_context_unsupported_object',
-                                  unsupported_object=True, offending_paths=[rel])
-        try:
-            text = raw.decode('utf-8')
-        except UnicodeDecodeError:
-            return _packaged_fail('packaged_context_unsupported_object',
-                                  unsupported_object=True, offending_paths=[rel])
-        snapshot_bytes += len(raw)
-        if snapshot_bytes > max_bytes:
-            return _packaged_fail('packaged_context_exceeds_byte_limit', overflow=True)
-        present_texts[rel] = text
-        blob_blocks.append(({
-            'kind': 'working_tree_blob', 'path': rel, 'code_anchor': anchor_sha,
-            'sha256': hashlib.sha256(raw).hexdigest(), 'bytes': len(raw),
-        }, text))
-    diff_bytes, diff_err = _collect_working_tree_diff(root, norm_ws, present_texts, max_bytes - snapshot_bytes)
-    if diff_bytes is None:
-        return _packaged_fail(diff_err or 'packaged_context_unsupported_object',
-                              overflow=(diff_err == 'packaged_context_exceeds_byte_limit'),
-                              unsupported_object=(diff_err == 'packaged_context_unsupported_object'))
-    diff_rec = {
-        'kind': 'working_tree_diff', 'path': f"working-tree-diff:{anchor['head_commit'][:12]}..{anchor_sha[:12]}",
-        'code_anchor': anchor_sha, 'base_commit': anchor['head_commit'], 'write_set': list(norm_ws),
-        'sha256': hashlib.sha256(diff_bytes).hexdigest(), 'bytes': len(diff_bytes),
+    """Freeze immutable run-plan metadata for a working-tree audit quorum."""
+    formal_roles = [r for r in active_roles if not ADVISORY_ROLE_RE.fullmatch(r)]
+    payload = {
+        'schema': 'working-tree-audit-run-plan/1', 'wp_id': wp_id, 'slice_id': slice_id,
+        'run_id': run_id, 'wave_id': working_tree_wave_id(run_id), 'code_anchor': code_anchor,
+        'review_scope': scope_res['effective_scope'], 'author_families': list(authors),
+        'required_formal_roles': formal_roles, 'dispatched_roles': list(active_roles),
+        'logical_audit_ids': {r: working_tree_logical_audit_id(run_id, r) for r in active_roles},
+        'shortage_triggered': bool(shortage_meta.get('triggered')),
+        'shortage_strategy': shortage_meta.get('strategy') if shortage_meta.get('triggered') else None,
     }
-    blocks = [(diff_rec, diff_bytes.decode('utf-8')), *blob_blocks]
-    return {
-        'ok': True, 'overflow': False, 'unsupported_object': False, 'reason': None,
-        'blocks': blocks, 'materials': [rec for rec, _ in blocks],
-        'summary': {
-            'mode': 'working_tree_packaged', 'code_anchor': anchor_sha, 'base_commit': anchor['head_commit'],
-            'working_tree_sha256': anchor['working_tree_sha256'], 'file_count': len(norm_ws),
-            'deleted_paths': deleted_paths, 'diff_bytes': len(diff_bytes), 'snapshot_bytes': snapshot_bytes,
-            'total_bytes': snapshot_bytes + len(diff_bytes), 'context_completeness': 'write_set_scoped',
-        },
+    rp_path, rp_sha = write_working_tree_run_plan(
+        root, canonical_working_tree_run_dir(root, wp_id, run_id=run_id), payload)
+    return {'run_plan_path': str(rp_path), 'run_plan_sha256': rp_sha, 'required_formal_roles': formal_roles}
+
+
+def build_working_tree_audit_receipt(
+    *, schema: str, tier_taxonomy_version: int, status: str, all_ok: bool,
+    scope_res: Mapping, rp_info: Mapping, shortage_meta: Mapping, root: Path,
+    wp_id: str, slice_id: str, run_id: str, matrix_auto_synced: bool,
+    overflow_rerouted: bool, promo_detail: Mapping, authors: list[str],
+    distinct_formal: list[str], family_collision: bool, anchor_before: Mapping,
+    drifted: bool, seat_rows: list[dict],
+    advisory_warnings: Sequence[Mapping] | None = None,
+) -> dict:
+    rec = {
+        'schema': schema, 'tier_taxonomy_version': tier_taxonomy_version,
+        'status': status, 'all_passed': all_ok,
+        'review_scope': scope_res['effective_scope'],
+        'requested_review_scope': scope_res['requested_scope'],
+        'review_depth': scope_res['review_depth'],
+        'min_formal_seats': int(scope_res['min_formal_seats']),
+        'escalated_from_routine': bool(scope_res['escalated_from_routine']),
+        'escalated_to_major': bool(scope_res['escalated_to_major']),
+        'escalation_reason': scope_res['escalation_reason'],
+        'effective_audit_role_min_tiers': dict(scope_res['effective_audit_role_min_tiers']),
+        'required_formal_roles': rp_info['required_formal_roles'],
+        'shortage_triggered': bool(shortage_meta.get('triggered')),
+        'shortage_strategy': shortage_meta.get('strategy') if shortage_meta.get('triggered') else None,
+        'run_plan_path': rp_info['run_plan_path'], 'run_plan_sha256': rp_info['run_plan_sha256'],
+        'project_root': str(root), 'wp_id': wp_id, 'slice_id': slice_id, 'run_id': run_id,
+        'matrix_auto_synced': matrix_auto_synced,
+        'overflow_rerouted_to_readonly_repo': overflow_rerouted,
+        'overflow_promotion_detail': dict(promo_detail),
+        'author_families': authors, 'distinct_formal_families': distinct_formal,
+        'family_collision': family_collision, 'working_tree_anchor': anchor_before,
+        'working_tree_drifted': drifted, 'seats': seat_rows,
     }
+    if advisory_warnings:
+        rec['advisory_warnings'] = [dict(w) for w in advisory_warnings]
+    return rec
+
+
+def resolve_working_tree_audit_status(
+    seat_rows: Sequence[Mapping], *, drifted: bool, family_collision: bool, all_ok: bool,
+) -> str:
+    """Resolve canonical working-tree receipt status from seat rows and drift/collision flags."""
+    if drifted:
+        return 'working_tree_drifted'
+    if family_collision:
+        return 'quorum_family_collision'
+    if all_ok:
+        return 'passed'
+    if any(row.get('verdict') and not row.get('ok') for row in seat_rows):
+        return 'changes_requested'
+    if any(row.get('status') == 'hold' for row in seat_rows):
+        return 'hold'
+    return 'failed'
+
+
+def build_parallel_prealloc_plan(
+    sel: object,
+    formal_roles: tuple[str, ...],
+    explicit_adv: tuple[str, ...],
+    *,
+    adv_ro: bool,
+) -> tuple[dict[str, dict] | None, dict]:
+    """Validate select_seats output into a disjoint parallel preallocation plan."""
+    if not isinstance(sel, Mapping) or sel.get('ok') is not True:
+        return None, {}
+    plan = {
+        str(s['role']): {
+            'pool': str(s['pool']), 'model': str(s.get('model') or s['model_id']),
+            'family': str(s.get('family') or '').strip().lower(), 'is_advisory': False,
+        }
+        for s in (sel.get('audit_seats') or ())
+        if isinstance(s, Mapping) and s.get('role') in formal_roles
+    }
+    fams = [v['family'] for v in plan.values() if v['family']]
+    qsr = sel.get('quorum_shortage_resolution') if isinstance(sel, Mapping) else None
+    shortage_triggered = isinstance(qsr, Mapping) and qsr.get('triggered') is True
+    adv_rows = [s for s in (sel.get('advisory_seats') or ())
+                if isinstance(s, Mapping) and s.get('role')]
+    req_adv = (shortage_triggered
+               and qsr.get('strategy') in ('advisory_plus_1r1s', 'advisory_plus_2r1s_degraded'))
+    shortage_ok = shortage_triggered and len(plan) >= 2 and (not req_adv or bool(adv_rows))
+    if adv_rows:
+        qsr_reqs = (qsr.get('audit_role_requirements') if isinstance(qsr, Mapping) else None) or {}
+        for s in adv_rows:
+            r_name = str(s['role'])
+            r_ta = 'readonly_repo' if adv_ro else (qsr_reqs.get(r_name) or {}).get('required_tool_access', 'any')
+            plan[r_name] = {
+                'pool': str(s['pool']), 'model': str(s.get('model') or s['model_id']),
+                'family': str(s.get('family') or '').strip().lower(),
+                'is_advisory': True, 'required_tool_access': r_ta,
+            }
+    ok_plan = (plan if len(fams) == len(set(fams))
+               and all(r in plan for r in explicit_adv)
+               and (len([v for v in plan.values() if not v.get('is_advisory')]) == len(formal_roles)
+                    or shortage_ok) else None)
+    shortage_meta = (
+        {'triggered': True, 'strategy': qsr.get('strategy'), 'resolution': dict(qsr)}
+        if shortage_ok and isinstance(qsr, Mapping) else {}
+    )
+    return ok_plan, shortage_meta

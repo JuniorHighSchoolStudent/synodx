@@ -341,7 +341,7 @@ class AdvisoryDefaultTruthTableTests(unittest.TestCase):
             called = {"n": 0}
             hooks4 = dataclasses.replace(
                 base_hooks,
-                select_for_state=lambda *_a: (
+                select_for_state=lambda *_a, **_kw: (
                     called.__setitem__("n", called["n"] + 1) or {"ok": False}),
             )
             st4 = {**st5, "shortage_advisory_allowed": True}

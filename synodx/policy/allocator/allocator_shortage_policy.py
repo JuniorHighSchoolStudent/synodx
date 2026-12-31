@@ -118,13 +118,16 @@ def _normalized_role_requirements(audit_role_requirements, audit_roles,
         mode = req.get("effective_context_mode")
         if mode is None:
             mode = "readonly_repo" if req.get("required_tool_access") == "readonly_repo" else "auto"
-        result[str(role)] = {
+        entry = {
             "effective_context_mode": mode,
             "required_tool_access": req.get("required_tool_access", "any"),
             "require_sensitive_read_isolation": req.get(
                 "require_sensitive_read_isolation", False) is True,
             "audit_purpose": req.get("audit_purpose"),
         }
+        if req.get("require_readonly_fs_exclusive") is True:
+            entry["require_readonly_fs_exclusive"] = True
+        result[str(role)] = entry
     return result
 
 def _capability_snapshot_context(pool, *, audit_role_requirements=None,
@@ -162,6 +165,13 @@ def _snapshot_digest(pool, tainted, *, audit_role_requirements=None,
         audit_purpose=audit_purpose, audit_roles=audit_roles,
         advisory_seat_count=advisory_seat_count,
         role_audit_requirement_fn=role_audit_requirement_fn)
+    include_mediation = (
+        ctx["has_capability"]
+        and any(
+            isinstance(req, Mapping) and req.get("require_readonly_fs_exclusive") is True
+            for req in ctx["audit_role_requirements"].values()
+        )
+    )
     rows = []
     for c in pool:
         row = (
@@ -174,6 +184,8 @@ def _snapshot_digest(pool, tainted, *, audit_role_requirements=None,
             row += tuple(
                 tuple(sorted(c.get(field) or ())) if field in ("recommended_roles", "excluded_roles")
                 else c.get(field) for field in _CAPABILITY_CANDIDATE_FIELDS)
+            if include_mediation:
+                row += (c.get("readonly_fs_mediation"),)
         rows.append(row)
     rows.sort()
     payload_obj = {"pool": rows, "tainted": sorted(tainted)}

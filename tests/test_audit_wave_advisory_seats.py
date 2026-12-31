@@ -1167,7 +1167,10 @@ class TestAuditWaveAdvisorySeats(unittest.TestCase):
                     dict(_model("p-c", "m-c", "fam-c"), tool_access="readonly_repo", capability_boundary={"supports_readonly_repo": True}),
                     dict(_model("p-d", "m-d", "fam-d"), tool_access="readonly_repo", capability_boundary={"supports_readonly_repo": True}),
                 ]
-                orch = _MockOrch(root, models=models, policy_dict={"advisory_seats_enabled": False})
+                orch = _MockOrch(root, models=models, policy_dict={
+                    "advisory_seats_enabled": False,
+                    "audit_capability_policy": {"allow_unmediated_readonly_overflow": True},
+                })
                 author = _author_receipt(root, "WP-15", "fam-exec", "p-exec:m-exec")
                 pkg = _package(root, "WP-15", authors=[str(author)])
                 orig_r1 = pkg["requests"]["REVIEW-1"]

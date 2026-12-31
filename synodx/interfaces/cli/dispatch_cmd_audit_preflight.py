@@ -11,6 +11,7 @@ from synodx.orchestration.dispatch.dispatch_executor_profile import (
     DispatchProfileError,
     capture_git_workspace_snapshot,
     compute_executor_fingerprint,
+    resolve_readonly_fs_mediation,
     resolve_sensitive_read_isolation,
     validate_readonly_tool_access,
 )
@@ -201,17 +202,66 @@ class _OverflowBudget:
     def __init__(self, max_count: int) -> None:
         self.max = max(0, int(max_count))
         self.used = 0
+        self._reserved: set[str] = set()
+        self._committed: set[str] = set()
         self._lock = threading.Lock()
 
     def try_consume(self) -> bool:
         with self._lock:
-            if self.used >= self.max:
+            if (self.used + len(self._reserved)) >= self.max:
                 return False
             self.used += 1
             return True
 
+    def try_reserve(self, key: str) -> bool:
+        k = str(key or '').strip()
+        if not k:
+            return False
+        with self._lock:
+            if k in self._reserved or k in self._committed:
+                return True
+            if (self.used + len(self._reserved)) >= self.max:
+                return False
+            self._reserved.add(k)
+            return True
+
+    def commit(self, key: str) -> bool:
+        k = str(key or '').strip()
+        if not k:
+            return False
+        with self._lock:
+            if k in self._committed:
+                return True
+            if k in self._reserved:
+                self._reserved.remove(k)
+                self._committed.add(k)
+                self.used += 1
+                return True
+            return False
+
+    def release(self, key: str) -> bool:
+        k = str(key or '').strip()
+        if not k:
+            return False
+        with self._lock:
+            if k in self._reserved:
+                self._reserved.remove(k)
+                return True
+            return False
+
     def __deepcopy__(self, memo):
         return self
+
+
+def _raise_unmediated_overflow_blocked(cause: str | None = None) -> None:
+    msg = (
+        f'overflow_unmediated_readonly_blocked:{cause}'
+        if isinstance(cause, str) and cause.strip()
+        else 'overflow_unmediated_readonly_blocked'
+    )
+    err = DispatchProfileError('overflow_unmediated_readonly_blocked', message=msg)
+    err._process_spawned = False
+    raise err
 
 
 def _audit_overflow_budget(args, effective):
@@ -266,20 +316,33 @@ def _audit_exclude_rel_paths(args, root: Path) -> tuple[str, ...]:
 def _enforce_audit_readonly_preflight(root: Path, args, fields: dict, profile: dict,
                                       valid: Mapping, *, req_ro: bool,
                                       req_sri: bool) -> None:
-    if not req_ro:
+    seat_req = fields.get('_seat_req') if isinstance(fields, Mapping) else None
+    req_excl = (
+        isinstance(seat_req, Mapping)
+        and seat_req.get('require_readonly_fs_exclusive') is True
+    )
+    if not (req_ro or req_excl):
         return
     try:
         tool_access = validate_readonly_tool_access(profile)
     except DispatchProfileError:
+        if req_excl:
+            _raise_unmediated_overflow_blocked('audit_executor_not_readonly_repo')
         raise DispatchProfileError('audit_executor_not_readonly_repo') from None
     if tool_access != 'readonly_repo':
+        if req_excl:
+            _raise_unmediated_overflow_blocked('audit_executor_not_readonly_repo')
         raise DispatchProfileError('audit_executor_not_readonly_repo')
-    if req_sri:
+    if req_sri or req_excl:
         try:
             isolation = resolve_sensitive_read_isolation(profile)
         except DispatchProfileError:
+            if req_excl:
+                _raise_unmediated_overflow_blocked('audit_sensitive_read_isolation_unverified')
             raise DispatchProfileError('audit_sensitive_read_isolation_unverified') from None
         if isolation != 'enforced':
+            if req_excl:
+                _raise_unmediated_overflow_blocked('audit_sensitive_read_isolation_unverified')
             raise DispatchProfileError('audit_sensitive_read_isolation_unverified')
     row = (valid.get((fields['pool'], fields['model'], 'verified_readonly_invocation'))
            if isinstance(valid, Mapping) else None)
@@ -287,11 +350,24 @@ def _enforce_audit_readonly_preflight(root: Path, args, fields: dict, profile: d
     actual_fp = row.get('executor_fingerprint') if isinstance(row, Mapping) else None
     if (not isinstance(actual_fp, str) or not actual_fp.strip()
             or not expected_fp or actual_fp.strip() != expected_fp):
+        if req_excl:
+            _raise_unmediated_overflow_blocked('audit_readonly_evidence_config_changed')
         raise ValueError('audit_readonly_evidence_config_changed')
     if not isinstance(row, Mapping) or row.get('verified_tool_access') != 'readonly_repo':
+        if req_excl:
+            _raise_unmediated_overflow_blocked('audit_readonly_repo_evidence_missing')
         raise ValueError('audit_readonly_repo_evidence_missing')
-    if req_sri and row.get('verified_sensitive_read_isolation') != 'enforced':
+    if (req_sri or req_excl) and row.get('verified_sensitive_read_isolation') != 'enforced':
+        if req_excl:
+            _raise_unmediated_overflow_blocked('audit_sensitive_read_isolation_unverified')
         raise ValueError('audit_sensitive_read_isolation_unverified')
+    if req_excl:
+        mediation = resolve_readonly_fs_mediation(
+            profile, evidence_row=row, expected_fingerprint=expected_fp,
+            now_ts=fields.get('_now_ts'), project_root=root,
+        )
+        if mediation != 'readonly_fs_exclusive':
+            _raise_unmediated_overflow_blocked('readonly_fs_mediation_unverified')
     excludes = _audit_exclude_rel_paths(args, root)
     before_snap = capture_git_workspace_snapshot(root, exclude_rel_paths=excludes)
     fields['_before_snap'] = before_snap

@@ -174,7 +174,7 @@ class Slice2A2a2aWaveRecoveryHardeningTests(unittest.TestCase):
                     self.assertEqual(ap, {"p1:m1"})
                     self.assertEqual(pools, {"p1": 1})
 
-            # 3) Spawned with qualified_stop_proven=True -> step 4 consumes budget, upgrades all 3 fields, excludes profile.
+            # 3) Spawned with qualified_stop_proven=True -> step 4 reserves keyed budget, upgrades fields, excludes profile.
             out_stopped = _exec_return({
                 "status": "failed",
                 "process_spawned": True,
@@ -182,9 +182,16 @@ class Slice2A2a2aWaveRecoveryHardeningTests(unittest.TestCase):
             })
             self.assertIs(out_stopped.get("process_spawned"), True)
             any_req = {"requested_context_mode": "auto", "effective_context_mode": "packaged_repo", "required_tool_access": "any"}
-            st3 = _base_state(_policy(allow_auto_overflow_to_readonly_repo=True), "REVIEW-1", any_req, budget_max=1)
+            st3 = _base_state(
+                _policy(allow_auto_overflow_to_readonly_repo=True, allow_unmediated_readonly_overflow=True),
+                "REVIEW-1", any_req, budget_max=1,
+            )
             ap3, pools3 = {"p1:m1"}, {"p1": 1}
             self.assertTrue(awf._try_wave_failure_recovery("WP-1", "REVIEW-1", "p1:m1", "p1", out_stopped, st3, ap3, pools3, set()))
+            self.assertEqual(st3["overflow_budget"].used, 0)
+            self.assertEqual(any_req["_overflow_budget_reservation_key"], "WP-1:REVIEW-1")
+            self.assertFalse(st3["overflow_budget"].try_reserve("WP-2:REVIEW-1"))
+            self.assertTrue(st3["overflow_budget"].commit("WP-1:REVIEW-1"))
             self.assertEqual(st3["overflow_budget"].used, 1)
             self.assertEqual(any_req["required_tool_access"], "readonly_repo")
             self.assertEqual(any_req["effective_context_mode"], "readonly_repo")
