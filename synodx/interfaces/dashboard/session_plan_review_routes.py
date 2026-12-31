@@ -3,28 +3,24 @@
 from __future__ import annotations
 
 import copy
+import os
+from pathlib import Path
 from synodx.telemetry.trace.trace_plan_closure import _project_plan
 from synodx.telemetry.trace.trace_lane_registry import (
-    load_merged_plan_review_ledger,
-    plan_activity_ms,
-    plan_sha256 as _trace_plan_sha,
+    load_merged_plan_review_ledger, plan_activity_ms, plan_sha256 as _trace_plan_sha,
 )
-
 from synodx.interfaces.dashboard.dashboard_mobile_routes import publish_cursor
 from synodx.interfaces.dashboard.session_route_common import (
-    SessionRouteError,
-    _plan_ledger_path,
-    _query_first,
-    _read_actor,
-    _read_body,
-    _require_operator,
-    _state,
-    _target,
+    SessionRouteError, _plan_ledger_path, _query_first, _read_actor, _read_body,
+    _require_operator, _require_owner, _state, _target,
 )
 from synodx.orchestration.plan_review.automated_plan_review_runner import (
     run_automated_plan_cross_review,
 )
-from synodx.orchestration.plan_review.plan_review_primitives import PlanCrossReviewEngineError
+from synodx.orchestration.plan_review.plan_review_primitives import (
+    PlanCrossReviewEngineError, _confine_project_output_path,
+)
+from synodx.policy.config.layered_config_manager import default_project_config_path
 from synodx.policy.plan_review.plan_cross_review_policy import PlanCrossReviewPolicyError
 
 
@@ -284,6 +280,21 @@ def _plan_review_detail(handler, query, selector, plan_id: str) -> dict:
     return projection
 
 
+def _normalize_route_project_config_path(root: Path, raw_cfg_path) -> Path | None:
+    if raw_cfg_path is None:
+        return None
+    cand = Path(raw_cfg_path)
+    try:
+        default_cfg = default_project_config_path(root)
+        same = (
+            os.path.normcase(os.path.abspath(str(cand.resolve(strict=False))))
+            == os.path.normcase(os.path.abspath(str(default_cfg.resolve(strict=False))))
+        )
+    except (OSError, TypeError, ValueError):
+        same = False
+    return None if (same and not cand.is_file()) else cand
+
+
 def _run_plan_review_route(handler, body, selector) -> dict:
     _require_operator(handler)
     payload, chosen = _read_body(handler, body, selector)
@@ -312,24 +323,25 @@ def _run_plan_review_route(handler, body, selector) -> dict:
     req_priors = payload.get("require_external_priors", True)
     if not isinstance(req_priors, bool):
         raise SessionRouteError("invalid_require_external_priors", 400)
+    supersedes = None
+    if "supersedes" in payload:
+        raw_sup = payload.get("supersedes")
+        if not isinstance(raw_sup, str) or not raw_sup.strip():
+            raise SessionRouteError("invalid_supersedes", 400)
+        supersedes = raw_sup.strip()
     try:
         result = run_automated_plan_cross_review(
-            root,
-            author_family=author_family,
-            plan_markdown=plan_md,
-            plan_id=payload.get("plan_id"),
-            goal_digest=payload.get("goal_digest"),
-            acceptance_criteria=criteria,
-            write_set=ws,
-            external_priors=payload.get("external_priors"),
-            require_external_priors=req_priors,
-            cross_review_mode=mode_raw,
-            ledger_path=_plan_ledger_path(root),
+            root, author_family=author_family, plan_markdown=plan_md,
+            plan_id=payload.get("plan_id"), goal_digest=payload.get("goal_digest"),
+            acceptance_criteria=criteria, write_set=ws,
+            external_priors=payload.get("external_priors"), require_external_priors=req_priors,
+            cross_review_mode=mode_raw, supersedes=supersedes, ledger_path=_plan_ledger_path(root),
             global_config_path=cfg.get("global_config_path"),
-            project_config_path=cfg.get("project_config_path"),
+            project_config_path=_normalize_route_project_config_path(root, cfg.get("project_config_path")),
         )
     except (PlanCrossReviewPolicyError, PlanCrossReviewEngineError) as exc:
-        raise SessionRouteError(exc.code, 400, payload={"error": exc.code, "code": exc.code, "message": str(exc)}) from None
+        status = 409 if exc.code == "plan_review_stall_escalation_required" else 400
+        raise SessionRouteError(exc.code, status, payload={"error": exc.code, "code": exc.code, "message": str(exc)}) from None
     publish_cursor(handler, "plan_cross_review_completed", {
         "project_id": project_id, "plan_id": result.get("plan_id"),
         "state": result.get("state"), "approved": result.get("approved"),
@@ -341,19 +353,35 @@ def _resume_stalled_plan_review_route(handler, body, selector) -> dict:
     from synodx.orchestration.plan_review.plan_cross_review_engine import resume_stalled_plan_review
     actor = _require_owner(handler)
     payload, chosen = _read_body(handler, body, selector)
-    plan_id = str(payload.get("plan_id") or "").strip()
-    reason = str(payload.get("reason") or "").strip()
+    raw_pid, raw_reason = payload.get("plan_id"), payload.get("reason")
+    plan_id = raw_pid.strip() if isinstance(raw_pid, str) else ""
+    reason = raw_reason.strip() if isinstance(raw_reason, str) else ""
     if not plan_id or not reason:
         raise SessionRouteError("plan_id_and_reason_required", 400)
-    root, _entry, _cfg, project_id = _target(handler, chosen)
+    root, _entry, cfg, project_id = _target(handler, chosen)
+    if "ledger_path" in payload:
+        raw_lp = payload.get("ledger_path")
+        if not isinstance(raw_lp, str) or not raw_lp.strip():
+            raise SessionRouteError("invalid_ledger_path", 400)
+        try:
+            target_ledger = _confine_project_output_path(root, Path(raw_lp.strip()), "invalid_ledger_path")
+        except PlanCrossReviewEngineError:
+            raise SessionRouteError("invalid_ledger_path", 400) from None
+        resolved_root = root.resolve(strict=False)
+        resolved_ledger = target_ledger.resolve(strict=False)
+        if resolved_ledger == resolved_root or not resolved_ledger.is_relative_to(resolved_root):
+            raise SessionRouteError("invalid_ledger_path", 400)
+    else:
+        target_ledger = _plan_ledger_path(root)
     try:
         resumed = resume_stalled_plan_review(
-            _plan_ledger_path(root), plan_id=plan_id,
+            target_ledger, plan_id=plan_id,
             actor_id=str(actor.get("actor_id") or "owner"), reason=reason,
+            project_root=root, global_config_path=cfg.get("global_config_path"),
+            project_config_path=_normalize_route_project_config_path(root, cfg.get("project_config_path")),
         )
     except PlanCrossReviewEngineError as exc:
-        raise SessionRouteError(exc.code, 409) from None
-    publish_cursor(handler, "plan_review_stall_resumed", {
-        "project_id": project_id, "plan_id": plan_id,
-    })
+        status = 400 if exc.code == "plan_cross_review_mode_unverifiable" else 409
+        raise SessionRouteError(exc.code, status, payload={"error": exc.code, "code": exc.code, "message": str(exc)}) from None
+    publish_cursor(handler, "plan_review_stall_resumed", {"project_id": project_id, "plan_id": plan_id})
     return {"ok": True, "project_id": project_id, **resumed}

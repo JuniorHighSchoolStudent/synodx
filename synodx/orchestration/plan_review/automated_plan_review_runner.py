@@ -19,8 +19,9 @@ from synodx.orchestration.plan_review.automated_plan_review_seats import (
 from synodx.orchestration.plan_review.plan_cross_review_engine import (
     MAX_PLAN_MARKDOWN_BYTES, PlanCrossReviewEngineError, _load_plan_text,
     _resolve_base_commit, finalize_plan_review, freeze_plan_candidate,
-    register_r2_replacement_seat, seal_r1_and_start_r2, start_blind_round1,
-    submit_advisory_review, submit_r1_review, submit_r2_cross_review,
+    preflight_plan_review_supersedes_stall, register_r2_replacement_seat,
+    seal_r1_and_start_r2, start_blind_round1, submit_advisory_review,
+    submit_r1_review, submit_r2_cross_review,
 )
 from synodx.orchestration.plan_review.plan_cross_review_engine_helpers import (
     _derive_goal_and_criteria, _derive_plan_id, _normalize_authors, _stamp_frozen_plan,
@@ -43,9 +44,7 @@ def default_plan_review_ledger_path(project_root: Path | str) -> Path:
     base = Path(project_root)
     primary = resolve_project_runtime_dir(base) / "plan-cross-review-ledger.json"
     fallback = base / ".synodx" / "plan-cross-review-ledger.json"
-    if primary.is_file():
-        return primary
-    return fallback if fallback.is_file() else primary
+    return primary if primary.is_file() else (fallback if fallback.is_file() else primary)
 
 
 def _enforce_prior_anti_downgrade(
@@ -65,19 +64,16 @@ def _enforce_prior_anti_downgrade(
 
 
 def _build_r2_sub_payload(
-    seat: Mapping, parsed: Mapping, plan_sha256: str, r1_bundle_sha256: str,
-    *, replacement: bool = False,
+    seat: Mapping, parsed: Mapping, plan_sha256: str, r1_bundle_sha256: str, *, replacement: bool = False,
 ) -> dict:
     payload = {
         "seat": seat["seat"], "origin_family": seat["origin_family"],
         "actor_id": seat.get("actor_id") or f"{seat['pool']}:{seat['model']}",
-        "capability_tier": seat["capability_tier"],
-        "tier_taxonomy_version": CURRENT_TIER_TAXONOMY_VERSION,
+        "capability_tier": seat["capability_tier"], "tier_taxonomy_version": CURRENT_TIER_TAXONOMY_VERSION,
         "plan_sha256": plan_sha256, "r1_bundle_sha256": r1_bundle_sha256,
         "verdict": parsed["verdict"], "summary": parsed["summary"],
         "cross_examinations": parsed["cross_examinations"],
-        "retracted_finding_ids": list(parsed["retracted_finding_ids"]),
-        "new_findings": parsed["new_findings"],
+        "retracted_finding_ids": list(parsed["retracted_finding_ids"]), "new_findings": parsed["new_findings"],
     }
     if replacement:
         payload["replacement"] = True
@@ -87,9 +83,7 @@ def _build_r2_sub_payload(
 def _publish_exclusive_frozen_plan(
     root: Path, pid: str, stamped_bytes: bytes, expected_sha: str, target_receipt: Path,
 ) -> tuple[Path, Path, Path]:
-    artifact_dir = _confine_project_output_path(
-        root, resolve_project_runtime_dir(root) / "plan-reviews" / pid, "invalid_plan_artifact_dir"
-    )
+    artifact_dir = _confine_project_output_path(root, resolve_project_runtime_dir(root) / "plan-reviews" / pid, "invalid_plan_artifact_dir")
     artifact_dir.mkdir(parents=True, exist_ok=True)
     frozen_file = _confine_project_output_path(root, artifact_dir / "frozen-plan.md", "invalid_plan_artifact_dir")
     if frozen_file.exists():
@@ -143,42 +137,29 @@ def _run_r1_wave(
     for seat, prompt_text, raw_reply, parsed in results:
         (artifact_dir / f"R1-{seat['seat']}-prompt.md").write_bytes(prompt_text.encode("utf-8"))
         (artifact_dir / f"R1-{seat['seat']}-raw.md").write_bytes(raw_reply.encode("utf-8"))
-        raw_sha = hashlib.sha256(raw_reply.encode("utf-8")).hexdigest()
-        actor_id = f"{seat['pool']}:{seat['model']}"
+        base_sub = {
+            "seat": seat["seat"], "origin_family": seat["origin_family"],
+            "actor_id": f"{seat['pool']}:{seat['model']}", "capability_tier": seat["capability_tier"],
+        }
+        if seat["is_advisory"] and "advisory_parse_error" in parsed:
+            advisory_subs.append({
+                **base_sub, "voting_weight": 0, "advisory_only": True,
+                "verdict": "UNAVAILABLE", "error": parsed["advisory_parse_error"],
+            })
+            continue
+        sub_body = {
+            **base_sub, "tier_taxonomy_version": CURRENT_TIER_TAXONOMY_VERSION,
+            "plan_sha256": plan_sha256, "verdict": parsed["verdict"],
+            "summary": parsed["summary"], "findings": parsed["findings"],
+            "raw_receipt_sha256": hashlib.sha256(raw_reply.encode("utf-8")).hexdigest(),
+        }
         if seat["is_advisory"]:
-            if "advisory_parse_error" in parsed:
-                advisory_subs.append({
-                    "seat": seat["seat"], "origin_family": seat["origin_family"],
-                    "actor_id": actor_id, "capability_tier": seat["capability_tier"],
-                    "voting_weight": 0, "advisory_only": True,
-                    "verdict": "UNAVAILABLE", "error": parsed["advisory_parse_error"],
-                })
-                continue
-            sub = submit_advisory_review(
+            advisory_subs.append(submit_advisory_review(
                 ledger_path, plan_id=plan_id, now_ts=ts,
-                submission={
-                    "seat": seat["seat"], "origin_family": seat["origin_family"],
-                    "actor_id": actor_id, "capability_tier": seat["capability_tier"],
-                    "tier_taxonomy_version": CURRENT_TIER_TAXONOMY_VERSION,
-                    "plan_sha256": plan_sha256, "verdict": parsed["verdict"],
-                    "summary": parsed["summary"], "findings": parsed["findings"],
-                    "voting_weight": 0, "advisory_only": True, "raw_receipt_sha256": raw_sha,
-                },
-            )
-            advisory_subs.append(sub)
+                submission={**sub_body, "voting_weight": 0, "advisory_only": True},
+            ))
         else:
-            sub = submit_r1_review(
-                ledger_path, plan_id=plan_id, now_ts=ts,
-                submission={
-                    "seat": seat["seat"], "origin_family": seat["origin_family"],
-                    "actor_id": actor_id, "capability_tier": seat["capability_tier"],
-                    "tier_taxonomy_version": CURRENT_TIER_TAXONOMY_VERSION,
-                    "plan_sha256": plan_sha256, "verdict": parsed["verdict"],
-                    "summary": parsed["summary"], "findings": parsed["findings"],
-                    "raw_receipt_sha256": raw_sha,
-                },
-            )
-            formal_subs.append(sub)
+            formal_subs.append(submit_r1_review(ledger_path, plan_id=plan_id, now_ts=ts, submission=sub_body))
     return formal_subs, advisory_subs
 
 
@@ -191,20 +172,16 @@ def _exec_one_r2_seat(
     peer_fids = [f["finding_id"] for p in peers for f in (p.get("findings") or ())]
     own_fids = [f["finding_id"] for f in (own_r1.get("findings") or ())]
     prompt = build_plan_r2_cross_prompt(
-        shared_prefix, seat=sname, r1_bundle_sha256=r1_bundle_sha256,
-        own_r1=own_r1, peer_r1_submissions=peers,
+        shared_prefix, seat=sname, r1_bundle_sha256=r1_bundle_sha256, own_r1=own_r1, peer_r1_submissions=peers,
     )
     (artifact_dir / f"R2-{sname}{suffix}-prompt.md").write_text(prompt, encoding="utf-8")
     out = execute_readonly_plan_seat(
         root, seat=seat, executors=quorum["executors"], prompt=prompt,
         evidence_policy=quorum["evidence_policy"], policy_digest=quorum["policy_digest"],
-        project_id=project_id, plan_id=plan_id, round_label="R2", now_ts=ts,
-        executor_runner=executor_runner,
+        project_id=project_id, plan_id=plan_id, round_label="R2", now_ts=ts, executor_runner=executor_runner,
     )
     (artifact_dir / f"R2-{sname}{suffix}-raw.md").write_text(out["reply_text"], encoding="utf-8")
-    return parse_plan_r2_reply(
-        out["reply_text"], seat=sname, peer_finding_ids=peer_fids, own_finding_ids=own_fids
-    )
+    return parse_plan_r2_reply(out["reply_text"], seat=sname, peer_finding_ids=peer_fids, own_finding_ids=own_fids)
 
 
 def _run_r2_replacements(
@@ -217,9 +194,7 @@ def _run_r2_replacements(
     added: list[dict] = []
     for seat, orig_err in failed:
         sname = seat["seat"]
-        cand = select_r2_replacement_candidate(
-            quorum, failed_seat=sname, occupied_families=occupied, tainted_families=tainted
-        )
+        cand = select_r2_replacement_candidate(quorum, failed_seat=sname, occupied_families=occupied, tainted_families=tainted)
         if cand is None:
             raise PlanCrossReviewEngineError("cross_review_seat_replacement_unavailable", str(orig_err)) from orig_err
         reg_kwargs: dict = {"failed_seat": sname, "candidates": [cand], "now_ts": ts}
@@ -235,14 +210,12 @@ def _run_r2_replacements(
         occupied.add(cand["origin_family"])
         peers = [item for item in r1_subs if item.get("seat") != sname]
         try:
-            parsed = run_seat_with_progress(
-                "R2-REPLACE", cand, lambda: _exec_one_r2_seat(
-                    root, seat=cand, quorum=quorum, shared_prefix=shared_prefix,
-                    plan_id=plan_id, r1_bundle_sha256=r1_bundle_sha256,
-                    own_r1=r1_by_seat[sname], peers=peers, artifact_dir=artifact_dir,
-                    project_id=project_id, ts=ts, executor_runner=executor_runner, suffix="-replace",
-                )
-            )
+            parsed = run_seat_with_progress("R2-REPLACE", cand, lambda: _exec_one_r2_seat(
+                root, seat=cand, quorum=quorum, shared_prefix=shared_prefix,
+                plan_id=plan_id, r1_bundle_sha256=r1_bundle_sha256,
+                own_r1=r1_by_seat[sname], peers=peers, artifact_dir=artifact_dir,
+                project_id=project_id, ts=ts, executor_runner=executor_runner, suffix="-replace",
+            ))
         except Exception as rep_err:
             raise PlanCrossReviewEngineError("cross_review_seat_replacement_unavailable", str(rep_err)) from rep_err
         sub = _build_r2_sub_payload(cand, parsed, plan_sha256, r1_bundle_sha256, replacement=True)
@@ -298,6 +271,33 @@ def _run_r2_wave(
     return r2_subs
 
 
+def _preflight_supersedes_stall_gate(
+    root: Path, *, supersedes: str | None, ledger_path: Path | None,
+    global_config_path: Path | None, project_config_path: Path | None,
+) -> int | None:
+    if supersedes is None:
+        return None
+    target_ledger = default_plan_review_ledger_path(root) if ledger_path is None else _confine_project_output_path(root, Path(ledger_path), "invalid_ledger_path")
+    return preflight_plan_review_supersedes_stall(
+        target_ledger, supersedes=supersedes, project_root=root,
+        project_config_path=project_config_path, global_config_path=global_config_path,
+    )
+
+
+def _finalize_and_emit_summary(artifact_dir: Path, **kwargs) -> dict:
+    finalized = kwargs["finalized"]
+    emit_plan_review_progress(
+        f"finalized plan_id={kwargs['pid']} state={finalized['state']} "
+        f"open_blockers={finalized['convergence'].get('open_blocker_ids')} approved={finalized['state'] == 'approved'}"
+    )
+    summary_doc = build_automated_review_summary(**kwargs)
+    if isinstance(finalized.get("stall_evaluation"), Mapping):
+        summary_doc["stall_evaluation"] = dict(finalized["stall_evaluation"])
+        summary_doc["stall_escalation_action"] = str(finalized["stall_evaluation"].get("stall_escalation_action") or "continue")
+    atomic_write_json(artifact_dir / "automated-plan-review-receipt.json", summary_doc, prefix=".auto-plan-rev-")
+    return summary_doc
+
+
 def run_automated_plan_cross_review(
     project_root: Path | str, *, author_family: str | Sequence[str],
     plan_markdown: str | None = None, plan_file: str | Path | None = None,
@@ -322,6 +322,10 @@ def run_automated_plan_cross_review(
     priors = validate_architecture_external_priors(raw_plan, external_priors, require_external_priors=eff_req_priors)
     goal, criteria = _derive_goal_and_criteria(raw_plan, goal_digest, acceptance_criteria)
     pid, resolved_base = _derive_plan_id(plan_id, goal, ts), _resolve_base_commit(root, base_commit)
+    preflight_rounds = _preflight_supersedes_stall_gate(
+        root, supersedes=supersedes, ledger_path=ledger_path,
+        global_config_path=global_config_path, project_config_path=project_config_path,
+    )
     quorum = allocate_plan_review_quorum(
         root, tainted_families=tainted, audit_roles=audit_roles, probe_budget=probe_budget,
         refresh_stale=refresh_stale, now_ts=ts, global_config_path=global_config_path,
@@ -345,6 +349,7 @@ def run_automated_plan_cross_review(
         review_scope=review_scope, core_gate_files=core_gate_files,
         expected_policy_digest=quorum.get("policy_digest"),
         expected_scope_binding_digest=quorum.get("scope_binding_digest"),
+        expected_max_review_stall_rounds=preflight_rounds,
         raw_write_set=write_set, supersedes=supersedes, now_ts=ts, project_root=root,
         project_config_path=project_config_path, global_config_path=global_config_path,
     )
@@ -373,26 +378,17 @@ def run_automated_plan_cross_review(
             plan_id=pid, plan_sha256=plan_sha, r1_bundle_sha256=sealed["r1_bundle_sha256"],
             r1_subs=r1_subs, artifact_dir=artifact_dir, project_id=project_id, ts=ts,
             executor_runner=executor_runner, tainted=tainted, scoped=(review_scope is not None),
-        )
-        if sealed.get("r2_triggered") else []
+        ) if sealed.get("r2_triggered") else []
     )
-    stall_rounds = int(((quorum["effective"].get("long_horizon_policy") or {}).get("max_review_stall_rounds")) or 3)
     finalized = finalize_plan_review(
-        target_ledger, plan_id=pid, receipt_path=target_receipt, owner_resolutions=owner_resolutions, now_ts=ts,
-        max_review_stall_rounds=stall_rounds,
+        target_ledger, plan_id=pid, receipt_path=target_receipt, owner_resolutions=owner_resolutions,
+        now_ts=ts, max_review_stall_rounds=None, project_root=root,
+        project_config_path=project_config_path, global_config_path=global_config_path,
     )
-    emit_plan_review_progress(
-        f"finalized plan_id={pid} state={finalized['state']} "
-        f"open_blockers={finalized['convergence'].get('open_blocker_ids')} approved={finalized['state'] == 'approved'}"
-    )
-    summary_doc = build_automated_review_summary(
-        project_id=project_id, pid=pid, effective_mode=effective_mode, plan_sha=plan_sha,
+    return _finalize_and_emit_summary(
+        artifact_dir, project_id=project_id, pid=pid, effective_mode=effective_mode, plan_sha=plan_sha,
         resolved_base=resolved_base, plan_rel=plan_rel, frozen_file=frozen_file,
         target_ledger=target_ledger, target_receipt=target_receipt, tainted=tainted,
         priors=priors, quorum=quorum, sealed=sealed, r1_subs=r1_subs, r2_subs=r2_subs,
         adv_subs=adv_subs, finalized=finalized,
     )
-    if isinstance(finalized.get("stall_evaluation"), Mapping):
-        summary_doc["stall_evaluation"] = dict(finalized["stall_evaluation"])
-    atomic_write_json(artifact_dir / "automated-plan-review-receipt.json", summary_doc, prefix=".auto-plan-rev-")
-    return summary_doc

@@ -1,13 +1,17 @@
 """`plan-review` subcommand: 方案冻结、盲审、跨审、收敛与批准门禁。"""
 
 import json
+import os
 from pathlib import Path
 
 from synodx.interfaces.governance.verification_helpers import CORE_GATE_FILES
-from synodx.orchestration.plan_review.automated_plan_review_runner import run_automated_plan_cross_review
+from synodx.orchestration.plan_review.automated_plan_review_runner import (
+    default_plan_review_ledger_path, run_automated_plan_cross_review,
+)
 from synodx.orchestration.plan_review.plan_cross_review_engine import PlanCrossReviewEngineError, check_plan_approval_gate, discover_project_config_for_plan_review, finalize_plan_review, freeze_plan_candidate, get_visible_plan_review, seal_r1_and_start_r2, start_blind_round1, submit_advisory_review, submit_r1_review, submit_r2_cross_review
 from synodx.orchestration.plan_review.plan_review_scope_binding import resolve_project_bound_gate_context
 from synodx.policy.plan_review.plan_cross_review_policy import PlanCrossReviewPolicyError
+from synodx.runtime.paths import resolve_project_runtime_dir
 from synodx.storage.ledgers.store_locked_json import atomic_write_json
 from synodx.storage.ledgers.store_plan_cross_review import PlanCrossReviewCorruptError, PlanCrossReviewLockError
 
@@ -161,6 +165,7 @@ def _finalize(args) -> dict:
     return finalize_plan_review(
         args.ledger, plan_id=args.plan_id, receipt_path=args.receipt_output,
         owner_resolutions=_read_resolutions(args.resolutions), now_ts=args.now_ts,
+        max_review_stall_rounds=None,
     )
 
 
@@ -229,7 +234,85 @@ def _run_automated(args) -> dict:
     )
 
 
+def _norm_path_key(path: Path) -> str:
+    return os.path.normcase(os.path.abspath(str(Path(path).resolve(strict=False))))
+
+
+def _norm_lexical_key(path: Path) -> str:
+    return os.path.normcase(os.path.abspath(str(Path(path))))
+
+
+def _resolve_for_action(path: Path, *, action: str, proj_root: Path | None) -> Path:
+    cand = Path(path)
+    if action == 'run' and proj_root is not None and not cand.is_absolute():
+        return Path(proj_root).resolve(strict=False) / cand
+    return cand
+
+
+def _project_ledger_paths(root: Path) -> tuple[Path, ...]:
+    base = Path(root)
+    return (
+        default_plan_review_ledger_path(base),
+        resolve_project_runtime_dir(base) / 'plan-cross-review-ledger.json',
+        base / '.synodx' / 'plan-cross-review-ledger.json',
+    )
+
+
+def _reject_output_colliding_with_ledger(args) -> str | None:
+    action = getattr(args, 'plan_review_action', '')
+    proj_root = getattr(args, 'project_root', None)
+    out_paths: list[Path] = []
+    if getattr(args, 'output', None) is not None:
+        out_paths.append(Path(args.output))
+    if getattr(args, 'receipt_output', None) is not None:
+        out_paths.append(_resolve_for_action(args.receipt_output, action=action, proj_root=proj_root))
+    if not out_paths:
+        return None
+    ledgers: list[Path] = []
+    explicit_ledger = getattr(args, 'ledger', None)
+    resolved_ledger = (
+        _resolve_for_action(explicit_ledger, action=action, proj_root=proj_root)
+        if explicit_ledger is not None else None
+    )
+    if resolved_ledger is not None:
+        ledgers.extend((
+            resolved_ledger,
+            Path(resolved_ledger).parent / 'plan-cross-review-ledger.json',
+            resolved_ledger.resolve(strict=False).parent / 'plan-cross-review-ledger.json',
+        ))
+    receipt = getattr(args, 'receipt', None)
+    if receipt is not None:
+        ledgers.extend((
+            Path(receipt).parent / 'plan-cross-review-ledger.json',
+            Path(receipt).resolve(strict=False).parent / 'plan-cross-review-ledger.json',
+        ))
+    roots: list[Path] = [Path(proj_root)] if proj_root is not None else []
+    for probe in (resolved_ledger, receipt, *out_paths):
+        if probe is None:
+            continue
+        disc_root, _eff, _err = resolve_project_bound_gate_context(None, ledger_path=probe)
+        if disc_root is not None:
+            roots.append(disc_root)
+    for owner in roots:
+        ledgers.extend(_project_ledger_paths(owner))
+    protected = {_norm_path_key(p) for p in ledgers} | {_norm_lexical_key(p) for p in ledgers}
+    for cand in out_paths:
+        resolved_cand = Path(cand).resolve(strict=False)
+        is_default_layout = (
+            resolved_cand.name.lower() == 'plan-cross-review-ledger.json'
+            and resolved_cand.parent.name.lower() in ('.synodx', 'synodx')
+        )
+        if is_default_layout or _norm_path_key(cand) in protected or _norm_lexical_key(cand) in protected:
+            return f'output path collides with plan-review ledger: {cand}'
+    return None
+
+
 def execute_plan_review_subcommand(args) -> int:
+    collision = _reject_output_colliding_with_ledger(args)
+    if collision is not None:
+        _emit({'schema': ERROR_SCHEMA, 'ok': False,
+               'code': 'output_path_collides_with_ledger', 'error': collision}, None)
+        return 1
     handlers = {'freeze': _freeze, 'start-r1': _start_r1, 'submit-r1': _submit_r1,
                 'submit-advisory': _submit_advisory,
                 'seal-r1': _seal_r1, 'submit-r2': _submit_r2,

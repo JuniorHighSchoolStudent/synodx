@@ -75,6 +75,48 @@ def _has_owner_stall_resume(record: Mapping) -> bool:
     )
 
 
+def _valid_stall_rounds(value: object) -> int | None:
+    if type(value) is int and 1 <= value <= 10:
+        return value
+    return None
+
+
+def _clamp_stall_rounds(value: object, *, default: int = 3) -> int:
+    if type(value) is int:
+        return max(1, min(10, value))
+    return default
+
+
+def _open_blocker_ids(record: Mapping | None) -> list[str]:
+    if not isinstance(record, Mapping):
+        return []
+    conv = record.get("convergence")
+    if not isinstance(conv, Mapping):
+        return []
+    raw = conv.get("open_blocker_ids")
+    if not isinstance(raw, list):
+        return []
+    return [str(x).strip() for x in raw if isinstance(x, str) and x.strip()]
+
+
+def resolve_plan_stall_rounds(
+    plan: Mapping | None,
+    *,
+    config_rounds: int | None = None,
+    explicit_rounds: int | None = None,
+) -> int:
+    """Resolve effective stall threshold; bound plan value is immutable once frozen."""
+    if isinstance(plan, Mapping):
+        bound = _valid_stall_rounds(plan.get("effective_max_review_stall_rounds"))
+        if bound is not None:
+            return bound
+    if config_rounds is not None:
+        return _clamp_stall_rounds(config_rounds)
+    if explicit_rounds is not None:
+        return _clamp_stall_rounds(explicit_rounds)
+    return 3
+
+
 def evaluate_plan_review_stall(
     plans: Mapping,
     plan_id: str,
@@ -89,7 +131,8 @@ def evaluate_plan_review_stall(
     stalled_records: list[Mapping] = []
     consecutive = 0
     cycle_detected = False
-    cur_id: str | None = str(plan_id or "").strip() or None
+    head_id = str(plan_id or "").strip()
+    cur_id: str | None = head_id or None
     is_head = True
     while cur_id:
         if cur_id in visited:
@@ -100,7 +143,7 @@ def evaluate_plan_review_stall(
         if not isinstance(rec, Mapping):
             break
         lineage.append(cur_id)
-        if not is_head and _has_owner_stall_resume(rec):
+        if _has_owner_stall_resume(rec):
             break
         status = _plan_converged_status(rec)
         if is_head and include_current_as_changes_requested:
@@ -111,18 +154,99 @@ def evaluate_plan_review_stall(
         elif status == "approved":
             break
         is_head = False
-        if _has_owner_stall_resume(rec):
-            break
         nxt = rec.get("supersedes")
         cur_id = nxt.strip() if isinstance(nxt, str) and nxt.strip() else None
     stalled = consecutive >= threshold
+    head_rec = plans.get(head_id) if isinstance(plans, Mapping) and head_id else None
+    open_blockers = _open_blocker_ids(head_rec)
+    if not open_blockers and not _plan_converged_status(head_rec or {}) and stalled_records:
+        open_blockers = _open_blocker_ids(stalled_records[0])
     return {
         "plan_id": str(plan_id or ""),
         "consecutive_stall_rounds": consecutive,
         "max_review_stall_rounds": threshold,
         "convergence_stalled": stalled,
         "escalation_required": stalled,
+        "open_blocker_ids": open_blockers,
+        "zero_blocker_stall": bool(stalled and not open_blockers),
+        "stall_escalation_action": "pause_for_owner_decision" if stalled else "continue",
         "cycle_detected": cycle_detected,
         "lineage": lineage,
         "dedup_divergences": _dedup_divergences(stalled_records) if stalled_records else [],
     }
+
+
+def evaluate_plan_stall_blocked(
+    plans: Mapping,
+    target_id: str,
+    *,
+    bound_rounds: int | None = None,
+    live_rounds: int | None = None,
+) -> dict:
+    """Single unified predicate for stall circuit-breaker gating and owner resume."""
+    clean_id = str(target_id or "").strip()
+    rec = plans.get(clean_id) if isinstance(plans, Mapping) and clean_id else None
+    if not isinstance(rec, Mapping):
+        return {
+            "blocked": False, "resumed": False, "interrupted_head": False,
+            "target_plan_id": clean_id, "effective_threshold": None, "evaluation": None,
+        }
+    persisted = rec.get("stall_evaluation") if isinstance(rec.get("stall_evaluation"), Mapping) else {}
+    b_val = _valid_stall_rounds(bound_rounds)
+    if b_val is None:
+        b_val = _valid_stall_rounds(rec.get("effective_max_review_stall_rounds"))
+    l_val = _clamp_stall_rounds(live_rounds) if type(live_rounds) is int else None
+    if b_val is not None and l_val is not None:
+        eff_threshold = min(b_val, l_val)
+    elif b_val is not None:
+        eff_threshold = b_val
+    elif l_val is not None:
+        eff_threshold = l_val
+    else:
+        eff_threshold = _valid_stall_rounds(persisted.get("max_review_stall_rounds")) or 3
+    evaluation = evaluate_plan_review_stall(plans, clean_id, max_review_stall_rounds=eff_threshold)
+    if _has_owner_stall_resume(rec):
+        return {
+            "blocked": False, "resumed": True, "interrupted_head": False,
+            "target_plan_id": clean_id, "effective_threshold": eff_threshold,
+            "evaluation": evaluation,
+        }
+    state = str(rec.get("state") or "")
+    if state in ("frozen", "r1_blind", "r2_cross") and _plan_converged_status(rec) is None:
+        return {
+            "blocked": False, "resumed": False, "interrupted_head": True,
+            "target_plan_id": clean_id, "effective_threshold": eff_threshold,
+            "evaluation": evaluation,
+        }
+    persisted_latch = bool(
+        persisted.get("escalation_required") or persisted.get("convergence_stalled")
+    )
+    blocked = bool(state == "changes_requested" and (evaluation.get("escalation_required") or persisted_latch))
+    if blocked and not evaluation.get("escalation_required"):
+        open_blockers = list(evaluation.get("open_blocker_ids") or ())
+        evaluation = {
+            **evaluation,
+            "convergence_stalled": True,
+            "escalation_required": True,
+            "zero_blocker_stall": not open_blockers,
+            "stall_escalation_action": "pause_for_owner_decision",
+        }
+    return {
+        "blocked": blocked, "resumed": False, "interrupted_head": False,
+        "target_plan_id": clean_id, "effective_threshold": eff_threshold,
+        "evaluation": evaluation,
+    }
+
+
+def format_stall_escalation_message(target_id: str, gate: Mapping) -> str:
+    """Format actionable circuit-breaker message pointing to owner Dashboard resume."""
+    ev = gate.get("evaluation") if isinstance(gate.get("evaluation"), Mapping) else {}
+    rounds = ev.get("consecutive_stall_rounds", 0)
+    limit = gate.get("effective_threshold") or ev.get("max_review_stall_rounds", 3)
+    zero_blk = bool(ev.get("zero_blocker_stall"))
+    suffix = " (0 open blockers)" if zero_blk else ""
+    return (
+        f"plan '{target_id}' hit convergence stall escalation ({rounds}/{limit} rounds{suffix}); "
+        "review dedup_divergences and call owner-authenticated POST /api/v1/plan-reviews/resume-stalled "
+        "before superseding"
+    )

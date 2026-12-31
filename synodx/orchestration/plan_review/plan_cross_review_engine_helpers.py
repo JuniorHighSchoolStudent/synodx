@@ -3,49 +3,37 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from contextlib import nullcontext
+from contextlib import nullcontext, suppress as _suppress_oserror
 import copy
 import hashlib
 import re
 from pathlib import Path
 from synodx.runtime.evidence.capability_evidence_tiers import CURRENT_TIER_TAXONOMY_VERSION
 from synodx.orchestration.plan_review.plan_review_primitives import (
-    PlanCrossReviewEngineError,
-    _normalize_required_seats,
-    _normalize_tainted_families,
-    _now_ts,
-    _require_plan,
-    _require_text,
-    _resolve_freeze_cross_review_mode,
-    discover_project_config_for_plan_review,
-    resolve_plan_review_scope_and_mode,
+    PlanCrossReviewEngineError, _normalize_required_seats, _normalize_tainted_families,
+    _now_ts, _require_plan, _require_text, _resolve_freeze_cross_review_mode,
+    discover_project_config_for_plan_review, resolve_plan_review_scope_and_mode,
 )
 from synodx.orchestration.plan_review.plan_review_roster_and_receipt import (
-    _advisory_reserved_finding_ids,
-    _build_r2_seat_roster,
+    _advisory_reserved_finding_ids, _build_r2_seat_roster,
 )
 from synodx.policy.config.layered_config_manager import (
-    LayeredConfigError,
-    compute_effective_governance_policy_digest,
-    load_effective_config,
-    locked_config_read_scope,
+    LayeredConfigError, compute_effective_governance_policy_digest,
+    default_project_config_path, load_effective_config, locked_config_read_scope,
+    read_project_layer_config,
 )
 from synodx.policy.plan_review.plan_cross_review_policy import (
-    SEMANTIC_ANCHOR_SCHEMA,
-    evaluate_plan_convergence,
-    normalize_r1_submission,
-    normalize_semantic_anchor,
-    should_trigger_r2,
-    validate_state_transition,
+    SEMANTIC_ANCHOR_SCHEMA, evaluate_plan_convergence, normalize_r1_submission,
+    normalize_semantic_anchor, should_trigger_r2, validate_state_transition,
+)
+from synodx.policy.plan_review.plan_review_stall import (
+    evaluate_plan_stall_blocked, format_stall_escalation_message, resolve_plan_stall_rounds,
 )
 from synodx.policy.plan_review.review_scope_cascade_rules import (
-    RoutineReviewScopePolicyError,
-    validate_plan_scope_invariants,
+    RoutineReviewScopePolicyError, validate_plan_scope_invariants,
 )
 from synodx.policy.plan_review.routine_review_scope_policy import (
-    allowed_tiers_for_seat,
-    compute_review_scope_binding_digest,
-    resolve_record_role_min_tiers,
+    allowed_tiers_for_seat, compute_review_scope_binding_digest, resolve_record_role_min_tiers,
 )
 from synodx.storage.ledgers.store_locked_json import canonical_digest
 from synodx.storage.ledgers.store_plan_cross_review import mutate_plan_review_ledger
@@ -67,18 +55,12 @@ def _derive_plan_id(plan_id: str | None, goal_digest: str, ts: int) -> str:
 def _derive_goal_and_criteria(plan_text: str, goal_digest: str | None, criteria: Sequence[str] | None) -> tuple[str, list[str]]:
     goal = goal_digest.strip() if isinstance(goal_digest, str) and goal_digest.strip() else ""
     if not goal:
-        for line in plan_text.splitlines():
-            stripped = line.lstrip("#").strip()
-            if stripped and not stripped.startswith("---"):
-                goal = stripped[:200]
-                break
+        goal = next((s[:200] for ln in plan_text.splitlines() if (s := ln.lstrip("#").strip()) and not s.startswith("---")), "")
     goal = goal or "Architecture & multi-file implementation plan"
-    items = [str(c).strip() for c in (criteria or ()) if isinstance(c, str) and str(c).strip()]
-    if not items:
-        items = [
-            "Architecture boundaries, SOLID/SSOT invariants, and failure recovery hold without regression",
-            "Aligned with latest community practices and OpenAI/Google/Anthropic/DeepSeek technical guidelines",
-        ]
+    items = [str(c).strip() for c in (criteria or ()) if isinstance(c, str) and str(c).strip()] or [
+        "Architecture boundaries, SOLID/SSOT invariants, and failure recovery hold without regression",
+        "Aligned with latest community practices and OpenAI/Google/Anthropic/DeepSeek technical guidelines",
+    ]
     return goal, items
 
 
@@ -96,12 +78,9 @@ def _normalize_authors(author_family: str | Sequence[str]) -> list[str]:
 
 
 def _stamp_frozen_plan(plan_text: str, policy_digest: str, priors: Mapping) -> tuple[str, bytes, str]:
-    normalized_body = plan_text.replace("\r\n", "\n").replace("\r", "\n").strip()
-    prior_digest = hashlib.sha256(
-        "\n".join(f"{k}:{v}" for k, v in sorted((priors.get("entries") or {}).items())).encode("utf-8")
-    ).hexdigest()
-    lines = [f"effective_policy_digest: {policy_digest}", f"external_priors_sha256: {prior_digest}"]
-    stamped = "\n".join(lines) + "\n\n" + normalized_body + "\n"
+    body = plan_text.replace("\r\n", "\n").replace("\r", "\n").strip()
+    prior_digest = hashlib.sha256("\n".join(f"{k}:{v}" for k, v in sorted((priors.get("entries") or {}).items())).encode("utf-8")).hexdigest()
+    stamped = f"effective_policy_digest: {policy_digest}\nexternal_priors_sha256: {prior_digest}\n\n{body}\n"
     stamped_bytes = stamped.encode("utf-8")
     return stamped, stamped_bytes, hashlib.sha256(stamped_bytes).hexdigest()
 
@@ -109,80 +88,128 @@ def _stamp_frozen_plan(plan_text: str, policy_digest: str, priors: Mapping) -> t
 def _build_frozen_plan_record(
     key: str, anchor: dict, tainted: list[str], seats: list[str],
     resolved_mode: str, supersedes_id: str | None, ts: int, scope_res: dict | None,
+    effective_max_review_stall_rounds: int = 3,
 ) -> dict:
     plan = {
         "plan_id": key, "state": "frozen", "anchor": anchor,
-        "tier_taxonomy_version": CURRENT_TIER_TAXONOMY_VERSION,
-        "tainted_families": tainted, "required_seats": seats,
-        "cross_review_mode": resolved_mode, "r1_submissions": [],
-        "r2_submissions": [], "r1_bundle_sha256": None,
-        "r2_seat_roster": None, "owner_resolutions": [],
-        "approval_receipt_digest": None, "frozen_at": ts,
+        "tier_taxonomy_version": CURRENT_TIER_TAXONOMY_VERSION, "tainted_families": tainted,
+        "required_seats": seats, "cross_review_mode": resolved_mode, "r1_submissions": [],
+        "r2_submissions": [], "r1_bundle_sha256": None, "r2_seat_roster": None,
+        "owner_resolutions": [], "approval_receipt_digest": None, "frozen_at": ts,
         "supersedes": supersedes_id, "superseded_by": None,
+        "effective_max_review_stall_rounds": int(effective_max_review_stall_rounds),
     }
     if scope_res is not None:
-        plan["review_scope"] = scope_res["effective_scope"]
-        plan["requested_review_scope"] = scope_res["requested_scope"]
-        plan["escalated_from_routine"] = bool(scope_res["escalated_from_routine"])
-        plan["escalated_to_major"] = bool(scope_res.get("escalated_to_major", scope_res["escalated_from_routine"]))
-        plan["escalation_reason"] = scope_res["escalation_reason"]
-        plan["effective_audit_role_min_tiers"] = dict(scope_res["effective_audit_role_min_tiers"])
-        plan["review_depth"] = scope_res["review_depth"]
-        plan["min_formal_seats"] = int(scope_res["min_formal_seats"])
+        plan.update({
+            "review_scope": scope_res["effective_scope"], "requested_review_scope": scope_res["requested_scope"],
+            "escalated_from_routine": bool(scope_res["escalated_from_routine"]),
+            "escalated_to_major": bool(scope_res.get("escalated_to_major", scope_res["escalated_from_routine"])),
+            "escalation_reason": scope_res["escalation_reason"], "review_depth": scope_res["review_depth"],
+            "effective_audit_role_min_tiers": dict(scope_res["effective_audit_role_min_tiers"]),
+            "min_formal_seats": int(scope_res["min_formal_seats"]),
+        })
     return plan
 
 
-def _resolve_freeze_scope_inputs(
-    ledger_path: str | Path,
-    *,
-    review_scope: str | None,
-    cross_review_mode: str | None,
-    raw_write_set: object,
-    write_set: list[str] | None,
-    core_gate_files,
-    project_root: Path | None,
-    project_config_path: Path | None,
-    global_config_path: Path | None,
-    expected_policy_digest: str | None,
-    expected_scope_binding_digest: str | None,
-) -> tuple[dict | None, str]:
-    root = None if project_root is None else Path(project_root)
-    cfg_path = None if project_config_path is None else Path(project_config_path)
-    if root is None and cfg_path is None:
-        root, cfg_path = discover_project_config_for_plan_review(ledger_path)
-    if review_scope is None and expected_policy_digest is None and expected_scope_binding_digest is None:
-        return None, _resolve_freeze_cross_review_mode(
-            ledger_path, cross_review_mode,
-            project_root=project_root, project_config_path=project_config_path,
-            global_config_path=global_config_path,
-        )
-    resolve_root = root if root is not None else (cfg_path.parent if cfg_path is not None else Path(ledger_path).resolve().parent)
+def _discover_stall_project_context(ledger_path: str | Path) -> tuple[Path | None, Path | None]:
+    root, cfg = discover_project_config_for_plan_review(ledger_path)
+    if root is not None or cfg is not None:
+        return root, cfg
     try:
-        eff = load_effective_config(
-            resolve_root,
-            global_config_path=None if global_config_path is None else Path(global_config_path),
-            project_config_path=cfg_path,
-        )["effective"]
+        current = Path(ledger_path).resolve().parent
+    except (OSError, TypeError, ValueError):
+        return None, None
+    for cand in (current, *current.parents):
+        if (cand / ".git").exists():
+            return cand, None
+    return None, None
+
+
+def _resolve_stall_config_context(
+    ledger_path: str | Path, *, project_root: Path | None = None,
+    project_config_path: Path | None = None, global_config_path: Path | None = None,
+) -> tuple[Path | None, Path | None, Path | None, bool]:
+    root = None if project_root is None else Path(project_root)
+    cfg = None if project_config_path is None else Path(project_config_path)
+    gcfg = None if global_config_path is None else Path(global_config_path)
+    has_proj = root is not None or cfg is not None
+    if not has_proj:
+        root, cfg = _discover_stall_project_context(ledger_path)
+        has_proj = root is not None or cfg is not None
+    root = cfg.parent if (root is None and cfg is not None) else (Path(ledger_path).resolve().parent if (root is None and gcfg is not None) else root)
+    if has_proj and root is not None and cfg is None:
+        with _suppress_oserror(OSError):
+            default_project_config_path(root).parent.mkdir(parents=True, exist_ok=True)
+    return root, cfg, gcfg, has_proj
+
+
+def _read_project_stall_config(
+    lock_root: Path | None, *, project_config_path: Path | None, global_config_path: Path | None,
+) -> tuple[dict | None, int | None, int | None]:
+    if lock_root is None and project_config_path is None and global_config_path is None:
+        return None, None, None
+    if project_config_path is not None and not Path(project_config_path).is_file():
+        raise PlanCrossReviewEngineError("plan_cross_review_mode_unverifiable", f"missing project config: {project_config_path}")
+    try:
+        view = load_effective_config(lock_root, global_config_path=global_config_path, project_config_path=project_config_path)
+        raw_proj, p_sha = read_project_layer_config(lock_root, project_config_path=project_config_path)
+        if p_sha is None and project_config_path is None and lock_root is not None:
+            leg_p = Path(lock_root) / "coordination" / "project-config.json"
+            if leg_p.is_file():
+                raw_proj, _ = read_project_layer_config(lock_root, project_config_path=leg_p)
     except (LayeredConfigError, OSError, ValueError, TypeError) as exc:
         raise PlanCrossReviewEngineError("plan_cross_review_mode_unverifiable", str(exc)) from None
-    live_gov = compute_effective_governance_policy_digest(eff)
-    if expected_policy_digest is not None and live_gov != expected_policy_digest:
-        raise PlanCrossReviewEngineError("plan_policy_digest_drift")
-    live_scope_dg = compute_review_scope_binding_digest(
-        eff, governance_digest=live_gov, core_gate_files=core_gate_files
+    eff = view["effective"]
+    raw = (eff.get("long_horizon_policy") or {}).get("max_review_stall_rounds")
+    eff_rounds = max(1, min(10, raw)) if type(raw) is int else 3
+    raw_lhp = raw_proj.get("long_horizon_policy") if isinstance(raw_proj, Mapping) else None
+    exp_rounds = eff_rounds if ((isinstance(raw_lhp, Mapping) and "max_review_stall_rounds" in raw_lhp) or (view.get("provenance") or {}).get("long_horizon_policy") == "global") else None
+    return eff, exp_rounds, eff_rounds
+
+
+def _run_with_stall_config_context(
+    ledger_path: str | Path, fn, *, project_root: Path | None = None,
+    project_config_path: Path | None = None, global_config_path: Path | None = None,
+    lazy: bool = False,
+):
+    lock_root, cfg, gcfg, _ = _resolve_stall_config_context(
+        ledger_path, project_root=project_root, project_config_path=project_config_path, global_config_path=global_config_path,
     )
-    if expected_scope_binding_digest is not None and live_scope_dg != expected_scope_binding_digest:
-        raise PlanCrossReviewEngineError("plan_policy_digest_drift")
-    if review_scope is None:
-        return None, _resolve_freeze_cross_review_mode(
-            ledger_path, cross_review_mode,
-            project_root=project_root, project_config_path=project_config_path,
-            global_config_path=global_config_path,
-        )
-    ws_input = raw_write_set if raw_write_set is not None else write_set
-    return resolve_plan_review_scope_and_mode(
-        eff, review_scope=review_scope, explicit_mode=cross_review_mode,
-        raw_write_set=ws_input, core_gate_files=core_gate_files, project_root=resolve_root,
+    lock_ctx = locked_config_read_scope(lock_root, global_config_path=gcfg, project_config_path=cfg) if lock_root is not None else nullcontext()
+    with lock_ctx:
+        reader = lambda: _read_project_stall_config(lock_root, project_config_path=cfg, global_config_path=gcfg)[1 if lazy else 2]
+        return fn(reader if lazy else reader())
+
+
+def _resolve_freeze_scope_inputs(
+    ledger_path: str | Path, *, eff: dict | None, resolve_root: Path | None,
+    review_scope: str | None, cross_review_mode: str | None, raw_write_set: object,
+    write_set: list[str] | None, core_gate_files, project_root: Path | None,
+    project_config_path: Path | None, global_config_path: Path | None,
+    expected_policy_digest: str | None, expected_scope_binding_digest: str | None,
+) -> tuple[dict | None, str]:
+    if review_scope is not None or expected_policy_digest is not None or expected_scope_binding_digest is not None:
+        if eff is None:
+            resolve_root = resolve_root or Path(ledger_path).resolve().parent
+            eff = _read_project_stall_config(
+                resolve_root, project_config_path=None if project_config_path is None else Path(project_config_path),
+                global_config_path=None if global_config_path is None else Path(global_config_path),
+            )[0]
+        live_gov = compute_effective_governance_policy_digest(eff)
+        if expected_policy_digest is not None and live_gov != expected_policy_digest:
+            raise PlanCrossReviewEngineError("plan_policy_digest_drift")
+        live_scope_dg = compute_review_scope_binding_digest(eff, governance_digest=live_gov, core_gate_files=core_gate_files)
+        if expected_scope_binding_digest is not None and live_scope_dg != expected_scope_binding_digest:
+            raise PlanCrossReviewEngineError("plan_policy_digest_drift")
+        if review_scope is not None:
+            return resolve_plan_review_scope_and_mode(
+                eff, review_scope=review_scope, explicit_mode=cross_review_mode,
+                raw_write_set=raw_write_set if raw_write_set is not None else write_set,
+                core_gate_files=core_gate_files, project_root=resolve_root,
+            )
+    return None, _resolve_freeze_cross_review_mode(
+        ledger_path, cross_review_mode, project_root=project_root,
+        project_config_path=project_config_path, global_config_path=global_config_path,
     )
 
 
@@ -191,22 +218,17 @@ def _freeze_cfg_lock_context(
     expected_policy_digest: str | None, expected_scope_binding_digest: str | None,
     project_root: Path | None, project_config_path: Path | None, global_config_path: Path | None,
 ):
-    lock_root = Path(project_root) if project_root is not None else discover_project_config_for_plan_review(ledger_path)[0]
-    if lock_root is None and (
+    lock_root, cfg, gcfg, has_proj = _resolve_stall_config_context(
+        ledger_path, project_root=project_root,
+        project_config_path=project_config_path, global_config_path=global_config_path,
+    )
+    if (not has_proj or lock_root is None) and (
         review_scope == "milestone"
         or (review_scope is not None and isinstance(required_seats, (list, tuple)) and len(required_seats) == 1)
     ):
         raise PlanCrossReviewEngineError("plan_cross_review_mode_unverifiable")
-    need_lock = lock_root is not None and (
-        review_scope is not None or expected_policy_digest is not None or expected_scope_binding_digest is not None
-    )
-    if not need_lock:
-        return nullcontext()
-    return locked_config_read_scope(
-        lock_root,
-        global_config_path=None if global_config_path is None else Path(global_config_path),
-        project_config_path=None if project_config_path is None else Path(project_config_path),
-    )
+    lock_ctx = locked_config_read_scope(lock_root, global_config_path=gcfg, project_config_path=cfg) if lock_root is not None else nullcontext()
+    return lock_ctx, lock_root, cfg, gcfg
 
 
 def freeze_plan_candidate(
@@ -216,6 +238,7 @@ def freeze_plan_candidate(
     write_set: list[str] | None = None, execution_roster_intent: dict | None = None,
     cross_review_mode: str | None = None, review_scope: str | None = None, core_gate_files=None,
     expected_policy_digest: str | None = None, expected_scope_binding_digest: str | None = None,
+    expected_max_review_stall_rounds: int | None = None, max_review_stall_rounds: int | None = None,
     raw_write_set: object = None, supersedes: str | None = None, now_ts: int | None = None,
     project_root: Path | None = None, project_config_path: Path | None = None,
     global_config_path: Path | None = None,
@@ -235,15 +258,25 @@ def freeze_plan_candidate(
     if execution_roster_intent is not None:
         anchor_payload["execution_roster_intent"] = execution_roster_intent
     anchor = normalize_semantic_anchor(anchor_payload)
-    cfg_ctx = _freeze_cfg_lock_context(
+    cfg_ctx, lock_root, cfg, gcfg = _freeze_cfg_lock_context(
         ledger_path, review_scope=review_scope, required_seats=required_seats,
         expected_policy_digest=expected_policy_digest,
         expected_scope_binding_digest=expected_scope_binding_digest,
         project_root=project_root, project_config_path=project_config_path, global_config_path=global_config_path,
     )
     with cfg_ctx:
+        live_eff, exp_stall_rounds, live_eff_rounds = _read_project_stall_config(
+            lock_root, project_config_path=cfg, global_config_path=gcfg,
+        )
+        effective_live = live_eff_rounds if live_eff_rounds is not None else 3
+        if expected_max_review_stall_rounds is not None and effective_live != int(expected_max_review_stall_rounds):
+            raise PlanCrossReviewEngineError("plan_policy_digest_drift")
+        bound_stall_rounds = resolve_plan_stall_rounds(
+            None, config_rounds=exp_stall_rounds, explicit_rounds=max_review_stall_rounds,
+        )
         scope_res, resolved_mode = _resolve_freeze_scope_inputs(
-            ledger_path, review_scope=review_scope, cross_review_mode=cross_review_mode,
+            ledger_path, eff=live_eff, resolve_root=lock_root,
+            review_scope=review_scope, cross_review_mode=cross_review_mode,
             raw_write_set=raw_write_set, write_set=write_set, core_gate_files=core_gate_files,
             project_root=project_root, project_config_path=project_config_path,
             global_config_path=global_config_path, expected_policy_digest=expected_policy_digest,
@@ -261,41 +294,38 @@ def freeze_plan_candidate(
                 if not isinstance(prior, dict):
                     raise PlanCrossReviewEngineError("supersedes_plan_not_found")
                 validate_state_transition(prior["state"], "superseded")
+                gate = evaluate_plan_stall_blocked(
+                    ledger["plans"], supersedes_id,
+                    bound_rounds=prior.get("effective_max_review_stall_rounds"), live_rounds=live_eff_rounds,
+                )
+                if gate["blocked"]:
+                    raise PlanCrossReviewEngineError("plan_review_stall_escalation_required", format_stall_escalation_message(supersedes_id, gate))
                 prior["state"], prior["superseded_by"], prior["superseded_at"] = "superseded", key, ts
-            plan = _build_frozen_plan_record(key, anchor, tainted, seats, resolved_mode, supersedes_id, ts, scope_res)
+            plan = _build_frozen_plan_record(
+                key, anchor, tainted, seats, resolved_mode, supersedes_id, ts, scope_res,
+                effective_max_review_stall_rounds=bound_stall_rounds,
+            )
             ledger["plans"][key] = plan
             return copy.deepcopy(plan)
 
-        _, result = mutate_plan_review_ledger(ledger_path, _mutate)
-        return result
+        return mutate_plan_review_ledger(ledger_path, _mutate)[1]
 
 
-def start_blind_round1(
-    ledger_path: str | Path,
-    *,
-    plan_id: str,
-    now_ts: int | None = None,
-) -> dict:
+def start_blind_round1(ledger_path: str | Path, *, plan_id: str, now_ts: int | None = None) -> dict:
     """Transition a frozen plan into blind R1 review."""
     ts = _now_ts(now_ts)
 
     def _mutate(ledger: dict) -> dict:
         _, plan = _require_plan(ledger, plan_id)
         validate_state_transition(plan["state"], "r1_blind")
-        plan["state"] = "r1_blind"
-        plan["r1_started_at"] = ts
+        plan["state"], plan["r1_started_at"] = "r1_blind", ts
         return copy.deepcopy(plan)
 
-    _, result = mutate_plan_review_ledger(ledger_path, _mutate)
-    return result
+    return mutate_plan_review_ledger(ledger_path, _mutate)[1]
 
 
 def submit_r1_review(
-    ledger_path: str | Path,
-    *,
-    plan_id: str,
-    submission: dict,
-    now_ts: int | None = None,
+    ledger_path: str | Path, *, plan_id: str, submission: dict, now_ts: int | None = None,
 ) -> dict:
     """Validate and append one blind R1 review submission."""
     ts = _now_ts(now_ts)
@@ -305,31 +335,22 @@ def submit_r1_review(
         if plan["state"] != "r1_blind":
             raise PlanCrossReviewEngineError("plan_not_in_r1_blind")
         seat_name = submission.get("seat") if isinstance(submission, dict) else ""
-        role_min_tiers = resolve_record_role_min_tiers(plan)
         normalized = normalize_r1_submission(
-            submission,
-            expected_plan_sha256=plan["anchor"]["plan_sha256"],
-            tainted_families=set(plan["tainted_families"]),
-            existing_submissions=plan["r1_submissions"],
-            required_seats=plan["required_seats"],
-            reserved_finding_ids=_advisory_reserved_finding_ids(plan),
-            allowed_tiers=allowed_tiers_for_seat(str(seat_name or ""), role_min_tiers),
+            submission, expected_plan_sha256=plan["anchor"]["plan_sha256"],
+            tainted_families=set(plan["tainted_families"]), existing_submissions=plan["r1_submissions"],
+            required_seats=plan["required_seats"], reserved_finding_ids=_advisory_reserved_finding_ids(plan),
+            allowed_tiers=allowed_tiers_for_seat(str(seat_name or ""), resolve_record_role_min_tiers(plan)),
         )
         normalized["submitted_at"] = ts
         plan["r1_submissions"].append(normalized)
         return copy.deepcopy(normalized)
 
-    _, result = mutate_plan_review_ledger(ledger_path, _mutate)
-    return result
+    return mutate_plan_review_ledger(ledger_path, _mutate)[1]
 
 
 def seal_r1_and_start_r2(
-    ledger_path: str | Path,
-    *,
-    plan_id: str,
-    replacement_candidates: list[dict] | None = None,
-    failed_seats: list[str] | None = None,
-    role_min_tiers: dict[str, str] | None = None,
+    ledger_path: str | Path, *, plan_id: str, replacement_candidates: list[dict] | None = None,
+    failed_seats: list[str] | None = None, role_min_tiers: dict[str, str] | None = None,
     now_ts: int | None = None,
 ) -> dict:
     """Seal the complete R1 bundle and start R2 if required by policy."""
@@ -342,15 +363,9 @@ def seal_r1_and_start_r2(
         submitted = {item["seat"] for item in plan["r1_submissions"]}
         missing = [seat for seat in plan["required_seats"] if seat not in submitted]
         if missing:
-            raise PlanCrossReviewEngineError(
-                "r1_seats_incomplete",
-                f"missing R1 seats: {', '.join(missing)}",
-            )
-        bundle_sha = canonical_digest(
-            sorted(plan["r1_submissions"], key=lambda item: item["seat"])
-        )
-        plan["r1_bundle_sha256"] = bundle_sha
-        plan["r1_sealed_at"] = ts
+            raise PlanCrossReviewEngineError("r1_seats_incomplete", f"missing R1 seats: {', '.join(missing)}")
+        bundle_sha = canonical_digest(sorted(plan["r1_submissions"], key=lambda item: item["seat"]))
+        plan["r1_bundle_sha256"], plan["r1_sealed_at"] = bundle_sha, ts
         if len(plan["required_seats"]) == 1:
             try:
                 validate_plan_scope_invariants(
@@ -376,12 +391,10 @@ def seal_r1_and_start_r2(
                 "plan_id": key, "state": "r2_cross", "r1_bundle_sha256": bundle_sha,
                 "r2_triggered": True, "trigger_reason": reason, "r2_seat_roster": copy.deepcopy(roster),
             }
-        conv = evaluate_plan_convergence(plan)
         plan["r2_skipped_reason"] = reason
         return {
             "plan_id": key, "state": plan["state"], "r1_bundle_sha256": bundle_sha,
-            "r2_triggered": False, "trigger_reason": reason, "convergence": conv,
+            "r2_triggered": False, "trigger_reason": reason, "convergence": evaluate_plan_convergence(plan),
         }
 
-    _, result = mutate_plan_review_ledger(ledger_path, _mutate)
-    return result
+    return mutate_plan_review_ledger(ledger_path, _mutate)[1]

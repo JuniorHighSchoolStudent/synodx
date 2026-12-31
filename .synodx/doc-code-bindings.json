@@ -335,13 +335,13 @@
       "path": "docs/design/collaboration/workflow-and-plan-review.md",
       "owner_role": "design_contract_owner",
       "required_headings": [],
-      "doc_sha256": "9062b7c032a438feb212093c3f22c051ee2ff8fbc3a7985a5ed8bf7d118af230",
+      "doc_sha256": "afcac42b41a481e487d5dba75a0a3e343902427028d0f9788de1e6ced9efb947",
       "bound_code_paths": [
         "synodx/orchestration/plan_review/plan_cross_review_engine.py",
         "synodx/policy/plan_review/plan_cross_review_policy.py",
         "synodx/storage/ledgers/store_plan_cross_review.py"
       ],
-      "bound_code_digest": "9f0902699106c9229290a768b82e649f0d385bb00ef95f4ba07545ee77325e6c"
+      "bound_code_digest": "68a505d70fb6a4db857731e09cc00dc24bfbe682b26d360f5cc5fc5e5ee3f76c"
     },
     {
       "doc_slot": "design_collaboration_sessions",
