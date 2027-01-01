@@ -9,7 +9,8 @@ from synodx.policy.lifecycle.device_pairing_policy import default_device_ledger_
 from synodx.policy.config.config_impact_analysis import build_config_impact_analysis
 from synodx.policy.config.layered_config_manager import LayeredConfigError, apply_config_patch, attach_preview_allocation, load_effective_config, preview_config_patch
 from synodx.storage.analytics.dispatch_analytics import load_dispatch_telemetry, resolve_local_pricing_context, resolve_telemetry_project_id
-from synodx.interfaces.remote.mcp_stdio_server import serve_mcp_stdio
+from synodx.interfaces.remote.mcp_gateway import serve_gateway
+from synodx.interfaces.remote.mcp_release import manage_release
 from synodx.interfaces.remote.mobile_quick_connect import build_quick_connect_bundle
 from synodx.orchestration.projects.project_external_onboarder import ExternalOnboardingError, inspect_external_project, onboard_external_project
 
@@ -77,7 +78,10 @@ def _register_dashboard(commands):
 
 
 def _register_mcp(commands):
-    _add_project_paths(commands.add_parser('mcp'))
+    command = commands.add_parser('mcp')
+    _add_project_paths(command)
+    command.add_argument('--release', choices=('status', 'publish', 'rollback'))
+    command.add_argument('--expect-generation', type=int)
 
 
 def register_extension_subcommands(commands):
@@ -303,7 +307,12 @@ def _run_onboard(args):
 def execute_extension_subcommand(args) -> int:
     try:
         if args.command == 'mcp':
-            return serve_mcp_stdio(_project_root(args), **_config_paths(args))
+            if args.release:
+                _emit(manage_release(args.release, args.expect_generation), None)
+                return 0
+            if args.expect_generation is not None:
+                raise ValueError('release_action_required')
+            return serve_gateway(_project_root(args), **_config_paths(args))
         if args.command == 'dashboard':
             return _run_dashboard(args)
         if args.command == 'onboard':

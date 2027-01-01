@@ -162,14 +162,22 @@ def _worker():
     atomic_write_json(path, {**job, "result": result})
 
 
+def _pinned_command(*args):
+    """Keep detached children on this installation without relying on the cwd or PYTHONPATH."""
+    bootstrap = (
+        "import runpy,sys;sys.path.insert(0,sys.argv.pop(1));"
+        "runpy.run_module('synodx.interfaces.remote.mcp_plan_review_tools',run_name='__main__')"
+    )
+    return [sys.executable, "-I", "-B", "-c", bootstrap, str(Path(__file__).resolve().parents[3]), *args]
+
+
 def _start(root, args, global_path, project_path, path, job):
     data = json.dumps({"root": str(root), "args": args, "ticket": job["ticket"],
                        "global": str(global_path) if global_path else None,
                        "project": str(project_path) if project_path else None}).encode()
     # Keep stdio independent of the server. The worker can outlive a disconnected client.
     proc = subprocess.Popen(
-        [sys.executable, "-m", "synodx.interfaces.remote.mcp_plan_review_tools"],
-        cwd=Path(__file__).resolve().parents[3], stdin=subprocess.PIPE,
+        _pinned_command(), cwd=Path(sys.executable).parent, stdin=subprocess.PIPE,
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         start_new_session=os.name != "nt", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
@@ -265,9 +273,8 @@ def tool_review_plan(project_root: Path, global_path, project_path, args: Mappin
 
 def _feature_action(root, action, args):
     # MCP tools temporarily own stdout. Give each concurrent call a separate process.
-    command = [sys.executable, "-B", "-m", "synodx.interfaces.remote.mcp_plan_review_tools",
-               "--package-action", action, str(root)]
-    proc = subprocess.run(command, cwd=Path(__file__).resolve().parents[3],
+    command = _pinned_command("--package-action", action, str(root))
+    proc = subprocess.run(command, cwd=Path(sys.executable).parent,
                           input=json.dumps(args).encode(), capture_output=True, check=True)
     return json.loads(proc.stdout)
 
@@ -294,9 +301,8 @@ def _feature_main():
     output = directory / ("worker-" + uuid.uuid4().hex + ".log")
     with output.open("xb") as log:
         proc = subprocess.Popen(
-            [sys.executable, "-B", "-m", "synodx.interfaces.remote.mcp_plan_review_tools",
-             "--feature-worker", str(root)],
-            cwd=Path(__file__).resolve().parents[3], stdin=subprocess.PIPE, stdout=log,
+            _pinned_command("--feature-worker", str(root)),
+            cwd=Path(sys.executable).parent, stdin=subprocess.PIPE, stdout=log,
             stderr=subprocess.STDOUT, start_new_session=os.name != "nt",
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )

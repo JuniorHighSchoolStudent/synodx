@@ -19,7 +19,7 @@
 
   <text x="40" y="52" font-family="'Segoe UI','Microsoft YaHei',system-ui,sans-serif" font-size="25" font-weight="700" fill="#E8ECF3">模型能力实测 · 源池开关与省钱选路 · 隔离并行派发 · 防卡死看门狗 · 文档自动体检</text>
   <text x="40" y="80" font-family="'Segoe UI','Microsoft YaHei',system-ui,sans-serif" font-size="13.5" fill="#98A2B3">实测探针摸清可用工具 → 按源池开关、权重与跨家族规则选席 → 锁定写文件范围防撞车 → 双计时器看门狗 → 架构与文档防漂移体检</text>
-  <text x="1240" y="52" text-anchor="end" font-family="'Segoe UI','Microsoft YaHei',system-ui,sans-serif" font-size="12.5" fill="#35C4B5">六层架构 799 模块 · 32 个统一 CLI 子命令（v0.1.0 主线，零反向依赖）</text>
+  <text x="1240" y="52" text-anchor="end" font-family="'Segoe UI','Microsoft YaHei',system-ui,sans-serif" font-size="12.5" fill="#35C4B5">六层架构 802 模块 · 32 个统一 CLI 子命令（v0.1.0 主线，零反向依赖）</text>
   <text x="1240" y="74" text-anchor="end" font-family="'Segoe UI','Microsoft YaHei',system-ui,sans-serif" font-size="12.5" fill="#8FE0D4">合入与发布状态唯一入口：docs/roadmap.md</text>
 
   <g font-family="'Segoe UI','Microsoft YaHei',system-ui,sans-serif">
