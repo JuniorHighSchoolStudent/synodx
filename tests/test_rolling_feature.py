@@ -437,27 +437,46 @@ class RollingTests(unittest.TestCase):
         self.assertEqual(result["status"], "accepted", result)
         self.assertEqual((len(self.calls), len(self.audit_calls)), (1, 1))
 
+    def test_interrupted_batch_without_receipt_is_not_resent(self):
+        self.enable_modules()
+        self.cfg["routine_package_review_policy"] = dict(enabled=True, prevent_routine_s1_spillover=True,
+                                                         milestone_enabled=True)
+        def crash(args):
+            self.audit_calls.append(args["wp_id"])
+            raise SystemExit(19)
+        def observe(ctx):
+            return evidence("build")
+        with self.assertRaises(SystemExit):
+            self.drive(observe, lambda req: {"packages": [self.packet("a")]}, audit=crash)
+        result = self.drive(observe, Mock(), audit=crash)
+        self.assertEqual(result["status"], "hold")
+        self.assertEqual((len(self.calls), len(self.audit_calls)), (1, 1))
+
     def test_task_revision_rejects_other_task_receipt(self):
         from synodx.orchestration.pipeline import frontier_review as frontier
         from synodx.orchestration.plan_review import review_trigger
         self.stub(review_trigger, "parent_anchor", self.anchor)
         self.directory.mkdir(parents=True)
         barrier = rf.FeatureWaveBarrier(self.root, self.directory, self.plan, self.anchor, None, None)
-        group = dict(wp_id="batch-same", stage_id="phase")
+        members = {"a": [1, "digest"]}
+        group = dict(wp_id=frontier._group_id("feature", members), stage_id="phase")
         meta = barrier._metadata(group, 1)
         old = barrier._metadata(group, 0)
-        record = dict(wp_id=group["wp_id"], slice_id=old["stage_id"], author_families=["worker"],
+        record = dict(working_tree_anchor=self.anchor, wp_id=group["wp_id"], slice_id=old["stage_id"], author_families=["worker"],
                       review_route=dict(review_metadata=old))
-        barrier._save(group, "candidate", dict(anchor=self.anchor, revision=1, stage_id="phase", authors=["worker"]))
+        barrier._save(group, "candidate", dict(anchor=self.anchor, members=members, revision=1, stage_id="phase", authors=["worker"]))
         def save():
             barrier._save(group, "review-0", record)
-            barrier._save(group, "feedback", dict(revision=0, receipt=rf.canonical_digest(record)))
+            barrier._save(group, "feedback", dict(revision=0, members={"a": [0, "digest"]}, receipt=rf.canonical_digest(record)))
         save()
         with patch.object(frontier, "incremental_context", return_value={"changed": ["producer"]}) as load:
             def lookup():
                 return frontier.task_revision_context(self.root, self.cfg, meta, self.anchor, ["worker"])
             self.assertEqual(lookup()["changed"], ["producer"])
             load.assert_called_once_with(self.root, self.cfg, barrier._path(group, "review-0"), self.anchor)
+            barrier._save(group, "feedback", dict(revision=0, members={"b": [0, "digest"]}))
+            with self.assertRaisesRegex(ValueError, "feature_group_membership_changed"):
+                lookup()
             old["task_id"] = "other"
             save()
             with self.assertRaisesRegex(ValueError, "invalid_prior_review"):

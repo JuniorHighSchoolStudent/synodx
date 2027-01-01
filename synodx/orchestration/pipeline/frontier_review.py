@@ -6,11 +6,15 @@ from synodx.runtime.paths import resolve_project_runtime_dir
 from synodx.storage.ledgers.store_locked_json import canonical_digest, locked_file
 
 
+def _group_id(task_id, members):
+    lineage = [task_id, [(key, members[key][1]) for key in sorted(members)]]
+    return "batch-" + canonical_digest(lineage)[:28]
+
+
 def _group_package(items, task_id):
     identities = [(wp["wp_id"], revision, canonical_digest(wp)) for wp, revision in items]
-    lineage = [task_id, [(key, digest) for key, _, digest in identities]]
-    return dict(wp_id="batch-" + canonical_digest(lineage)[:28], stage_id=items[0][0]["stage_id"],
-                members={key: [revision, digest] for key, revision, digest in identities},
+    members = {key: [revision, digest] for key, revision, digest in identities}
+    return dict(wp_id=_group_id(task_id, members), stage_id=items[0][0]["stage_id"], members=members,
                 declared_write_set=sorted(p for wp, _ in items for p in wp["declared_write_set"]),
                 task_markdown="逐项核查以下已验证成果。退回时注明受影响的包 ID 及文件。\n" +
                 "\n".join(f"### {wp['wp_id']}\n{wp['task_markdown']}" for wp, _ in items))
@@ -85,8 +89,11 @@ def _plan_groups(owner, items):
                                                      max_bytes=capacity, stage_review=True)
         return _transport_fits(bundle)
 
-    return list(partition_reviews(items, owner.cfg["routine_package_review_policy"], sizes, major=major,
-                                  max_bytes=capacity, max_files=count, fits=fits))
+    groups = list(partition_reviews(items, owner.cfg["routine_package_review_policy"], sizes, major=major,
+                                    max_bytes=capacity, max_files=count, fits=fits))
+    if any(len(group) == 1 and not fits(group) for group in groups):
+        raise ValueError("feature_package_exceeds_transport_limit")
+    return groups
 
 
 def resume_group_review(barrier, group, label):
@@ -131,6 +138,13 @@ def task_revision_context(root, effective, meta, anchor, authors):
     if not barrier._path(group, "feedback").is_file():
         return None
     feedback = barrier._load(group, "feedback")
+    for evidence in (candidate, feedback):
+        if _group_id(pid, evidence["members"]) != group["wp_id"]:
+            raise ValueError("feature_group_membership_changed")
+    if (sum(row[0] for row in candidate["members"].values()) != revision
+            or sum(row[0] for row in feedback["members"].values()) != feedback["revision"]
+            or any(row[0] > candidate["members"][key][0] for key, row in feedback["members"].items())):
+        raise ValueError("invalid_prior_revision")
     previous = feedback["revision"]
     if type(previous) is not int or not 0 <= previous < revision:
         raise ValueError("invalid_prior_revision")
@@ -144,6 +158,8 @@ def task_revision_context(root, effective, meta, anchor, authors):
         raise ValueError("invalid_prior_review")
     if sorted(record["author_families"]) != sorted(authors):
         return None
+    if record["working_tree_anchor"]["write_set"] != anchor["write_set"]:
+        raise ValueError("feature_group_scope_changed")
     return incremental_context(root, effective, barrier._path(group, label), anchor)
 
 
@@ -222,12 +238,16 @@ def _review_group(owner, items, recovering=False):
     snapshot = reviewer._anchor(group)
     if reviewer.head != barrier.head or not owner._active():
         raise ValueError("feature_binding_changed")
-    if recovering and not reviewer._path(group, f"review-{version}").is_file():
-        if reviewer._path(group, "candidate").exists():
+    candidate = dict(anchor=snapshot, revision=version, authors=authors,
+                     stage_id=group["stage_id"], members=group["members"])
+    if recovering:
+        if not reviewer._path(group, "candidate").is_file():
             raise ValueError("feature_review_interrupted")
-    reviewer._save(group, "candidate", dict(anchor=snapshot, revision=version, authors=authors,
-                                              stage_id=group["stage_id"]))
-    outcome = reviewer._review(group, version, metadata)
+        if reviewer._load(group, "candidate") != candidate:
+            raise ValueError("feature_candidate_drift")
+    else:
+        reviewer._save(group, "candidate", candidate)
+    outcome = reviewer._review(group, version, metadata, recovering=recovering)
     if outcome["status"] == "accepted":
         digest = canonical_digest(reviewer._load(group, "accepted"))
         for wp, revision in items:

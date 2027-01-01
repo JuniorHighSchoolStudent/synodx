@@ -93,7 +93,7 @@ class CostPolicyTests(unittest.TestCase):
             args = SimpleNamespace(wp_id="same", slice_id="same")
             scope = dict(effective_scope="routine")
             anchor = dict(working_tree_sha256="d"*64, write_set=["a.py"])
-            route = dict(review_metadata=dict(task_id=task, stage_id="same", wp_id="same"))
+            route = dict(review_metadata=dict(kind="milestone", task_id=task, stage_id="same", wp_id="same"))
             def launch():
                 calls.append(task)
                 return dict(status="passed", all_passed=True, working_tree_anchor=anchor, task=task,
@@ -122,6 +122,16 @@ class CostPolicyTests(unittest.TestCase):
             run_feature_steps([wp("a")], **kw)
         self.assertEqual(run_feature_steps([wp("a")], **kw)["status"], "accepted")
         self.assertEqual(calls, ["execute", "review", "recover"])
+
+    def test_unresolved_route_and_indivisible_oversize_never_launch(self):
+        result, rc = meta.run_budgeted_review(
+            self.root, SimpleNamespace(), self.cfg, ["owner"], dict(write_set=["a.py"]),
+            dict(effective_scope="routine"), {"ok": True}, "x", lambda: self.fail("launch"))
+        self.assertEqual((result["code"], rc), ("review_metadata_required", 1))
+        owner = SimpleNamespace(root=self.root, cfg=self.cfg)
+        with patch("synodx.orchestration.dispatch.working_tree_diff.build_working_tree_packaged_context",
+                   return_value=dict(ok=False, overflow=True)), self.assertRaisesRegex(ValueError, "transport_limit"):
+            frontier._plan_groups(owner, [(wp("a"), 0)])
 
     def test_stage_dependencies_checked_before_review(self):
         from synodx.orchestration.dispatch import business_dag_helpers as dag

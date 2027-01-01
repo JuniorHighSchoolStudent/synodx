@@ -316,7 +316,7 @@ class FeatureWaveBarrier:
             and candidate["revision"] == revision
         )
 
-    def _review(self, wp, revision, meta):
+    def _review(self, wp, revision, meta, *, recovering=False):
         candidate = self._load(wp, "candidate")
         anchor = self._anchor(wp)
         if candidate["revision"] != revision or candidate["anchor"] != anchor:
@@ -331,19 +331,23 @@ class FeatureWaveBarrier:
                     code_anchor=anchor["code_anchor"], base_commit=self.head,
                     task_markdown="只读审核本包是否满足验收目标。禁止修改、递归派发或重开方案。\n" + wp["task_markdown"])
         label = f"review-{revision}"
-        if self._path(wp, label).exists() and self.can_recheck(wp, revision):
-            label += "-recheck"
-        if self._path(wp, label).exists():
-            if "members" not in wp:
-                raise ValueError("feature_review_already_recorded")
+        if recovering:
             from synodx.orchestration.pipeline.frontier_review import resume_group_review
+            if self._path(wp, label + "-recheck").is_file():
+                label += "-recheck"
+            if not self._path(wp, label).is_file():
+                raise ValueError("feature_review_interrupted")
             receipt = resume_group_review(self, wp, label)
         else:
+            if self._path(wp, label).exists():
+                if not self.can_recheck(wp, revision) or self._path(wp, label + "-recheck").exists():
+                    raise ValueError("feature_review_already_recorded")
+                label += "-recheck"
             receipt = self.audit(args)
             self._save(wp, label, receipt)
-        if label == f"review-{revision}" and self.can_recheck(wp, revision):
-            receipt = self.audit(args)
-            self._save(wp, label + "-recheck", receipt)
+            if label == f"review-{revision}" and self.can_recheck(wp, revision):
+                receipt = self.audit(args)
+                self._save(wp, label + "-recheck", receipt)
         if (receipt.get("working_tree_anchor") != anchor or self._anchor(wp) != anchor
                 or receipt.get("working_tree_drifted") is not False
                 or (receipt.get("review_route") or {}).get("review_metadata") != meta):
@@ -357,7 +361,8 @@ class FeatureWaveBarrier:
             feedback = self._feedback(seats)
             if feedback:
                 from synodx.storage.ledgers.store_locked_json import canonical_digest
-                self._save(wp, "feedback", dict(text=feedback, revision=revision, receipt=canonical_digest(receipt)))
+                self._save(wp, "feedback", dict(text=feedback, revision=revision,
+                                                members=wp.get("members"), receipt=canonical_digest(receipt)))
                 return dict(status="repair", code="feature_changes_requested")
         return dict(status="hold", code="feature_review_hold")
 

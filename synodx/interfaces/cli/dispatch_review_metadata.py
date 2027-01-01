@@ -342,6 +342,10 @@ def run_budgeted_review(root, args, effective, authors, anchor, scope, route, pr
         return _local_doc_result(root, anchor)
     if disposition == "integration_required":
         return _budget_hold("aggregate_review_required", reason=scope.get("escalation_reason"))
+    if route is not None:
+        meta = route.get("review_metadata") if isinstance(route, Mapping) else None
+        if not isinstance(meta, Mapping) or not all(meta.get(k) for k in ("task_id", "stage_id", "wp_id", "kind")):
+            return _budget_hold("review_metadata_required")
     if disposition == "ordinary" and not route and not getattr(args, "audit_roles", None):
         if scope.get("routine_code_review_mode") == "formal":
             return _local_package(root, anchor)

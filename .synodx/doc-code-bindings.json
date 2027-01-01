@@ -257,7 +257,7 @@
         "synodx/storage/fencing/disjoint_writeset_claims.py",
         "synodx/interfaces/cli/dispatch_wave.py"
       ],
-      "bound_code_digest": "bbd456042639ad4ccdcfe8dcb9c2148bb70b7232def5801627cde3bc542ccef2"
+      "bound_code_digest": "5f27c8fd2ed3c66b04affd3062e7eb6cc76b380d6ee78c1ebe2e21e379ab17e0"
     },
     {
       "doc_slot": "design_scheduler_selection_cost",
