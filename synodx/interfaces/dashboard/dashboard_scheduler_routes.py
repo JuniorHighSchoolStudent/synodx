@@ -19,6 +19,7 @@ from synodx.orchestration.mobile.mobile_task_turn_approval_session import transi
 from synodx.orchestration.mobile.mobile_task_turn_isolation import IsolationError
 from synodx.orchestration.mobile.mobile_task_turn_store import TaskTurnError, create_task_turn, get_task_turn, iter_active_turns, resolve_turn_store_dir, update_task_turn
 from synodx.orchestration.projects.onboarded_project_registry import registry_file_lock
+from synodx.orchestration.scheduler.feature_lifecycle import FEATURE_ACTIONS, apply_feature_command, read_feature
 from synodx.telemetry.watchdog.scheduler_executor_inspector import hub_matches_project_identity, hub_status_projects, inspect_project_executors, redact_scheduler_routing_for_viewer
 from synodx.policy.routing.scheduler_routing_policy import ALLOWED_SCHEDULER_ROUTES, SchedulerRoutingError, authorize_project_dispatch, check_pool_gate_for_dispatch, normalize_requested_pool, normalize_scheduler_routing
 
@@ -283,8 +284,67 @@ def _clear_isolation(handler) -> dict:
             raise SchedulerRoutingError("project_hub_identity_mismatch", status_code=409)
         cleared = hub.clear_isolation(root, **fields)
     return {"ok": True, **cleared}
-_POST_ROUTES = {"/api/v1/scheduler/dispatch": _dispatch_turn, "/api/v1/scheduler/approve": _approve_turn, "/api/v1/scheduler/isolation/clear": _clear_isolation}
+
+_FEATURE_COMMAND_FIELDS = frozenset({"project_id", "task_id", "command_id", "expected_revision", "action", "payload", "expected_actor_id"})
+
+def _hub_target(handler, selector):
+    """统一解析项目目标与 hub 身份校验，所有项目解析错误共用同一出口。"""
+    root, entry, _config, _opts = handler._resolve_target(selector)
+    hub = handler.server.coop_state.get("scheduler_hub")
+    if hub is None:
+        raise SchedulerRoutingError("scheduler_hub_unavailable", status_code=503)
+    project_id = str(entry.get("project_id") or Path(root).name)
+    if not hub_matches_project_identity(hub, root, project_id):
+        raise SchedulerRoutingError("project_hub_identity_mismatch", status_code=409)
+    return root, hub
+
+def _feature_command(handler) -> dict:
+    actor, body = resolve_actor(handler, _OWNER), handler._body()
+    if set(body) - _FEATURE_COMMAND_FIELDS:
+        raise SchedulerRoutingError("feature_invalid_fields", status_code=400)
+    _required_text(body, "expected_actor_id")
+    _check_expected_actor(body, actor)
+    root, _hub = _hub_target(handler, _selector_of(handler, body))
+    task_id = _required_text(body, "task_id")
+    command_id = _required_text(body, "command_id")
+    expected = body.get("expected_revision")
+    if isinstance(expected, bool) or type(expected) is not int or expected < 0:
+        raise SchedulerRoutingError("feature_invalid_expected_revision", status_code=400)
+    action = body.get("action")
+    if action not in FEATURE_ACTIONS:
+        raise SchedulerRoutingError("feature_invalid_action", status_code=400)
+    payload = body.get("payload", {})
+    if not isinstance(payload, dict):
+        raise SchedulerRoutingError("feature_invalid_payload", status_code=400)
+    return apply_feature_command(
+        root, task_id=task_id, command_id=command_id, expected_revision=expected,
+        action=action, payload=payload)
+
+def _feature_read(handler, query, selector) -> dict:
+    resolve_actor(handler, _OWNER)
+    root, _hub = _hub_target(handler, selector)
+    raw_task = query.get("task_id") or []
+    task_id = raw_task[0].strip() if len(raw_task) == 1 and isinstance(raw_task[0], str) else ""
+    if not task_id:
+        raise SchedulerRoutingError("feature_invalid_task_id", status_code=400)
+    raw_after = query.get("after") or ["0"]
+    if len(raw_after) != 1:
+        raise SchedulerRoutingError("feature_invalid_cursor", status_code=400)
+    try:
+        after = int(raw_after[0])
+    except (TypeError, ValueError):
+        raise SchedulerRoutingError("feature_invalid_cursor", status_code=400) from None
+    if after < 0:
+        raise SchedulerRoutingError("feature_invalid_cursor", status_code=400)
+    return read_feature(root, task_id=task_id, after=after)
+
+_POST_ROUTES = {"/api/v1/scheduler/dispatch": _dispatch_turn, "/api/v1/scheduler/approve": _approve_turn, "/api/v1/scheduler/isolation/clear": _clear_isolation, "/api/v1/scheduler/feature-command": _feature_command}
 def handle_scheduler_get(handler, path, query, selector) -> bool:
+    if path == "/api/v1/scheduler/feature":
+        payload = _guarded(handler, lambda: _feature_read(handler, query, selector))
+        if payload is not None:
+            handler._send(200, payload)
+        return True
     if path != "/api/v1/scheduler/routing":
         return handle_fanout_intent_get(handler, path, query, selector)
     actor = _guarded(handler, lambda: _read_actor(handler))
