@@ -13,7 +13,7 @@ from pathlib import Path
 
 from synodx.interfaces.cli.dispatch_review_metadata import review_metadata_schema
 from synodx.interfaces.governance.verification_helpers import CORE_GATE_FILES
-from synodx.orchestration.plan_review.plan_review_recovery import blocked_review
+from synodx.orchestration.plan_review.plan_review_recovery import blocked_review, review_is_running
 from synodx.orchestration.plan_review.plan_cross_review_engine_helpers import _derive_plan_id, _normalize_authors
 from synodx.orchestration.plan_review.plan_review_primitives import _confine_project_output_path
 from synodx.telemetry.watchdog.watchdog_runtime_telemetry_helpers import is_pid_alive
@@ -199,10 +199,15 @@ def _status(root, path, pid, authors):
         latest = json.loads(path.read_bytes())
         if latest.get("result"):
             return latest["result"]
-        status.update(state="failed", code="plan_review_worker_exited", recoverable=bool(plan))
+        status.update(state="failed", code="plan_review_worker_exited", recoverable=False)
     if plan:
         if sorted(plan["tainted_families"]) != authors:
             raise PlanCrossReviewEngineError("plan_author_mismatch")
+        if (not job or status["state"] == "failed") and plan["state"] in ("r1_blind", "r2_cross"):
+            if review_is_running(root, pid):
+                status = {"plan_id": pid, "state": "running", "approved": False, "ok": False}
+            else:
+                status = blocked_review(pid, ledger_path, "plan_review_worker_exited")
         status.update(phase=plan["state"], r1_count=len(plan["r1_submissions"]),
                       r2_count=len(plan["r2_submissions"]), required_count=len(plan["required_seats"]))
     return status

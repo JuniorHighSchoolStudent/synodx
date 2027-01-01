@@ -308,6 +308,7 @@ def start_blind_round1(ledger_path: str | Path, *, plan_id: str, now_ts: int | N
 
 def submit_r1_review(
     ledger_path: str | Path, *, plan_id: str, submission: dict, now_ts: int | None = None,
+    scheduler_replacement: bool = False,
 ) -> dict:
     """Validate and append one blind R1 review submission."""
     ts = _now_ts(now_ts)
@@ -324,6 +325,9 @@ def submit_r1_review(
             allowed_tiers=allowed_tiers_for_seat(str(seat_name or ""), resolve_record_role_min_tiers(plan)),
         )
         normalized["submitted_at"] = ts
+        if scheduler_replacement:
+            from synodx.policy.plan_review.plan_shortage import bind_first_replacement
+            bind_first_replacement(plan, "r1", normalized)
         plan["r1_submissions"].append(normalized)
         return copy.deepcopy(normalized)
 

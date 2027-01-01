@@ -59,6 +59,19 @@ def resolve_audit_seats(config_view: Mapping | None, *, explicit_roles=None) -> 
     return _config_roles(_config_quorum(view))
 
 
+def audit_candidate_filters(config_view):
+    """Include candidates for all authorized shapes before checking complete groups."""
+    from synodx.policy.plan_review.plan_shortage import SHORTAGE_SEATS, seat_policy
+    from synodx.policy.allocator.capability_discovery_allocator import ADVISORY_ROLE_RE
+
+    roles, quorum = resolve_audit_seats(config_view)
+    policy = config_view.get("selection_policy") or {}
+    if quorum.get("s1_review_mode"):
+        mixed = quorum["s1_review_mode"] == "dual_s1_or_mixed"
+        return SHORTAGE_SEATS if mixed else roles, dict(policy, audit_role_min_tiers=seat_policy(mixed))
+    return tuple(r for r in roles if not ADVISORY_ROLE_RE.fullmatch(r)), policy
+
+
 def _config_roles(block: dict) -> tuple[tuple, dict]:
     return tuple(block.get('roles') or ()), block
 

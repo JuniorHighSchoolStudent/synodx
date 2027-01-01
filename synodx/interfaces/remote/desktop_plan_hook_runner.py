@@ -332,7 +332,7 @@ def _handle_claude_hook(
                 approved_now = False
             if not approved_now:
                 reason = (
-                    f"SynodX dual-review gate for onboarded project '{project_id}': before exiting Plan Mode, "
+                    f"SynodX dual-review gate for onboarded project '{project_id}' (`s1_review_mode={policy.get('s1_review_mode', 'legacy')}`). Before exiting Plan Mode, "
                     f"ground architecture decisions against latest community + OpenAI/Google/Anthropic/DeepSeek docs "
                     f"and call `coop_review_plan` (`project_root=\"{project_root}\"`, `cross_review_mode=\"always\"`) "
                     f"to complete Round 1 Blind Review + Round 2 Cross-Review on the current HEAD candidate."

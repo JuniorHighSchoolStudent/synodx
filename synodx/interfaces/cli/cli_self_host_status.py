@@ -6,7 +6,7 @@ import time
 from collections.abc import Mapping
 from pathlib import Path
 
-from synodx.interfaces.cli.dispatch_cmd_package_select import _advisory_policy_kwargs
+from synodx.interfaces.cli.dispatch_cmd_package_select import _advisory_policy_kwargs, select_review_quorum
 from synodx.interfaces.dashboard.dashboard_control_center_routes import run_control_center_scan
 from synodx.orchestration.dispatch.dispatch_executor_profile import (
     compute_executor_fingerprint, match_executor_profile,
@@ -24,7 +24,7 @@ from synodx.policy.allocator.capability_discovery_allocator import ADVISORY_ROLE
 from synodx.policy.config.layered_config_manager import (
     load_effective_config, load_public_prior_for_config,
 )
-from synodx.policy.quorum.dispatch_quorum import resolve_audit_seats
+from synodx.policy.quorum.dispatch_quorum import audit_candidate_filters, resolve_audit_seats
 from synodx.policy.routing.pool_gate_policy import evaluate_pool_gate
 from synodx.policy.routing.selection_audit_and_roles import (
     SelectionPolicyError, resolve_audit_role_min_rank,
@@ -224,10 +224,8 @@ def _summarize_quorum_and_readiness(root: Path, pools: list[dict], config_view: 
     min_rev = quorum.get('reviewers', effective.get('quorum_min_reviewers'))
     min_sup = quorum.get('supervisors', effective.get('quorum_min_supervisors'))
     shortage = effective.get('audit_quorum_shortage_strategy')
-    req_formal = (
-        2 if shortage in ('advisory_plus_1r1s', 'advisory_plus_2r1s_degraded')
-        else max(1, len(formal_roles))
-    )
+    flexible = shortage in ('advisory_plus_1r1s', 'advisory_plus_2r1s_degraded')
+    req_formal = 2 if flexible else max(1, len(formal_roles))
     ready_exec = [p['pool'] for p in pools if p['ready_for_work'] and p['usage_weight'] > 0]
     ready_audit = [p['pool'] for p in pools if p['ready_for_readonly_audit'] and p['usage_weight'] > 0]
     probeable_audit = [p['pool'] for p in pools if p['probeable_for_readonly_audit'] and p['usage_weight'] > 0]
@@ -239,8 +237,8 @@ def _summarize_quorum_and_readiness(root: Path, pools: list[dict], config_view: 
     if formal_roles and len(ready_audit) >= req_formal and len(audit_families) >= req_formal:
         try:
             ev_policy, _ = with_dispatch_evidence_defaults(resolve_evidence_policy(effective))
-            sel = select_seats(
-                root, models=scan.get('models'),
+            options = dict(
+                models=scan.get('models'),
                 selection_policy=config_view.get('selection_policy') or {},
                 executors=executors, exec_roles=(), audit_roles=formal_roles,
                 author_families=(), now_ts=stamp, refresh_stale=False,
@@ -251,7 +249,13 @@ def _summarize_quorum_and_readiness(root: Path, pools: list[dict], config_view: 
                 probe_budget=0, prober=lambda *_a, **_k: [],
                 **_advisory_policy_kwargs(effective),
             )
-            alloc_ok = bool(isinstance(sel, Mapping) and sel.get('ok') is True)
+            if quorum.get('s1_review_mode'):
+                sel, roles, _ = select_review_quorum(select_seats, root, effective, options)
+                if sel.get('ok'):
+                    audit_roles, min_rev = roles, len(roles)
+            else:
+                sel = select_seats(root, **options)
+            alloc_ok = sel.get('ok') is True
         except Exception:
             alloc_ok = False
     quorum_block = {
@@ -331,12 +335,9 @@ def build_live_self_host_status(project_root: Path, *, sync: bool = False,
         *models_by_pool, *execs_by_pool, *weights,
         *(effective.get('pool_gates') or {}), *(matrix_doc.get('pools') or {}),
     })
-    audit_roles_cfg, _ = resolve_audit_seats(config_view)
-    formal_roles = tuple(r for r in audit_roles_cfg if not ADVISORY_ROLE_RE.fullmatch(r))
-    selection_policy = config_view.get('selection_policy') or {}
-    policy_desel = apply_user_selection_policy(
-        build_selection_catalog(scan.get('models')), selection_policy,
-    ).get('deselected_profiles') or ()
+    formal_roles, selection_policy = audit_candidate_filters(config_view)
+    catalog = build_selection_catalog(scan.get('models'))
+    policy_desel = apply_user_selection_policy(catalog, selection_policy).get('deselected_profiles') or ()
     blocked_by_pool: dict[str, set[str]] = {}
     for row in policy_desel:
         if isinstance(row, Mapping):

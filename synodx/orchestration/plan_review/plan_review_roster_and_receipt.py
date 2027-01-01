@@ -8,6 +8,7 @@ from synodx.runtime.evidence.capability_evidence_tiers import (
     AUDIT_RANK,
     CURRENT_TIER_TAXONOMY_VERSION,
 )
+from synodx.policy.plan_review.plan_shortage import bind_first_replacement
 from synodx.policy.plan_review.plan_cross_review_policy import (
     PLAN_APPROVAL_RECEIPT_SCHEMA,
     VALID_ADVISORY_VERDICTS,
@@ -137,6 +138,8 @@ def _build_approval_receipt(key: str, plan: dict, conv: dict, ts: int) -> dict:
             body["min_formal_seats"] = int(plan["min_formal_seats"])
     if "s1_review_decision" in plan:
         body["s1_review_decision"] = dict(plan["s1_review_decision"])
+        if plan.get("s1_replacements"):
+            body["s1_replacements"] = dict(plan["s1_replacements"])
     if plan.get("advisory_submissions"):
         body["advisory_seats"] = _receipt_advisory_seat_refs(
             plan["advisory_submissions"], include_tier_version=scoped)
@@ -268,6 +271,8 @@ def _build_r2_seat_roster(plan: dict, replacement_candidates=None,
         }
         if scoped:
             entry["actor_id"] = _resolve_roster_actor_id(item)
+        if entry["replacement"]:
+            bind_first_replacement(plan, "r2", entry)
         roster[seat] = entry
     return roster
 
@@ -310,6 +315,7 @@ def _apply_r2_replacement_mutation(
     role_min_tiers: dict[str, str] | None = None,
     expected_actor_id: str | None = None,
     expected_origin_family: str | None = None,
+    resume_missing: bool = False,
 ) -> dict:
     if plan["state"] != "r2_cross":
         raise PlanCrossReviewEngineError("plan_not_in_r2_cross")
@@ -320,7 +326,8 @@ def _apply_r2_replacement_mutation(
         raise PlanCrossReviewEngineError("r2_seat_already_submitted")
     cur = roster[seat]
     if isinstance(cur, dict) and cur.get("replacement") is True:
-        raise PlanCrossReviewEngineError("r2_seat_already_replaced")
+        if not (resume_missing and plan.get("s1_review_decision") and expected_actor_id and expected_origin_family):
+            raise PlanCrossReviewEngineError("r2_seat_already_replaced")
     scoped = plan.get("review_scope") is not None
     if scoped:
         cur_actor = cur.get("actor_id") if isinstance(cur, dict) else None
@@ -352,6 +359,7 @@ def _apply_r2_replacement_mutation(
     }
     if scoped:
         next_entry["actor_id"] = _resolve_roster_actor_id(replacement)
+    bind_first_replacement(plan, "r2", next_entry)
     roster[seat] = next_entry
     return roster
 

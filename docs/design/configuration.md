@@ -84,7 +84,7 @@ Dashboard Control Center 按功能唯一职责划分 5 个配置分组，消除�
 | **运行监控与诊断** | 只读运行指标、多维统计与受权限约束的运维动作 | **零策略配置表单**；解除冷却、GC 与自举观测保留 Owner/Viewer 权限边界与本页可见反馈 |
 
 - **工作包执行监督**　项目配置 `plugin_configs.dispatch_supervision` 只接受 `enabled`、`mode`、`max_calls`、`max_credit_multiplier`、`allow_paid`。缺省兼容既有项目，未启用时只提供规则观察，不增加模型调用。启用后 `rules_only` 使用规则拦截，`s3_then_s2` 允许轻量初筛与一次深度升级，`s2` 明确指定深度复核。模型调用须显式授权且有剩余额度和符合要求的无工具只读席。缺席、价格与身份未核实或共享额度耗尽时，不得将监督报告为通过。详见[调度监督分工](collaboration/index.md)。
-- **S1 正式评审策略**　项目级 `s1_review_mode` 默认 `legacy`，保留已有审批记录和旧审监合同。选择 `dual_s1` 时需要两名不同家族的 S1 评审员。选择 `dual_s1_or_mixed` 时优先同一组合，只有缺少第二个合格 S1 家族时才启用一名 S1 和两名 S2。三席均为内容评审，不能使用同源或零票顾问替代。设置页在「调度与审监策略」提供这三个选项。超过标准人数的自定义合同继续按原约束执行。配置变更进入治理摘要，旧审批不能跨策略复用。详见[方案与工作区审查](collaboration/workflow-and-plan-review.md)。
+- **S1 正式评审策略**　新接入项目写入 `s1_review_mode=dual_s1_or_mixed`。复用已有配置时保留项目的显式选择，旧配置缺少该字段时沿用 `legacy`。选择 `dual_s1` 时需要两名不同家族的 S1 评审员。选择 `dual_s1_or_mixed` 时优先同一组合，只有缺少第二个合格 S1 家族时才启用一名 S1 和两名 S2。三席均为内容评审，不能使用同源或零票顾问替代。设置页在「调度与审监策略」提供这三个选项。超过标准人数的自定义合同继续按原约束执行。配置变更进入治理摘要，旧审批不能跨策略复用。详见[方案与工作区审查](collaboration/workflow-and-plan-review.md)。
 - **共享策略保存条（`#cc-policy-toolbar`）**：仅在「调度与审监策略」或「模型源池与能力」激活时可见，两个面板共享同一策略草稿与 CAS 写回；提交含能力等级或按档倍率的配置补丁时显式携带 `"tier_taxonomy_version": 2`。
 - **审监溢出升档默认安全边界**：`audit_capability_policy.allow_unmediated_readonly_overflow` 默认 `false`（仅正向 `readonly_fs_exclusive` 证明或显式开启时允许自动溢出升档，详见 [audit-capability-routing.md](scheduler/audit-capability-routing.md)）。
 

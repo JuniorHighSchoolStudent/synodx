@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import time
 from collections.abc import Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from functools import partial
 from pathlib import Path
 
+from synodx.runtime.io_primitives import atomic_write_bytes
 from synodx.orchestration.plan_review.plan_review_recovery import (
-    run_blind_wave as _run_r1_wave, resume_plan, blocked_review, serialized_review,
+    run_blind_wave as _run_r1_wave, resume_plan, blocked_review, serialized_review, _replacement,
+    refresh_cross_roster,
 )
 from synodx.orchestration.plan_review.automated_plan_review_advisory_fastpath import maybe_run_routine_advisory_only_plan_review
 from synodx.orchestration.plan_review.plan_binding_verifier import (
@@ -51,6 +54,18 @@ def default_plan_review_ledger_path(project_root: Path | str) -> Path:
     return primary if primary.is_file() else (fallback if fallback.is_file() else primary)
 
 
+def _pending_plan(root, path, pid, authors):
+    from synodx.storage.ledgers.store_plan_cross_review import load_plan_review_ledger
+    ledger = _confine_project_output_path(
+        root, Path(path) if path else default_plan_review_ledger_path(root), "invalid_ledger_path")
+    record = load_plan_review_ledger(ledger)["plans"].get(pid)
+    if not record or record["state"] not in ("r1_blind", "r2_cross"):
+        raise PlanCrossReviewEngineError("resume_plan_not_pending")
+    if set(authors) != set(record["tainted_families"]):
+        raise PlanCrossReviewEngineError("resume_binding_mismatch")
+    return record
+
+
 def _enforce_prior_anti_downgrade(
     root: Path, require_external_priors: bool,
     global_config_path: Path | None, project_config_path: Path | None,
@@ -85,7 +100,7 @@ def _exec_one_r2_seat(
     r1_prompt = r1_file.read_bytes().decode("utf-8")
     verified_sha = verify_r1_r2_prefix_byte_identity(r1_prompt, prompt, shared_prefix)
     sr = quorum.get("scope_resolution") if isinstance(quorum.get("scope_resolution"), Mapping) else {}
-    (artifact_dir / f"R2-{sname}{suffix}-prompt.md").write_bytes(prompt.encode("utf-8"))
+    atomic_write_bytes(artifact_dir / f"R2-{sname}{suffix}-prompt.md", prompt.encode("utf-8"))
     out = execute_readonly_plan_seat(
         root, seat=seat, executors=quorum["executors"], prompt=prompt,
         evidence_policy=quorum["evidence_policy"], policy_digest=quorum["policy_digest"],
@@ -94,7 +109,7 @@ def _exec_one_r2_seat(
         review_scope=str(sr.get("effective_scope") or "major"),
         prefix_cache_sha256=prefix_cache_sha256 or verified_sha,
     )
-    (artifact_dir / f"R2-{sname}{suffix}-raw.md").write_bytes(out["reply_text"].encode("utf-8"))
+    atomic_write_bytes(artifact_dir / f"R2-{sname}{suffix}-raw.md", out["reply_text"].encode("utf-8"))
     return parse_plan_r2_reply(out["reply_text"], seat=sname, peer_finding_ids=peer_fids, own_finding_ids=own_fids)
 
 
@@ -109,8 +124,15 @@ def _run_r2_replacements(
     added: list[dict] = []
     for seat, orig_err in failed:
         sname = seat["seat"]
-        cand = select_r2_replacement_candidate(quorum, failed_seat=sname, occupied_families=occupied, tainted_families=tainted)
+        if quorum.get("shortage_decision") is not None:
+            cand = _replacement(quorum, seat, tainted, reserved=occupied)
+        else:
+            cand = select_r2_replacement_candidate(
+                quorum, failed_seat=sname, occupied_families=occupied, tainted_families=tainted,
+            )
         if cand is None:
+            if quorum.get("shortage_decision") is not None:
+                continue
             raise PlanCrossReviewEngineError("cross_review_seat_replacement_unavailable", str(orig_err)) from orig_err
         reg_kwargs: dict = {"failed_seat": sname, "candidates": [cand], "now_ts": ts}
         if scoped:
@@ -133,9 +155,13 @@ def _run_r2_replacements(
                 prefix_cache_sha256=prefix_cache_sha256,
             ))
         except Exception as rep_err:
+            if quorum.get("shortage_decision") is not None:
+                emit_plan_review_progress(f"[R2] replacement failed {sname} error={type(rep_err).__name__}")
+                continue
             raise PlanCrossReviewEngineError("cross_review_seat_replacement_unavailable", str(rep_err)) from rep_err
         sub = _build_r2_sub_payload(cand, parsed, plan_sha256, r1_bundle_sha256, replacement=True)
         added.append(submit_r2_cross_review(ledger_path, plan_id=plan_id, submission=sub, now_ts=ts))
+        emit_plan_review_progress(f"[R2-REPLACE] done {sname} committed verdict={parsed['verdict']}")
     return added
 
 
@@ -167,18 +193,18 @@ def _run_r2_wave(
         except Exception as exc:
             return seat, None, exc
 
-    with ThreadPoolExecutor(max_workers=max(1, len(formal_seats))) as pool:
-        results = list(pool.map(_one_r2, formal_seats))
-
     failed: list[tuple[Mapping, Exception]] = []
     occupied = {str(s["origin_family"]).strip().lower() for s in quorum["formal_seats"] if s.get("origin_family")}
-    for seat, parsed, err in results:
-        if err is not None or parsed is None:
-            failed.append((seat, err or PlanCrossReviewEngineError("plan_review_seat_execution_failed")))
-            continue
-        sub = _build_r2_sub_payload(seat, parsed, plan_sha256, r1_bundle_sha256,
-                                    replacement=bool(previous and previous.get("r2_seat_roster") and seat.get("replacement")))
-        r2_subs.append(submit_r2_cross_review(ledger_path, plan_id=plan_id, submission=sub, now_ts=ts))
+    with ThreadPoolExecutor(max_workers=max(1, len(formal_seats))) as pool:
+        for future in as_completed([pool.submit(_one_r2, s) for s in formal_seats]):
+            seat, parsed, err = future.result()
+            if err is not None or parsed is None:
+                failed.append((seat, err or PlanCrossReviewEngineError("plan_review_seat_execution_failed")))
+                continue
+            replaced = bool(previous and previous.get("r2_seat_roster") and seat.get("replacement"))
+            sub = _build_r2_sub_payload(seat, parsed, plan_sha256, r1_bundle_sha256, replacement=replaced)
+            r2_subs.append(submit_r2_cross_review(ledger_path, plan_id=plan_id, submission=sub, now_ts=ts))
+            emit_plan_review_progress(f"[R2] done {seat['seat']} committed verdict={parsed['verdict']}")
     # Resume is a single collection of the missing seats, never a new search.
     if failed and previous is None:
         r2_subs.extend(_run_r2_replacements(
@@ -217,7 +243,7 @@ def _finalize_and_emit_summary(artifact_dir: Path, **kwargs) -> dict:
 
 
 def _run_rounds(root, quorum, shared_prefix, target_ledger, pid, plan_sha, artifact_dir,
-                project_id, ts, executor_runner, prefix_sha, seat_run_meta, previous, tainted, review_scope):
+                project_id, ts, executor_runner, prefix_sha, seat_run_meta, previous, tainted, review_scope, allocate):
     r1_subs, adv_subs = _run_r1_wave(
         root, quorum=quorum, shared_prefix=shared_prefix, ledger_path=target_ledger,
         plan_id=pid, plan_sha256=plan_sha, artifact_dir=artifact_dir, project_id=project_id,
@@ -230,6 +256,13 @@ def _run_rounds(root, quorum, shared_prefix, target_ledger, pid, plan_sha, artif
         sealed = dict(previous, r2_triggered=True, trigger_reason="resume")
     else:
         sealed = seal_r1_and_start_r2(target_ledger, plan_id=pid, now_ts=ts)
+        if previous and previous.get("s1_review_decision") and sealed.get("r2_triggered"):
+            try:
+                previous = refresh_cross_roster(allocate, target_ledger, previous, sealed, r1_subs, quorum)
+            except PlanCrossReviewEngineError as exc:
+                if exc.code not in ("insufficient_cross_family_plan_review_pool", "resume_roster_unavailable"):
+                    raise
+                return blocked_review(pid, target_ledger, exc.code)
     emit_plan_review_progress(
         f"[R1] sealed bundle={str(sealed['r1_bundle_sha256'])[:12]} r2_triggered={bool(sealed.get('r2_triggered'))} reason={sealed.get('trigger_reason')}"
     )
@@ -242,6 +275,15 @@ def _run_rounds(root, quorum, shared_prefix, target_ledger, pid, plan_sha, artif
     if sealed.get("r2_triggered") and len(r2_subs) != len(quorum["formal_seats"]):
         return blocked_review(pid, target_ledger, "r2_missing_seats")
     return r1_subs, adv_subs, sealed, r2_subs
+
+
+def _prepare_review_artifacts(root, pid, raw_plan, priors, quorum, ledger, receipt, supersedes, write_set):
+    return _prepare_frozen_plan_run(
+        root, pid, raw_plan, priors, quorum, ledger, receipt, supersedes, write_set,
+        default_ledger_fn=default_plan_review_ledger_path, confine_fn=_confine_project_output_path,
+        stamp_fn=_stamp_frozen_plan, load_prior_fn=load_supersedes_convergence_context,
+        emit_fn=emit_plan_review_progress, format_fn=format_quorum_progress,
+    )
 
 
 def _candidate_content(root, require_external_priors, global_config_path, project_config_path,
@@ -291,19 +333,16 @@ def run_automated_plan_cross_review(
         root, supersedes=supersedes, ledger_path=ledger_path,
         global_config_path=global_config_path, project_config_path=project_config_path,
     )
-    quorum = allocate_plan_review_quorum(
-        root, tainted_families=tainted, audit_roles=audit_roles, probe_budget=probe_budget,
+    allocate = partial(
+        allocate_plan_review_quorum, root, tainted_families=tainted, audit_roles=audit_roles, probe_budget=probe_budget,
         refresh_stale=refresh_stale, now_ts=ts, global_config_path=global_config_path,
         project_config_path=project_config_path, review_scope=review_scope,
         raw_write_set=write_set, core_gate_files=core_gate_files, cross_review_mode=cross_review_mode,
     )
-    (project_id, stamped_plan, stamped_bytes, plan_sha, target_ledger, target_receipt, prior_ctx, ws_clean) = _prepare_frozen_plan_run(
-        root, pid, raw_plan, priors, quorum, ledger_path, receipt_output,
-        None if adv_bridge is not None else supersedes, write_set,
-        default_ledger_fn=default_plan_review_ledger_path, confine_fn=_confine_project_output_path,
-        stamp_fn=_stamp_frozen_plan, load_prior_fn=load_supersedes_convergence_context,
-        emit_fn=emit_plan_review_progress, format_fn=format_quorum_progress,
-    )
+    quorum = allocate(resume_record=_pending_plan(root, ledger_path, pid, tainted) if resume else None)
+    artifacts = _prepare_review_artifacts(root, pid, raw_plan, priors, quorum, ledger_path, receipt_output,
+                                          None if adv_bridge is not None else supersedes, write_set)
+    project_id, stamped_plan, stamped_bytes, plan_sha, target_ledger, target_receipt, prior_ctx, ws_clean = artifacts
     prior_ctx = prior_ctx or (adv_bridge["prior_ctx"] if adv_bridge is not None else None)
     effective_mode = str(quorum.get("effective_cross_review_mode") or "always")
     previous = None
@@ -337,7 +376,7 @@ def run_automated_plan_cross_review(
     prefix_sha, seat_run_meta = compute_shared_prefix_sha256(shared_prefix), {}
     rounds = _run_rounds(
         root, quorum, shared_prefix, target_ledger, pid, plan_sha, artifact_dir, project_id,
-        ts, executor_runner, prefix_sha, seat_run_meta, previous, tainted, review_scope,
+        ts, executor_runner, prefix_sha, seat_run_meta, previous, tainted, review_scope, allocate,
     )
     if isinstance(rounds, dict):
         return rounds

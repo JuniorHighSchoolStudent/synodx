@@ -224,12 +224,14 @@ def build_plan_dual_review_directive(
     sources = ", ".join(policy.get("required_prior_sources") or ())
     req_flag = str(bool(policy.get("require_plan_review", True))).lower()
     mode_val = str(policy.get("plan_cross_review_mode") or "always")
+    seat_mode = policy.get("s1_review_mode", "legacy")
     base = (
         f"[SynodX Onboarded Project Active: `{project_id}` ({project_root})]\n"
-        f"- Dual-Review Policy: `require_plan_review={req_flag}`, `plan_cross_review_mode={mode_val}` (2 full rounds: Blind R1 + Cross-Review R2).\n"
+        f"- Dual-Review Policy: `require_plan_review={req_flag}`, `plan_cross_review_mode={mode_val}`, `s1_review_mode={seat_mode}` (2 full rounds: Blind R1 + Cross-Review R2).\n"
         f"- Mandatory Architecture Discussion & Frontend Plan Mode Rules:\n"
         f"  1. **External Prior Grounding (Pre-Proposal Gate)**: Before proposing a new architecture or modifying the approved design (even in plain discussion prior to calling `coop_review_plan`), you MUST perform live lookup against latest community practices plus official OpenAI, Google, Anthropic, and DeepSeek technical documentation ({sources}) and summarize the prior comparison.\n"
-        f"  2. **2-Round Cross-Family Dual Review**: Only for a new or changed architecture (review_metadata.kind=architecture_change), you MUST invoke the `synodx` MCP tool `coop_review_plan` (`project_root=\"{project_root}\"`, `author_family=\"<your_model_family>\"`, `cross_review_mode=\"{mode_val}\"`) so disjoint heterogeneous flagship models execute Round 1 Blind Review + Round 2 Cross-Review and issue `plan-approval-receipt/1`.\n"
+        f"  2. **2-Round Cross-Family Dual Review**: Only for a new or changed architecture (review_metadata.kind=architecture_change), you MUST invoke the `synodx` MCP tool `coop_review_plan` (`project_root=\"{project_root}\"`, `author_family=\"<your_model_family>\"`, `cross_review_mode=\"{mode_val}\"`) so the scheduler selects independent families under the project policy to execute Round 1 Blind Review + Round 2 Cross-Review and issue `plan-approval-receipt/1`.\n"
+        f"     Keep the assigned tiers. For interrupted reviews, check status and resume the original plan ID with the original request.\n"
         f"  3. **Handshake Gate**: Reuse approved plans for implementation via coop_dispatch_wave with review_metadata. Never restart a plan for a milestone or final lookback. Pass `plan_approval_receipt_path` when calling `coop_handshake_offer(kind=\"wp_delegation\")`."
     )
     return f"{base}\n\n{long_horizon_notice}" if long_horizon_notice else base

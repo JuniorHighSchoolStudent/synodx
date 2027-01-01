@@ -44,8 +44,32 @@ def freeze_shortage(decision, plan: Mapping) -> dict:
     return {**body, "snapshot_digest": _digest(body)}
 
 
+def bind_first_replacement(plan, phase, row):
+    """Keep the original decision immutable and bind the new family in the seat transaction."""
+    if SHORTAGE_KEY not in plan or row["seat"] != DUAL_SEATS[0]:
+        return
+    original = plan[SHORTAGE_KEY]["s1_family"]
+    if phase == "r2":
+        original = plan.get("s1_replacements", {}).get("r1", original)
+    if row["origin_family"] != original:
+        plan.setdefault("s1_replacements", {})[phase] = row["origin_family"]
+    elif phase in plan.get("s1_replacements", {}):
+        del plan["s1_replacements"][phase]
+        if not plan["s1_replacements"]:
+            del plan["s1_replacements"]
+
+
 def _check_shortage_seats(record, snapshot):
     mixed = snapshot["mixed"]
+    changes = record.get("s1_replacements", {})
+    if not isinstance(changes, dict) or changes.keys() - {"r1", "r2"}:
+        return False
+    initial = snapshot["s1_family"]
+    blind = changes.get("r1", initial)
+    cross = changes.get("r2", blind)
+    if ("r1" in changes and blind == initial) or ("r2" in changes and cross == blind):
+        return False
+    witnessed = set()
     required = SHORTAGE_SEATS if mixed else DUAL_SEATS
     for key in ("r1_submissions", "r2_submissions", "r1_seats", "r2_seats", "r2_seat_roster"):
         if key not in record:
@@ -68,13 +92,18 @@ def _check_shortage_seats(record, snapshot):
                 return False
             if row.get("capability_tier") != expected_tier(seat, mixed):
                 return False
-            if seat == "REVIEW-1" and family != snapshot["s1_family"]:
-                return False
+            if seat == DUAL_SEATS[0]:
+                phase = key[:2]
+                if family != (blind if phase == "r1" else cross):
+                    return False
+                if phase == "r2" and phase in changes and key != "r2_seats" and row.get("replacement") is not True:
+                    return False
+                witnessed.add(phase)
             families.add(family)
             seats.add(seat)
         if (record.get("state") == "approved" or record.get("status") == "approved") and len(seats) != len(required):
             return False
-    return True
+    return changes.keys() <= witnessed
 
 
 def validate_shortage(record: Mapping) -> dict:

@@ -45,6 +45,7 @@ def _project_config(pid: str, mode: str, inspection: dict, dashboard_port: int |
         "quorum_min_supervisors": DEFAULT_QUORUM_MIN_SUPERVISORS,
         "require_plan_review": True,
         "plan_cross_review_mode": "always",
+        "s1_review_mode": "dual_s1_or_mixed",
     }
     if mode == "active" and isinstance(mode_authorization, dict):
         cfg["mode_authorization"] = mode_authorization
