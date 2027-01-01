@@ -13,6 +13,7 @@ from synodx.policy.plan_review.review_scope_cascade_rules import (
     is_canonical_supervisor_seat, is_passing_verdict_for_role,
 )
 from synodx.policy.plan_review.routine_review_scope_policy import allowed_tiers_for_seat
+from synodx.policy.quorum.audit_verdict import match_verdict_line
 from synodx.policy.routing.user_selection_policy import UNKNOWN_FAMILY_SENTINELS
 from synodx.runtime.evidence.capability_evidence_tiers import (
     CURRENT_TIER_TAXONOMY_VERSION, normalize_capability_tier, resolve_item_taxonomy_version,
@@ -208,8 +209,8 @@ def validate_wp_receipt_payload(
     if not isinstance(verdict, str) or not (v := verdict.strip()):
         return None, "wp_receipt_verdict_missing"
     prefix, role_allowed = expected_verdicts_for_role(role)
-    first = next((ln.strip() for ln in raw_text.splitlines() if ln.strip()), "")
-    if v not in role_allowed or first != f"{prefix}{v}":
+    matched = match_verdict_line(raw_text, prefix, role_allowed)
+    if v not in role_allowed or matched != v:
         return None, "wp_receipt_binding_mismatch"
     norm_tier, t_err = extract_verified_wp_seat_tier(
         payload, exec_seat=exec_seat, dispatch_receipt=dispatch_receipt,

@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import inspect
 import json
-import tempfile
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from types import SimpleNamespace
 
+from synodx.interfaces.cli.dispatch_wave_supervision import (
+    _make_runner,
+    build_wave_supervision_session,
+)
 from synodx.interfaces.cli.dispatch_wave_worker import _av_verification_ok
 from synodx.interfaces.cli.dispatch_working_tree_scope import verify_ordinary_dispatch_plan_approval
 from synodx.orchestration.dispatch.dispatch_executor_profile import DispatchProfileError
@@ -232,6 +236,8 @@ def _preflight_plan_approval(root: Path, base_args, spec: Mapping, effective: Ma
     )
     for wp in spec["work_packages"]:
         _pid, _dig, hold = verify_ordinary_dispatch_plan_approval(root, plan_ns, effective, wp["declared_write_set"])
+        if _dig and isinstance(spec, dict):
+            spec["plan_anchor_digest"] = _dig
         if hold is not None:
             return {**hold, "wp_id": wp["wp_id"]}
     return None
@@ -307,6 +313,16 @@ def _build_wp_dispatch_args(root: Path, base_args, wp: Mapping, sandbox_root: Pa
     )
 
 
+def _accepts_pre_harvest_check(fn: Callable) -> bool:
+    try:
+        params = inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return True
+    return "pre_harvest_check" in params or any(
+        param.kind is inspect.Parameter.VAR_KEYWORD for param in params.values()
+    )
+
+
 def run_wave_manifest_dispatch(
     args, *, dispatch_fn: Callable | None = None,
     manifest_override: Mapping | None = None, require_approved_verifier: bool = False,
@@ -346,46 +362,35 @@ def run_wave_manifest_dispatch(
     if dispatch_fn is None:
         from synodx.interfaces.cli.dispatch_cmd_dispatch_loop_core import _dispatch as dispatch_fn
     meta_lock, dispatch_meta, lease_box = threading.Lock(), {}, {"lease_id": None}
-
-    def _make_runner(wp_spec: dict) -> Callable:
-        def _run(sandbox_root: Path, wp_id: str, _ws: list[str]) -> dict:
-            with tempfile.TemporaryDirectory(prefix="synodx-wave-task-") as td:
-                tf = wp_spec["task_file"]
-                if tf is None:
-                    tf = Path(td) / f"{wp_id}.md"
-                    tf.write_text(wp_spec["task_markdown"], encoding="utf-8", newline="\n")
-                wp_args = _build_wp_dispatch_args(root, args, wp_spec, sandbox_root, tf, lease_box["lease_id"])
-                receipt, code = dispatch_fn(wp_args)
-                err_code = _check_wp_receipt_admissible(receipt, code, wp_args)
-                rec_meta = {
-                    "dispatch_status": receipt.get("status") if isinstance(receipt, Mapping) else None,
-                    "dispatch_exit_code": code,
-                    "dispatch_id": receipt.get("dispatch_id") if isinstance(receipt, Mapping) else None,
-                }
-                if err_code is not None:
-                    rec_meta["dispatch_error_code"] = err_code
-                if isinstance(receipt, Mapping) and isinstance(receipt.get("hold"), Mapping):
-                    rec_meta["hold_code"] = receipt["hold"].get("code")
-                    rec_meta["hold_reason"] = receipt["hold"].get("reason")
-                if isinstance(receipt, Mapping):
-                    execution = receipt.get("execution") or {}
-                    rec_meta["execution_error"] = execution.get("error_code")
-                    rec_meta["qualified_stop_proven"] = execution.get("qualified_stop_proven")
-                    rec_meta["profiles"] = [s.get("profile_id") for s in
-                                            (receipt.get("seats") or {}).get("execution", [])]
-                with meta_lock:
-                    dispatch_meta[wp_id] = rec_meta
-                if err_code is not None:
-                    raise DispatchProfileError(err_code)
-                return rec_meta
-        return _run
-
-    built = [{"wp_id": wp["wp_id"], "declared_write_set": wp["declared_write_set"], "runner": _make_runner(wp)} for wp in spec["work_packages"]]
-    result = integrate_parallel_worktree_wave(
-        root, built, max_workers=spec["max_workers"],
-        global_config_path=global_path, project_config_path=project_path,
-        lease_observer=lambda lid: lease_box.__setitem__("lease_id", lid),
+    supervision = build_wave_supervision_session(
+        root, effective, spec, global_config_path=global_path,
     )
+    built = [
+        {
+            "wp_id": wp["wp_id"],
+            "declared_write_set": wp["declared_write_set"],
+            "runner": _make_runner(
+                wp, root=root, args=args, dispatch_fn=dispatch_fn, lease_box=lease_box,
+                meta_lock=meta_lock, dispatch_meta=dispatch_meta,
+                admissible_check=_check_wp_receipt_admissible,
+                build_args=_build_wp_dispatch_args, supervision=supervision,
+            ),
+        }
+        for wp in spec["work_packages"]
+    ]
+    integrate_kwargs = {
+        "max_workers": spec["max_workers"],
+        "global_config_path": global_path,
+        "project_config_path": project_path,
+        "lease_observer": lambda lid: lease_box.__setitem__("lease_id", lid),
+    }
+    if _accepts_pre_harvest_check(integrate_parallel_worktree_wave):
+        integrate_kwargs["pre_harvest_check"] = supervision.pre_harvest_check
+    elif supervision.policy is None or supervision.policy["enabled"]:
+        raise DispatchProfileError("wave_supervision_barrier_missing")
+    result = integrate_parallel_worktree_wave(root, built, **integrate_kwargs)
+    if supervision.evidence is not None:
+        result["supervision"] = supervision.evidence
     for row in result.get("work_packages") or ():
         if row.get("wp_id") in dispatch_meta:
             row.update(dispatch_meta[row["wp_id"]])

@@ -38,14 +38,16 @@ _wta = importlib.import_module('synodx.orchestration.dispatch.working_tree_audit
 if not hasattr(_wta, 'validate_explicit_working_tree_anchor'):
     _wta = importlib.reload(_wta)
 (build_parallel_prealloc_plan, build_working_tree_audit_receipt, build_working_tree_packaged_context,
- build_working_tree_seat_args, canonical_working_tree_run_dir, compute_working_tree_anchor,
- freeze_working_tree_run_plan, plan_advisory_diff_attachments, reject_working_tree_output_collision,
- resolve_working_tree_audit_status, summarize_working_tree_seat_result, validate_explicit_working_tree_anchor) = (
+ build_working_tree_seat_args, canonical_working_tree_run_dir, classify_working_tree_drift,
+ compute_working_tree_anchor, freeze_working_tree_run_plan, plan_advisory_diff_attachments,
+ reject_working_tree_output_collision, resolve_working_tree_audit_status,
+ summarize_working_tree_seat_result, validate_explicit_working_tree_anchor) = (
     getattr(_wta, k) for k in (
         'build_parallel_prealloc_plan', 'build_working_tree_audit_receipt', 'build_working_tree_packaged_context',
-        'build_working_tree_seat_args', 'canonical_working_tree_run_dir', 'compute_working_tree_anchor',
-        'freeze_working_tree_run_plan', 'plan_advisory_diff_attachments', 'reject_working_tree_output_collision',
-        'resolve_working_tree_audit_status', 'summarize_working_tree_seat_result', 'validate_explicit_working_tree_anchor'))
+        'build_working_tree_seat_args', 'canonical_working_tree_run_dir', 'classify_working_tree_drift',
+        'compute_working_tree_anchor', 'freeze_working_tree_run_plan', 'plan_advisory_diff_attachments',
+        'reject_working_tree_output_collision', 'resolve_working_tree_audit_status',
+        'summarize_working_tree_seat_result', 'validate_explicit_working_tree_anchor'))
 from synodx.policy.allocator.capability_discovery_allocator import ADVISORY_ROLE_RE
 from synodx.policy.plan_review.review_scope_cascade_rules import is_advisory_only_code_scope_eligible
 from synodx.policy.plan_review.working_tree_quorum_rules import is_single_reviewer_scope_eligible, shortage_requires_advisory
@@ -347,8 +349,16 @@ def run_working_tree_audit_quorum(
         for rk in wt_reserved.values():
             shared_budget.release(rk)
         raise
-    anchor_after = compute_working_tree_anchor(root, write_set)
-    drifted = anchor_after['working_tree_sha256'] != anchor_before['working_tree_sha256'] or snapshots_content_differ(repo_before, capture_git_workspace_snapshot(root))
+    try:
+        repo_after = capture_git_workspace_snapshot(root)
+    except Exception:
+        repo_after = None
+    try:
+        anchor_after = compute_working_tree_anchor(root, write_set)
+    except Exception:
+        anchor_after = None
+    drift_reason = classify_working_tree_drift(anchor_before, anchor_after, repo_before, repo_after)
+    drifted = drift_reason is not None
     quorum_ok, distinct_formal, family_collision = validate_working_tree_result_quorum(
         scoped_view, seat_rows, authors, explicit_roles=explicit_roles,
         shortage_triggered=bool(shortage_meta.get('triggered')),
@@ -367,5 +377,5 @@ def run_working_tree_audit_quorum(
         overflow_rerouted=overflow_rerouted, promo_detail=promo_detail, authors=authors,
         distinct_formal=distinct_formal, family_collision=family_collision,
         anchor_before=anchor_before, drifted=drifted, seat_rows=seat_rows,
-        advisory_warnings=adv_warnings,
+        advisory_warnings=adv_warnings, drift_reason=drift_reason,
     ), (0 if all_ok else 2)

@@ -12,6 +12,8 @@ from synodx.interfaces.governance.gate_host_bridge_verifier import _advisory_dis
 
 from synodx.interfaces.governance.gate_shortage_snapshot import _flag, _resolve_ref, _sha256
 
+from synodx.policy.quorum.audit_verdict import ADVISORY_VERDICT_PREFIX, match_verdict_line
+
 
 
 _ADVISORY_VERDICTS = frozenset({"PASS", "CLEAR", "CONCERNS"})
@@ -62,8 +64,7 @@ def _advisory_raw_matches(receipt, verdict, ctx, violations, scope_label) -> boo
     except UnicodeDecodeError:
         _flag(violations, "audit_verdict_invalid", wp_id=scope_label)
         return False
-    lines = [line.strip() for line in text.splitlines() if line.strip()]
-    if not lines or lines[0] != f"ADVISORY_VERDICT: {verdict}":
+    if match_verdict_line(text, ADVISORY_VERDICT_PREFIX, (verdict,)) is None:
         _flag(violations, "audit_verdict_invalid", wp_id=scope_label)
     return len(violations) == before
 

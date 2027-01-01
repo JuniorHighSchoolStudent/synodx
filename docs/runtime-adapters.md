@@ -2,7 +2,7 @@
 
 - **范围**：定义 `RuntimeAdapter`、`ExecutionProfile`、跨用户客观能力发现、ACP/结构化 CLI 传输、无头子进程防挂起看门狗与声明式执行器接入合同。
 - **维护责任 / 权威**：从属 [docs/design.md](design.md) 与 [AGENTS.md](../AGENTS.md)；隔离样例与各切片验收/合入状态以 [实施路线](roadmap.md) 及 [CHANGELOG.md](../CHANGELOG.md) 为准。
-- **状态**：完整接入设计合同（已合入主线的有界组件覆盖六层 **783** 个模块与 **32** 个统一 CLI 子命令；完整通用插件适配器持续演进）。
+- **状态**：完整接入设计合同（已合入主线的有界组件覆盖六层 **788** 个模块与 **32** 个统一 CLI 子命令；完整通用插件适配器持续演进）。
 - **来源**：[docs/design.md](design.md#41-角色完全可配置)、[docs/design/configuration.md](design/configuration.md)、[docs/design/scheduler/probe-lifecycle.md](design/scheduler/probe-lifecycle.md)。
 
 ## 1. 分离的配置维度
@@ -30,6 +30,7 @@
 操作模式（`ask` / `work`）与模型档位解耦：按当前池执行器声明与项目策略识别问答、离线打包与隔离写入等可用能力，再按具体模型、操作模式、执行器指纹及有效期核验证据（分层证据与 TTL 契约见 [probe-lifecycle.md](design/scheduler/probe-lifecycle.md)）。同一模型可具备多种调用方式，但只读成功不能替代隔离写入验证，打包补丁通道操作范围仍以适配器声明为准。
 
 - **目录发现边界**：`RuntimeAdapter` 从宿主正式模型目录、配置 schema 或 ACP `configOptions` 发现候选项；缺少发现接口时允许用户显式登记并标手工来源。不扫描私有账户文件，不猜测 model ID，不按名称相似合并不同 provider 条目。
+- **执行身份回执**　选席的 `model` 代表请求的型号，探测证据仅说明当次探测的结果。每次执行从该次运行时结果保留 `execution.observed_model_id`，即使未指定验证命令也应保留。缺失、非字符串或空白时记为 `unknown`，不得从选席或历史探测补值。已报告但不匹配的型号仍按原门禁拒收。验证命令返回成功只证明测试结果，不补足执行身份。
 - **诚实快照语义**：目录快照记录 runtime/version、provider/model ID、可选参数、来源、观测时间与有效期，区分「宿主列出」「账号可用」与「实际调用已验证」。账户或网络不可达标 `unknown`，目录过期时刷新或提示确认，绝不显示虚假绿色状态。
 - **证据驱动推荐**：先过滤角色必需能力、权限、预算、平台与输出合同，再比较适用实测证据与用户偏好；未知指标保留 `unknown` 不填零，缺质量数据时只输出可行候选与待验证项。推荐仅生成候选与切换影响，不静默改变 active profile 或在途 attempt。
 

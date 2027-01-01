@@ -9,14 +9,18 @@ from pathlib import Path
 
 from synodx.orchestration.dispatch.dispatch_executor_profile import DispatchProfileError
 from synodx.orchestration.dispatch.ephemeral_worktree import (
-    _commit_locked_write_set, _dirty_host_paths, _file_sha256_or_none,
+    _dirty_host_paths, _file_sha256_or_none,
     _prepare_sandbox_overlay_target, _resolve_git_repo_top, _snapshot_tree_state,
     _strip_repo_subprefix, _write_bytes_preserving_mode,
 )
 from synodx.orchestration.dispatch.ephemeral_worktree_lease import (
     finalize_ephemeral_sandbox, open_sandbox_lifecycle_lease,
 )
-from synodx.runtime.paths import resolve_project_runtime_dir
+from synodx.orchestration.dispatch.wave_outcome_barrier import (
+    WAVE_SUPERVISION_HOLD_CODE, commit_merged_wave_locked as _commit_merged_wave_locked,
+    pre_harvest_check_clear, reconcile_wave_outcomes,
+    resolve_head_commit as _resolve_head_commit,
+)
 from synodx.storage.fencing.disjoint_writeset_claims import (
     ClaimConflictError, normalize_writeset, path_within_writeset, writesets_overlap,
 )
@@ -119,17 +123,6 @@ def validate_wave_work_packages(
                 raise DispatchProfileError("wave_writeset_overlap")
     union_ws = tuple(sorted({p for _, ws, _ in normalized for p in ws}))
     return normalized, union_ws
-
-
-def _resolve_head_commit(repo_top: Path) -> str:
-    proc = subprocess.run(
-        ["git", "-C", str(repo_top), "rev-parse", "--verify", "HEAD^{commit}"],
-        capture_output=True, text=True, check=False,
-    )
-    head = proc.stdout.strip()
-    if proc.returncode != 0 or not head:
-        raise DispatchProfileError("ephemeral_worktree_git_unavailable")
-    return head
 
 
 def _capture_dirty_overlay_snapshot(repo_top: Path, rel_paths: Sequence[str]) -> dict[str, tuple[bytes, int] | None]:
@@ -252,44 +245,6 @@ def _persist_aborted_recoveries(records: Sequence[dict], outcomes_by_id: Mapping
             out.update(info)
 
 
-def _commit_merged_wave_locked(
-    root: Path, repo_top: Path, head_commit: str, union_write_set: tuple[str, ...],
-    outcomes: Sequence[dict], host_pre_digests: dict[str, str | None],
-    *, global_config_path: Path | None = None, project_config_path: Path | None = None,
-) -> tuple[dict | None, list[str], list[str]]:
-    wave_changed, wave_deleted, wave_staged_new, seen = [], [], {}, set()
-    for out in outcomes:
-        for rel in out.get("changed_or_added") or ():
-            if rel in seen:
-                return {"ok": False, "applied": False, "code": "wave_writeset_overlap", "conflict_path": rel}, [], []
-            seen.add(rel); wave_changed.append(rel); wave_staged_new[rel] = out["staged_new"][rel]
-        for rel in out.get("deleted") or ():
-            if rel in seen:
-                return {"ok": False, "applied": False, "code": "wave_writeset_overlap", "conflict_path": rel}, [], []
-            seen.add(rel); wave_deleted.append(rel)
-    wave_changed.sort(); wave_deleted.sort()
-    lock_target = resolve_project_runtime_dir(root) / "ephemeral-worktree"
-    with locked_file(lock_target, lock_error_factory=lambda: DispatchProfileError("ephemeral_worktree_lock_failed")):
-        from synodx.policy.config.layered_config_manager import LayeredConfigError, load_effective_config
-        try:
-            if _resolve_head_commit(repo_top) != head_commit:
-                return {"ok": False, "applied": False, "code": "ephemeral_worktree_head_drifted"}, [], []
-            cfg_kw = {"global_config_path": global_config_path, "project_config_path": project_config_path}
-            live_mode = load_effective_config(repo_top, **cfg_kw)["effective"].get("mode")
-            if live_mode == "active" and root.resolve() != repo_top.resolve() and (
-                project_config_path is not None or (root / ".synodx" / "project-config.json").is_file()
-            ):
-                live_mode = load_effective_config(root, **cfg_kw)["effective"].get("mode")
-        except (DispatchProfileError, LayeredConfigError, OSError, ValueError):
-            return {"ok": False, "applied": False, "code": "config_unavailable"}, [], []
-        if live_mode != "active":
-            return {"ok": False, "applied": False, "code": "project_observe_only"}, [], []
-        conflict = _commit_locked_write_set(
-            root, union_write_set, wave_changed, wave_deleted, wave_staged_new, host_pre_digests,
-        )
-        return conflict, wave_changed, wave_deleted
-
-
 def _summarize_wp_outcome(rec: dict, out: Mapping) -> dict:
     summary = {
         "wp_id": rec["wp_id"], "write_set": list(rec["write_set"]),
@@ -327,6 +282,7 @@ def integrate_parallel_worktree_wave(
     project_root: Path | str, work_packages: Sequence[Mapping], *, max_workers: int = 4,
     global_config_path: Path | None = None, project_config_path: Path | None = None,
     lease_observer: Callable[[str], None] | None = None,
+    pre_harvest_check: Callable[[list[dict]], Mapping] | None = None,
 ) -> dict:
     """Execute disjoint WPs in parallel isolated worktrees under one wave lease and harvest atomically."""
     packages, union_ws = validate_wave_work_packages(work_packages, max_workers=max_workers)
@@ -360,7 +316,10 @@ def integrate_parallel_worktree_wave(
             try:
                 with ThreadPoolExecutor(max_workers=min(max_workers, len(records))) as pool:
                     outcomes = [f.result() for f in [pool.submit(_run_wp_in_sandbox, r, repo_top, sub_prefix, head_commit, dirty_snapshot, git_wt_lock) for r in records]]
-                by_id = {o["wp_id"]: o for o in outcomes}
+                by_id, untrusted_ids = reconcile_wave_outcomes(records, outcomes)
+                for rec in records:
+                    if rec["wp_id"] in untrusted_ids:
+                        rec["stop_unproven"] = True
                 summaries = lambda: [_summarize_wp_outcome(r, by_id[r["wp_id"]]) for r in records]
                 if isolated := [r for r in records if r["stop_unproven"]]:
                     wave_ctl["isolate_write_set"] = sorted({p for r in isolated for p in r["write_set"]})
@@ -373,6 +332,13 @@ def integrate_parallel_worktree_wave(
                     _persist_aborted_recoveries(records, by_id, code)
                     return _wave_result(root, len(records), ok=False, applied=False, status="failed",
                                         code=code, head_commit=head_commit, work_packages=summaries())
+                if pre_harvest_check is not None and not pre_harvest_check_clear(
+                    pre_harvest_check, summaries(),
+                ):
+                    _persist_aborted_recoveries(records, by_id, WAVE_SUPERVISION_HOLD_CODE)
+                    return _wave_result(root, len(records), ok=False, applied=False, status="hold",
+                                        code=WAVE_SUPERVISION_HOLD_CODE, head_commit=head_commit,
+                                        work_packages=summaries())
                 conflict, changed, deleted = _commit_merged_wave_locked(
                     root, repo_top, head_commit, union_ws, outcomes, host_pre_digests,
                     global_config_path=global_config_path, project_config_path=project_config_path,

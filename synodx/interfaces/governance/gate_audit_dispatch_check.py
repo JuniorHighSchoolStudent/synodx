@@ -11,6 +11,8 @@ from synodx.interfaces.governance.gate_shortage_snapshot import _flag, _norm_gat
 
 from synodx.interfaces.governance.gate_taint_and_bridge import _aliases, _is_attested_entry, _known_family, _norm_seat_id, _seat_entries, _seat_pairs
 
+from synodx.policy.quorum.audit_verdict import VERDICT_PREFIX, match_verdict_line
+
 
 def _parse_audit_seat(seat, scope_label, violations, degraded_tiers=frozenset(),
                       container_version=None):
@@ -104,9 +106,8 @@ def _check_wp_audit_raw(receipt, seat, request_dir, repo_root, violations, scope
     except UnicodeDecodeError:
         _flag(violations, "audit_verdict_invalid", wp_id=scope_label)
         return len(violations) == before
-    lines = [line.strip() for line in text.splitlines() if line.strip()]
-    expected = "VERDICT: PASS" if seat["role"].startswith("REVIEW") else "VERDICT: SUPPORT"
-    if not lines or lines[0] != expected:
+    expected = "PASS" if seat["role"].startswith("REVIEW") else "SUPPORT"
+    if match_verdict_line(text, VERDICT_PREFIX, (expected,)) is None:
         _flag(violations, "audit_verdict_invalid", wp_id=scope_label)
     return len(violations) == before
 

@@ -24,6 +24,9 @@ from synodx.storage.ledgers.store_project_capability_matrix import (
     resolve_project_matrix_path,
 )
 from synodx.policy.routing.user_selection_policy import normalize_prior_pool_usage
+from synodx.policy.quorum.audit_verdict import (
+    ADVISORY_VERDICT_PREFIX, VERDICT_PREFIX, first_nonempty_line, match_verdict_line,
+)
 
 from synodx.interfaces.cli.dispatch_cmd_constants import (
     _RECEIPT_SCHEMA,
@@ -48,18 +51,16 @@ def _parse_audit_verdict(reply: str, expected: str) -> str:
     """
     if not isinstance(reply, str):
         raise ValueError('audit_verdict_invalid')
-    lines = [line.strip() for line in reply.splitlines() if line.strip()]
-    if not lines:
+    if first_nonempty_line(reply) is None:
         raise ValueError('audit_verdict_missing')
     allowed = _AUDIT_VERDICT_BY_ROLE.get(expected)
     if not allowed:
         raise ValueError('audit_verdict_invalid')
-    first = lines[0]
-    prefix = 'ADVISORY_VERDICT: ' if expected == 'ADVISORY_PASS' else 'VERDICT: '
-    for verdict in allowed:
-        if first == f'{prefix}{verdict}':
-            return verdict
-    raise ValueError('audit_verdict_invalid')
+    prefix = ADVISORY_VERDICT_PREFIX if expected == 'ADVISORY_PASS' else VERDICT_PREFIX
+    verdict = match_verdict_line(reply, prefix, allowed)
+    if verdict is None:
+        raise ValueError('audit_verdict_invalid')
+    return verdict
 
 
 def _effective_tainted_families(receipt: Mapping, selection: Mapping | None = None) -> list[str]:

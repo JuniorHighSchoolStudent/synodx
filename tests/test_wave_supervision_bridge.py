@@ -1,0 +1,282 @@
+"""Unit tests for the pre-harvest supervision bridge and receipt barrier."""
+
+from __future__ import annotations
+
+import copy
+import json
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import synodx.orchestration.dispatch.wave_worktree_integrator as integrator_mod
+from synodx.orchestration.dispatch.wave_outcome_barrier import reconcile_wave_outcomes
+from synodx.orchestration.dispatch.wave_worktree_integrator import (
+    WaveWpStopUnprovenError,
+    integrate_parallel_worktree_wave,
+)
+from tests.test_wave_worktree_integrator import _init_repo, _worktree_count
+
+
+class _FakeFuture:
+    def __init__(self, result):
+        self._result = result
+
+    def result(self):
+        return self._result
+
+
+class _FakePool:
+    def __init__(self, results):
+        self._iter = iter(results)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
+    def submit(self, *_args, **_kwargs):
+        return _FakeFuture(next(self._iter))
+
+
+def _good_outcome(wp_id: str, *, changed: list[str] | None = None) -> dict:
+    changed = list(changed or [])
+    return {
+        "wp_id": wp_id, "ok": True, "code": "ok",
+        "changed_or_added": changed, "deleted": [],
+        "staged_new": {path: (b"X = 1\n", 0o644) for path in changed},
+    }
+
+
+class WaveSupervisionBridgeTests(unittest.TestCase):
+    def test_pre_harvest_clear_applies_with_isolated_summary_snapshot(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            _init_repo(self, repo)
+            finished = threading.Event()
+
+            def run_wp(sb: Path, _wp: str, _ws: list[str]) -> None:
+                (sb / "src/a.py").write_text("A = 2\n", encoding="utf-8", newline="\n")
+                finished.set()
+
+            seen: list[list[dict]] = []
+
+            def check(payload: list[dict]) -> dict:
+                self.assertTrue(finished.is_set())
+                seen.append(copy.deepcopy(payload))
+                self.assertEqual([item["wp_id"] for item in payload], ["WP-1"])
+                self.assertNotIn("runner", payload[0])
+                json.dumps(payload)
+                payload[0]["wp_id"] = "TAMPERED"
+                payload[0]["applied_paths"].append("src/evil.py")
+                payload.append({"wp_id": "GHOST"})
+                return {"status": "clear"}
+
+            res = integrate_parallel_worktree_wave(
+                repo,
+                [{"wp_id": "WP-1", "declared_write_set": ["src/a.py"], "runner": run_wp}],
+                pre_harvest_check=check,
+            )
+            self.assertTrue(res["ok"])
+            self.assertTrue(res["applied"])
+            self.assertEqual(res["status"], "applied")
+            self.assertEqual(res["applied_paths"], ["src/a.py"])
+            self.assertEqual(len(seen), 1)
+            self.assertEqual(len(res["work_packages"]), 1)
+            self.assertEqual(res["work_packages"][0]["wp_id"], "WP-1")
+            self.assertEqual((repo / "src/a.py").read_text(encoding="utf-8"), "A = 2\n")
+            self.assertEqual(_worktree_count(repo), 1)
+
+    def test_pre_harvest_reject_and_exception_hold_without_writeback(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            _init_repo(self, repo)
+
+            def run_wp(sb: Path, _wp: str, _ws: list[str]) -> None:
+                (sb / "src/a.py").write_text("A = 999\n", encoding="utf-8", newline="\n")
+
+            def boom(_payload):
+                raise RuntimeError("bridge boom")
+
+            cases = (
+                ("reject_status", lambda _p: {"status": "rejected"}),
+                ("missing_status", lambda _p: {"detail": "unknown"}),
+                ("non_mapping", lambda _p: "clear"),
+                ("none_result", lambda _p: None),
+                ("exception", boom),
+            )
+            for label, check in cases:
+                with self.subTest(label=label):
+                    calls = []
+
+                    def counted(payload, _check=check, _calls=calls):
+                        _calls.append(True)
+                        return _check(payload)
+
+                    res = integrate_parallel_worktree_wave(
+                        repo,
+                        [{"wp_id": "WP-1", "declared_write_set": ["src/a.py"], "runner": run_wp}],
+                        pre_harvest_check=counted,
+                    )
+                    self.assertFalse(res["ok"])
+                    self.assertFalse(res["applied"])
+                    self.assertEqual(res["status"], "hold")
+                    self.assertEqual(res["code"], "wave_supervision_hold")
+                    self.assertEqual(len(calls), 1)
+                    self.assertEqual((repo / "src/a.py").read_text(encoding="utf-8"), "A = 1\n")
+                    self.assertEqual(_worktree_count(repo), 1)
+                    bundle = res["work_packages"][0].get("recovery_bundle_path")
+                    self.assertTrue(bundle and Path(bundle).is_file())
+
+    def test_receipt_barrier_isolates_missing_duplicate_extra_untrusted(self) -> None:
+        records = [
+            {"wp_id": "WP-1", "write_set": ("src/a.py",), "sb_proj": None},
+            {"wp_id": "WP-2", "write_set": ("src/b.py",), "sb_proj": None},
+        ]
+        good1, good2 = _good_outcome("WP-1"), _good_outcome("WP-2")
+        cases = (
+            ("missing", [good1], {"WP-2"}, {"WP-1"}),
+            ("duplicate", [good1, dict(good1), good2], {"WP-1"}, {"WP-2"}),
+            ("extra", [good1, good2, _good_outcome("WP-X")], {"WP-1", "WP-2"}, set()),
+            ("untrusted_ok", [good1, {"wp_id": "WP-2", "ok": "yes", "code": "ok"}], {"WP-2"}, {"WP-1"}),
+            ("non_mapping", [good1, None], {"WP-1", "WP-2"}, set()),
+        )
+        for label, outcomes, isolated, trusted in cases:
+            with self.subTest(label=label):
+                by_id, affected = reconcile_wave_outcomes(records, outcomes)
+                self.assertEqual(affected, isolated)
+                for wp_id, outcome in by_id.items():
+                    if wp_id in isolated:
+                        self.assertTrue(outcome["stop_unproven"])
+                        self.assertEqual(outcome["code"], "wave_wp_stop_unproven")
+                    else:
+                        self.assertTrue(outcome["ok"])
+
+    def test_untrusted_outcome_integrates_as_stop_unproven_without_writeback(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            _init_repo(self, repo)
+            called = []
+            bad = {"wp_id": "WP-2", "ok": "yes", "code": "ok"}
+            pool = _FakePool([_good_outcome("WP-1"), bad])
+            with mock.patch.object(integrator_mod, "ThreadPoolExecutor", return_value=pool):
+                res = integrate_parallel_worktree_wave(
+                    repo,
+                    [
+                        {"wp_id": "WP-1", "declared_write_set": ["src/a.py"], "runner": lambda *_: None},
+                        {"wp_id": "WP-2", "declared_write_set": ["src/b.py"], "runner": lambda *_: None},
+                    ],
+                    max_workers=2,
+                    pre_harvest_check=lambda _p: (called.append(True), {"status": "clear"})[1],
+                )
+            self.assertEqual((res["ok"], res["applied"]), (False, False))
+            self.assertEqual(res["status"], "worktree_isolated")
+            self.assertEqual(res["code"], "wave_wp_stop_unproven")
+            self.assertEqual(called, [])
+            self.assertIn("isolated_lease_id", res)
+            rows = {row["wp_id"]: row for row in res["work_packages"]}
+            self.assertTrue(rows["WP-2"].get("stop_unproven"))
+            self.assertFalse(rows["WP-1"].get("stop_unproven"))
+            self.assertEqual((repo / "src/a.py").read_text(encoding="utf-8"), "A = 1\n")
+            self.assertEqual((repo / "src/b.py").read_text(encoding="utf-8"), "B = 1\n")
+
+    def test_old_failures_and_stop_unproven_priority_preserved(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            _init_repo(self, repo)
+            called = []
+
+            def check(_payload):
+                called.append(True)
+                return {"status": "clear"}
+
+            res_fail = integrate_parallel_worktree_wave(
+                repo,
+                [
+                    {"wp_id": "WP-OK", "declared_write_set": ["src/a.py"],
+                     "runner": lambda sb, *_: (sb / "src/a.py").write_text("A = 2\n", encoding="utf-8", newline="\n")},
+                    {"wp_id": "WP-BOOM", "declared_write_set": ["src/b.py"],
+                     "runner": lambda *_: (_ for _ in ()).throw(RuntimeError("boom"))},
+                ],
+                max_workers=2, pre_harvest_check=check,
+            )
+            self.assertEqual((res_fail["status"], res_fail["code"]), ("failed", "wave_wp_runner_failed"))
+            self.assertEqual(called, [])
+            self.assertEqual((repo / "src/a.py").read_text(encoding="utf-8"), "A = 1\n")
+            self.assertEqual(_worktree_count(repo), 1)
+
+            def stop_unproven(*_args):
+                raise WaveWpStopUnprovenError("wave_wp_stop_unproven")
+
+            res_iso = integrate_parallel_worktree_wave(
+                repo,
+                [{"wp_id": "WP-ISO", "declared_write_set": ["src/a.py"], "runner": stop_unproven}],
+                pre_harvest_check=check,
+            )
+            self.assertEqual((res_iso["status"], res_iso["code"]),
+                             ("worktree_isolated", "wave_wp_stop_unproven"))
+            self.assertEqual(called, [])
+            self.assertEqual((repo / "src/a.py").read_text(encoding="utf-8"), "A = 1\n")
+            preserved = res_iso["work_packages"][0].get("preserved_sandbox_path")
+            self.assertTrue(preserved and Path(preserved).is_dir())
+
+
+
+class WaveIdentityIntegrationTests(unittest.TestCase):
+    def test_matching_identity_only_can_reach_the_host(self):
+        from tests.test_wave_dispatch_cli import (
+            _init_repo as init_wave_repo, _valid_verification, _manifest_args,
+        )
+        from synodx.interfaces.cli.dispatch_wave_manifest import run_wave_manifest_dispatch
+
+        for observed in ("picked", "unknown", "different"):
+            with self.subTest(observed=observed), tempfile.TemporaryDirectory() as td:
+                repo = Path(td) / "project"
+                repo.mkdir()
+                policy = {"enabled": True, "mode": "rules_only", "max_calls": 0}
+                init_wave_repo(self, repo, extra_cfg={"plugin_configs": {"dispatch_supervision": policy}})
+                manifest = repo / "wave.json"
+                manifest.write_text(json.dumps({
+                    "schema": "wave-dispatch-manifest/1", "work_packages": [{
+                        "wp_id": "identity", "declared_write_set": ["src/a.py"],
+                        "task_markdown": "identity fixture", "verify_cmd": "python -c pass",
+                    }],
+                }), encoding="utf-8")
+
+                def local(args):
+                    wt = Path(args.work_workspace)
+                    (wt / "src/a.py").write_text("A = 2\n", encoding="utf-8")
+                    return {
+                        "status": "dispatched", "dispatch_id": "fixture",
+                        "execution": {"observed_model_id": observed, "exit_code": 0,
+                                      "semantic_state": "ok", "qualified_stop_proven": True},
+                        "seats": {"execution": [{"model": "picked"}]},
+                        "verification": _valid_verification(wt, args.verify_cmd),
+                    }, 0
+
+                result, code = run_wave_manifest_dispatch(_manifest_args(repo, manifest), dispatch_fn=local)
+                passed = observed == "picked"
+                self.assertEqual(code, 0 if passed else 1)
+                self.assertIs(result["applied"], passed)
+                self.assertEqual(result["supervision"]["status"], "clear" if passed else "hold")
+                self.assertEqual((repo / "src/a.py").read_text().strip(), "A = 2" if passed else "A = 1")
+
+    def test_wave_identity_survives_time_and_package_reordering(self):
+        from synodx.interfaces.cli.dispatch_wave_supervision import build_wave_supervision_session
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "project"
+            root.mkdir()
+            _init_repo(self, root)
+            a = {"wp_id": "a", "declared_write_set": ["src/a.py"]}
+            b = {"wp_id": "b", "declared_write_set": ["src/b.py"]}
+            def identity(packages, ts, digest):
+                spec = {"work_packages": packages, "plan_anchor_digest": digest}
+                return build_wave_supervision_session(root, {}, spec, now_ts=ts).wave_id
+            self.assertEqual(identity([a, b], 10, "v1"), identity([b, a], 55, "v1"))
+            self.assertNotEqual(identity([a, b], 10, "v1"), identity([a, b], 10, "v2"))
+
+
+if __name__ == "__main__":
+    unittest.main()

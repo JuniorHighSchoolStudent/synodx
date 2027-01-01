@@ -845,6 +845,16 @@ class DispatchVerifyCommandTests(unittest.TestCase):
         self.assertEqual(
             (receipt.get("execution") or {}).get("observed_model_id"), "unknown")
 
+    def test_execution_identity_comes_only_from_this_invocation(self):
+        seat = {"role": "EXEC-E2", "model": "selected", "observed_model_id": "old-probe"}
+        for raw, expected in [(" observed ", "observed"), ("selected", "selected"),
+                              ("unknown", "unknown"), (None, "unknown"), (" ", "unknown"), (7, "unknown")]:
+            with self.subTest(raw=raw):
+                outcome = {"exit_code": 0, "error_code": None, "duration_ms": 4,
+                           "stderr_excerpt": "", "observed_model_id": raw}
+                task = {"status": "dispatched", "capability": {}, "patterns": [], "outcome": outcome}
+                self.assertEqual(dc._execution_block(task, seat)["observed_model_id"], expected)
+
     def _assert_single_verify_run(self, counter):
         self.assertTrue(counter.is_file(), "显式 verify_cmd 须真实执行")
         self.assertEqual(counter.read_text(encoding="utf-8").splitlines(), ["run"])

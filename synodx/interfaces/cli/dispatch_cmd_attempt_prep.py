@@ -258,9 +258,6 @@ def _record_explicit_verification(args, receipt, root, *,
     if not isinstance(verify_cmd, str) or not verify_cmd.strip():
         return
     work_dir = _verify_work_dir(args, root, exec_root)
-    execution = receipt.get('execution')
-    if isinstance(execution, dict):
-        execution.setdefault('observed_model_id', 'unknown')
     timed_out, stop_proven, output_excerpt = False, True, ''
     if verify_handled_by_executor:
         started = time.time()
@@ -300,7 +297,11 @@ def _execution_block(task, exec_seat) -> dict:
                 'error_code': 'non_interactive_unsupported', 'duration_ms': None,
                 'stderr_excerpt': None, **watchdog}
     outcome = task['outcome']
+    observed = outcome.get('observed_model_id')
+    # The current invocation is the sole source; never infer identity from seat selection.
+    observed = observed.strip() if isinstance(observed, str) else ''
     return {'ran_seat_role': exec_seat['role'], 'non_interactive': task['capability'],
+            'observed_model_id': observed or 'unknown',
             'semantic_state': evaluate_semantic_state(outcome, task['patterns']),
             'exit_code': outcome['exit_code'], 'error_code': outcome['error_code'],
             'duration_ms': outcome['duration_ms'], 'stderr_excerpt': outcome['stderr_excerpt'],

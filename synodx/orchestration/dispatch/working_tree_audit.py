@@ -21,6 +21,7 @@ from synodx.orchestration.dispatch.working_tree_diff import (
     write_working_tree_diff_attachment,
     write_working_tree_diff_attachment_detail,
 )
+from synodx.orchestration.dispatch.dispatch_executor_profile import snapshots_content_differ
 from synodx.policy.allocator.capability_discovery_allocator import ADVISORY_ROLE_RE
 from synodx.policy.plan_review.working_tree_quorum_rules import (
     is_passing_verdict_for_role, validate_wp_receipt_payload, working_tree_logical_audit_id, working_tree_wave_id,
@@ -117,6 +118,37 @@ def validate_explicit_working_tree_anchor(raw_anchor, computed_anchor: str,
             raise ValueError('invalid_base_commit')
         if bc != str(head_commit).strip().lower():
             raise ValueError('audit_base_commit_mismatch')
+
+
+def _snapshot_readable(snapshot) -> bool:
+    return (
+        isinstance(snapshot, Mapping)
+        and snapshot.get('ok') is True
+        and isinstance(snapshot.get('entries'), Mapping)
+    )
+
+
+def classify_working_tree_drift(before_anchor, after_anchor, repo_before, repo_after) -> str | None:
+    """Classify batch-level working-tree drift; fail closed when evidence is unavailable."""
+    if not isinstance(before_anchor, Mapping) or not isinstance(after_anchor, Mapping):
+        return 'snapshot_unavailable'
+    if not _snapshot_readable(repo_before) or not _snapshot_readable(repo_after):
+        return 'snapshot_unavailable'
+    before_head = before_anchor.get('head_commit')
+    after_head = after_anchor.get('head_commit')
+    if not (isinstance(before_head, str) and before_head.strip()
+            and isinstance(after_head, str) and after_head.strip()):
+        return 'snapshot_unavailable'
+    if before_head != after_head or repo_before.get('head_sha') != repo_after.get('head_sha'):
+        return 'head_changed'
+    if (before_anchor.get('working_tree_sha256') != after_anchor.get('working_tree_sha256')
+            or before_anchor.get('code_anchor') != after_anchor.get('code_anchor')
+            or tuple(before_anchor.get('write_set') or ()) != tuple(after_anchor.get('write_set') or ())
+            or before_anchor.get('files') != after_anchor.get('files')):
+        return 'write_set_changed'
+    if snapshots_content_differ(repo_before, repo_after):
+        return 'outside_write_set_changed'
+    return None
 
 
 def build_working_tree_seat_args(args, root: Path, wp_id: str, slice_id: str,
@@ -256,6 +288,7 @@ def build_working_tree_audit_receipt(
     distinct_formal: list[str], family_collision: bool, anchor_before: Mapping,
     drifted: bool, seat_rows: list[dict],
     advisory_warnings: Sequence[Mapping] | None = None,
+    drift_reason: str | None = None,
 ) -> dict:
     rec = {
         'schema': schema, 'tier_taxonomy_version': tier_taxonomy_version,
@@ -285,7 +318,7 @@ def build_working_tree_audit_receipt(
         'overflow_promotion_detail': dict(promo_detail),
         'author_families': authors, 'distinct_formal_families': distinct_formal,
         'family_collision': family_collision, 'working_tree_anchor': anchor_before,
-        'working_tree_drifted': drifted, 'seats': seat_rows,
+        'working_tree_drifted': drifted, 'drift_reason': drift_reason, 'seats': seat_rows,
     }
     ev_map = scope_res.get('metric_sync_evidence') if isinstance(scope_res, Mapping) else None
     if isinstance(ev_map, Mapping) and ev_map:
