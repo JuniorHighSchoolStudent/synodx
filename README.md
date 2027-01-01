@@ -22,7 +22,7 @@
 </p>
 
 <p>
-  <sub>主线 <code>v0.1.0</code> 基于 Python 3.11+ 标准库（<b>零第三方运行依赖</b>），涵盖六层 800 个模块与 32 个统一 CLI 子命令。详见 <a href="docs/roadmap.md">实施路线</a> 与 <a href="CHANGELOG.md">CHANGELOG.md</a>。</sub>
+  <sub>主线 <code>v0.1.0</code> 基于 Python 3.11+ 标准库（<b>零第三方运行依赖</b>），涵盖六层 803 个模块与 32 个统一 CLI 子命令。详见 <a href="docs/roadmap.md">实施路线</a> 与 <a href="CHANGELOG.md">CHANGELOG.md</a>。</sub>
 </p>
 
 <p>
@@ -86,7 +86,7 @@
 
 ### 5. 本地离线控制台 + IDE MCP + 手机端查看
 
-自带 `127.0.0.1` 零外链网页控制台，可通过 `synodx mcp` 接进 Claude Code / Cursor 等 IDE 对话调用，也能配 [synodx-remote](https://github.com/JuniorHighSchoolStudent/synodx-remote) 在手机端加密看进度、点确认。
+本地控制台支持 [synodx-remote](https://github.com/JuniorHighSchoolStudent/synodx-remote) 加密移动访问。`synodx mcp` 支持[在线发布和回滚](docs/runtime-adapters.md#6-常驻-mcp-的在线发布与回滚)。
 
 </td>
 <td width="33%" valign="top">

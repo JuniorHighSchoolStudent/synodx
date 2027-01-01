@@ -71,7 +71,7 @@ offered ──(ack: 校验目标角色 + 锁定互斥 write_set)──▶ acknow
 
 ## 4. 标准 `stdio` MCP 协同工具契约
 
-Layer 6 在 `mcp_stdio_server.py` 暴露协同入口（包裹于 fail-closed `strict_silence_stdout_and_fd1`，失败即拒 `mcp_stdout_isolation_failed` 以保护两种 JSON-RPC 分帧；全路径阻断重解析点并拒绝未知参数 `unknown_mcp_argument`）：
+Layer 6 的 `mcp_stdio_server.py` 维护协议。输出隔离失败报 `mcp_stdout_isolation_failed`，拒绝重解析点和未知参数 `unknown_mcp_argument`。见[在线发布合同](../../runtime-adapters.md#6-常驻-mcp-的在线发布与回滚)。
 
 - `coop_session_register`：零命令行创建不可变会话（校验活跃 `native_session_id` 唯一）、`interaction_mode` 与 `plan_review_policy`（声明已导入项目默认两轮方案双审与五大外部先验要求）；返回 `rotation_auth_token`，持 `handoff_grant_token` 续接时继承授权与污染家族。
 - `coop_review_plan`：面向讨论会话与各 Desktop Plan 模式的一键两轮（R1 盲审 + R2 交叉审）异族双审入口，核验五大外部先验并落盘 `plan-approval-receipt/1`（详见 [workflow-and-plan-review.md](workflow-and-plan-review.md)）。

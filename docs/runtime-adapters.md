@@ -2,7 +2,7 @@
 
 - **范围**：定义 `RuntimeAdapter`、`ExecutionProfile`、跨用户客观能力发现、ACP/结构化 CLI 传输、无头子进程防挂起看门狗与声明式执行器接入合同。
 - **维护责任 / 权威**：从属 [docs/design.md](design.md) 与 [AGENTS.md](../AGENTS.md)；隔离样例与各切片验收/合入状态以 [实施路线](roadmap.md) 及 [CHANGELOG.md](../CHANGELOG.md) 为准。
-- **状态**：完整接入设计合同（已合入主线的有界组件覆盖六层 **800** 个模块与 **32** 个统一 CLI 子命令；完整通用插件适配器持续演进）。
+- **状态**：完整接入设计合同（已合入主线的有界组件覆盖六层 **803** 个模块与 **32** 个统一 CLI 子命令；完整通用插件适配器持续演进）。
 - **来源**：[docs/design.md](design.md#41-角色完全可配置)、[docs/design/configuration.md](design/configuration.md)、[docs/design/scheduler/probe-lifecycle.md](design/scheduler/probe-lifecycle.md)。
 
 ## 1. 分离的配置维度
@@ -66,3 +66,29 @@
 
 - **OpenCode / 用户扩展 agent**：接入时按实际安装版本探针选择 ACP 或结构化 CLI 传输，不将官网示例视作本机验证；未安装或未验证前诚实标 `unknown`。
 - **固定样例权限细化候选**：早期隔离样例权限细化草案已归档至私有历史孵化仓，现行运行时权限边界以本文与 [docs/design/console/state-and-safety.md](design/console/state-and-safety.md) 为准。
+
+## 6. 常驻 MCP 的在线发布与回滚
+
+同一用户、同一 SynodX 安装目录下的 `synodx mcp` 连接共享活动版本。接入进程持有 stdio，处理业务请求的 Python 子进程每次只执行一个请求。更新只影响完成切换后接纳的请求。已经在执行的调用及其派生的方案评审和工作包进程沿用原快照。项目配置和账本仍由原模块管理。
+
+[CLI 入口](../synodx/interfaces/cli/cli_product_extensions.py)将管理命令交给[版本库](../synodx/interfaces/remote/mcp_release.py)。[常驻接入进程](../synodx/interfaces/remote/mcp_gateway.py)负责接纳和分帧，[工作进程](../synodx/interfaces/remote/mcp_worker.py)负责预检或单次调用。
+
+### 操作步骤
+
+在受信任的安装目录中执行以下命令。Git 安装使用已提交的 HEAD，忽略工作区和暂存区。普通安装使用 wheel 的 RECORD 逐项验真。首次接入自动建立快照，也可预先发布。修改安装内容后需显式发布，项目级 MCP 工具没有发布权限。
+
+```sh
+python -m synodx mcp --project . --release status
+python -m synodx mcp --project . --release publish --expect-generation 0
+python -m synodx mcp --project . --release publish --expect-generation 1
+python -m synodx mcp --project . --release rollback --expect-generation 2
+```
+
+示例从空版本库开始。第二次发布前先安装通过验收的新版。实际操作使用最近一次查询得到的 `generation`，并发发布后重新查询。相同内容重复发布不增加代次。回滚切回上一份通过验证的快照并递增代次，不回退业务数据。每条连接可用 `ping` 的 `result._meta.synodx` 核对 `release_id`、`generation` 和 `gateway_pid`。握手和发现协议保持兼容。JSON 行和 Content-Length 两种分帧均按请求 ID 对应回复，允许完成顺序不同。单连接最多同时处理四个请求，达到上限时暂停接纳。
+
+### 切换条件与故障边界
+
+- 快照位于用户主目录下的 .synodx/mcp-releases 目录，按安装路径和文件内容摘要隔离。发布预检用独立解释器加载候选代码，最长 30 秒，不阻塞已激活版本接纳请求。Windows 使用扩展路径访问快照，子进程从解释器目录启动并按绝对路径导入固定版本，避免超长工作目录导致启动失败。切换时在文件锁内比较代次并原子替换指针。每次执行前复核快照，运行中不清除旧版本。
+- 预检比较完整初始化结果、工具、资源、资源模板、提示词目录，以及传输和存储兼容标识与存储模块摘要。未实现的发现方法按不支持处理，分页发现和兼容性变化拒绝切换。新增发现方法须升级传输标识，改变共享数据语义须升级存储标识。此类变更需要单独安排迁移。
+- 工作进程异常退出或响应损坏只影响当前请求。写操作可能已经提交，需按业务编号核对原账本。接入进程不会自动重放，下一次调用使用独立进程。不同版本对同一资源的写入继承原有锁、代次和审批约束。
+- 活动快照损坏时拒绝执行，可指定代次回滚。指针损坏时停止接纳，需由本机管理员恢复受信状态。接入进程本身、解释器和宿主协议升级需要重连。首次从旧版迁移时，让旧调用完成后自然重连。此机制不接管既有旧版进程，也不更新 Dashboard 或宿主缓存。
