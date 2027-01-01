@@ -214,6 +214,7 @@ def resolve_project_plan_review_policy(
         "require_plan_review": strict_gate,
         "trigger_for_architecture_discussion": trigger_default,
         "plan_cross_review_mode": resolved_mode,
+        "s1_review_mode": effective.get("s1_review_mode", "legacy"),
         "default_rounds": 2 if resolved_mode == "always" else 1,
         "require_architecture_external_priors": True,
         "required_prior_sources": list(REQUIRED_ARCHITECTURE_PRIOR_SOURCES),

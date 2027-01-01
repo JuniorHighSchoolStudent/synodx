@@ -34,7 +34,47 @@ class ShortageDecision:
         plan[SHORTAGE_KEY] = freeze_shortage({"schema": SHORTAGE_SCHEMA, **vars(self)}, plan)
 
 
-def choose_plan_seats(select, arguments, snap, *, audit_roles, review_scope):
+def _resume_group(select, arguments, snap, record):
+    """Keep completed votes for the current round and select only unfilled slots."""
+    if error := live_shortage_error(record, snap["effective"]):
+        raise PlanCrossReviewEngineError(error)
+    proof = record[SHORTAGE_KEY]
+    mixed = proof["mixed"]
+    roles = SHORTAGE_SEATS if mixed else DUAL_SEATS
+    policy = dict(snap["scoped_selection_policy"], audit_role_min_tiers=seat_policy(mixed))
+    snap["scoped_selection_policy"] = policy
+    snap["scope_resolution"].update(
+        effective_audit_role_min_tiers=dict(SHORTAGE_TIERS if mixed else DUAL_TIERS),
+        min_formal_seats=len(roles))
+    field = "r1_submissions" if record["state"] == "r1_blind" else "r2_submissions"
+    completed = {s["seat"]: s for s in record[field]}
+    pending = tuple(name for name in roles if name not in completed)
+    excluded = set(arguments["tainted_families"])
+    excluded.update(s["origin_family"] for s in completed.values())
+    excluded.update(s["origin_family"] for s in record["r1_submissions"] if s["seat"] in completed)
+    rows = []
+    for name, sub in completed.items():
+        pool, model = sub["actor_id"].split(":", 1)
+        rows.append(dict(role=name, pool=pool, model=model, origin_family=sub["origin_family"],
+                         capability_tier=sub["capability_tier"]))
+    result = {"ok": True}
+    if pending:
+        result = select(**dict(arguments, include_advisory=False, formal_roles=pending,
+                               selection_policy=policy, tainted_families=tuple(sorted(excluded))))
+        fresh = result.get("audit_seats") or ()
+        if not result.get("ok") or {row.get("role") for row in fresh} != set(pending):
+            raise PlanCrossReviewEngineError("insufficient_cross_family_plan_review_pool")
+        for row in fresh:
+            if ((row.get("tier") or row.get("capability_tier")) != expected_tier(row["role"], mixed)
+                    or (row.get("family") or row.get("origin_family")) in excluded):
+                raise PlanCrossReviewEngineError("invalid_s1_review_roster")
+        rows.extend(fresh)
+    decision = ShortageDecision(proof["policy_digest"], proof["project_id"], proof["s1_family"],
+                                proof["reason"], proof["roster_digest"], proof["evaluated_at"], mixed)
+    return dict(result, audit_seats=rows), decision
+
+
+def choose_plan_seats(select, arguments, snap, *, audit_roles, review_scope, resume_record=None):
     """Normal pair first. The third reviewer compensates only for a missing second S1."""
     cfg = snap["effective"]
     scope = snap["scope_resolution"]
@@ -42,6 +82,9 @@ def choose_plan_seats(select, arguments, snap, *, audit_roles, review_scope):
         return select(**arguments), None
     if audit_roles is not None:
         raise PlanCrossReviewEngineError("s1_review_roles_controlled_by_policy")
+    if resume_record and SHORTAGE_KEY in resume_record:
+        return _resume_group(select, arguments, snap, resume_record)
+
     def select_group(roles, tiers, budget):
         policy = dict(snap["scoped_selection_policy"], audit_role_min_tiers=tiers)
         return select(**dict(arguments, include_advisory=False, formal_roles=roles, selection_policy=policy,

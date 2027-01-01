@@ -206,7 +206,7 @@
       "path": "docs/design/configuration.md",
       "owner_role": "design_contract_owner",
       "required_headings": [],
-      "doc_sha256": "3dee845e69b8d9476bc2e6319f47f88ea751fbb8baea047e7dd01996fb379417",
+      "doc_sha256": "aaac8828722b3100c2bc9030aeb47ad4a755e14d237d817ca54d85018e00411e",
       "bound_code_paths": [
         "synodx/policy/config/layered_config_manager.py",
         "synodx/policy/config/model_selection_config_helper.py",
@@ -335,7 +335,7 @@
       "path": "docs/design/collaboration/workflow-and-plan-review.md",
       "owner_role": "design_contract_owner",
       "required_headings": [],
-      "doc_sha256": "872e0357b53ed2a82a1d49ac4d9855a2afdea2dfb8a47f0b8d9dd3a9a67dac02",
+      "doc_sha256": "450a414d594f7527eea31c674f94d80013eef923ff0661da470cdf8c2e6c2970",
       "bound_code_paths": [
         "synodx/orchestration/plan_review/plan_cross_review_engine.py",
         "synodx/policy/plan_review/plan_cross_review_policy.py",
@@ -437,7 +437,7 @@
         "synodx/interfaces/remote/mobile_quick_connect.py",
         "synodx/interfaces/remote/public_tunnel_manager.py"
       ],
-      "bound_code_digest": "4389aa40135432131d0d1af5912025fa6bdf7120fe85321f3a5d82ffb63e2f0c"
+      "bound_code_digest": "92f5757557f0df82948d03faabb9e4b0f7e78802d2093742e0f92e9450063752"
     },
     {
       "doc_slot": "design_collaboration_desktop_handshake",
@@ -467,7 +467,7 @@
         "synodx/interfaces/remote/desktop_hook_directives.py",
         "synodx/interfaces/cli/cli_desktop_collab_helpers.py"
       ],
-      "bound_code_digest": "bd8451a9f49a32dd594fa11c41798abb1649a6f9ed528bb5114a2fe87e8c1da1"
+      "bound_code_digest": "c8994c14c1f2defc7739b401ab1fc202f01fe4834285440de151f95969d9801d"
     },
     {
       "doc_slot": "design_analytics_trace",

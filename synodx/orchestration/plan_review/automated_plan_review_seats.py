@@ -179,7 +179,7 @@ def allocate_plan_review_quorum(
     refresh_stale: bool = False, now_ts: int | None = None,
     global_config_path: Path | None = None, project_config_path: Path | None = None,
     review_scope: str = "major", raw_write_set: object = None,
-    core_gate_files=None, cross_review_mode: str | None = None,
+    core_gate_files=None, cross_review_mode: str | None = None, resume_record: Mapping | None = None,
 ) -> dict:
     """Select disjoint cross-family seats for automated plan review from one immutable snapshot."""
     root, ts = Path(project_root).resolve(), (int(time.time()) if now_ts is None else int(now_ts))
@@ -213,6 +213,7 @@ def allocate_plan_review_quorum(
     )
     selection, shortage = choose_plan_seats(
         _call_plan_review_select_seats, arguments, snap, audit_roles=audit_roles, review_scope=review_scope,
+        resume_record=resume_record,
     )
     role_min_tiers = sr["effective_audit_role_min_tiers"]
     min_seats = int(sr.get("min_formal_seats") or 2)

@@ -202,6 +202,16 @@ class AutomatedTwoRoundPlanReviewAndHandshakeGateTests(unittest.TestCase):
         cfg = receipt["project_config"]
         self.assertIs(cfg["require_plan_review"], True)
         self.assertEqual(cfg["plan_cross_review_mode"], "always")
+        self.assertEqual(cfg["s1_review_mode"], "dual_s1_or_mixed")
+        path = Path(receipt["config_path"])
+        for mode in ("dual_s1", "legacy", None):
+            old = dict(cfg, s1_review_mode=mode)
+            if mode is None:
+                del old["s1_review_mode"]
+            path.write_text(json.dumps(old), encoding="utf-8")
+            reused = onboard_external_project(repo, registry_path=self.registry)
+            self.assertEqual(reused["project_config"], old)
+            self.assertEqual(json.loads(path.read_bytes()), old)
 
     def test_automated_two_round_review_mints_receipt_and_unlocks_handshake_gate(self) -> None:
         repo = self.base / "trade-active"
@@ -345,7 +355,7 @@ class AutomatedTwoRoundPlanReviewAndHandshakeGateTests(unittest.TestCase):
                         "skip_which_check": True, "stdin_mode": "prompt",
                         "argv_template": ["python", "-c", "print('ok')"],
                     }
-                    for p in ("codex-pool", "grok-pool", "claude-pool")
+                    for p in ("pool-a", "pool-b", "pool-c")
                 ]
             }),
             encoding="utf-8",
@@ -353,19 +363,19 @@ class AutomatedTwoRoundPlanReviewAndHandshakeGateTests(unittest.TestCase):
         cfg_file = repo / ".git" / "synodx" / "project-config.json"
         cfg_doc = json.loads(cfg_file.read_text(encoding="utf-8"))
         cfg_doc["default_pool_enabled"] = False
-        cfg_doc["pool_gates"] = {p: {"enabled": True} for p in ("codex-pool", "grok-pool", "claude-pool")}
+        cfg_doc["pool_gates"] = {p: {"enabled": True} for p in ("pool-a", "pool-b", "pool-c")}
         cfg_doc["advisory_seats_enabled"] = False
         cfg_doc["advisory_seat_count"] = 0
         cfg_doc["model_credit_multipliers"] = {
-            "gpt-6.3-astra": 0.5,
-            "grok-4.7": 0.5,
-            "claude-opus-4-6": 0.5,
+            "sample-1": 0.5,
+            "sample-2": 0.5,
+            "sample-3": 0.5,
         }
         cfg_file.write_text(json.dumps(cfg_doc), encoding="utf-8")
         models = [
-            ("codex-pool", "gpt-6.3-astra", "openai-gpt"),
-            ("grok-pool", "grok-4.7", "xai-grok"),
-            ("claude-pool", "claude-opus-4-6", "anthropic-claude"),
+            ("pool-a", "sample-1", "family-a"),
+            ("pool-b", "sample-2", "family-b"),
+            ("pool-c", "sample-3", "family-c"),
         ]
         (repo / ".git" / "synodx" / "discovered-models.json").write_text(
             json.dumps({
@@ -384,11 +394,21 @@ class AutomatedTwoRoundPlanReviewAndHandshakeGateTests(unittest.TestCase):
                 verified_tool_access="readonly_repo", sync_global=False,
             )
         allocated = allocate_plan_review_quorum(
-            repo, tainted_families=["google-gemini"], probe_budget=0,
+            repo, tainted_families=["author"], probe_budget=0,
             now_ts=1700000100, global_config_path=g_cfg, project_config_path=cfg_file,
         )
         fams = {s["origin_family"] for s in allocated["formal_seats"]}
-        self.assertEqual(fams, {"openai-gpt", "xai-grok", "anthropic-claude"})
+        self.assertEqual(len(fams), 2)
+        self.assertEqual({s["seat"] for s in allocated["formal_seats"]}, {"REVIEW-1", "REVIEW-2"})
+        self.assertFalse(allocated["shortage_decision"].mixed)
+        cfg_doc["s1_review_mode"] = "legacy"
+        cfg_file.write_text(json.dumps(cfg_doc), encoding="utf-8")
+        legacy = allocate_plan_review_quorum(
+            repo, tainted_families=["author"], probe_budget=0,
+            now_ts=1700000100, global_config_path=g_cfg, project_config_path=cfg_file,
+        )
+        self.assertEqual({s["origin_family"] for s in legacy["formal_seats"]},
+                         {"family-a", "family-b", "family-c"})
 
 
 class DesktopPlanHooksAndHostSyncTests(unittest.TestCase):
@@ -488,6 +508,8 @@ class DesktopPlanHooksAndHostSyncTests(unittest.TestCase):
             },
         )
         self.assertEqual(claude_exit["hookSpecificOutput"]["permissionDecision"], "deny")
+        for result in (agy_start, codex_plan, claude_exit):
+            self.assertIn("s1_review_mode=dual_s1_or_mixed", json.dumps(result))
         self.assertIn("coop_review_plan", claude_exit["hookSpecificOutput"]["permissionDecisionReason"])
 
     def test_host_sync_non_destructively_updates_antigravity_codex_and_claude(self) -> None:

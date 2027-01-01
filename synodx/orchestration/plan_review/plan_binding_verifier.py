@@ -369,7 +369,7 @@ def run_seat_with_progress(round_label: str, seat: Mapping, fn):
     verdict = parsed.get("verdict", "UNAVAILABLE") if isinstance(parsed, Mapping) else "UNAVAILABLE"
     detail = (f"verdict={verdict} findings={len(parsed.get('findings') or ())}" if round_label == "R1"
               else f"verdict={verdict} retracted={len(parsed.get('retracted_finding_ids') or ())} new_findings={len(parsed.get('new_findings') or ())}") if isinstance(parsed, Mapping) else f"verdict={verdict}"
-    emit_plan_review_progress(f"[{round_label}] done {label} {detail} elapsed_ms={elapsed_ms}")
+    emit_plan_review_progress(f"[{round_label}] parsed {label} {detail} elapsed_ms={elapsed_ms}")
     return result
 
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Mapping
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from functools import wraps
 from pathlib import Path
 
@@ -23,6 +23,7 @@ from synodx.policy.plan_review.plan_review_grounding_and_prompts import (
     build_plan_r1_blind_prompt, parse_plan_r1_reply,
 )
 from synodx.runtime.evidence.capability_evidence_tiers import CURRENT_TIER_TAXONOMY_VERSION
+from synodx.runtime.io_primitives import atomic_write_bytes
 from synodx.runtime.paths import resolve_project_runtime_dir
 from synodx.storage.ledgers.store_locked_json import locked_file
 from synodx.storage.ledgers.store_plan_cross_review import load_plan_review_ledger
@@ -115,6 +116,18 @@ def resume_plan(root, ledger, pid, quorum, plan_sha, base, authors, goal, criter
     return plan, frozen
 
 
+def refresh_cross_roster(allocate, ledger, previous, sealed, blind_votes, quorum):
+    """Recheck every R2 actor after recovering R1, without charging a second probe budget."""
+    cross = dict(previous, **sealed, r1_submissions=blind_votes)
+    fresh = allocate(resume_record=cross, probe_budget=0, refresh_stale=False)
+    if fresh["policy_digest"] != quorum["policy_digest"]:
+        raise PlanCrossReviewEngineError("plan_policy_digest_drift")
+    _align_roster(fresh, cross)
+    _register_missing_cross_seats(ledger, cross, fresh)
+    quorum.update(fresh)
+    return cross
+
+
 def _register_missing_cross_seats(ledger, plan, quorum):
     """Only a new scheduler selection on explicit resume may supersede an unfilled R2 slot."""
     submitted = {s["seat"] for s in plan["r2_submissions"]}
@@ -124,7 +137,8 @@ def _register_missing_cross_seats(ledger, plan, quorum):
         if name in submitted or old["actor_id"] == f"{seat['pool']}:{seat['model']}":
             continue
         plan["r2_seat_roster"] = register_r2_replacement_seat(
-            ledger, plan["plan_id"], failed_seat=name, candidates=[seat],
+            ledger, plan["plan_id"], failed_seat=name,
+            candidates=[dict(seat, tier_taxonomy_version=CURRENT_TIER_TAXONOMY_VERSION)],
             expected_actor_id=old["actor_id"], expected_origin_family=old["origin_family"],
             resume_missing=True,
         )
@@ -186,32 +200,52 @@ def _replacement(quorum, failed, tainted, *, reserved=()):
     return None
 
 
-def _collect_blind(seats, execute, quorum, tainted, *, allow_replacement=True):
-    results, failed, unavailable = [], [], []
+def _collect_blind(seats, execute, quorum, tainted, unavailable, *, allow_replacement=True):
+    """Yield completed receipts to the single ledger writer immediately."""
+    failed = []
     with ThreadPoolExecutor(max_workers=max(1, len(seats))) as pool:
-        futures = [(s, pool.submit(execute, s)) for s in seats]
-        for seat, future in futures:
+        futures = {pool.submit(execute, s): s for s in seats}
+        for future in as_completed(futures):
+            seat = futures[future]
             try:
-                results.append(future.result())
+                result = future.result()
             except Exception as exc:
                 if seat["is_advisory"]:
                     unavailable.append(dict(seat, verdict="UNAVAILABLE", voting_weight=0,
                                             advisory_only=True, error=getattr(exc, "code", type(exc).__name__)))
                 else:
                     failed.append(seat)
+                continue
+            yield result
     if not allow_replacement:
-        return results, unavailable
+        return
     for seat in failed:
         try:
             cand = _replacement(quorum, seat, tainted)
             if cand is None:
                 continue
-            results.append(execute(cand))
+            result = execute(cand)
         except Exception as exc:
             emit_plan_review_progress(f"[R1] replacement failed {seat['seat']} error={type(exc).__name__}")
             continue
         quorum["formal_seats"][quorum["formal_seats"].index(seat)] = cand
-    return results, unavailable
+        yield result
+
+
+def _publish_blind_replies(folder, submissions):
+    """Only release committed raw replies after the blind barrier, including on resume."""
+    for row in submissions:
+        digest = row.get("raw_receipt_sha256")
+        if not digest:
+            continue
+        name = f"R1-{row['seat']}-raw.md"
+        pending = folder / f".{name}.pending"
+        target = folder / name
+        source = pending if pending.exists() else target
+        if not source.is_file() or hashlib.sha256(source.read_bytes()).hexdigest() != digest:
+            raise PlanCrossReviewEngineError("plan_review_r1_reply_mismatch")
+        if source == pending:
+            pending.replace(target)
 
 
 def run_blind_wave(
@@ -255,14 +289,12 @@ def run_blind_wave(
     advisory_subs = list((previous or {}).get("advisory_submissions", ()))
     done = {s["seat"] for s in formal_subs + advisory_subs}
     pending = [s for s in all_seats if s["seat"] not in done]
-    results, unavailable = _collect_blind(pending, _one_r1, quorum, tainted, allow_replacement=previous is None)
-    advisory_subs.extend(unavailable)
-    # Blind barrier: no peer transcripts are published while a standby is running.
+    results = _collect_blind(pending, _one_r1, quorum, tainted, advisory_subs, allow_replacement=previous is None)
     for seat, prompt_text, raw_reply, parsed, meta in results:
         if isinstance(seat_run_metadata, dict):
             seat_run_metadata[seat["seat"]] = meta
-        (artifact_dir / f"R1-{seat['seat']}-prompt.md").write_bytes(prompt_text.encode("utf-8"))
-        (artifact_dir / f"R1-{seat['seat']}-raw.md").write_bytes(raw_reply.encode("utf-8"))
+        atomic_write_bytes(artifact_dir / f"R1-{seat['seat']}-prompt.md", prompt_text.encode("utf-8"))
+        atomic_write_bytes(artifact_dir / f".R1-{seat['seat']}-raw.md.pending", raw_reply.encode("utf-8"))
         base_sub = {
             "seat": seat["seat"], "origin_family": seat["origin_family"],
             "actor_id": f"{seat['pool']}:{seat['model']}", "capability_tier": seat["capability_tier"],
@@ -289,4 +321,7 @@ def run_blind_wave(
                 ledger_path, plan_id=plan_id, now_ts=ts, submission=sub_body,
                 scheduler_replacement=seat.get("replacement") is True,
             ))
+        emit_plan_review_progress(f"[R1] done {seat['seat']} committed verdict={parsed['verdict']}")
+    if len(formal_subs) == len(quorum["formal_seats"]):
+        _publish_blind_replies(artifact_dir, formal_subs + advisory_subs)
     return formal_subs, advisory_subs
