@@ -415,6 +415,55 @@ class RollingTests(unittest.TestCase):
         self.commit_module()
         return result
 
+    def test_restart_after_group_receipt_rechecks_evidence_without_redispatch(self):
+        self.enable_modules()
+        self.cfg["routine_package_review_policy"] = dict(enabled=True, prevent_routine_s1_spillover=True,
+                                                         milestone_enabled=True)
+        save = rf.FeatureWaveBarrier._save
+        def crash_after_write(barrier, package, label, record):
+            save(barrier, package, label, record)
+            if label == "review-0":
+                raise SystemExit(17)
+        def audit(args):
+            return dict(self.audit(args), wp_id=args["wp_id"])
+        def observe(ctx):
+            return evidence() if ctx["accepted"] else evidence("build")
+        with patch.object(rf.FeatureWaveBarrier, "_save", crash_after_write), self.assertRaises(SystemExit):
+            self.drive(observe, lambda req: {"packages": [self.packet("a")]}, audit=audit)
+        with patch("synodx.orchestration.sessions.handshake_evidence_verifier.verify_review_receipt_file",
+                   return_value={"all_passed": True}) as verify:
+            result = self.drive(observe, Mock(), audit=audit)
+            verify.assert_called_once()
+        self.assertEqual(result["status"], "accepted", result)
+        self.assertEqual((len(self.calls), len(self.audit_calls)), (1, 1))
+
+    def test_task_revision_rejects_other_task_receipt(self):
+        from synodx.orchestration.pipeline import frontier_review as frontier
+        from synodx.orchestration.plan_review import review_trigger
+        self.stub(review_trigger, "parent_anchor", self.anchor)
+        self.directory.mkdir(parents=True)
+        barrier = rf.FeatureWaveBarrier(self.root, self.directory, self.plan, self.anchor, None, None)
+        group = dict(wp_id="batch-same", stage_id="phase")
+        meta = barrier._metadata(group, 1)
+        old = barrier._metadata(group, 0)
+        record = dict(wp_id=group["wp_id"], slice_id=old["stage_id"], author_families=["worker"],
+                      review_route=dict(review_metadata=old))
+        barrier._save(group, "candidate", dict(anchor=self.anchor, revision=1, stage_id="phase", authors=["worker"]))
+        def save():
+            barrier._save(group, "review-0", record)
+            barrier._save(group, "feedback", dict(revision=0, receipt=rf.canonical_digest(record)))
+        save()
+        with patch.object(frontier, "incremental_context", return_value={"changed": ["producer"]}) as load:
+            def lookup():
+                return frontier.task_revision_context(self.root, self.cfg, meta, self.anchor, ["worker"])
+            self.assertEqual(lookup()["changed"], ["producer"])
+            load.assert_called_once_with(self.root, self.cfg, barrier._path(group, "review-0"), self.anchor)
+            old["task_id"] = "other"
+            save()
+            with self.assertRaisesRegex(ValueError, "invalid_prior_review"):
+                lookup()
+            self.assertEqual(load.call_count, 1)
+
     def test_grouped_frontier_keeps_per_package_evidence(self):
         self.cfg["routine_package_review_policy"] = dict(enabled=True, prevent_routine_s1_spillover=True,
                                                          milestone_enabled=True, milestone_max_write_set_files=24)

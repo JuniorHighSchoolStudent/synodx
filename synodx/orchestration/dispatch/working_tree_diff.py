@@ -272,9 +272,12 @@ def build_working_tree_packaged_context(
     if code_anchor is not None and code_anchor != anchor['code_anchor']:
         return _packaged_fail('audit_code_anchor_mismatch')
     anchor_sha = anchor['code_anchor']
+    compact_allowed = stage_review or bool(review_delta)
     if review_delta:
         if review_delta.get("target") != anchor_sha:
             return _packaged_fail("audit_code_anchor_mismatch")
+        if set(review_delta.get("removed", ())) & set(anchor["write_set"]):
+            return _packaged_fail("invalid_incremental_scope")
         norm_ws = list(review_delta["changed"])
         if not norm_ws or not set(norm_ws) <= set(anchor["write_set"]):
             return _packaged_fail("invalid_incremental_scope")
@@ -302,7 +305,7 @@ def build_working_tree_packaged_context(
             return _packaged_fail('packaged_context_unsupported_object',
                                   unsupported_object=True, offending_paths=[rel])
         snapshot_bytes += len(raw)
-        if snapshot_bytes > max_bytes and not stage_review:
+        if snapshot_bytes > max_bytes and not compact_allowed:
             return _packaged_fail('packaged_context_exceeds_byte_limit', overflow=True)
         present_texts[rel] = text
         blob_blocks.append(({
@@ -310,7 +313,7 @@ def build_working_tree_packaged_context(
             'sha256': hashlib.sha256(raw).hexdigest(), 'bytes': len(raw),
         }, text))
     diff_bytes, diff_err = _collect_working_tree_diff(
-        root, norm_ws, present_texts, max_bytes if stage_review else max_bytes - snapshot_bytes)
+        root, norm_ws, present_texts, max_bytes if compact_allowed else max_bytes - snapshot_bytes)
     if diff_bytes is None:
         return _packaged_fail(
             diff_err or 'packaged_context_unsupported_object',
@@ -330,11 +333,12 @@ def _review_blocks(anchor, norm_ws, diff_bytes, snapshot_bytes, blob_blocks, del
         'sha256': hashlib.sha256(diff_bytes).hexdigest(), 'bytes': len(diff_bytes),
     }
     coverage = 'write_set_scoped'
+    manifest_bytes = 0
     if review_delta or snapshot_bytes + len(diff_bytes) > max_bytes:
         manifest = json.dumps(dict(files=anchor["files"], revision=review_delta), ensure_ascii=False,
                               sort_keys=True, separators=(",", ":"))
         raw = manifest.encode("utf8")
-        if not review_delta:
+        if snapshot_bytes + len(diff_bytes) + len(raw) > max_bytes:
             if not diff_bytes or b"GIT binary patch" in diff_bytes or b"Binary files " in diff_bytes:
                 return _packaged_fail("stage_diff_incomplete", overflow=True)
             blob_blocks = []
@@ -343,9 +347,12 @@ def _review_blocks(anchor, norm_ws, diff_bytes, snapshot_bytes, blob_blocks, del
             return _packaged_fail("packaged_context_exceeds_byte_limit", overflow=True)
         blob_blocks.append((dict(kind="review_manifest", path="review-manifest.json", code_anchor=anchor_sha,
                                  bytes=len(raw), sha256=hashlib.sha256(raw).hexdigest()), manifest))
-        snapshot_bytes += len(raw)
+        manifest_bytes = len(raw)
         coverage = "incremental_files" if review_delta else "complete_diff_and_manifest"
     blocks = [(diff_rec, diff_bytes.decode('utf-8')), *blob_blocks]
+    total_bytes = sum(len(text.encode("utf8")) for _, text in blocks)
+    if total_bytes > max_bytes:
+        return _packaged_fail("packaged_context_exceeds_byte_limit", overflow=True)
     return {
         'ok': True, 'overflow': False, 'unsupported_object': False, 'reason': None,
         'blocks': blocks, 'materials': [rec for rec, _ in blocks],
@@ -354,8 +361,9 @@ def _review_blocks(anchor, norm_ws, diff_bytes, snapshot_bytes, blob_blocks, del
             'base_commit': anchor['head_commit'],
             'working_tree_sha256': anchor['working_tree_sha256'],
             'file_count': anchor['file_count'], 'deleted_paths': deleted_paths,
+            **({"removed_from_scope": review_delta.get("removed", [])} if review_delta else {}),
             'diff_bytes': len(diff_bytes), 'snapshot_bytes': snapshot_bytes,
-            'total_bytes': snapshot_bytes + len(diff_bytes),
+            'manifest_bytes': manifest_bytes, 'total_bytes': total_bytes,
             'context_completeness': coverage,
         },
     }

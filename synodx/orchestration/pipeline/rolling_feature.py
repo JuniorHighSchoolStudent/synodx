@@ -324,6 +324,7 @@ class RollingFeature:
             invoke=self.barrier.invoke, can_start=self._active, can_recheck=self.barrier.can_recheck,
             repair_rejection=self._repair_rejection,
             review_batch=(lambda items: review_frontier(self, items)) if batch else None,
+            resume_batch=lambda items: review_frontier(self, items, recovering=True),
             missing_review=self.barrier.missing_review,
             reviewed_repair=lambda wp, rev, code: scope.reconcile_reviewed_repair(self.barrier, wp, rev, code),
         )

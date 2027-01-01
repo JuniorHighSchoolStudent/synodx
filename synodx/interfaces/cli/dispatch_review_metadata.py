@@ -261,23 +261,6 @@ def _reuse_review(root, effective, anchor, record, binding, receipt):
     return original, 0 if proof["all_passed"] else 2
 
 
-def _core_series(root, args, effective, anchor, authors, directory):
-    from synodx.policy.config.layered_config_manager import compute_effective_governance_policy_digest
-    from synodx.policy.plan_review.review_scope_cascade_rules import REVIEW_SCOPE_CORE_GATE_PATHS
-    from synodx.runtime.paths import win_long_path, reject_reparse_chain
-    from synodx.storage.ledgers.store_locked_json import canonical_digest
-    meta = getattr(args, "review_metadata", None) or {}
-    stage = meta.get("parent_plan_sha256") or getattr(args, "slice_id", None)
-    gates = sorted(set(anchor["write_set"]) & (set(CORE_GATE_FILES) | REVIEW_SCOPE_CORE_GATE_PATHS))
-    if not stage or not gates:
-        return None
-    key = canonical_digest([str(root), anchor["head_commit"], compute_effective_governance_policy_digest(effective),
-                            stage, sorted(authors), gates, getattr(args, "audit_purpose", None)])
-    path = Path(win_long_path(directory / (key + ".prior")))
-    reject_reparse_chain(path)
-    return path
-
-
 def _local_package(root, anchor):
     import subprocess
     from synodx.orchestration.dispatch.working_tree_diff import compute_working_tree_anchor
@@ -291,9 +274,12 @@ def _local_package(root, anchor):
                 compile(path.read_bytes(), name, "exec")
     except (SyntaxError, OSError, ValueError):
         return _budget_hold("package_local_check_failed")
-    if check.returncode or compute_working_tree_anchor(root, paths) != anchor:
+    if compute_working_tree_anchor(root, paths) != anchor:
+        return _budget_hold("package_anchor_drift")
+    if check.returncode:
         return _budget_hold("package_local_check_failed")
-    return _budget_hold("stage_review_pending", local_checks="passed", working_tree_anchor=anchor)
+    return _budget_hold("stage_review_pending", local_checks="passed", working_tree_anchor=anchor,
+                        checked=["diff_check", "python_syntax", "anchor"], dependencies_verified=False)
 
 
 def _reservation(root, args, effective, authors, anchor, scope, route, prompt, index, receipt, run):
@@ -321,19 +307,17 @@ def _reservation(root, args, effective, authors, anchor, scope, route, prompt, i
                 return _budget_hold("review_reservation_invalid")
     except (KeyError, OSError, ValueError, TypeError, AttributeError):
         return _budget_hold("review_cache_mismatch")
-    prior = None
-    if scope["effective_scope"] == "major":
-        prior = _core_series(root, args, effective, anchor, authors, index.parent)
-        if prior and prior.exists():
-            from synodx.orchestration.pipeline.frontier_review import incremental_context
-            try:
-                args._review_delta = incremental_context(root, effective, prior, anchor)
-            except (KeyError, TypeError, ValueError, RuntimeError, OSError):
-                return _budget_hold("incremental_evidence_required")
+    delta = None
+    if route and scope["effective_scope"] == "major":
+        from synodx.orchestration.pipeline.frontier_review import task_revision_context
+        try:
+            delta = task_revision_context(root, effective, route["review_metadata"], anchor, authors)
+        except (KeyError, TypeError, ValueError, RuntimeError, OSError):
+            return _budget_hold("incremental_evidence_required")
     args._reserved_run_id = uuid.uuid4().hex
     wp_id = str(getattr(args, "wp_id", None) or "").strip() or "WT-" + args._reserved_run_id[:12]
     atomic_write_json(index, dict(state="running", binding=binding, wp_id=wp_id, run_id=args._reserved_run_id))
-    result, code = run()
+    result, code = run(delta) if delta else run()
     rows = result.get("seats") or []
     state = "closed"
     if rows and all(row.get("process_spawned") is False for row in rows):
@@ -344,8 +328,6 @@ def _reservation(root, args, effective, authors, anchor, scope, route, prompt, i
         atomic_write_json(receipt, result)
     atomic_write_json(index, dict(state=state, binding=binding, run_id=result.get("run_id"),
                                  result=canonical_digest(result)))
-    if prior and result.get("status") in ("passed", "changes_requested") and state == "closed":
-        atomic_write_json(prior, dict(receipt=receipt.name, status=result["status"], digest=canonical_digest(result)))
     return result, code
 
 
@@ -366,6 +348,10 @@ def run_budgeted_review(root, args, effective, authors, anchor, scope, route, pr
     args._stage_review = bool(route and route.get("review_metadata", {}).get("kind") == "milestone")
     key = review_candidate_key(root, effective, anchor, scope)
     directory = resolve_project_runtime_dir(root) / "self-host-audits" / ".requests"
+    if route:
+        from synodx.storage.ledgers.store_locked_json import canonical_digest
+        meta = route["review_metadata"]
+        key = canonical_digest([meta["task_id"], meta["wp_id"], meta["stage_id"], key])
     index = Path(win_long_path(directory / (key + ".json")))
     receipt = Path(win_long_path(directory / (key + ".receipt")))
     for path in (index, receipt, index.with_name(index.name + ".lock")):

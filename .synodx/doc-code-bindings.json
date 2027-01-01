@@ -249,7 +249,7 @@
       "path": "docs/design/scheduler/wave-dag-and-trellis.md",
       "owner_role": "design_contract_owner",
       "required_headings": [],
-      "doc_sha256": "933cad5548d1a5ea149af6598c7e8c1854f1d22279c4f6a29baa9efb1e3897d2",
+      "doc_sha256": "00e8a37ff39c8a839fa67c130fd5ef854ed65fa2b8d79edf085af5405799d9da",
       "bound_code_paths": [
         "synodx/orchestration/dispatch/business_dag_orchestrator.py",
         "synodx/orchestration/pipeline/frontier_review.py",
@@ -257,7 +257,7 @@
         "synodx/storage/fencing/disjoint_writeset_claims.py",
         "synodx/interfaces/cli/dispatch_wave.py"
       ],
-      "bound_code_digest": "ede4c7a453685a837d88c5fd9f2021701013bfee2c04bf04fa04bd4aee49733c"
+      "bound_code_digest": "bbd456042639ad4ccdcfe8dcb9c2148bb70b7232def5801627cde3bc542ccef2"
     },
     {
       "doc_slot": "design_scheduler_selection_cost",

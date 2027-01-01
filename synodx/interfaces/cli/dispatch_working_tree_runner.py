@@ -310,8 +310,10 @@ def run_working_tree_audit_quorum(
         getattr(scoped_args, 'raw_output', None), getattr(scoped_args, 'wp_audit_receipt', None),
     )
     base_prompt = load_task_prompt(_resolve_actual_read_path(scoped_args.task_file, root))
-    def launch():
-        return _launch_tree_audit(root, scoped_args, scoped_view, scope_res, write_set, anchor_before,
+    def launch(delta=None):
+        request = copy.copy(scoped_args)
+        request._review_delta = delta
+        return _launch_tree_audit(root, request, scoped_view, scope_res, write_set, anchor_before,
                                   base_prompt, authors, route, dispatch_audit_fn)
 
     return run_budgeted_review(root, scoped_args, config_view["effective"], authors, anchor_before,

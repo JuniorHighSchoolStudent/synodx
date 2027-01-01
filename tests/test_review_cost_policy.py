@@ -70,6 +70,73 @@ class CostPolicyTests(unittest.TestCase):
                 scope, None, "ordinary", lambda: self.fail("model launch"))
             self.assertEqual((result["code"], rc, result["formal_quorum_satisfied"]), (code, 1, False))
 
+            if code == "stage_review_pending":
+                self.assertFalse(result["dependencies_verified"])
+                self.assertEqual(result["status"], "hold")
+        stale = compute_working_tree_anchor(self.root, ["a.py"])
+        path.write_text("x = 2")
+        result, rc = meta._local_package(self.root, stale)
+        self.assertEqual((result["code"], rc), ("package_anchor_drift", 1))
+        self.assertFalse(result["ok"])
+
+    def test_task_owned_group_is_stable_across_repairs_only(self):
+        items = [(wp("same"), 0)]
+        group = frontier._group_package(items, "alpha")
+        revised = frontier._group_package([(wp("same"), 1)], "alpha")
+        self.assertEqual(group["wp_id"], revised["wp_id"])
+        self.assertNotEqual(group["members"], revised["members"])
+        self.assertNotEqual(group["wp_id"], frontier._group_package(items, "beta")["wp_id"])
+
+    def test_independent_tasks_same_anchor_and_slice_resume_their_own_receipt(self):
+        calls = []
+        def request(task):
+            args = SimpleNamespace(wp_id="same", slice_id="same")
+            scope = dict(effective_scope="routine")
+            anchor = dict(working_tree_sha256="d"*64, write_set=["a.py"])
+            route = dict(review_metadata=dict(task_id=task, stage_id="same", wp_id="same"))
+            def launch():
+                calls.append(task)
+                return dict(status="passed", all_passed=True, working_tree_anchor=anchor, task=task,
+                            run_id=args._reserved_run_id, seats=[{"process_spawned": True}]), 0
+            return meta.run_budgeted_review(self.root, args, self.cfg, ["writer"], anchor, scope, route, "x", launch)
+        with patch("synodx.orchestration.sessions.handshake_evidence_verifier.verify_review_receipt_file",
+                   return_value={"all_passed": True}):
+            for task in ("A", "B", "B", "A"):
+                self.assertEqual(request(task)[0]["task"], task)
+        self.assertEqual(calls, ["A", "B"])
+
+    def test_crash_after_batch_receipt_resumes_without_a_second_launch(self):
+        calls = []
+        def execute(item, action, revision):
+            calls.append(action)
+            return {"status": "verified"}
+        def crash(items):
+            calls.append("review")
+            raise SystemExit(23)
+        def recover(items):
+            calls.append("recover")
+            return {"a": dict(status="accepted")}
+        kw = dict(path=self.root / "steps.json", identity=canonical_digest("a"), max_workers=1, max_repairs=1,
+                  can_start=lambda: True, invoke=execute, review_batch=crash, resume_batch=recover)
+        with self.assertRaises(SystemExit):
+            run_feature_steps([wp("a")], **kw)
+        self.assertEqual(run_feature_steps([wp("a")], **kw)["status"], "accepted")
+        self.assertEqual(calls, ["execute", "review", "recover"])
+
+    def test_stage_dependencies_checked_before_review(self):
+        from synodx.orchestration.dispatch import business_dag_helpers as dag
+        task = wp("a")
+        task["metadata"] = dict(schema="package-checkpoint/1", verifier_id="unit", read_set=[],
+                                read_digest=canonical_digest([]), task_digest=canonical_digest(task["task_markdown"]),
+                                depends_on={"parent": "original"})
+        owner = SimpleNamespace(grant=True, root=self.root)
+        with patch.object(dag, "_file_rows", return_value={}), patch.object(dag, "valid_packages") as valid:
+            valid.return_value = [{"id": "parent", "snapshot": "original"}]
+            dag.verify_pending_inputs(owner, [task])
+            valid.return_value = [{"id": "parent", "snapshot": "changed"}]
+            with self.assertRaisesRegex(ValueError, "pending_package_inputs_changed"):
+                dag.verify_pending_inputs(owner, [task])
+
     def test_free_and_paid_s1_excluded_by_guard(self):
         models = [dict(pool="demo", model_id=name, capability_tier=tier, tier_taxonomy_version=2)
                   for name, tier in (("free", "tier_s1"), ("paid", "tier_s1"), ("other", "tier_s2"))]
@@ -150,8 +217,52 @@ class CostPolicyTests(unittest.TestCase):
         self.assertLess(package["summary"]["total_bytes"], 196608)
         for path in paths:
             self.assertIn("+# new " + path, package["blocks"][0][1])
+        size = package["summary"]["total_bytes"]
+        for cap, expected in [(size, True), (size - 1, False)]:
+            actual = build_working_tree_packaged_context(self.root, write_set=paths, stage_review=True, max_bytes=cap)
+            self.assertEqual(actual["ok"], expected)
+        delta = dict(target=package["summary"]["code_anchor"], changed=["a.py"],
+                     removed=["moved.py"], feedback=["fix a"])
+        revision = build_working_tree_packaged_context(self.root, write_set=paths, review_delta=delta)
+        self.assertEqual(json.loads(revision["blocks"][-1][1])["revision"], delta)
+        self.assertEqual(revision["summary"]["deleted_paths"], [])
+        compact = build_working_tree_packaged_context(self.root, write_set=paths, review_delta=delta, max_bytes=4000)
+        self.assertTrue(compact["ok"])
+        self.assertEqual(compact["summary"]["removed_from_scope"], ["moved.py"])
+        self.assertEqual(compact["summary"]["deleted_paths"], [])
+        self.assertEqual(compact["summary"]["total_bytes"], sum(len(t.encode()) for _, t in compact["blocks"]))
+        for cap, expected in [(0, True), (-1, False)]:
+            actual = build_working_tree_packaged_context(
+                self.root, write_set=paths, review_delta=delta, max_bytes=compact["summary"]["total_bytes"] + cap)
+            self.assertEqual(actual["ok"], expected)
+        from synodx.interfaces.cli.dispatch_cmd_advisory_bridge import _prepare_audit_prompt
+        args = SimpleNamespace(write_set=paths, _review_delta=delta)
+        fields = dict(working_tree=True, code_anchor=delta["target"])
+        req = dict(effective_context_mode="packaged_repo")
+        cfg = dict(self.cfg, audit_capability_policy={"packaged_context_max_bytes": 8192})
+        prompt, _, _, err, *_ = _prepare_audit_prompt(self.root, args, fields, req, {}, cfg, "review", [])
+        self.assertIsNone(err)
+        self.assertIn("fix a", prompt)
+        self.assertIn("+# new a.py", prompt)
+        self.assertNotIn("+# new b.py", prompt)
+        from synodx.orchestration.dispatch.working_tree_diff import compute_working_tree_anchor
+        (self.root / "a.py").unlink()
+        delta["target"] = compute_working_tree_anchor(self.root, paths)["code_anchor"]
+        removal = build_working_tree_packaged_context(self.root, write_set=paths, review_delta=delta)
+        self.assertEqual(removal["summary"]["deleted_paths"], ["a.py"])
+        self.assertEqual(removal["summary"]["removed_from_scope"], ["moved.py"])
+        delta["removed"] = ["a.py"]
+        self.assertFalse(build_working_tree_packaged_context(self.root, write_set=paths, review_delta=delta)["ok"])
+        delta["removed"] = ["moved.py"]
         self.assertFalse(build_working_tree_packaged_context(
             self.root, write_set=paths, stage_review=True, max_bytes=30)["ok"])
+
+    def test_unsupported_group_is_never_split_into_paid_reviews(self):
+        owner = SimpleNamespace(root=self.root, cfg=self.cfg)
+        unsupported = dict(ok=False, overflow=False, reason="packaged_context_unsupported_object")
+        with patch("synodx.orchestration.dispatch.working_tree_diff.build_working_tree_packaged_context",
+                   return_value=unsupported), self.assertRaisesRegex(ValueError, unsupported["reason"]):
+            list(frontier._plan_groups(owner, [(wp("a"), 0), (wp("b"), 0)]))
 
     def test_incremental_includes_changes_and_reports_scope_moves(self):
         def anchor(names):

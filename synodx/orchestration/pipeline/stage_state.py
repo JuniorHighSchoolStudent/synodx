@@ -207,10 +207,13 @@ def _load_or_init_feature_state(path, package_by_id, identity, max_repairs):
     return _validate_feature_state(raw, package_by_id, identity, max_repairs)
 
 
-def _recover_feature_inflight(state, path):
+def _recover_feature_inflight(state, path, resume_reviews=False):
     changed = False
     for entry in state['steps'].values():
-        if entry['status'] in ('executing', 'reviewing'):
+        if resume_reviews and entry['status'] == 'reviewing':
+            entry.update(status='review_pending', code='recover_review')
+            changed = True
+        elif entry['status'] in ('executing', 'reviewing'):
             entry['status'] = 'hold'
             entry['code'] = 'interrupted'
             changed = True
@@ -287,7 +290,7 @@ def _feature_final_status(state, stopped):
 
 def run_feature_steps(packages, *, path, identity, max_workers, max_repairs,
                       invoke, can_start, can_recheck=None, repair_rejection=None, missing_review=None,
-                      reviewed_repair=None, review_batch=None):
+                      reviewed_repair=None, review_batch=None, resume_batch=None):
     """持久化多包执行/审核循环；锁覆盖全程，崩溃在途转 hold。"""
     package_by_id = _validate_feature_packages(packages)
     if not is_hex64(identity, allow_upper=True):
@@ -331,7 +334,7 @@ def run_feature_steps(packages, *, path, identity, max_workers, max_repairs,
                     state['status'] = 'running'
         if state['status'] in ('accepted', 'hold'):
             return state
-        _recover_feature_inflight(state, state_path)
+        _recover_feature_inflight(state, state_path, bool(review_batch and resume_batch))
         stopped = False
         with ThreadPoolExecutor(max_workers=max_workers) as pool:
             in_flight = {}
@@ -358,7 +361,7 @@ def run_feature_steps(packages, *, path, identity, max_workers, max_repairs,
                     if not stopped and review_batch:
                         if can_start() is not True:
                             stopped = True
-                        elif _review_ready(state, state_path, package_by_id, review_batch, max_repairs):
+                        elif _review_ready(state, state_path, package_by_id, review_batch, max_repairs, resume_batch):
                             continue
                     break
                 done, _ = wait(tuple(in_flight),

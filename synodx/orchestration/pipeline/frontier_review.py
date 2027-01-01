@@ -6,9 +6,10 @@ from synodx.runtime.paths import resolve_project_runtime_dir
 from synodx.storage.ledgers.store_locked_json import canonical_digest, locked_file
 
 
-def _group_package(items):
+def _group_package(items, task_id):
     identities = [(wp["wp_id"], revision, canonical_digest(wp)) for wp, revision in items]
-    return dict(wp_id="batch-" + canonical_digest(identities)[:28], stage_id=items[0][0]["stage_id"],
+    lineage = [task_id, [(key, digest) for key, _, digest in identities]]
+    return dict(wp_id="batch-" + canonical_digest(lineage)[:28], stage_id=items[0][0]["stage_id"],
                 members={key: [revision, digest] for key, revision, digest in identities},
                 declared_write_set=sorted(p for wp, _ in items for p in wp["declared_write_set"]),
                 task_markdown="逐项核查以下已验证成果。退回时注明受影响的包 ID 及文件。\n" +
@@ -52,6 +53,13 @@ def partition_reviews(items, policy, sizes, *, major=(), max_bytes=None, max_fil
         yield group
 
 
+def _transport_fits(bundle):
+    """Only capacity errors can be addressed by splitting a stage."""
+    if not bundle["ok"] and not bundle.get("overflow"):
+        raise ValueError(bundle["reason"])
+    return bundle["ok"]
+
+
 def _plan_groups(owner, items):
     from synodx.orchestration.dispatch.working_tree_diff import (
         build_working_tree_packaged_context, DEFAULT_PACKAGED_CONTEXT_MAX_BYTES,
@@ -64,6 +72,7 @@ def _plan_groups(owner, items):
         if scope["effective_scope"] == "major":
             major.add(wp["wp_id"])
         bundle = build_working_tree_packaged_context(owner.root, write_set=paths)
+        _transport_fits(bundle)
         sizes[wp["wp_id"]] = (bundle.get("summary") or {}).get("total_bytes", DEFAULT_PACKAGED_CONTEXT_MAX_BYTES)
     from synodx.policy.routing.user_selection_policy import normalize_audit_capability_policy
     limits = normalize_audit_capability_policy(owner.cfg.get("audit_capability_policy"))
@@ -72,30 +81,82 @@ def _plan_groups(owner, items):
 
     def fits(group):
         names = [p for wp, _ in group for p in wp["declared_write_set"]]
-        return build_working_tree_packaged_context(owner.root, write_set=names, max_files=count,
-                                                   max_bytes=capacity, stage_review=True)["ok"]
+        bundle = build_working_tree_packaged_context(owner.root, write_set=names, max_files=count,
+                                                     max_bytes=capacity, stage_review=True)
+        return _transport_fits(bundle)
 
-    return partition_reviews(items, owner.cfg["routine_package_review_policy"], sizes, major=major,
-                             max_bytes=capacity, max_files=count, fits=fits)
+    return list(partition_reviews(items, owner.cfg["routine_package_review_policy"], sizes, major=major,
+                                  max_bytes=capacity, max_files=count, fits=fits))
 
 
-def incremental_context(root, effective, prior, anchor):
+def resume_group_review(barrier, group, label):
+    from synodx.policy.config.layered_config_manager import load_effective_config
+    from synodx.orchestration.sessions.handshake_evidence_verifier import verify_review_receipt_file
+    path = barrier._path(group, label)
+    receipt = barrier._load(group, label)
+    proof = verify_review_receipt_file(barrier.root, load_effective_config(barrier.root)["effective"],
+                                       str(path), group["declared_write_set"])
+    if proof["all_passed"] != (receipt.get("status") == "passed") or receipt.get("wp_id") != group["wp_id"]:
+        raise ValueError("feature_review_unproven")
+    return receipt
+
+
+def task_revision_context(root, effective, meta, anchor, authors):
+    """Resolve only the current task's own group feedback and original review checkpoint."""
+    from synodx.orchestration.plan_review.module_authorization import progress_directory
+    from synodx.orchestration.plan_review.review_trigger import parent_anchor
+    from synodx.runtime.paths import reject_reparse_chain
+    pid = meta["task_id"]
+    if pid != meta.get("parent_plan_id") or not meta["wp_id"].startswith("batch-"):
+        return None
+    parent = parent_anchor(root, pid)
+    if parent.get("plan_sha256") != meta["parent_plan_sha256"]:
+        raise ValueError("feature_parent_mismatch")
+    base = resolve_project_runtime_dir(root) / "feature-runs" / canonical_digest(pid)
+    directory = progress_directory(base, parent.get("module_grant"))
+    reject_reparse_chain(directory)
+    plan = dict(plan_id=pid, plan_sha256=meta["parent_plan_sha256"])
+    barrier = FeatureWaveBarrier(root, directory, plan, parent, None, None)
+    group = dict(wp_id=meta["wp_id"])
+    if not barrier._path(group, "candidate").is_file():
+        return None
+    candidate = barrier._load(group, "candidate")
+    revision = candidate["revision"]
+    if not revision or "stage_id" not in candidate:
+        return None
+    group["stage_id"] = candidate["stage_id"]
+    if (candidate["anchor"] != anchor or sorted(authors) != sorted(candidate["authors"])
+            or dict(barrier._metadata(group, revision), kind=meta["kind"]) != meta):
+        raise ValueError("feature_candidate_drift")
+    if not barrier._path(group, "feedback").is_file():
+        return None
+    feedback = barrier._load(group, "feedback")
+    previous = feedback["revision"]
+    if type(previous) is not int or not 0 <= previous < revision:
+        raise ValueError("invalid_prior_revision")
+    label = f"review-{previous}"
+    if barrier._path(group, label + "-recheck").exists():
+        label += "-recheck"
+    record = barrier._load(group, label)
+    previous_meta = dict(barrier._metadata(group, previous), kind=meta["kind"])
+    if (record["review_route"]["review_metadata"] != previous_meta or record["wp_id"] != group["wp_id"]
+            or record["slice_id"] != previous_meta["stage_id"] or canonical_digest(record) != feedback["receipt"]):
+        raise ValueError("invalid_prior_review")
+    if sorted(record["author_families"]) != sorted(authors):
+        return None
+    return incremental_context(root, effective, barrier._path(group, label), anchor)
+
+
+def incremental_context(root, effective, path, anchor):
     """Only a verified rejection may narrow the material, never its formal quorum."""
     from pathlib import Path
     import json
     from synodx.orchestration.sessions.handshake_evidence_verifier import verify_review_receipt_file
     from synodx.runtime.paths import reject_reparse_chain
-    pointer = json.loads(prior.read_bytes())
-    if pointer.get("status") == "passed":
-        return None
-    name = pointer["receipt"]
-    if Path(name).name != name or not name.endswith(".receipt"):
-        raise ValueError("invalid_prior_review")
-    path = prior.with_name(name)
     reject_reparse_chain(path)
     record = json.loads(path.read_bytes())
     previous = record["working_tree_anchor"]
-    if (canonical_digest(record) != pointer["digest"] or record["status"] != "changes_requested"
+    if (record["status"] != "changes_requested"
             or record["review_scope"] != "major" or record["working_tree_drifted"] is not False):
         raise ValueError("invalid_prior_review")
     verified = verify_review_receipt_file(root, effective, str(path), previous["write_set"])
@@ -141,10 +202,11 @@ def _verify_locally(barrier, items):
     return failed
 
 
-def _review_group(owner, items):
+def _review_group(owner, items, recovering=False):
     barrier = owner.barrier
-    group = _group_package(items)
-    metadata = barrier._metadata(group, 0)
+    group = _group_package(items, owner.pid)
+    version = sum(rev for _, rev in items)
+    metadata = barrier._metadata(group, version)
     if owner.cfg["routine_package_review_policy"].get("milestone_enabled"):
         metadata["kind"] = "milestone"
     from synodx.orchestration.plan_review.review_trigger import route_work
@@ -160,8 +222,12 @@ def _review_group(owner, items):
     snapshot = reviewer._anchor(group)
     if reviewer.head != barrier.head or not owner._active():
         raise ValueError("feature_binding_changed")
-    reviewer._save(group, "candidate", dict(anchor=snapshot, revision=0, authors=authors))
-    outcome = reviewer._review(group, 0, metadata)
+    if recovering and not reviewer._path(group, f"review-{version}").is_file():
+        if reviewer._path(group, "candidate").exists():
+            raise ValueError("feature_review_interrupted")
+    reviewer._save(group, "candidate", dict(anchor=snapshot, revision=version, authors=authors,
+                                              stage_id=group["stage_id"]))
+    outcome = reviewer._review(group, version, metadata)
     if outcome["status"] == "accepted":
         digest = canonical_digest(reviewer._load(group, "accepted"))
         for wp, revision in items:
@@ -183,7 +249,7 @@ def _review_group(owner, items):
     return {wp["wp_id"]: outcome for wp, _ in items}
 
 
-def review_frontier(owner, items):
+def review_frontier(owner, items, recovering=False):
     """Check all candidates before allocating seats. A local failure spends no review."""
     lock = resolve_project_runtime_dir(owner.root) / "ephemeral-worktree"
     from synodx.runtime.execution.process_env_policy import runtime_timeout
@@ -196,7 +262,7 @@ def review_frontier(owner, items):
             return failures
         results = {}
         for group in _plan_groups(owner, items):
-            observed = _review_group(owner, group)
+            observed = _review_group(owner, group, recovering)
             results.update(observed)
             if any(item["status"] != "accepted" for item in observed.values()):
                 break
@@ -219,7 +285,7 @@ def group_checkpoint(barrier, wp, approved):
     return group, proof
 
 
-def _review_ready(state, path, packages, review_batch, max_repairs):
+def _review_ready(state, path, packages, review_batch, max_repairs, resume_batch=None):
     from synodx.orchestration.pipeline.stage_state import _apply_feature_outcome
     from synodx.storage.ledgers.store_locked_json import atomic_write_json
     steps = state['steps']
@@ -227,6 +293,8 @@ def _review_ready(state, path, packages, review_batch, max_repairs):
              if steps[key]['status'] == 'review_pending']
     if not ready:
         return False
+    if any(steps[wp["wp_id"]]["code"] == "recover_review" for wp, _ in ready):
+        review_batch = resume_batch
     for wp, _ in ready:
         steps[wp['wp_id']]['status'] = 'reviewing'
     atomic_write_json(path, state)

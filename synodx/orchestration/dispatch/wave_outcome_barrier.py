@@ -331,12 +331,16 @@ class FeatureWaveBarrier:
                     code_anchor=anchor["code_anchor"], base_commit=self.head,
                     task_markdown="只读审核本包是否满足验收目标。禁止修改、递归派发或重开方案。\n" + wp["task_markdown"])
         label = f"review-{revision}"
-        if self._path(wp, label).exists():
-            if not self.can_recheck(wp, revision):
-                raise ValueError("feature_review_already_recorded")
+        if self._path(wp, label).exists() and self.can_recheck(wp, revision):
             label += "-recheck"
-        receipt = self.audit(args)
-        self._save(wp, label, receipt)
+        if self._path(wp, label).exists():
+            if "members" not in wp:
+                raise ValueError("feature_review_already_recorded")
+            from synodx.orchestration.pipeline.frontier_review import resume_group_review
+            receipt = resume_group_review(self, wp, label)
+        else:
+            receipt = self.audit(args)
+            self._save(wp, label, receipt)
         if label == f"review-{revision}" and self.can_recheck(wp, revision):
             receipt = self.audit(args)
             self._save(wp, label + "-recheck", receipt)
@@ -352,7 +356,8 @@ class FeatureWaveBarrier:
         if seats and all(s.get("verdict") in ("PASS", "CHANGES_REQUESTED") for s in seats):
             feedback = self._feedback(seats)
             if feedback:
-                self._save(wp, "feedback", dict(text=feedback))
+                from synodx.storage.ledgers.store_locked_json import canonical_digest
+                self._save(wp, "feedback", dict(text=feedback, revision=revision, receipt=canonical_digest(receipt)))
                 return dict(status="repair", code="feature_changes_requested")
         return dict(status="hold", code="feature_review_hold")
 
