@@ -119,6 +119,9 @@ def _bind_dispatch_review(root, args, effective, plan_ws, trait, receipt, config
     plan_id, plan_anchor_digest, plan_hold = verify_ordinary_dispatch_plan_approval(
         root, args, effective, plan_ws, task_trait=trait,
     )
+    if plan_hold is None:
+        from synodx.interfaces.cli.dispatch_review_metadata import require_bound_wave
+        plan_hold = require_bound_wave(root, args, plan_id, plan_ws)
     return config_view, audit_roles, quorum, plan_id, plan_anchor_digest, plan_hold
 
 

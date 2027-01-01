@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import inspect
 import json
 import threading
 from collections.abc import Callable, Mapping, Sequence
@@ -300,16 +299,6 @@ def _build_wp_dispatch_args(root: Path, base_args, wp: Mapping, sandbox_root: Pa
     )
 
 
-def _accepts_pre_harvest_check(fn: Callable) -> bool:
-    try:
-        params = inspect.signature(fn).parameters
-    except (TypeError, ValueError):
-        return True
-    return "pre_harvest_check" in params or any(
-        param.kind is inspect.Parameter.VAR_KEYWORD for param in params.values()
-    )
-
-
 def run_wave_manifest_dispatch(
     args, *, dispatch_fn: Callable | None = None,
     manifest_override: Mapping | None = None, require_approved_verifier: bool = False,
@@ -357,6 +346,12 @@ def run_wave_manifest_dispatch(
             setattr(args, key, spec.get(key))
     if dispatch_fn is None:
         from synodx.interfaces.cli.dispatch_cmd_dispatch_loop_core import _dispatch as dispatch_fn
+    return _execute_manifest_wave(root, args, spec, effective, dispatch_fn, global_path, project_path)
+
+
+def _execute_manifest_wave(root, args, spec, effective, dispatch_fn, global_path, project_path):
+    from synodx.interfaces.cli.dispatch_wave_handoff import prepare_handoff, _accepts_pre_harvest_check
+    handoff = prepare_handoff(root, args, spec, effective, _read_utf8_confined)
     meta_lock, dispatch_meta, lease_box = threading.Lock(), {}, {"lease_id": None}
     supervision = build_wave_supervision_session(
         root, effective, spec, global_config_path=global_path,
@@ -380,6 +375,8 @@ def run_wave_manifest_dispatch(
         "project_config_path": project_path,
         "lease_observer": lambda lid: lease_box.__setitem__("lease_id", lid),
     }
+    if handoff is not None:
+        integrate_kwargs["handoff"] = handoff
     if _accepts_pre_harvest_check(integrate_parallel_worktree_wave):
         integrate_kwargs["pre_harvest_check"] = supervision.pre_harvest_check
     elif supervision.policy is None or supervision.policy["enabled"]:

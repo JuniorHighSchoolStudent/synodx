@@ -315,6 +315,8 @@ def run_working_tree_audit_quorum(
     route = bind_tree_policy(root, run_base, config_view["effective"], write_set)
     if route and not route["ok"]:
         return route, 1
+    if route and route["execution_head"] != anchor_before["head_commit"]:
+        raise ValueError("review_execution_head_changed")
     scoped_args, scoped_view, scope_res = resolve_working_tree_audit_scope(
         run_base, config_view, write_set=write_set, raw_write_set=raw_ws, project_root=root,
     )

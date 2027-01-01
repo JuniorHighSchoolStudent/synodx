@@ -7,7 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from synodx.interfaces.governance.verification_helpers import CORE_GATE_FILES
-from synodx.orchestration.plan_review.review_trigger import FIELDS, WORK_KINDS, route_work
+from synodx.orchestration.plan_review.review_trigger import FIELDS, WORK_KINDS, route_work, parent_anchor
 from synodx.policy.plan_review.routine_review_scope_policy import (
     resolve_effective_review_scope, resolve_minimum_required_review_scope,
 )
@@ -62,6 +62,19 @@ def bind_package_policy(args, receipt, route, effective, paths, view):
     else:
         roles = tuple(receipt["quorum"]["roles"])
     return dict(view, selection_policy=selection), roles, receipt["quorum"]
+
+
+def require_bound_wave(root, args, pid, paths):
+    if not pid:
+        return None
+    from synodx.orchestration.plan_review.review_trigger import inherits_children
+    from synodx.orchestration.dispatch.wave_worktree_integrator import is_active_scheduler_lease_covering
+    if not inherits_children(parent_anchor(root, pid)):
+        return None
+    lease = getattr(args, "_parent_scheduler_lease_id", None)
+    if not getattr(args, "review_metadata", None) or not is_active_scheduler_lease_covering(root, lease, paths):
+        return {"code": "inherited_plan_requires_bound_wave"}
+    return None
 
 
 def bind_tree_policy(root, args, effective, paths):
@@ -120,12 +133,14 @@ def preflight_wave(root: Path, base_args, spec: Mapping, effective: Mapping) -> 
         plan_ns.plan_id, plan_ns.plan_anchor_digest = pid, digest
     for wp in spec["work_packages"]:
         if wp.get("review_metadata") is None and plan_ns.plan_id and plan_ns.plan_anchor_digest:
-            from synodx.orchestration.dispatch.working_tree_diff import resolve_head_commit
+            original = parent_anchor(root, plan_ns.plan_id)
+            if not original.get("base_commit"):
+                return {"code": "parent_plan_missing", "wp_id": wp["wp_id"]}
             wp["review_metadata"] = dict(
                 kind="implementation", task_id=plan_ns.plan_id, wp_id=wp["wp_id"],
                 stage_id=getattr(base_args, "slice_id", None) or wp["wp_id"],
                 parent_plan_id=plan_ns.plan_id, parent_plan_sha256=plan_ns.plan_anchor_digest,
-                base_commit=resolve_head_commit(root))
+                base_commit=original["base_commit"])
         plan_ns.review_metadata = wp.get("review_metadata")
         if failure := preflight_bound_wave(root, plan_ns, effective, wp):
             return failure

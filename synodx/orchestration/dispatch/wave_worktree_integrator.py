@@ -282,6 +282,7 @@ def integrate_parallel_worktree_wave(
     project_root: Path | str, work_packages: Sequence[Mapping], *, max_workers: int = 4,
     global_config_path: Path | None = None, project_config_path: Path | None = None,
     lease_observer: Callable[[str], None] | None = None,
+    handoff=None,
     pre_harvest_check: Callable[[list[dict]], Mapping] | None = None,
 ) -> dict:
     """Execute disjoint WPs in parallel isolated worktrees under one wave lease and harvest atomically."""
@@ -296,6 +297,8 @@ def integrate_parallel_worktree_wave(
                 code=str(hs_conflict.get("code") or "scheduler_active_attempt_writeset_conflict"),
                 extra={"conflict": dict(hs_conflict)},
             )
+        if handoff is not None:
+            handoff.bind(wave_ctl.get("lease_id"))
         if lease_observer is not None and isinstance(wave_ctl.get("lease_id"), str):
             lease_observer(str(wave_ctl["lease_id"]))
         head_commit = _resolve_head_commit(repo_top)
@@ -339,10 +342,12 @@ def integrate_parallel_worktree_wave(
                     return _wave_result(root, len(records), ok=False, applied=False, status="hold",
                                         code=WAVE_SUPERVISION_HOLD_CODE, head_commit=head_commit,
                                         work_packages=summaries())
-                conflict, changed, deleted = _commit_merged_wave_locked(
-                    root, repo_top, head_commit, union_ws, outcomes, host_pre_digests,
-                    global_config_path=global_config_path, project_config_path=project_config_path,
-                )
+                def publish():
+                    return _commit_merged_wave_locked(
+                        root, repo_top, head_commit, union_ws, outcomes, host_pre_digests,
+                        global_config_path=global_config_path, project_config_path=project_config_path,
+                    )
+                conflict, changed, deleted = publish() if handoff is None else handoff.publish(publish)
                 if conflict is not None:
                     c_code = str(conflict.get("code") or "wave_harvest_failed")
                     _persist_aborted_recoveries(records, by_id, c_code)

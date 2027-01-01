@@ -4,7 +4,7 @@
 
 ## 当前交付
 
-- **当前主线基线（`v0.1.0` 公开发布基线）**：代码树涵盖六层 **790** 个 `synodx/*.py` 模块与 **32** 个统一 CLI 子命令。完整公开变更由 [CHANGELOG.md](../CHANGELOG.md) 维护，派生实时状态由 `python -m synodx docs hook run / sync-status` 投影至 `.git/synodx/derived-status/`。
+- **当前主线基线（`v0.1.0` 公开发布基线）**：代码树涵盖六层 **793** 个 `synodx/*.py` 模块与 **32** 个统一 CLI 子命令。完整公开变更由 [CHANGELOG.md](../CHANGELOG.md) 维护，派生实时状态由 `python -m synodx docs hook run / sync-status` 投影至 `.git/synodx/derived-status/`。
 - **近期主线交付**：
   - **四级风险分级审监、零付费小包加速与多 WP 并行波次工作树集成（Track A + Track B + FAST-1/2）**：
     - 落地 `routine` / `milestone` / `major` + 终态 `lookback` 四级分级审监与 `stall_evaluation` 停滞熔断、`.githooks/pre-commit` 精确暂存快照增量验证（`verify --changed --staged`）、可选 0 付费额度常规小包快车道（`routine_plan_review_mode` / `routine_code_review_mode: "advisory_only"`）及 `prevent_routine_s1_spillover` 防静默溢出烧 S1 额度；

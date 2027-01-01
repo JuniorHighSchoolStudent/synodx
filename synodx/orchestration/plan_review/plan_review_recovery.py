@@ -28,6 +28,23 @@ from synodx.storage.ledgers.store_locked_json import locked_file
 from synodx.storage.ledgers.store_plan_cross_review import load_plan_review_ledger
 
 
+def _review_lock(root, pid):
+    path = resolve_project_runtime_dir(root) / "plan-reviews" / pid / "run"
+    _confine_project_output_path(root, path.with_suffix(".lock"), "invalid_plan_artifact_dir")
+    return locked_file(path, timeout_sec=0, lock_error_factory=lambda: PlanCrossReviewEngineError("plan_review_busy"))
+
+
+def review_is_running(root, pid):
+    """Pending ledger entries remain in-flight while the plan worker owns the run lock."""
+    try:
+        with _review_lock(Path(root).resolve(), _derive_plan_id(pid, "", 0)):
+            return False
+    except PlanCrossReviewEngineError as exc:
+        if exc.code != "plan_review_busy":
+            raise
+        return True
+
+
 def serialized_review(fn):
     @wraps(fn)
     def run(project_root, **kwargs):
@@ -50,9 +67,7 @@ def serialized_review(fn):
             return fn(project_root, **kwargs)
         root = Path(project_root).resolve()
         pid = _derive_plan_id(pid, "", 0)
-        path = resolve_project_runtime_dir(root) / "plan-reviews" / pid / "run"
-        _confine_project_output_path(root, path.with_suffix(".lock"), "invalid_plan_artifact_dir")
-        with locked_file(path, timeout_sec=0, lock_error_factory=lambda: PlanCrossReviewEngineError("plan_review_busy")):
+        with _review_lock(root, pid):
             if metadata is not None:
                 from synodx.orchestration.plan_review.automated_plan_review_runner import default_plan_review_ledger_path
                 ledger = Path(kwargs.get("ledger_path") or default_plan_review_ledger_path(root))

@@ -5,7 +5,7 @@ from collections.abc import Mapping
 from pathlib import Path
 import re
 
-from synodx.orchestration.dispatch.working_tree_diff import resolve_head_commit
+from synodx.orchestration.plan_review.plan_lineage import INHERITANCE_CRITERION, verify_plan_lineage
 from synodx.orchestration.plan_review.plan_review_gate_checker import check_plan_approval_gate
 from synodx.policy.config.layered_config_manager import load_effective_config
 from synodx.policy.plan_review.routine_review_scope_policy import resolve_minimum_required_review_scope
@@ -54,6 +54,20 @@ def _invalid_metadata(meta):
     return None
 
 
+def inherits_children(anchor):
+    return INHERITANCE_CRITERION in (anchor.get("acceptance_criteria") or ())
+
+
+def parent_anchor(root, pid):
+    """Read the original immutable baseline. Gate checks still run on each use."""
+    from synodx.orchestration.plan_review.automated_plan_review_runner import default_plan_review_ledger_path
+    ledger = default_plan_review_ledger_path(root)
+    if not ledger.is_file():
+        return {}
+    rec = load_plan_review_ledger(ledger)["plans"].get(pid) or {}
+    return rec.get("anchor") or {}
+
+
 def _parent_gate(root, effective, meta, paths):
     from synodx.orchestration.plan_review.automated_plan_review_runner import default_plan_review_ledger_path
     ledger = default_plan_review_ledger_path(root)
@@ -66,7 +80,12 @@ def _parent_gate(root, effective, meta, paths):
     anchor = rec.get("anchor") or {}
     if anchor.get("plan_sha256") != meta["parent_plan_sha256"] or anchor.get("base_commit") != meta["base_commit"]:
         return _hold("parent_anchor_mismatch")
+    if inherits_children(anchor) and meta["task_id"] != pid:
+        return _hold("parent_task_mismatch", field="task_id")
     if rec.get("state") in ("r1_blind", "r2_cross"):
+        from synodx.orchestration.plan_review.plan_review_recovery import review_is_running
+        if review_is_running(root, pid):
+            return _hold("parent_review_running", phase=rec["state"])
         phase = rec["state"]
         key = "r1_submissions" if phase == "r1_blind" else "r2_submissions"
         done = {x["seat"] for x in rec.get(key, [])}
@@ -74,14 +93,18 @@ def _parent_gate(root, effective, meta, paths):
                      missing_seats=[r for r in rec["required_seats"] if r not in done])
     if rec.get("state") != "approved" or rec.get("superseded_by"):
         return _hold("parent_plan_not_approved", parent_state=rec.get("state"))
-    if resolve_head_commit(root) != meta["base_commit"]:
-        return _hold("base_commit_changed")
-    return check_plan_approval_gate(
+    gate = check_plan_approval_gate(
         project_root=root, effective_config=effective, ledger_path=ledger, require_ledger=True,
         plan_id=pid, expected_plan_sha256=meta["parent_plan_sha256"],
         expected_base_commit=meta["base_commit"], expected_review_scope="major",
         expected_require_r2=True, expected_write_set=paths,
     )
+    if not gate.get("ok"):
+        return gate
+    lineage = verify_plan_lineage(root, anchor, paths, read_only=meta["kind"] in ("milestone", "final_lookback"))
+    if not lineage.get("ok"):
+        return _hold(lineage["code"])
+    return dict(gate, lineage=lineage)
 
 
 def route_work(root, effective, metadata, paths, *, core_gate_files=None, requested_scope=None,
@@ -127,10 +150,12 @@ def route_work(root, effective, metadata, paths, *, core_gate_files=None, reques
         scope = resolve_minimum_required_review_scope(
             effective, paths, requested_scope="major", project_root=root, core_gate_files=core_gate_files)
     binding = dict(metadata, write_set=sorted(scope.get("normalized_write_set") or paths),
-                   project_id=effective.get("project_id"), review_scope=level)
+                   project_id=effective.get("project_id"), review_scope=level,
+                   lineage=gate["lineage"], receipt_digest=gate["receipt_digest"])
     return {"ok": True, "approved": False, "new_plan_review": False, "state": "routed",
             "code": "parent_approval_reused", "action": action, "review_scope": level,
             "review_level": LEVEL[level], "deterministic_gate": "L0", "review_metadata": dict(metadata),
+            "lineage": gate["lineage"], "execution_head": gate["lineage"]["execution_head"],
             "review_depth": scope.get("review_depth", "deep"),
             "formal_seat_floor": scope.get("code_min_formal_seats", scope.get("min_formal_seats")),
             "role_min_tiers": scope.get("effective_audit_role_min_tiers"),

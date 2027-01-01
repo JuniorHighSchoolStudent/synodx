@@ -160,3 +160,17 @@ class BackgroundTests(unittest.TestCase):
             self.assertFalse(status["approved"])
             with self.assertRaises(ValueError):
                 tool_review_plan(root, None, None, dict(base, action="status", author_family="other"))
+
+
+class ActiveReviewTests(unittest.TestCase):
+    def test_live_worker_is_not_missing_seats(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from synodx.orchestration.plan_review.plan_review_recovery import _review_lock, review_is_running
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _init_git_repo(root)
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                with _review_lock(root, "plan-busy"):
+                    self.assertTrue(pool.submit(review_is_running, root, "plan-busy").result(timeout=5))
+                self.assertFalse(pool.submit(review_is_running, root, "plan-busy").result(timeout=5))

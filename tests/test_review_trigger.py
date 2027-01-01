@@ -115,3 +115,33 @@ class ReviewTriggerTests(unittest.TestCase):
             result = str(evaluate_desktop_plan_hook(host, payload))
             self.assertIn("coop_dispatch_wave", result, host)
             self.assertNotIn("coop_review_plan", result)
+
+
+class ParentTaskBindingTests(unittest.TestCase):
+    def test_bound_goal_and_wave_body_cannot_be_replaced(self):
+        from synodx.orchestration.dispatch.dispatch_executor_profile import DispatchProfileError
+        from tests import test_wave_handoff as fixture
+        from tests import test_wave_dispatch_cli as wave
+
+        t = fixture.WaveInheritanceTests()
+        t.setUp()
+        self.addCleanup(t.doCleanups)
+        args = wave._manifest_args(t.root, t.root / "manifest.json")
+        args.slice_id = "stage-c"
+        meta = dict(kind="implementation", wp_id="WP-c", task_id="different-goal", stage_id=args.slice_id,
+                    parent_plan_id="plan-a", parent_plan_sha256=t.anchor["plan_sha256"],
+                    base_commit=t.anchor["base_commit"])
+        manifest = dict(schema=wave.WAVE_DISPATCH_MANIFEST_SCHEMA, plan_id="plan-a",
+                        plan_anchor_digest=t.anchor["plan_sha256"], work_packages=[dict(
+                            wp_id="WP-c", declared_write_set=["src/c.py"], review_metadata=meta,
+                            task_markdown="Different goal on the same files", verify_cmd="python -V")])
+        reject, rc = wave.run_wave_manifest_dispatch(args, manifest_override=manifest, dispatch_fn=t.execute)
+        self.assertNotEqual(rc, 0)
+        self.assertEqual(reject["code"], "parent_task_mismatch")
+        self.assertEqual(t.calls, [])
+        first, rc = t.run_wave("c")
+        self.assertTrue(first["applied"], first)
+        meta["task_id"] = "plan-a"
+        with self.assertRaisesRegex(DispatchProfileError, "wave_handoff_payload_digest_conflict"):
+            wave.run_wave_manifest_dispatch(args, manifest_override=manifest, dispatch_fn=t.execute)
+        self.assertEqual(t.calls, ["WP-c"])
