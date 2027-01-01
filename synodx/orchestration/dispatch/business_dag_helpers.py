@@ -307,13 +307,17 @@ def checkpoint_reason(wp, valid, files):
 
 def checkpoint_evidence(barrier, wp, approved):
     version = approved["revision"]
-    label = f"review-{version}"
+    target, proof = wp, approved
+    if "group_id" in approved:
+        from synodx.orchestration.pipeline.frontier_review import group_checkpoint
+        target, proof = group_checkpoint(barrier, wp, approved)
+    label = f"review-{proof['revision']}"
     if "resolution_digest" in approved:
         label = f"resolution-{version}"
-    elif barrier._path(wp, label + "-recheck").exists():
+    elif barrier._path(target, label + "-recheck").exists():
         label += "-recheck"
-    review = barrier._load(wp, label)
-    if (review.get("working_tree_anchor") != approved["anchor"]
+    review = barrier._load(target, label)
+    if (review.get("working_tree_anchor") != proof["anchor"]
             or review.get("formal_quorum_satisfied") is not True or review.get("all_passed") is not True
             or review.get("working_tree_drifted") is not False or review.get("status") != "passed"):
         raise ValueError("feature_checkpoint_unverified")

@@ -308,11 +308,16 @@ class RollingFeature:
             _require(row.get("snapshot") == self._snapshot(), "feature_proposal_stale")
         if self.state["status"] != "executing":
             self._save("executing", "feature_frontier_resumed")
+        from synodx.orchestration.pipeline.frontier_review import review_frontier
+        policy = self.cfg.get("routine_package_review_policy") or {}
+        batch = (self.grant and len(packages) > 1 and policy.get("enabled") is True
+                 and policy.get("prevent_routine_s1_spillover") is True)
         result = run_feature_steps(
             packages, path=path, identity=canonical_digest([self.identity, row["round"], row["digest"]]),
             max_workers=self.plan["max_workers"], max_repairs=self.plan["max_repairs"],
             invoke=self.barrier.invoke, can_start=self._active, can_recheck=self.barrier.can_recheck,
             repair_rejection=self._repair_rejection,
+            review_batch=(lambda items: review_frontier(self, items)) if batch else None,
             missing_review=self.barrier.missing_review,
             reviewed_repair=lambda wp, rev, code: scope.reconcile_reviewed_repair(self.barrier, wp, rev, code),
         )

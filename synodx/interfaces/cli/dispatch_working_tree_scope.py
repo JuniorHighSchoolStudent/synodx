@@ -241,9 +241,11 @@ def resolve_working_tree_audit_scope(
             scoped_sel["cost_balance_mode"] = "cost_first"
             scoped_eff["ranking_preference"] = "cost_first"
             scoped_eff["cost_balance_mode"] = "cost_first"
-            run_args._prevent_routine_s1_spillover = bool(scope_res.get("prevent_routine_s1_spillover"))
-        else:
-            run_args._prevent_routine_s1_spillover = False
+        policy = scoped_eff.get("routine_package_review_policy") or {}
+        run_args._prevent_routine_s1_spillover = (
+            policy.get("prevent_routine_s1_spillover") is True
+            and all(tier == "tier_s2" for tier in role_tiers.values())
+        )
     else:
         run_args._prevent_routine_s1_spillover = False
         if hasattr(run_args, "_effective_audit_role_min_tiers"):
@@ -361,7 +363,7 @@ def _model_credit_multiplier(row: Mapping, multipliers: Mapping | None) -> float
 def filter_routine_s1_spillover_models(
     models: object, selection_policy: Mapping | None, effective: Mapping | None,
 ) -> list:
-    """Drop paid tier_s1 candidates so routine tier_s2 reviews never silently burn S1 quota."""
+    """Honor the S2 ceiling independently of credit cost on guarded projects."""
     if not isinstance(models, Sequence) or isinstance(models, (str, bytes)):
         return []
     from synodx.runtime.evidence.capability_evidence_tiers import derive_tier, resolve_item_taxonomy_version
@@ -377,11 +379,12 @@ def filter_routine_s1_spillover_models(
         pool = str(row.get("backend_pool_id") or row.get("pool") or "").strip()
         model = str(row.get("model_id") or row.get("model") or "").strip()
         tier = derive_tier(
-            model, model_tier_overrides=overrides, probed_tier=row.get("capability_tier"),
+            model, model_tier_overrides=overrides, probed_tier=row.get("capability_tier") or row.get("tier"),
             pool=pool, allow_prior=False,
             probed_taxonomy_version=resolve_item_taxonomy_version(row, default=1),
         )
-        if tier == "tier_s1" and _model_credit_multiplier(row, mults) > 0.0:
+        guard = (eff.get("routine_package_review_policy") or {}).get("prevent_routine_s1_spillover")
+        if tier == "tier_s1" and (guard or _model_credit_multiplier(row, mults) > 0.0):
             continue
         kept.append(row)
     return kept

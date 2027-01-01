@@ -284,29 +284,12 @@ def _execute_seats(args, root: Path, config_view: Mapping, roles: tuple[str, ...
     return seat_rows, {}, rp_info, adv_warnings
 
 
-def _working_tree_context(args):
-    if (getattr(args, 'plan_draft', False)
-            or getattr(args, 'audit_exec_seat', None) is not None
-            or getattr(args, 'advisory_bridge_raw', None) is not None
-            or getattr(args, 'ephemeral_worktree', False)):
-        raise ValueError('conflicting_working_tree_audit_flags')
-    run_base = copy.copy(args)
-    if (not getattr(run_base, '_audit_purpose_explicit', False)
-            and getattr(run_base, 'audit_purpose', 'general') in (None, 'general')):
-        run_base.audit_purpose = 'diff_review'
-    root = _dispatch_root(run_base)
-    config_view = _config_view_for_args(root, run_base)
-    authors = sorted(_audit_author_context(run_base)['effective_tainted'])
-    if not authors:
-        raise ValueError('audit_author_family_required')
-    return root, run_base, config_view, authors
-
-
 def run_working_tree_audit_quorum(
     args,
     dispatch_audit_fn: Callable,
 ) -> tuple[dict, int]:
     """Dispatch cross-family audit seats over an uncommitted working-tree write-set."""
+    from synodx.interfaces.cli.dispatch_review_metadata import _working_tree_context, bind_tree_policy, run_budgeted_review
     root, run_base, config_view, authors = _working_tree_context(args)
     write_set, raw_ws = _resolve_audit_write_set_with_raw(run_base, root)
     anchor_before = compute_working_tree_anchor(root, write_set)
@@ -314,7 +297,6 @@ def run_working_tree_audit_quorum(
         getattr(run_base, 'code_anchor', None), anchor_before['code_anchor'],
         getattr(run_base, 'base_commit', None), anchor_before['head_commit'],
     )
-    from synodx.interfaces.cli.dispatch_review_metadata import bind_tree_policy
     route = bind_tree_policy(root, run_base, config_view["effective"], write_set)
     if route and not route["ok"]:
         return route, 1
@@ -328,6 +310,16 @@ def run_working_tree_audit_quorum(
         getattr(scoped_args, 'raw_output', None), getattr(scoped_args, 'wp_audit_receipt', None),
     )
     base_prompt = load_task_prompt(_resolve_actual_read_path(scoped_args.task_file, root))
+    def launch():
+        return _launch_tree_audit(root, scoped_args, scoped_view, scope_res, write_set, anchor_before,
+                                  base_prompt, authors, route, dispatch_audit_fn)
+
+    return run_budgeted_review(root, scoped_args, config_view["effective"], authors, anchor_before,
+                               scope_res, route, base_prompt, launch)
+
+
+def _launch_tree_audit(root, scoped_args, scoped_view, scope_res, write_set, anchor_before,
+                       base_prompt, authors, route, dispatch_audit_fn):
     wave_budget = _resolve_probe_budget(scoped_args, scoped_view['effective'])
     policy_max = int(_audit_capability_policy(scoped_view.get('effective'))['max_wave_overflow_reroutes'])
     shared_budget = _OverflowBudget(policy_max)
@@ -351,9 +343,10 @@ def run_working_tree_audit_quorum(
     run_args, overflow_rerouted, promo_detail = _maybe_promote_overflow_to_readonly(
         scoped_args, root, scoped_view, write_set, anchor_before['code_anchor'],
         shared_budget, roles=roles, author_families=authors)
-    wp_id = str(run_args.wp_id).strip() if isinstance(getattr(run_args, 'wp_id', None), str) and run_args.wp_id.strip() else f"WT-{int(time.time())}"
+    run_id = getattr(scoped_args, "_reserved_run_id", None) or f"{int(time.time())}-{uuid.uuid4().hex[:8]}"
+    wp_id = str(getattr(run_args, "wp_id", None) or "").strip() or "WT-" + run_id[:12]
     slice_id = str(run_args.slice_id).strip() if isinstance(getattr(run_args, 'slice_id', None), str) and run_args.slice_id.strip() else 'WORKING-TREE'
-    run_id, repo_before = f"{int(time.time())}-{uuid.uuid4().hex[:8]}", capture_git_workspace_snapshot(root)
+    repo_before = capture_git_workspace_snapshot(root)
     wt_reserved = dict(getattr(run_args, '_wt_reserved_budget_keys', None) or {})
     try:
         seat_rows, shortage_meta, rp_info, adv_warnings = _execute_seats(

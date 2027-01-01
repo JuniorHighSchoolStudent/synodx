@@ -629,7 +629,8 @@ class FastTieredAccelerationTests(unittest.TestCase):
             rp = json.loads(Path(rec_ok["run_plan_path"]).read_text(encoding="utf-8"))
             self.assertEqual(validate_run_plan_binding(eff2, rec_ok, rp, ["ADVISORY-1"], [], code_anchor=rec_ok["working_tree_anchor"]["code_anchor"], rec_scope="routine"), "review_receipt_integrity_failed")
 
-            # CONCERNS verdict MUST block (all_passed=False, status=changes_requested)
+            # A distinct candidate is required for another model vote; CONCERNS must block it.
+            (repo / "src" / "feat.py").write_text("X = 3\n", encoding="utf-8")
             rec_bad, code_bad = run_working_tree_audit_quorum(base_ns, _make_stub("CONCERNS"))
             self.assertEqual((code_bad, rec_bad["all_passed"], rec_bad["status"]), (2, False, "changes_requested"))
 

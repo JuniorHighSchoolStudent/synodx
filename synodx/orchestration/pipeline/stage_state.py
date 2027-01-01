@@ -264,10 +264,10 @@ def _apply_feature_outcome(state, wp_id, action, outcome, max_repairs):
                      code=code if code is not None else marker)
 
 
-def _next_feature_action(state, package_by_id):
+def _next_feature_action(state, package_by_id, batch=False):
     for wp_id, package in package_by_id.items():
         entry = state['steps'][wp_id]
-        if entry['status'] == 'review_pending':
+        if not batch and entry['status'] == 'review_pending':
             return wp_id, 'review'
         if entry['status'] == 'pending' and all(
                 state['steps'][dep]['status'] == 'accepted'
@@ -287,7 +287,7 @@ def _feature_final_status(state, stopped):
 
 def run_feature_steps(packages, *, path, identity, max_workers, max_repairs,
                       invoke, can_start, can_recheck=None, repair_rejection=None, missing_review=None,
-                      reviewed_repair=None):
+                      reviewed_repair=None, review_batch=None):
     """持久化多包执行/审核循环；锁覆盖全程，崩溃在途转 hold。"""
     package_by_id = _validate_feature_packages(packages)
     if not is_hex64(identity, allow_upper=True):
@@ -337,7 +337,7 @@ def run_feature_steps(packages, *, path, identity, max_workers, max_repairs,
             in_flight = {}
             while True:
                 while not stopped and len(in_flight) < max_workers:
-                    ready = _next_feature_action(state, package_by_id)
+                    ready = _next_feature_action(state, package_by_id, review_batch is not None)
                     if ready is None:
                         break
                     wp_id, action = ready
@@ -354,6 +354,12 @@ def run_feature_steps(packages, *, path, identity, max_workers, max_repairs,
                         package_by_id[wp_id], action, entry['revision'])
                     in_flight[future] = (wp_id, action)
                 if not in_flight:
+                    from synodx.orchestration.pipeline.frontier_review import _review_ready
+                    if not stopped and review_batch:
+                        if can_start() is not True:
+                            stopped = True
+                        elif _review_ready(state, state_path, package_by_id, review_batch, max_repairs):
+                            continue
                     break
                 done, _ = wait(tuple(in_flight),
                                return_when=FIRST_COMPLETED)

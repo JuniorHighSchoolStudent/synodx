@@ -415,6 +415,44 @@ class RollingTests(unittest.TestCase):
         self.commit_module()
         return result
 
+    def test_grouped_frontier_keeps_per_package_evidence(self):
+        self.cfg["routine_package_review_policy"] = dict(enabled=True, prevent_routine_s1_spillover=True,
+                                                         milestone_enabled=True, milestone_max_write_set_files=24)
+        first = self.accepted_branch()
+        self.assertEqual(len(self.audit_calls), 2)
+        self.assertTrue(self.audit_calls[0].startswith("batch-"))
+        self.assertEqual(self.drive(Mock(), Mock()), first)
+        self.assertEqual(len(self.calls), 3)
+
+    def test_grouped_checkpoint_rejects_changed_parent_proof(self):
+        self.cfg["routine_package_review_policy"] = dict(enabled=True, prevent_routine_s1_spillover=True)
+        self.accepted_branch()
+        group_id = self.audit_calls[0]
+        folder = Path(win_long_path(self.directory, always_prefix=True))
+        path, = folder.rglob(rf.canonical_digest(group_id) + "-accepted.json")
+        record = json.loads(path.read_bytes())
+        record["package"]["members"].clear()
+        path.write_text(json.dumps(record), encoding="utf8")
+        with self.assertRaisesRegex(ValueError, "feature_group_evidence_changed"):
+            self.drive(Mock(), Mock())
+        self.assertEqual(len(self.audit_calls), 2)
+
+    def test_group_feedback_reexecutes_only_the_affected_package(self):
+        self.enable_modules()
+        self.cfg["routine_package_review_policy"] = dict(enabled=True, prevent_routine_s1_spillover=True)
+        self.stub(rf.FeatureWaveBarrier, "_feedback", "repair lib/b.py")
+        def audit(args):
+            result = self.audit(args)
+            if len(self.audit_calls) == 1:
+                result.update(status="changes_requested", all_passed=False, formal_quorum_satisfied=False,
+                              seats=[dict(verdict="CHANGES_REQUESTED", voting_weight=1)])
+            return result
+        result = self.drive(lambda ctx: evidence() if ctx["accepted"] else evidence("build"),
+                            lambda req: {"packages": [self.packet("a"), self.packet("b")]}, audit=audit)
+        self.assertEqual(result["status"], "accepted", result)
+        self.assertCountEqual(self.calls, ["lib/a.py", "lib/b.py", "lib/b.py"])
+        self.assertEqual(len(self.audit_calls), 2)
+
     def test_same_module_unrelated_commit_preserves_all_package_checkpoints(self):
         first = self.accepted_branch()
         (self.root / "lib/other.py").write_bytes(b"other = 1\n")
