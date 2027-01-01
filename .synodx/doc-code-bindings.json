@@ -335,7 +335,7 @@
       "path": "docs/design/collaboration/workflow-and-plan-review.md",
       "owner_role": "design_contract_owner",
       "required_headings": [],
-      "doc_sha256": "592cc2b3f33a976026fc67aadc1e6b495935f643be856751386fe5dccff66340",
+      "doc_sha256": "b6c4c38842125193b4f98136b6d3eeb4e5f53e8edc031550ea5876f8730deb41",
       "bound_code_paths": [
         "synodx/orchestration/plan_review/plan_cross_review_engine.py",
         "synodx/policy/plan_review/plan_cross_review_policy.py",
@@ -450,7 +450,7 @@
         "4. 标准 `stdio` MCP 协同工具契约",
         "5. 本域可否决验收判据（承接 #18、#38、#39、#40 及 A01–A17）"
       ],
-      "doc_sha256": "9ca3c393c7a103c0d082923ff38fdd97a5b2b260a6ad77558687757ba87dd8d6",
+      "doc_sha256": "7ecdf79643f5fb3321cf141ffeea2fb82fd3218f6d739dacb8e06aa4df81cc01",
       "bound_code_paths": [
         "synodx/policy/quorum/role_handshake_policy.py",
         "synodx/policy/quorum/role_handshake_transitions.py",

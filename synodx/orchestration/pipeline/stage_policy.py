@@ -1,10 +1,14 @@
 """显式版本策略的单一校验、固定输入及增长预算前置。"""
 import hashlib
 import marshal
+import re
 from pathlib import Path
 
 SCHEMA = 'stage-runtime-policy/1'
 LIMITS = frozenset(('current_items', 'history_page_size', 'event_count', 'event_bytes'))
+_ID_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]{0,47}')
+_STAGE_KEYS = frozenset(('id', 'depends_on', 'packages'))
+_PACKAGE_KEYS = frozenset(('wp_id', 'task_markdown', 'declared_write_set', 'verifier_id'))
 
 
 class PolicyBlocked(ValueError):
@@ -212,3 +216,165 @@ def record_capacity(conn, before, state, policy, event_bytes):
             check_capacity(conn, state, chosen, event_bytes)
     elif before is not None and not safe_closure(before, state):
         check_capacity(conn, state, policy, event_bytes)
+
+
+def _valid_stage_id(value):
+    return type(value) is str and _ID_RE.fullmatch(value) is not None
+
+
+def _valid_write_path(value):
+    if type(value) is not str or not value or value.startswith('/'):
+        return False
+    if '\\' in value or ':' in value or any(ch in value for ch in '*?[]'):
+        return False
+    for part in value.split('/'):
+        if part in ('', '.', '..') or part.casefold() == '.git':
+            return False
+    return True
+
+
+def _check_stage_cycles(order, by_id):
+    state = {}
+
+    def visit(stage_id):
+        if state.get(stage_id) == 1:
+            raise ValueError('feature_stages: dependency cycle')
+        if state.get(stage_id) == 2:
+            return
+        state[stage_id] = 1
+        for dep in by_id[stage_id]['depends_on']:
+            visit(dep)
+        state[stage_id] = 2
+
+    for stage_id in order:
+        visit(stage_id)
+
+
+def _validate_feature_stages(stages):
+    if type(stages) is not list or not stages:
+        raise ValueError('feature_stages: non-empty list required')
+    order, by_id, total = [], {}, 0
+    for stage in stages:
+        if type(stage) is not dict or set(stage) != _STAGE_KEYS:
+            raise ValueError('feature_stages: invalid stage fields')
+        stage_id = stage['id']
+        if not _valid_stage_id(stage_id) or stage_id in by_id:
+            raise ValueError('feature_stages: invalid or duplicate stage id')
+        depends_on = stage['depends_on']
+        if type(depends_on) is not list:
+            raise ValueError('feature_stages: depends_on list required')
+        seen = set()
+        for dep in depends_on:
+            if not _valid_stage_id(dep) or dep == stage_id or dep in seen:
+                raise ValueError('feature_stages: invalid dependency')
+            seen.add(dep)
+        packages = stage['packages']
+        if type(packages) is not list or not packages:
+            raise ValueError('feature_stages: non-empty packages required')
+        total += len(packages)
+        if total > 256:
+            raise ValueError('feature_stages: too many packages')
+        order.append(stage_id)
+        by_id[stage_id] = stage
+    for stage_id in order:
+        for dep in by_id[stage_id]['depends_on']:
+            if dep not in by_id:
+                raise ValueError('feature_stages: unknown dependency')
+    _check_stage_cycles(order, by_id)
+    return order, by_id
+
+
+def _validate_feature_packages(order, by_id):
+    wp_ids, folded = set(), set()
+    for stage_id in order:
+        for pkg in by_id[stage_id]['packages']:
+            if type(pkg) is not dict or set(pkg) != _PACKAGE_KEYS:
+                raise ValueError('feature_stages: invalid package fields')
+            wp_id = pkg['wp_id']
+            if not _valid_stage_id(wp_id) or wp_id in wp_ids:
+                raise ValueError('feature_stages: invalid or duplicate wp_id')
+            wp_ids.add(wp_id)
+            for key in ('task_markdown', 'verifier_id'):
+                if type(pkg[key]) is not str or not pkg[key].strip():
+                    raise ValueError('feature_stages: non-empty string required')
+            write_set = pkg['declared_write_set']
+            if type(write_set) is not list or not write_set:
+                raise ValueError('feature_stages: non-empty declared_write_set required')
+            for path in write_set:
+                if not _valid_write_path(path):
+                    raise ValueError('feature_stages: invalid write path')
+                folded_path = path.casefold()
+                if folded_path in folded:
+                    raise ValueError('feature_stages: write set conflict')
+                folded.add(folded_path)
+    for folded_path in folded:
+        parts = folded_path.split('/')
+        for index in range(1, len(parts)):
+            if '/'.join(parts[:index]) in folded:
+                raise ValueError('feature_stages: write set conflict')
+
+
+def _expand_needs(stage_id, by_id):
+    result, visited = [], set()
+
+    def visit(current):
+        visited.add(current)
+        for dep in by_id[current]['depends_on']:
+            if dep not in visited:
+                visit(dep)
+        result.extend(pkg['wp_id'] for pkg in by_id[current]['packages'])
+
+    for dep in by_id[stage_id]['depends_on']:
+        if dep not in visited:
+            visit(dep)
+    return result
+
+
+def _split_stage_goal(stage):
+    """Create one independently verifiable package per declared target group."""
+    if type(stage) is not dict or 'targets' not in stage:
+        return stage
+    if set(stage) != {'id', 'depends_on', 'goal', 'acceptance', 'targets', 'verifier_id'}:
+        raise ValueError('feature_stages: invalid goal fields')
+    if not _valid_stage_id(stage['id']) or any(
+            not isinstance(stage[key], str) or not stage[key].strip() for key in ('goal', 'acceptance')):
+        raise ValueError('feature_stages: invalid goal')
+    targets = stage['targets']
+    if not isinstance(targets, list) or not 1 <= len(targets) <= 256:
+        raise ValueError('feature_stages: invalid targets')
+    packages = []
+    for target in targets:
+        paths = [target] if isinstance(target, str) else target
+        if not isinstance(paths, list) or not paths or not all(_valid_write_path(p) for p in paths):
+            raise ValueError('feature_stages: invalid target paths')
+        suffix = hashlib.sha256(repr((stage['id'], sorted(paths))).encode()).hexdigest()[:16]
+        packages.append({
+            'wp_id': stage['id'][:31] + '-' + suffix,
+            'task_markdown': '\n'.join((stage['goal'], stage['acceptance'],
+                                        '## Exclusive Write Set', *('- `' + p + '`' for p in paths))),
+            'declared_write_set': paths,
+            'verifier_id': stage['verifier_id'],
+        })
+    return dict(id=stage['id'], depends_on=stage['depends_on'], packages=packages)
+
+
+def compile_feature_stages(stages):
+    """把有序阶段数组编译为互斥原子包，并展开前置阶段依赖。"""
+    if isinstance(stages, list):
+        stages = [_split_stage_goal(stage) for stage in stages]
+    order, by_id = _validate_feature_stages(stages)
+    _validate_feature_packages(order, by_id)
+    result = []
+    for stage_id in order:
+        stage = by_id[stage_id]
+        needs = _expand_needs(stage_id, by_id)
+        for pkg in stage['packages']:
+            result.append({
+                'wp_id': pkg['wp_id'],
+                'task_markdown': pkg['task_markdown'],
+                'declared_write_set': list(pkg['declared_write_set']),
+                'verifier_id': pkg['verifier_id'],
+                'stage_id': stage_id,
+                'needs': list(needs),
+            })
+    return result

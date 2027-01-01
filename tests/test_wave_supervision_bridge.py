@@ -278,5 +278,99 @@ class WaveIdentityIntegrationTests(unittest.TestCase):
             self.assertNotEqual(identity([a, b], 10, "v1"), identity([a, b], 10, "v2"))
 
 
+class FeatureWaveBarrierRegressionTests(unittest.TestCase):
+    def _fixture(self, audit):
+        from synodx.orchestration.dispatch.wave_outcome_barrier import FeatureWaveBarrier
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        repo = Path(tmp.name)
+        _init_repo(self, repo)
+        state = repo / "barrier-state"
+        state.mkdir()
+        dispatched = []
+
+        def dispatch(args):
+            dispatched.append(args)
+            raise AssertionError("review must not dispatch")
+
+        plan = {"plan_id": "plan-1", "plan_sha256": "a" * 64, "author_family": ["author"]}
+        barrier = FeatureWaveBarrier(
+            repo, state, plan, {"base_commit": "0" * 40}, dispatch, audit,
+        )
+        wp = {
+            "wp_id": "WP-1", "stage_id": "stage-1", "verifier_id": "v1",
+            "declared_write_set": ["src/a.py"], "task_markdown": "do work", "needs": [],
+        }
+        barrier.packages[wp["wp_id"]] = wp
+        anchor = barrier._anchor(wp)
+        barrier._save(wp, "candidate", {"anchor": anchor, "revision": 0, "authors": ["author"]})
+        return barrier, wp, anchor, state, dispatched
+
+    def test_review_rejects_candidate_anchor_drift(self):
+        calls = []
+
+        def audit(_args):
+            calls.append(True)
+            return {}
+
+        barrier, wp, _anchor, _state, dispatched = self._fixture(audit)
+        (barrier.root / "src/a.py").write_text("A = 2\n", encoding="utf-8", newline="\n")
+        with self.assertRaisesRegex(ValueError, "feature_candidate_drift"):
+            barrier.invoke(wp, "review", 0)
+        self.assertEqual(calls, [])
+        self.assertEqual(dispatched, [])
+
+    def test_review_rejects_zero_vote_advisory_seat(self):
+        calls = []
+
+        def audit(args):
+            calls.append(args)
+            return {
+                "working_tree_anchor": anchor, "working_tree_drifted": False,
+                "review_route": {"review_metadata": args["review_metadata"]},
+                "formal_quorum_satisfied": False, "all_passed": True,
+                "exit_code": 0, "status": "passed", "code": "quorum_missing",
+                "seats": [{"voting_weight": 0, "advisory_only": True, "verdict": "PASS"}],
+            }
+
+        barrier, wp, anchor, state, dispatched = self._fixture(audit)
+        result = barrier.invoke(wp, "review", 0)
+        self.assertEqual(result, {"status": "hold", "code": "feature_review_hold"})
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(list(state.glob("*-accepted.json")), [])
+        self.assertEqual(dispatched, [])
+
+    def test_review_accepts_formal_quorum_pass(self):
+        calls = []
+
+        def audit(args):
+            calls.append(args)
+            return {
+                "working_tree_anchor": anchor, "working_tree_drifted": False,
+                "review_route": {"review_metadata": args["review_metadata"]},
+                "formal_quorum_satisfied": True, "all_passed": True,
+                "exit_code": 0, "status": "passed",
+                "seats": [
+                    {"voting_weight": 1, "advisory_only": False, "verdict": "PASS"},
+                    {"voting_weight": 1, "advisory_only": False, "verdict": "PASS"},
+                ],
+            }
+
+        barrier, wp, anchor, state, dispatched = self._fixture(audit)
+        result = barrier.invoke(wp, "review", 0)
+        self.assertEqual(result, {"status": "accepted", "code": "feature_review_passed"})
+        self.assertEqual(len(calls), 1)
+        called = calls[0]
+        self.assertEqual(called["wp_id"], "WP-1")
+        self.assertEqual(called["write_set"], ["src/a.py"])
+        self.assertEqual(called["code_anchor"], anchor["code_anchor"])
+        self.assertEqual(called["base_commit"], barrier.head)
+        barrier.verify_inputs([wp])
+        accepted = barrier._load(wp, "accepted")
+        self.assertEqual((accepted["anchor"], accepted["package"], accepted["revision"]),
+                         (anchor, wp, 0))
+        self.assertEqual(dispatched, [])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -337,6 +337,124 @@ class WaveDispatchCliTests(unittest.TestCase):
             self.assertEqual(seen_cmds, ["python -m unittest a"])
             self.assertEqual((repo / "src/a.py").read_text(encoding="utf-8"), "VERIFIED = True\n")
 
+    def test_compile_feature_stages_expands_order_and_copies(self) -> None:
+        from synodx.orchestration.pipeline.stage_policy import compile_feature_stages
+
+        def pkg(wp_id: str, path: str, markdown: str = "do task") -> dict:
+            return {
+                "wp_id": wp_id,
+                "task_markdown": markdown,
+                "declared_write_set": [path],
+                "verifier_id": "unit-a",
+            }
+
+        stages = [
+            {"id": "build", "depends_on": ["verify"], "packages": [pkg("WP-B1", "src/b1.py"), pkg("WP-B2", "src/b2.py")]},
+            {"id": "verify", "depends_on": ["base"], "packages": [pkg("WP-V1", "tests/v1.py")]},
+            {"id": "base", "depends_on": [], "packages": [pkg("WP-A1", "src/a1.py"), pkg("WP-A2", "README.md")]},
+        ]
+        compiled = compile_feature_stages(stages)
+        self.assertEqual([item["wp_id"] for item in compiled], ["WP-B1", "WP-B2", "WP-V1", "WP-A1", "WP-A2"])
+        self.assertEqual([item["stage_id"] for item in compiled], ["build", "build", "verify", "base", "base"])
+        self.assertEqual(set(compiled[0]), {"wp_id", "task_markdown", "declared_write_set", "verifier_id", "stage_id", "needs"})
+        self.assertEqual(compiled[0]["needs"], ["WP-A1", "WP-A2", "WP-V1"])
+        self.assertEqual(compiled[2]["needs"], ["WP-A1", "WP-A2"])
+        self.assertEqual(compiled[3]["needs"], [])
+        self.assertEqual(compiled[0]["needs"], compiled[1]["needs"])
+        self.assertIsNot(compiled[0]["needs"], compiled[1]["needs"])
+        compiled[0]["declared_write_set"].append("src/mutated.py")
+        compiled[0]["needs"].append("WP-MUTATED")
+        self.assertEqual(stages[0]["packages"][0]["declared_write_set"], ["src/b1.py"])
+        self.assertEqual(compiled[1]["needs"], ["WP-A1", "WP-A2", "WP-V1"])
+
+    def test_compile_feature_stages_rejects_invalid_inputs(self) -> None:
+        from synodx.orchestration.pipeline.stage_policy import compile_feature_stages
+
+        def pkg(wp_id: str = "WP-1", path: str = "src/a.py") -> dict:
+            return {"wp_id": wp_id, "task_markdown": "do task", "declared_write_set": [path], "verifier_id": "unit-a"}
+
+        def stage(stage_id: str = "s1", depends_on: list | None = None, packages: list | None = None) -> dict:
+            return {"id": stage_id, "depends_on": [] if depends_on is None else depends_on, "packages": [pkg()] if packages is None else packages}
+
+        ok = [stage()]
+        self.assertEqual(compile_feature_stages(ok)[0]["stage_id"], "s1")
+        invalid_cases = [
+            {"not": "a list"}, [], "stages", None,
+            [stage() | {"extra": 1}], [{"id": "s1", "depends_on": []}],
+            [stage(stage_id="")], [stage(stage_id="a b")], [stage(stage_id="_a")],
+            [stage(stage_id="a" * 49)], [stage(stage_id="s1"), stage(stage_id="s1")],
+            [stage(depends_on="s1")], [stage(depends_on=["s1"])],
+            [stage(depends_on=["missing"])], [stage(depends_on=["s1", "s1"])],
+            [stage(stage_id="s1", depends_on=["s2"]), stage(stage_id="s2", depends_on=["s1"])],
+            [stage(packages=[])], [stage(packages={"x": 1})],
+            [stage(packages=[pkg() | {"extra": 1}])], [stage(packages=[{"wp_id": "WP-1"}])],
+            [stage(packages=[pkg(wp_id="bad id")])],
+            [stage(packages=[pkg(wp_id="WP-1"), pkg(wp_id="WP-1", path="src/b.py")])],
+            [stage(packages=[pkg() | {"task_markdown": ""}])],
+            [stage(packages=[pkg() | {"task_markdown": 3}])],
+            [stage(packages=[pkg() | {"verifier_id": ""}])],
+            [stage(packages=[pkg() | {"declared_write_set": []}])],
+            [stage(packages=[pkg() | {"declared_write_set": "src/a.py"}])],
+            [stage(packages=[pkg() | {"declared_write_set": [""]}])],
+            [stage(packages=[pkg(path="/src/a.py")])],
+            [stage(packages=[pkg(path="src/../a.py")])],
+            [stage(packages=[pkg(path="./src/a.py")])],
+            [stage(packages=[pkg(path="src//a.py")])],
+            [stage(packages=[pkg(path="src/a.py/")])],
+            [stage(packages=[pkg(path="src\\a.py")])],
+            [stage(packages=[pkg(path="C:src/a.py")])],
+            [stage(packages=[pkg(path=".git/config")])],
+            [stage(packages=[pkg(path="SRC/.GIT/config")])],
+            [stage(packages=[pkg(path="src/*.py")])],
+            [stage(packages=[pkg(path="src/a?.py")])],
+            [stage(packages=[pkg(path="src/[ab].py")])],
+            [stage(packages=[pkg(path="src/a.py"), pkg(path="SRC/A.PY")])],
+            [stage(packages=[pkg(path="src/a.py"), pkg(path="src/a.py/b.py")])],
+            [stage(packages=[pkg(path="src/a.py"), pkg(path="SRC/a.py/b.py")])],
+            [{"id": "s1", "depends_on": ["s1"], "packages": [pkg()]}],
+        ]
+        for case in invalid_cases:
+            with self.subTest(case=case):
+                with self.assertRaises(ValueError):
+                    compile_feature_stages(case)
+        many = [stage(packages=[pkg(wp_id=f"WP-{index:03d}", path=f"src/{index}.py") for index in range(257)])]
+        with self.assertRaises(ValueError):
+            compile_feature_stages(many)
+        limit = [{"id": "s1", "depends_on": [], "packages": [
+            {"wp_id": f"WP-{i:03d}", "task_markdown": "t", "declared_write_set": [f"src/{i}.py"], "verifier_id": "v"}
+            for i in range(256)]}]
+        self.assertEqual(len(compile_feature_stages(limit)), 256)
+        # same wp_id globally across stages is also rejected
+        with self.assertRaises(ValueError):
+            compile_feature_stages([
+                {"id": "s1", "depends_on": [], "packages": [pkg(wp_id="WP-1", path="src/a.py")]},
+                {"id": "s2", "depends_on": ["s1"], "packages": [pkg(wp_id="WP-1", path="src/b.py")]},
+            ])
+        # conflicts across packages in different stages are rejected
+        with self.assertRaises(ValueError):
+            compile_feature_stages([
+                {"id": "s1", "depends_on": [], "packages": [pkg(wp_id="WP-1", path="src/a.py")]},
+                {"id": "s2", "depends_on": ["s1"], "packages": [pkg(wp_id="WP-2", path="src/a.py/b.py")]},
+            ])
+
+
+class FeatureGoalTests(unittest.TestCase):
+    def test_targets_are_split_without_preassigned_work_items(self):
+        from synodx.orchestration.pipeline.stage_policy import compile_feature_stages
+
+        stage = dict(id="lib", goal="Implement", acceptance="Check public API", depends_on=[],
+                     verifier_id="unit", targets=[["a.py", "test_a.py"], "b.py"])
+        after = dict(stage, id="api", depends_on=["lib"], targets=["api.py"])
+        first, second, last = compile_feature_stages([stage, after])
+        self.assertEqual(first["declared_write_set"], ["a.py", "test_a.py"])
+        self.assertEqual(second["declared_write_set"], ["b.py"])
+        self.assertEqual(last["needs"], [first["wp_id"], second["wp_id"]])
+        self.assertIn("Check public API", last["task_markdown"])
+        self.assertEqual(compile_feature_stages([after, stage])[0], last)
+        for bad in (["a.py", "A.py"], ["../x"], [None], []):
+            with self.assertRaises(ValueError):
+                compile_feature_stages([dict(stage, targets=bad)])
+
 
 if __name__ == "__main__":
     unittest.main()

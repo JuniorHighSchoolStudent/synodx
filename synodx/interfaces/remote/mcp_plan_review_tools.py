@@ -257,5 +257,101 @@ def tool_review_plan(project_root: Path, global_path, project_path, args: Mappin
     return _status(root, path, pid, authors)
 
 
+
+def _feature_action(root, action, args):
+    # MCP tools temporarily own stdout. Give each concurrent call a separate process.
+    command = [sys.executable, "-B", "-m", "synodx.interfaces.remote.mcp_plan_review_tools",
+               "--package-action", action, str(root)]
+    proc = subprocess.run(command, cwd=Path(__file__).resolve().parents[3],
+                          input=json.dumps(args).encode(), capture_output=True, check=True)
+    return json.loads(proc.stdout)
+
+
+def _feature_main():
+    import argparse
+    from synodx.runtime.paths import reject_reparse_chain
+
+    parser = argparse.ArgumentParser(description="Run a confirmed feature using the local Scheduler")
+    parser.add_argument("--project", type=Path, required=True)
+    parser.add_argument("--execute-approved", type=Path, required=True)
+    parser.add_argument("--foreground", action="store_true")
+    opts = parser.parse_args()
+    root = opts.project.resolve(strict=True)
+    plan = json.loads(opts.execute_approved.read_bytes())
+    directory = resolve_project_runtime_dir(root) / "feature-runs" / canonical_digest(plan["plan_id"])
+    reject_reparse_chain(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    if opts.foreground:
+        return _run_confirmed(root, plan, wait_for_resume=False)
+
+    # Pass immutable input by pipe. No live Desktop connection or mutable source path is needed.
+    output = directory / ("worker-" + uuid.uuid4().hex + ".log")
+    with output.open("xb") as log:
+        proc = subprocess.Popen(
+            [sys.executable, "-B", "-m", "synodx.interfaces.remote.mcp_plan_review_tools",
+             "--feature-worker", str(root)],
+            cwd=Path(__file__).resolve().parents[3], stdin=subprocess.PIPE, stdout=log,
+            stderr=subprocess.STDOUT, start_new_session=os.name != "nt",
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        with proc.stdin:
+            proc.stdin.write(json.dumps(plan).encode())
+    print(json.dumps(dict(status="submitted", pid=proc.pid, log=str(output),
+                          progress=str(directory / "progress.json"))))
+    return 0
+
+
+def _package_hygiene(root, package):
+    """Apply configured deterministic document gates only to this package's output."""
+    from synodx.interfaces.governance.verification_helpers import (
+        _hygiene_audit, discover_default_doc_governance_policy_path,
+    )
+    selected = set(package["declared_write_set"])
+    if not any(name.lower().endswith(".md") for name in selected):
+        return None
+    path = discover_default_doc_governance_policy_path(root)
+    if path is None:
+        return None
+    result, policy = _hygiene_audit(root, path)
+    if policy is None:
+        raise ValueError("feature_doc_policy_invalid")
+    issues = [item for item in result["violations"] if item.get("path") in selected]
+    if issues:
+        return ("修复项目文档门禁失败。保持功能与必要约束，压缩重复文字，实测最终 UTF-8 字节数。"
+                + json.dumps(issues[:8], ensure_ascii=False))
+    return None
+
+
+def _run_confirmed(root, plan, *, wait_for_resume):
+    from synodx.orchestration.dispatch.work_dispatch_registration import run_approved_feature
+    from synodx.orchestration.scheduler.feature_lifecycle import read_feature
+
+    while True:
+        result = run_approved_feature(root, plan,
+                                      lambda args: _feature_action(root, "execute", args),
+                                      lambda args: _feature_action(root, "review", args),
+                                      check=lambda package: _package_hygiene(root, package))
+        print(json.dumps(result, ensure_ascii=True), flush=True)
+        if result["status"] != "paused" or not wait_for_resume:
+            return 0 if result["status"] == "accepted" else 1
+        while True:
+            current = read_feature(root, task_id=plan["plan_id"])
+            state = (current.get("snapshot") or {}).get("state")
+            if state == "plan_bound":
+                break
+            if state != "paused":
+                return 1
+            time.sleep(2)
+
+
 if __name__ == "__main__":
-    _worker()
+    if sys.argv[1:2] == ["--package-action"]:
+        from synodx.interfaces.remote.mcp_orchestration_tools import tool_dispatch_wave, tool_review_working_tree
+        handler = {"execute": tool_dispatch_wave, "review": tool_review_working_tree}[sys.argv[2]]
+        print(json.dumps(handler(Path(sys.argv[3]), None, None, json.load(sys.stdin.buffer))))
+    elif sys.argv[1:2] == ["--feature-worker"]:
+        sys.exit(_run_confirmed(Path(sys.argv[2]), json.load(sys.stdin.buffer), wait_for_resume=True))
+    elif len(sys.argv) > 1:
+        sys.exit(_feature_main())
+    else:
+        _worker()

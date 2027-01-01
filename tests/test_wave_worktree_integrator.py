@@ -8,7 +8,9 @@ import tempfile
 import threading
 import time
 import unittest
+from hashlib import sha256 as _sha256
 from pathlib import Path
+from unittest import mock
 
 from synodx.orchestration.dispatch.dispatch_executor_profile import DispatchProfileError
 from synodx.orchestration.dispatch.wave_worktree_integrator import (
@@ -16,6 +18,7 @@ from synodx.orchestration.dispatch.wave_worktree_integrator import (
     integrate_parallel_worktree_wave,
     validate_wave_work_packages,
 )
+from synodx.orchestration.pipeline.stage_state import run_feature_steps as _run_feature_steps
 from tests._owner_auth_helper import bind_testcase_owner_key, write_active_test_config
 
 
@@ -190,6 +193,236 @@ class WaveWorktreeIntegratorTests(unittest.TestCase):
             self.assertFalse(res2["ok"])
             self.assertEqual(res2["code"], "project_observe_only")
             self.assertEqual((repo2 / "src/a.py").read_text(encoding="utf-8"), "A = 1\n")
+
+
+class FeatureStepsStateMachineTests(unittest.TestCase):
+    def test_detached_worker_waits_for_resume_without_resubmission(self):
+        from synodx.interfaces.remote import mcp_plan_review_tools as entry
+        from synodx.orchestration.dispatch import work_dispatch_registration as registration
+        from synodx.orchestration.scheduler import feature_lifecycle as feature
+
+        steps = [{"status": "paused"}, {"status": "accepted"}]
+        reads = [{"snapshot": {"state": value}} for value in ("paused", "plan_bound")]
+        with mock.patch.object(registration, "run_approved_feature", side_effect=steps) as driver, \
+                mock.patch.object(feature, "read_feature", side_effect=reads), \
+                mock.patch.object(entry.time, "sleep") as sleep, mock.patch("builtins.print"):
+            plan = {"plan_id": "test"}
+            self.assertEqual(entry._run_confirmed(Path.cwd(), plan, wait_for_resume=True), 0)
+            self.assertEqual(driver.call_count, 2)
+            sleep.assert_called_once_with(2)
+
+    def test_review_only_recovery_never_replays_writes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            calls = []
+            def invoke(package, action, revision):
+                calls.append((action, revision))
+                if action == "execute":
+                    return {"status": "verified"}
+                if len(calls) == 2:
+                    return {"status": "hold", "code": "feature_review_unproven"}
+                return {"status": "accepted"}
+
+            kwargs = dict(path=Path(tmp) / "state.json", identity="1" * 64,
+                          max_workers=1, max_repairs=0, invoke=invoke, can_start=lambda: True)
+            items = [{"wp_id": "A", "needs": []}]
+            self.assertEqual(_run_feature_steps(items, **kwargs)["status"], "hold")
+            self.assertEqual(_run_feature_steps(items, **kwargs)["status"], "hold")
+            result = _run_feature_steps(items, **kwargs, can_recheck=lambda w, r: r == 0)
+            self.assertEqual(result["status"], "accepted")
+            self.assertEqual(calls, [("execute", 0), ("review", 0), ("review", 0)])
+
+    def _identity(self, label: str) -> str:
+        return _sha256(label.encode("utf-8")).hexdigest()
+
+    def test_slow_b_does_not_block_a_acceptance_releasing_c(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            state_path = Path(tmp) / "state.json"
+            c_started = threading.Event()
+            b_saw_c = {}
+            calls = []
+
+            def invoke(pkg, action, revision):
+                calls.append((pkg["wp_id"], action, revision))
+                if pkg["wp_id"] == "B" and action == "execute":
+                    b_saw_c["value"] = c_started.wait(3.0)
+                if pkg["wp_id"] == "C" and action == "execute":
+                    c_started.set()
+                status = "verified" if action == "execute" else "accepted"
+                return {"status": status, "code": "ok"}
+
+            packages = [
+                {"wp_id": "A", "needs": []},
+                {"wp_id": "B", "needs": []},
+                {"wp_id": "C", "needs": ["A"]},
+            ]
+            result = _run_feature_steps(
+                packages, path=state_path, identity=self._identity("slow-b"),
+                max_workers=2, max_repairs=0, invoke=invoke,
+                can_start=lambda: True)
+            self.assertTrue(b_saw_c.get("value"))
+            self.assertEqual(result["status"], "accepted")
+            self.assertEqual(result["steps"]["A"]["status"], "accepted")
+            self.assertEqual(result["steps"]["B"]["status"], "accepted")
+            self.assertEqual(result["steps"]["C"]["status"], "accepted")
+            persisted = json.loads(state_path.read_text(encoding="utf-8"))
+            self.assertEqual(persisted, result)
+            self.assertEqual(len(calls), 6)
+
+    def test_pause_drains_inflight_and_resume_continues_pending(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            state_path = Path(tmp) / "state.json"
+            identity = self._identity("pause")
+            barrier = threading.Barrier(2, timeout=5)
+            allow = {"value": True}
+            exec_counts = {}
+            count_lock = threading.Lock()
+
+            def invoke(pkg, action, revision):
+                wp_id = pkg["wp_id"]
+                if action == "execute":
+                    with count_lock:
+                        exec_counts[wp_id] = exec_counts.get(wp_id, 0) + 1
+                    barrier.wait()
+                    allow["value"] = False
+                    return {"status": "verified", "code": "ok"}
+                return {"status": "accepted", "code": "ok"}
+
+            packages = [
+                {"wp_id": "P1", "needs": []},
+                {"wp_id": "P2", "needs": []},
+            ]
+            first = _run_feature_steps(
+                packages, path=state_path, identity=identity,
+                max_workers=2, max_repairs=0, invoke=invoke,
+                can_start=lambda: allow["value"])
+            self.assertEqual(first["status"], "paused")
+            self.assertEqual(first["steps"]["P1"]["status"], "review_pending")
+            self.assertEqual(first["steps"]["P2"]["status"], "review_pending")
+            self.assertEqual(exec_counts, {"P1": 1, "P2": 1})
+
+            second = _run_feature_steps(
+                packages, path=state_path, identity=identity,
+                max_workers=2, max_repairs=0, invoke=invoke,
+                can_start=lambda: True)
+            self.assertEqual(second["status"], "accepted")
+            self.assertEqual(second["steps"]["P1"]["status"], "accepted")
+            self.assertEqual(second["steps"]["P2"]["status"], "accepted")
+            self.assertEqual(exec_counts, {"P1": 1, "P2": 1})
+
+    def test_terminal_repeat_is_idempotent_without_reinvoke(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            state_path = Path(tmp) / "state.json"
+            calls = []
+
+            def invoke(pkg, action, revision):
+                calls.append((pkg["wp_id"], action, revision))
+                status = "verified" if action == "execute" else "accepted"
+                return {"status": status, "code": "ok"}
+
+            packages = [{"wp_id": "ONLY", "needs": []}]
+            kwargs = dict(path=state_path, identity=self._identity("repeat"),
+                          max_workers=1, max_repairs=0, invoke=invoke,
+                          can_start=lambda: True)
+            first = _run_feature_steps(packages, **kwargs)
+            self.assertEqual(first["status"], "accepted")
+            self.assertEqual(len(calls), 2)
+            second = _run_feature_steps(packages, **kwargs)
+            self.assertEqual(second, first)
+            self.assertEqual(len(calls), 2)
+
+    def test_invalid_outcome_exception_and_repair_limit_hold(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            state_path = Path(tmp) / "state.json"
+            calls = []
+
+            def invoke(pkg, action, revision):
+                wp_id = pkg["wp_id"]
+                calls.append((wp_id, action, revision))
+                if wp_id == "SELF":
+                    return {"status": "accepted", "code": "self-approval"}
+                if wp_id == "BOOM":
+                    raise RuntimeError("boom")
+                if action == "execute":
+                    return {"status": "verified", "code": "ok"}
+                return {"status": "repair", "code": "fix"}
+
+            packages = [
+                {"wp_id": "SELF", "needs": []},
+                {"wp_id": "BOOM", "needs": []},
+                {"wp_id": "REP", "needs": []},
+            ]
+            result = _run_feature_steps(
+                packages, path=state_path, identity=self._identity("repair"),
+                max_workers=3, max_repairs=1, invoke=invoke,
+                can_start=lambda: True)
+            self.assertEqual(result["status"], "hold")
+            self.assertEqual(result["steps"]["SELF"]["status"], "hold")
+            self.assertEqual(result["steps"]["BOOM"]["status"], "hold")
+            self.assertEqual(result["steps"]["REP"]["status"], "hold")
+            self.assertEqual(result["steps"]["REP"]["revision"], 1)
+            rep_calls = [call for call in calls if call[0] == "REP"]
+            self.assertEqual(rep_calls, [
+                ("REP", "execute", 0),
+                ("REP", "review", 0),
+                ("REP", "execute", 1),
+                ("REP", "review", 1),
+            ])
+
+    def test_crash_recovery_holds_inflight_and_rejects_bad_state(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            state_path = Path(tmp) / "state.json"
+            identity = self._identity("crash")
+            packages = [
+                {"wp_id": "DONE", "needs": []},
+                {"wp_id": "RUN", "needs": []},
+                {"wp_id": "REV", "needs": []},
+                {"wp_id": "NEXT", "needs": ["DONE"]},
+            ]
+            state_path.write_text(json.dumps({
+                "identity": identity,
+                "status": "running",
+                "steps": {
+                    "DONE": {"status": "accepted", "revision": 0, "code": "ok"},
+                    "RUN": {"status": "executing", "revision": 0, "code": None},
+                    "REV": {"status": "reviewing", "revision": 1, "code": None},
+                    "NEXT": {"status": "pending", "revision": 0, "code": None},
+                },
+            }), encoding="utf-8")
+            calls = []
+
+            def invoke(pkg, action, revision):
+                calls.append((pkg["wp_id"], action, revision))
+                status = "verified" if action == "execute" else "accepted"
+                return {"status": status, "code": "ok"}
+
+            result = _run_feature_steps(
+                packages, path=state_path, identity=identity,
+                max_workers=2, max_repairs=1, invoke=invoke,
+                can_start=lambda: True)
+            self.assertEqual(calls, [("NEXT", "execute", 0), ("NEXT", "review", 0)])
+            self.assertEqual(result["status"], "hold")
+            self.assertEqual(result["steps"]["DONE"]["status"], "accepted")
+            self.assertEqual(result["steps"]["RUN"]["status"], "hold")
+            self.assertEqual(result["steps"]["REV"]["status"], "hold")
+            self.assertEqual(result["steps"]["NEXT"]["status"], "accepted")
+            again = _run_feature_steps(
+                packages, path=state_path, identity=identity,
+                max_workers=2, max_repairs=1, invoke=invoke,
+                can_start=lambda: True)
+            self.assertEqual(again, result)
+            self.assertEqual(len(calls), 2)
+            with self.assertRaises(ValueError):
+                _run_feature_steps(
+                    packages, path=state_path, identity=self._identity("other"),
+                    max_workers=2, max_repairs=1, invoke=invoke,
+                    can_start=lambda: True)
+            corrupt = Path(tmp) / "corrupt.json"
+            corrupt.write_text("{broken", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                _run_feature_steps(
+                    packages, path=corrupt, identity=identity,
+                    max_workers=2, max_repairs=1, invoke=invoke,
+                    can_start=lambda: True)
 
 
 if __name__ == "__main__":
