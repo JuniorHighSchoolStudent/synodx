@@ -163,6 +163,12 @@ class RollingFeature:
             return dag.valid_packages(self)
         accepted = [wp for row in self.state["rounds"] if row.get("accepted") for wp in row["packages"]]
         self.barrier.verify_inputs(accepted)
+        for row in self.state["rounds"]:
+            if row.get("accepted") and "checkpoints" in row:
+                for wp in row["packages"]:
+                    proof = self.barrier._load(wp, "accepted")
+                    _require(dag.checkpoint_evidence(self.barrier, wp, proof) == row["checkpoints"][wp["wp_id"]],
+                             "feature_checkpoint_evidence_changed")
         return [dict(id=wp["wp_id"], paths=wp["declared_write_set"],
                      snapshot=self.barrier._load(wp, "accepted")["anchor"]["working_tree_sha256"])
                 for wp in accepted]
@@ -310,7 +316,7 @@ class RollingFeature:
             self._save("executing", "feature_frontier_resumed")
         from synodx.orchestration.pipeline.frontier_review import review_frontier
         policy = self.cfg.get("routine_package_review_policy") or {}
-        batch = (self.grant and len(packages) > 1 and policy.get("enabled") is True
+        batch = (policy.get("enabled") is True and policy.get("milestone_enabled") is True
                  and policy.get("prevent_routine_s1_spillover") is True)
         result = run_feature_steps(
             packages, path=path, identity=canonical_digest([self.identity, row["round"], row["digest"]]),
@@ -327,6 +333,7 @@ class RollingFeature:
         self.barrier.verify_inputs(packages)
         if self.grant:
             dag.verify_pending_inputs(self, packages)
+        if self.grant or batch:
             dag.seal_checkpoints(self.barrier, row)
         row["accepted"] = True
         self._save("observing", "feature_frontier_accepted")

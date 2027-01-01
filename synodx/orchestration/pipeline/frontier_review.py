@@ -15,19 +15,33 @@ def _group_package(items):
                 "\n".join(f"### {wp['wp_id']}\n{wp['task_markdown']}" for wp, _ in items))
 
 
-def partition_reviews(items, policy, sizes, *, major=(), max_bytes=None):
+def review_delta(before, after):
+    """A path moved out of this review is not a deletion or an approval."""
+    if before["head_commit"] != after["head_commit"]:
+        return None
+    old = {r["path"]: r for r in before["files"]}
+    new = {r["path"]: r for r in after["files"]}
+    return dict(changed=sorted(p for p in new if new[p] != old.get(p)),
+                removed=sorted(old.keys() - new.keys()),
+                unchanged=sorted(p for p in new if new[p] == old.get(p)))
+
+
+def partition_reviews(items, policy, sizes, *, major=(), max_bytes=None, max_files=20, fits=None):
     """Keep independent stages, risk boundaries and the existing packaged transport limit."""
     from synodx.orchestration.dispatch.working_tree_diff import DEFAULT_PACKAGED_CONTEXT_MAX_BYTES
     budget = DEFAULT_PACKAGED_CONTEXT_MAX_BYTES if max_bytes is None else max_bytes
     key = "milestone_max_write_set_files" if policy.get("milestone_enabled") else "max_write_set_files"
-    limit = min(20, policy.get(key, 8))
+    limit = min(max_files, policy.get(key, 8))
     group, paths, used, boundary = [], set(), 0, None
     for wp, revision in items:
         ident = wp["wp_id"]
         current = (wp["stage_id"], ident in major)
         names = {path.casefold() for path in wp["declared_write_set"]}
         size = sizes[ident]
-        if group and (boundary != current or paths & names or len(paths | names) > limit or used + size > budget):
+        split = boundary != current or bool(paths & names) or len(paths | names) > limit
+        if group and not split:
+            split = not fits(group + [(wp, revision)]) if fits else used + size > budget
+        if group and split:
             yield group
             group, paths, used = [], set(), 0
         group.append((wp, revision))
@@ -51,7 +65,58 @@ def _plan_groups(owner, items):
             major.add(wp["wp_id"])
         bundle = build_working_tree_packaged_context(owner.root, write_set=paths)
         sizes[wp["wp_id"]] = (bundle.get("summary") or {}).get("total_bytes", DEFAULT_PACKAGED_CONTEXT_MAX_BYTES)
-    return partition_reviews(items, owner.cfg["routine_package_review_policy"], sizes, major=major)
+    from synodx.policy.routing.user_selection_policy import normalize_audit_capability_policy
+    limits = normalize_audit_capability_policy(owner.cfg.get("audit_capability_policy"))
+    capacity = limits["packaged_context_max_bytes"]
+    count = limits["packaged_context_max_files"]
+
+    def fits(group):
+        names = [p for wp, _ in group for p in wp["declared_write_set"]]
+        return build_working_tree_packaged_context(owner.root, write_set=names, max_files=count,
+                                                   max_bytes=capacity, stage_review=True)["ok"]
+
+    return partition_reviews(items, owner.cfg["routine_package_review_policy"], sizes, major=major,
+                             max_bytes=capacity, max_files=count, fits=fits)
+
+
+def incremental_context(root, effective, prior, anchor):
+    """Only a verified rejection may narrow the material, never its formal quorum."""
+    from pathlib import Path
+    import json
+    from synodx.orchestration.sessions.handshake_evidence_verifier import verify_review_receipt_file
+    from synodx.runtime.paths import reject_reparse_chain
+    pointer = json.loads(prior.read_bytes())
+    if pointer.get("status") == "passed":
+        return None
+    name = pointer["receipt"]
+    if Path(name).name != name or not name.endswith(".receipt"):
+        raise ValueError("invalid_prior_review")
+    path = prior.with_name(name)
+    reject_reparse_chain(path)
+    record = json.loads(path.read_bytes())
+    previous = record["working_tree_anchor"]
+    if (canonical_digest(record) != pointer["digest"] or record["status"] != "changes_requested"
+            or record["review_scope"] != "major" or record["working_tree_drifted"] is not False):
+        raise ValueError("invalid_prior_review")
+    verified = verify_review_receipt_file(root, effective, str(path), previous["write_set"])
+    if verified["all_passed"] or not verified["rejecting_seat_tuples"]:
+        raise ValueError("unverified_prior_rejection")
+    delta = review_delta(previous, anchor)
+    if delta is None or not delta["changed"]:
+        raise ValueError("missing_revision_delta")
+    feedback = []
+    for seat in record["seats"]:
+        if seat.get("verdict") != "CHANGES_REQUESTED" or not seat.get("voting_weight"):
+            continue
+        raw = Path(seat["raw_output_path"])
+        reject_reparse_chain(raw)
+        if not raw.resolve().is_relative_to(resolve_project_runtime_dir(root).resolve() / "self-host-audits"):
+            raise ValueError("prior_feedback_outside_audit")
+        feedback.append(raw.read_text(encoding="utf8"))
+    if not feedback:
+        raise ValueError("prior_feedback_missing")
+    return dict(delta, target=anchor["code_anchor"], prior=previous["working_tree_sha256"],
+                rejection_sha256=verified["receipt_sha256"], feedback=feedback)
 
 
 def _affected(text, wp):
@@ -80,7 +145,7 @@ def _review_group(owner, items):
     barrier = owner.barrier
     group = _group_package(items)
     metadata = barrier._metadata(group, 0)
-    if owner.cfg["routine_package_review_policy"].get("milestone_enabled") and len(items) > 1:
+    if owner.cfg["routine_package_review_policy"].get("milestone_enabled"):
         metadata["kind"] = "milestone"
     from synodx.orchestration.plan_review.review_trigger import route_work
     decision = route_work(owner.root, owner.cfg, metadata, group["declared_write_set"])

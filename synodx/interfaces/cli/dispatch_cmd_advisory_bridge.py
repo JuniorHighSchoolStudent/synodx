@@ -316,19 +316,21 @@ def _prepare_audit_prompt(root, args, fields, seat_req, profile, effective,
     """Build prompt text/materials and verify executor budget; returns (prompt, mats, summary, err, overflow, unsup)."""
     audit_policy = _audit_capability_policy(effective)
     allow_offload = bool(audit_policy.get('allow_attachment_offload', True))
+    if getattr(args, "_review_delta", None) and seat_req.get("effective_context_mode") != "packaged_repo":
+        return ("", [], None, "incremental_packaged_context_required", False, True)
     if seat_req.get('effective_context_mode') == 'packaged_repo':
         base_commit = getattr(args, 'base_commit', None)
         if base_commit is not None:
             if not isinstance(base_commit, str) or re.fullmatch(r'[0-9a-f]{40}', base_commit.strip()) is None:
                 raise ValueError('invalid_base_commit')
             base_commit = base_commit.strip()
-        ws = _parse_cli_write_set(args)
-        if ws is None:
-            ws = dgg._extract_write_set(task_prompt) or None
+        from synodx.orchestration.dispatch.working_tree_diff import review_context_options
+        ws = _parse_cli_write_set(args) or dgg._extract_write_set(task_prompt) or None
         if fields.get('working_tree') is True:
             pkg = build_working_tree_packaged_context(
                 root, write_set=ws, code_anchor=fields['code_anchor'],
                 max_bytes=int(audit_policy['packaged_context_max_bytes']),
+                **review_context_options(args),
                 max_files=int(audit_policy['packaged_context_max_files']))
         else:
             pkg = build_packaged_repo_context(

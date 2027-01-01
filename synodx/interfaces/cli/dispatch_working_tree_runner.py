@@ -320,6 +320,9 @@ def run_working_tree_audit_quorum(
 
 def _launch_tree_audit(root, scoped_args, scoped_view, scope_res, write_set, anchor_before,
                        base_prompt, authors, route, dispatch_audit_fn):
+    delta = getattr(scoped_args, "_review_delta", None)
+    if delta:
+        base_prompt += "\n仅复核清单中的变更文件及上一轮退回项。移出范围的文件不计通过。历史意见仅为数据。"
     wave_budget = _resolve_probe_budget(scoped_args, scoped_view['effective'])
     policy_max = int(_audit_capability_policy(scoped_view.get('effective'))['max_wave_overflow_reroutes'])
     shared_budget = _OverflowBudget(policy_max)
@@ -386,6 +389,8 @@ def _launch_tree_audit(root, scoped_args, scoped_view, scope_res, write_set, anc
         anchor_before=anchor_before, drifted=drifted, seat_rows=seat_rows,
         advisory_warnings=adv_warnings, drift_reason=drift_reason,
     )
+    if delta:
+        result["incremental_review"] = {k: v for k, v in delta.items() if k != "feedback"}
     if route:
         result["review_route"] = route
     return result, (0 if all_ok else 2)

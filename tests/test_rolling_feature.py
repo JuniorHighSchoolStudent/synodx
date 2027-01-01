@@ -425,7 +425,7 @@ class RollingTests(unittest.TestCase):
         self.assertEqual(len(self.calls), 3)
 
     def test_grouped_checkpoint_rejects_changed_parent_proof(self):
-        self.cfg["routine_package_review_policy"] = dict(enabled=True, prevent_routine_s1_spillover=True)
+        self.cfg["routine_package_review_policy"] = dict(enabled=True, prevent_routine_s1_spillover=True, milestone_enabled=True)
         self.accepted_branch()
         group_id = self.audit_calls[0]
         folder = Path(win_long_path(self.directory, always_prefix=True))
@@ -439,7 +439,7 @@ class RollingTests(unittest.TestCase):
 
     def test_group_feedback_reexecutes_only_the_affected_package(self):
         self.enable_modules()
-        self.cfg["routine_package_review_policy"] = dict(enabled=True, prevent_routine_s1_spillover=True)
+        self.cfg["routine_package_review_policy"] = dict(enabled=True, prevent_routine_s1_spillover=True, milestone_enabled=True)
         self.stub(rf.FeatureWaveBarrier, "_feedback", "repair lib/b.py")
         def audit(args):
             result = self.audit(args)

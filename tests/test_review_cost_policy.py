@@ -55,6 +55,21 @@ class CostPolicyTests(unittest.TestCase):
         meta.bind_tree_policy(self.root, args, self.cfg, ["docs/guide.md"])
         self.assertEqual(args.review_scope, "major")
 
+    def test_ordinary_package_does_not_call_a_model(self):
+        import subprocess
+        from synodx.orchestration.dispatch.working_tree_diff import compute_working_tree_anchor
+        for command in (["init", "-q"], ["-c", "user.name=test", "-c", "user.email=test@example.org",
+                                        "commit", "--allow-empty", "-qm", "base"]):
+            subprocess.run(["git", "-C", str(self.root), *command], capture_output=True, check=True)
+        path = self.root / "a.py"
+        scope = resolve_effective_review_scope(self.cfg, requested_scope="routine", raw_write_set=["a.py"])
+        for text, code in [("x = 1", "stage_review_pending"), ("x =", "package_local_check_failed")]:
+            path.write_text(text)
+            result, rc = meta.run_budgeted_review(
+                self.root, SimpleNamespace(), self.cfg, ["owner"], compute_working_tree_anchor(self.root, ["a.py"]),
+                scope, None, "ordinary", lambda: self.fail("model launch"))
+            self.assertEqual((result["code"], rc, result["formal_quorum_satisfied"]), (code, 1, False))
+
     def test_free_and_paid_s1_excluded_by_guard(self):
         models = [dict(pool="demo", model_id=name, capability_tier=tier, tier_taxonomy_version=2)
                   for name, tier in (("free", "tier_s1"), ("paid", "tier_s1"), ("other", "tier_s2"))]
@@ -115,6 +130,37 @@ class CostPolicyTests(unittest.TestCase):
             for changed in (dict(author="another"), dict(key="renamed"), dict(prompt="other")):
                 self.assertEqual(self.call(duplicate, **changed)[1], 1)
         self.assertNotEqual(self.call(duplicate)[1], 0)
+
+    def test_stage_compacts_complete_diff_without_relaxing_limit(self):
+        import subprocess
+        from synodx.orchestration.dispatch.working_tree_diff import build_working_tree_packaged_context
+        def git(*args):
+            subprocess.run(["git", "-C", str(self.root), *args], capture_output=True, check=True)
+        git("init", "-q")
+        paths = ["a.py", "b.py"]
+        for path in paths:
+            (self.root / path).write_text("# line\n" * 18000)
+        git("add", ".")
+        git("-c", "user.name=test", "-c", "user.email=t@example.invalid", "commit", "-qm", "base")
+        for path in paths:
+            with (self.root / path).open("a") as f:
+                f.write("# new " + path + "\n")
+        package = build_working_tree_packaged_context(self.root, write_set=paths, stage_review=True)
+        self.assertTrue(package["ok"])
+        self.assertLess(package["summary"]["total_bytes"], 196608)
+        for path in paths:
+            self.assertIn("+# new " + path, package["blocks"][0][1])
+        self.assertFalse(build_working_tree_packaged_context(
+            self.root, write_set=paths, stage_review=True, max_bytes=30)["ok"])
+
+    def test_incremental_includes_changes_and_reports_scope_moves(self):
+        def anchor(names):
+            return dict(head_commit="a"*40, files=[dict(path=p, sha256=h) for p,h in names])
+        before = anchor([("same","1"),("change","2"),("gone","3")])
+        after = anchor([("same","1"),("change","4"),("new","5")])
+        delta = frontier.review_delta(before, after)
+        self.assertEqual(delta, dict(changed=["change","new"], removed=["gone"], unchanged=["same"]))
+        self.assertIsNone(frontier.review_delta(before, dict(after,head_commit="other")))
 
     def test_groups_respect_stage_risk_and_transport(self):
         items = [(wp("a"), 0), (wp("b"), 0), (wp("c"), 0), (wp("d", "next"), 0)]

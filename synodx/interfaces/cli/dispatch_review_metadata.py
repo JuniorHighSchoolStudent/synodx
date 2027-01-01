@@ -261,6 +261,41 @@ def _reuse_review(root, effective, anchor, record, binding, receipt):
     return original, 0 if proof["all_passed"] else 2
 
 
+def _core_series(root, args, effective, anchor, authors, directory):
+    from synodx.policy.config.layered_config_manager import compute_effective_governance_policy_digest
+    from synodx.policy.plan_review.review_scope_cascade_rules import REVIEW_SCOPE_CORE_GATE_PATHS
+    from synodx.runtime.paths import win_long_path, reject_reparse_chain
+    from synodx.storage.ledgers.store_locked_json import canonical_digest
+    meta = getattr(args, "review_metadata", None) or {}
+    stage = meta.get("parent_plan_sha256") or getattr(args, "slice_id", None)
+    gates = sorted(set(anchor["write_set"]) & (set(CORE_GATE_FILES) | REVIEW_SCOPE_CORE_GATE_PATHS))
+    if not stage or not gates:
+        return None
+    key = canonical_digest([str(root), anchor["head_commit"], compute_effective_governance_policy_digest(effective),
+                            stage, sorted(authors), gates, getattr(args, "audit_purpose", None)])
+    path = Path(win_long_path(directory / (key + ".prior")))
+    reject_reparse_chain(path)
+    return path
+
+
+def _local_package(root, anchor):
+    import subprocess
+    from synodx.orchestration.dispatch.working_tree_diff import compute_working_tree_anchor
+    paths = anchor["write_set"]
+    check = subprocess.run(["git", "-C", str(root), "--literal-pathspecs", "diff", "--check", "HEAD", "--",
+                            *paths], capture_output=True)
+    try:
+        for name in paths:
+            path = root / name
+            if name.endswith(".py") and path.is_file():
+                compile(path.read_bytes(), name, "exec")
+    except (SyntaxError, OSError, ValueError):
+        return _budget_hold("package_local_check_failed")
+    if check.returncode or compute_working_tree_anchor(root, paths) != anchor:
+        return _budget_hold("package_local_check_failed")
+    return _budget_hold("stage_review_pending", local_checks="passed", working_tree_anchor=anchor)
+
+
 def _reservation(root, args, effective, authors, anchor, scope, route, prompt, index, receipt, run):
     import uuid
     from synodx.orchestration.dispatch.working_tree_audit import canonical_working_tree_run_dir
@@ -286,6 +321,15 @@ def _reservation(root, args, effective, authors, anchor, scope, route, prompt, i
                 return _budget_hold("review_reservation_invalid")
     except (KeyError, OSError, ValueError, TypeError, AttributeError):
         return _budget_hold("review_cache_mismatch")
+    prior = None
+    if scope["effective_scope"] == "major":
+        prior = _core_series(root, args, effective, anchor, authors, index.parent)
+        if prior and prior.exists():
+            from synodx.orchestration.pipeline.frontier_review import incremental_context
+            try:
+                args._review_delta = incremental_context(root, effective, prior, anchor)
+            except (KeyError, TypeError, ValueError, RuntimeError, OSError):
+                return _budget_hold("incremental_evidence_required")
     args._reserved_run_id = uuid.uuid4().hex
     wp_id = str(getattr(args, "wp_id", None) or "").strip() or "WT-" + args._reserved_run_id[:12]
     atomic_write_json(index, dict(state="running", binding=binding, wp_id=wp_id, run_id=args._reserved_run_id))
@@ -300,6 +344,8 @@ def _reservation(root, args, effective, authors, anchor, scope, route, prompt, i
         atomic_write_json(receipt, result)
     atomic_write_json(index, dict(state=state, binding=binding, run_id=result.get("run_id"),
                                  result=canonical_digest(result)))
+    if prior and result.get("status") in ("passed", "changes_requested") and state == "closed":
+        atomic_write_json(prior, dict(receipt=receipt.name, status=result["status"], digest=canonical_digest(result)))
     return result, code
 
 
@@ -314,6 +360,10 @@ def run_budgeted_review(root, args, effective, authors, anchor, scope, route, pr
         return _local_doc_result(root, anchor)
     if disposition == "integration_required":
         return _budget_hold("aggregate_review_required", reason=scope.get("escalation_reason"))
+    if disposition == "ordinary" and not route and not getattr(args, "audit_roles", None):
+        if scope.get("routine_code_review_mode") == "formal":
+            return _local_package(root, anchor)
+    args._stage_review = bool(route and route.get("review_metadata", {}).get("kind") == "milestone")
     key = review_candidate_key(root, effective, anchor, scope)
     directory = resolve_project_runtime_dir(root) / "self-host-audits" / ".requests"
     index = Path(win_long_path(directory / (key + ".json")))

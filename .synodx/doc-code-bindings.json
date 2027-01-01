@@ -184,7 +184,7 @@
       "required_headings": [
         "Unreleased"
       ],
-      "doc_sha256": "a9f10a9ee19a492867adf1e7c88223c3f45f7df15f95b1771f57b186534306c0",
+      "doc_sha256": "5297545b236649f10ca44ca30dc16c545665043442d8c0debf557d66078a5371",
       "bound_code_paths": [
         "synodx/interfaces/governance/doc_hygiene_auditor.py",
         "synodx/interfaces/governance/verification.py"
@@ -249,7 +249,7 @@
       "path": "docs/design/scheduler/wave-dag-and-trellis.md",
       "owner_role": "design_contract_owner",
       "required_headings": [],
-      "doc_sha256": "a4cce0e3e16b3cace20d9391087c729b2c19c818ec977f2ac8b32fffb5f29e08",
+      "doc_sha256": "933cad5548d1a5ea149af6598c7e8c1854f1d22279c4f6a29baa9efb1e3897d2",
       "bound_code_paths": [
         "synodx/orchestration/dispatch/business_dag_orchestrator.py",
         "synodx/orchestration/pipeline/frontier_review.py",
@@ -257,7 +257,7 @@
         "synodx/storage/fencing/disjoint_writeset_claims.py",
         "synodx/interfaces/cli/dispatch_wave.py"
       ],
-      "bound_code_digest": "d439768bfad1f299e00677505166caecbd8192dd538640b6343745c2496255e4"
+      "bound_code_digest": "ede4c7a453685a837d88c5fd9f2021701013bfee2c04bf04fa04bd4aee49733c"
     },
     {
       "doc_slot": "design_scheduler_selection_cost",

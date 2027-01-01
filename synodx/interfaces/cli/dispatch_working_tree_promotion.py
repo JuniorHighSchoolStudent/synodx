@@ -302,9 +302,11 @@ def maybe_promote_overflow_to_readonly(
         return args, False, detail
     effective = config_view.get('effective') if isinstance(config_view, Mapping) else {}
     policy = _audit_capability_policy(effective)
+    from synodx.orchestration.dispatch.working_tree_diff import review_context_options
     pkg = build_working_tree_packaged_context(
         root, write_set=write_set, code_anchor=code_anchor,
         max_bytes=int(policy['packaged_context_max_bytes']),
+        **review_context_options(args),
         max_files=int(policy['packaged_context_max_files']),
     )
     if pkg.get('ok') or not (pkg.get('overflow') or pkg.get('unsupported_object')):

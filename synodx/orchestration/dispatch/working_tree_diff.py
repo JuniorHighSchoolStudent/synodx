@@ -240,6 +240,12 @@ def plan_advisory_diff_attachments(
     return tuple(active), diff_att, blocked_holds, warnings
 
 
+def review_context_options(args):
+    if getattr(args, "_review_delta", None):
+        return {"review_delta": args._review_delta}
+    return {"stage_review": True} if getattr(args, "_stage_review", False) else {}
+
+
 def build_working_tree_packaged_context(
     project_root: Path | str,
     *,
@@ -247,6 +253,8 @@ def build_working_tree_packaged_context(
     code_anchor: str | None = None,
     max_bytes: int = DEFAULT_PACKAGED_CONTEXT_MAX_BYTES,
     max_files: int = 20,
+    stage_review: bool = False,
+    review_delta: Mapping | None = None,
 ) -> dict:
     """Build packaged diff + live file blobs for uncommitted working-tree write_set."""
     root = Path(project_root).resolve()
@@ -264,6 +272,12 @@ def build_working_tree_packaged_context(
     if code_anchor is not None and code_anchor != anchor['code_anchor']:
         return _packaged_fail('audit_code_anchor_mismatch')
     anchor_sha = anchor['code_anchor']
+    if review_delta:
+        if review_delta.get("target") != anchor_sha:
+            return _packaged_fail("audit_code_anchor_mismatch")
+        norm_ws = list(review_delta["changed"])
+        if not norm_ws or not set(norm_ws) <= set(anchor["write_set"]):
+            return _packaged_fail("invalid_incremental_scope")
     blob_blocks: list[tuple[dict, str]] = []
     present_texts: dict[str, str] = {}
     deleted_paths: list[str] = []
@@ -288,7 +302,7 @@ def build_working_tree_packaged_context(
             return _packaged_fail('packaged_context_unsupported_object',
                                   unsupported_object=True, offending_paths=[rel])
         snapshot_bytes += len(raw)
-        if snapshot_bytes > max_bytes:
+        if snapshot_bytes > max_bytes and not stage_review:
             return _packaged_fail('packaged_context_exceeds_byte_limit', overflow=True)
         present_texts[rel] = text
         blob_blocks.append(({
@@ -296,18 +310,41 @@ def build_working_tree_packaged_context(
             'sha256': hashlib.sha256(raw).hexdigest(), 'bytes': len(raw),
         }, text))
     diff_bytes, diff_err = _collect_working_tree_diff(
-        root, norm_ws, present_texts, max_bytes - snapshot_bytes)
+        root, norm_ws, present_texts, max_bytes if stage_review else max_bytes - snapshot_bytes)
     if diff_bytes is None:
         return _packaged_fail(
             diff_err or 'packaged_context_unsupported_object',
             overflow=(diff_err == 'packaged_context_exceeds_byte_limit'),
             unsupported_object=(diff_err == 'packaged_context_unsupported_object'))
+    return _review_blocks(anchor, norm_ws, diff_bytes, snapshot_bytes, blob_blocks,
+                          deleted_paths, max_bytes, review_delta)
+
+
+def _review_blocks(anchor, norm_ws, diff_bytes, snapshot_bytes, blob_blocks, deleted_paths,
+                   max_bytes, review_delta):
+    anchor_sha = anchor['code_anchor']
     diff_rec = {
         'kind': 'working_tree_diff',
         'path': f"working-tree-diff:{anchor['head_commit'][:12]}..{anchor_sha[:12]}",
         'code_anchor': anchor_sha, 'base_commit': anchor['head_commit'], 'write_set': list(norm_ws),
         'sha256': hashlib.sha256(diff_bytes).hexdigest(), 'bytes': len(diff_bytes),
     }
+    coverage = 'write_set_scoped'
+    if review_delta or snapshot_bytes + len(diff_bytes) > max_bytes:
+        manifest = json.dumps(dict(files=anchor["files"], revision=review_delta), ensure_ascii=False,
+                              sort_keys=True, separators=(",", ":"))
+        raw = manifest.encode("utf8")
+        if not review_delta:
+            if not diff_bytes or b"GIT binary patch" in diff_bytes or b"Binary files " in diff_bytes:
+                return _packaged_fail("stage_diff_incomplete", overflow=True)
+            blob_blocks = []
+            snapshot_bytes = 0
+        if snapshot_bytes + len(raw) + len(diff_bytes) > max_bytes:
+            return _packaged_fail("packaged_context_exceeds_byte_limit", overflow=True)
+        blob_blocks.append((dict(kind="review_manifest", path="review-manifest.json", code_anchor=anchor_sha,
+                                 bytes=len(raw), sha256=hashlib.sha256(raw).hexdigest()), manifest))
+        snapshot_bytes += len(raw)
+        coverage = "incremental_files" if review_delta else "complete_diff_and_manifest"
     blocks = [(diff_rec, diff_bytes.decode('utf-8')), *blob_blocks]
     return {
         'ok': True, 'overflow': False, 'unsupported_object': False, 'reason': None,
@@ -316,9 +353,9 @@ def build_working_tree_packaged_context(
             'mode': 'working_tree_packaged', 'code_anchor': anchor_sha,
             'base_commit': anchor['head_commit'],
             'working_tree_sha256': anchor['working_tree_sha256'],
-            'file_count': len(norm_ws), 'deleted_paths': deleted_paths,
+            'file_count': anchor['file_count'], 'deleted_paths': deleted_paths,
             'diff_bytes': len(diff_bytes), 'snapshot_bytes': snapshot_bytes,
             'total_bytes': snapshot_bytes + len(diff_bytes),
-            'context_completeness': 'write_set_scoped',
+            'context_completeness': coverage,
         },
     }
