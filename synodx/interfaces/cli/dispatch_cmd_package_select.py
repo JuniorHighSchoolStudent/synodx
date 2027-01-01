@@ -305,8 +305,8 @@ def _select_for_step(root, scan, config_view, executors, step_roles, audit_roles
     if not _accepts_keyword(select_seats, 'prior_exec_deficits'):
         deficit_kw.pop('prior_exec_deficits', None)
         deficit_kw.pop('prior_audit_deficits', None)
-    return select_seats(
-        root, models=scan.get('models'), selection_policy=config_view['selection_policy'],
+    options = dict(
+        models=scan.get('models'), selection_policy=config_view['selection_policy'],
         executors=executors, exec_roles=exec_roles, audit_roles=audit_roles,
         author_families=authors,
         now_ts=now_ts, refresh_stale=args.refresh_stale,
@@ -321,3 +321,22 @@ def _select_for_step(root, scan, config_view, executors, step_roles, audit_roles
         probe_budget_state=probe_budget_state, public_prior=public_prior,
         explicit_now_ts=getattr(args, 'now_ts', None) is not None,
         **_advisory_policy_kwargs(effective), **extra_probe_kw, **deficit_kw, **package)
+    # Only narrow the candidate set after a proven stop, never override a locked role.
+    if getattr(args, "_stopped_exec_profiles", None):
+        options["exclude_profiles"] = frozenset(args._stopped_exec_profiles)
+    from synodx.policy.plan_review.plan_shortage import allocate_review_group, enabled
+
+    if not (enabled(effective) and audit_roles and getattr(args, 'audit_roles', None) is None
+            and getattr(args, 'review_scope', 'major') == 'major'):
+        return select_seats(root, **options)
+
+    def select_group(roles, tiers, budget):
+        policy = dict(options['selection_policy'], audit_role_min_tiers=tiers)
+        return select_seats(root, **dict(
+            options, audit_roles=roles, selection_policy=policy, probe_budget=budget,
+            audit_quorum_shortage_strategy='strict_hold', advisory_seats_enabled=False,
+            advisory_seat_count=0, ondemand_probe=budget != 0,
+        ))
+
+    result, _, _ = allocate_review_group(select_group, effective['s1_review_mode'], probe_budget)
+    return result

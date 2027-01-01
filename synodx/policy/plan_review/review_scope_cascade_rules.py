@@ -154,6 +154,7 @@ def validate_plan_scope_invariants(
     has_r2_roster: bool = False,
     has_r2_data: bool = False,
     role_min_tiers: Mapping[str, str] | None = None,
+    validated_shortage: bool = False,
     require_major_supervisor: bool | None = None,
 ) -> list[str]:
     """Validate cross-field invariants across review_scope, depth, seat count, roles, and R2."""
@@ -174,11 +175,8 @@ def validate_plan_scope_invariants(
             raise RoutineReviewScopePolicyError("review_depth_scope_mismatch")
         if min_formal_seats is not None and min_formal_seats < 2:
             raise RoutineReviewScopePolicyError("single_reviewer_forbidden_for_major")
-        if (
-            review_scope == "major"
-            and role_min_tiers is not None
-            and dict(role_min_tiers) != MAJOR_ROLE_MIN_TIERS
-        ):
+        if (review_scope == "major" and role_min_tiers is not None
+                and dict(role_min_tiers) != MAJOR_ROLE_MIN_TIERS and not validated_shortage):
             raise RoutineReviewScopePolicyError("invalid_review_scope")
     elif review_scope == "routine":
         if review_depth not in (None, "lightweight"):
@@ -195,7 +193,7 @@ def validate_plan_scope_invariants(
         )
     )
     seats = validate_formal_plan_seats(
-        required_seats, min_formal_seats=1, require_supervisor=bool(enforce_major_sup),
+        required_seats, min_formal_seats=1, require_supervisor=bool(enforce_major_sup and not validated_shortage),
     )
     is_two_seat_mode = (
         review_scope in (None, "major")

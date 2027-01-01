@@ -260,8 +260,6 @@ def _validate_plan_scope_fields(value: dict) -> tuple[bool, dict[str, str]]:
         role_min_tiers = resolve_record_role_min_tiers(value)
     except RoutineReviewScopePolicyError as error:
         raise _corrupt("plan_ledger_invalid_review_scope") from error
-    if scope == "major" and role_min_tiers != {"REVIEW": "tier_s1", "SUP": "tier_s1"}:
-        raise _corrupt("plan_ledger_invalid_review_scope")
     return True, role_min_tiers
 
 
@@ -314,6 +312,7 @@ def _validate_receipt_scope_and_invariants(
                 cross_review_mode=payload.get("cross_review_mode") or "on_disagreement",
                 required_seats=required if required is not None else r1_names,
                 has_r2_data=bool(r2_seats),
+                validated_shortage="s1_review_decision" in payload,
                 role_min_tiers=role_min_tiers if payload.get("review_scope") is not None else None,
             )
         except RoutineReviewScopePolicyError as error:

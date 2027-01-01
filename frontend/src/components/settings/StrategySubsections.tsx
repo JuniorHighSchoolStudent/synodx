@@ -38,6 +38,12 @@ const COST_BALANCE_OPTIONS: SelectOption[] = [
   { value: 'cost_first', label: '成本最低优先' },
 ];
 
+const S1_REVIEW_OPTIONS: SelectOption[] = [
+  { value: 'legacy', label: '沿用原有审监配置' },
+  { value: 'dual_s1', label: '两名异族 S1，不足时暂停' },
+  { value: 'dual_s1_or_mixed', label: '优先两名 S1，不足时一名 S1 加两名 S2' },
+];
+
 const SHORTAGE_OPTIONS: SelectOption[] = [
   { value: 'strict_hold', label: '严格暂停派发' },
   { value: 'advisory_plus_1r1s', label: '同源顾问 + 1 审 1 监' },
@@ -275,6 +281,20 @@ function AuditQuorumGrid({ config, disabled }: { config: UseSettingsConfigResult
   };
   return (
     <div className="flex flex-col gap-3.5">
+      <SelectField
+        label="S1 正式评审策略"
+        protocolKey="s1_review_mode"
+        testId="f2-s1-review-mode"
+        value={typeof eff.s1_review_mode === 'string' ? eff.s1_review_mode : 'legacy'}
+        options={S1_REVIEW_OPTIONS}
+        disabled={disabled}
+        provenance={resolveFieldProvenance(config, 's1_review_mode')}
+        onChange={(value) => config.updateField('s1_review_mode', value)}
+      />
+      <p className="text-xs text-muted">
+        新策略只分配 REVIEW 席。评审者相互独立并排除作者家族。没有合格 S1 时暂停。
+        下方原模式的监督席不参与新模式方案投票。执行调度监督独立于内容评审。
+      </p>
       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-3">
         <NumberField
           label="内容评审最低人数"
@@ -289,7 +309,7 @@ function AuditQuorumGrid({ config, disabled }: { config: UseSettingsConfigResult
           onChange={(v) => { if (v !== null) config.updateField('quorum_min_reviewers', Math.trunc(v)); }}
         />
         <NumberField
-          label="独立监督最低人数"
+          label="原审监模式的监督人数"
           unit="≥ 1 人"
           protocolKey="quorum_min_supervisors"
           testId="f2-quorum-supervisors"
@@ -301,7 +321,7 @@ function AuditQuorumGrid({ config, disabled }: { config: UseSettingsConfigResult
           onChange={(v) => { if (v !== null) config.updateField('quorum_min_supervisors', Math.trunc(v)); }}
         />
         <SelectField
-          label="审监短缺处置策略"
+          label="原审监模式的短缺策略"
           protocolKey="audit_quorum_shortage_strategy"
           testId="f2-shortage-strategy"
           value={typeof eff.audit_quorum_shortage_strategy === 'string' ? eff.audit_quorum_shortage_strategy : ''}
@@ -321,7 +341,7 @@ function AuditQuorumGrid({ config, disabled }: { config: UseSettingsConfigResult
           onChange={(value) => updateMinTier('REVIEW', value)}
         />
         <SelectField
-          label="独立监督最低档位"
+          label="原审监模式的监督档位"
           protocolKey="audit_role_min_tiers.SUP"
           testId="f2-audit-min-tier-SUP"
           value={floorTier(minTiers.SUP)}

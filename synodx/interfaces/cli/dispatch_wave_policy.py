@@ -145,8 +145,7 @@ def prepare_dispatch_wave(args) -> tuple[list, dict]:
     captured: list = []
     token = ds_mod._ALLOCATION_CAPTURE_CTX.set(captured)
     try:
-        o = select_seats(
-            root,
+        opts = dict(
             models=s.get("models") if isinstance(s, Mapping) else None,
             selection_policy=v.get("selection_policy") if isinstance(v, Mapping) else None,
             executors=x,
@@ -175,6 +174,18 @@ def prepare_dispatch_wave(args) -> tuple[list, dict]:
             # cannot silently fall back to strict_hold.
             **dc_mod._advisory_policy_kwargs(e),
         )
+        from synodx.policy.plan_review.plan_shortage import allocate_review_group, enabled
+        if enabled(e) and getattr(args, "audit_roles", None) is None:
+            def select_group(group, tiers, budget):
+                policy = dict(opts["selection_policy"], audit_role_min_tiers=tiers)
+                return select_seats(root, **dict(
+                    opts, audit_roles=group, selection_policy=policy, probe_budget=budget,
+                    audit_quorum_shortage_strategy="strict_hold", advisory_seats_enabled=False,
+                    advisory_seat_count=0, ondemand_probe=budget != 0,
+                ))
+            o, audit_roles, _ = allocate_review_group(select_group, e["s1_review_mode"], probe_budget)
+        else:
+            o = select_seats(root, **opts)
     finally:
         ds_mod._ALLOCATION_CAPTURE_CTX.reset(token)
 

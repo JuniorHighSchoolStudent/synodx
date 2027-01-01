@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 
+from synodx.policy.plan_review.plan_shortage import S1_REVIEW_MODES
 from synodx.runtime.evidence.capability_evidence_policy import resolve_evidence_policy
 from synodx.policy.allocator.capability_discovery_allocator import allocate_diverse_topology
 from synodx.runtime.evidence.capability_evidence_tiers import CURRENT_TIER_TAXONOMY_VERSION, normalize_capability_tier
@@ -60,6 +61,9 @@ def _governance_payload(source: Mapping) -> dict:
             "governance_policy_config_invalid"),
         "audit_role_min_tiers": dict(sorted(norm_tiers.items())),
     }
+    mode = _choice(source.get("s1_review_mode", "legacy"), S1_REVIEW_MODES, "s1_review_mode_invalid")
+    if mode != "legacy":
+        payload["s1_review_mode"] = mode
     if source.get("require_plan_review") is True:
         payload["require_plan_review"] = True
     mode = _choice(

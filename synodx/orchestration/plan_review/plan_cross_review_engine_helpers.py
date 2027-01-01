@@ -42,6 +42,10 @@ from synodx.storage.ledgers.store_plan_cross_review import mutate_plan_review_le
 _SAFE_PLAN_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
 
 
+from synodx.orchestration.plan_review.plan_review_roster_and_receipt import _build_frozen_plan_record
+from synodx.orchestration.plan_review.plan_shortage_allocation import ShortageDecision
+
+
 def _derive_plan_id(plan_id: str | None, goal_digest: str, ts: int) -> str:
     if isinstance(plan_id, str) and plan_id.strip():
         raw = plan_id.strip()
@@ -83,32 +87,6 @@ def _stamp_frozen_plan(plan_text: str, policy_digest: str, priors: Mapping) -> t
     stamped = f"effective_policy_digest: {policy_digest}\nexternal_priors_sha256: {prior_digest}\n\n{body}\n"
     stamped_bytes = stamped.encode("utf-8")
     return stamped, stamped_bytes, hashlib.sha256(stamped_bytes).hexdigest()
-
-
-def _build_frozen_plan_record(
-    key: str, anchor: dict, tainted: list[str], seats: list[str],
-    resolved_mode: str, supersedes_id: str | None, ts: int, scope_res: dict | None,
-    effective_max_review_stall_rounds: int = 3,
-) -> dict:
-    plan = {
-        "plan_id": key, "state": "frozen", "anchor": anchor,
-        "tier_taxonomy_version": CURRENT_TIER_TAXONOMY_VERSION, "tainted_families": tainted,
-        "required_seats": seats, "cross_review_mode": resolved_mode, "r1_submissions": [],
-        "r2_submissions": [], "r1_bundle_sha256": None, "r2_seat_roster": None,
-        "owner_resolutions": [], "approval_receipt_digest": None, "frozen_at": ts,
-        "supersedes": supersedes_id, "superseded_by": None,
-        "effective_max_review_stall_rounds": int(effective_max_review_stall_rounds),
-    }
-    if scope_res is not None:
-        plan.update({
-            "review_scope": scope_res["effective_scope"], "requested_review_scope": scope_res["requested_scope"],
-            "escalated_from_routine": bool(scope_res["escalated_from_routine"]),
-            "escalated_to_major": bool(scope_res.get("escalated_to_major", scope_res["escalated_from_routine"])),
-            "escalation_reason": scope_res["escalation_reason"], "review_depth": scope_res["review_depth"],
-            "effective_audit_role_min_tiers": dict(scope_res["effective_audit_role_min_tiers"]),
-            "min_formal_seats": int(scope_res["min_formal_seats"]),
-        })
-    return plan
 
 
 def _discover_stall_project_context(ledger_path: str | Path) -> tuple[Path | None, Path | None]:
@@ -238,6 +216,7 @@ def freeze_plan_candidate(
     write_set: list[str] | None = None, execution_roster_intent: dict | None = None,
     cross_review_mode: str | None = None, review_scope: str | None = None, core_gate_files=None,
     expected_policy_digest: str | None = None, expected_scope_binding_digest: str | None = None,
+    shortage_decision: ShortageDecision | None = None,
     expected_max_review_stall_rounds: int | None = None, max_review_stall_rounds: int | None = None,
     raw_write_set: object = None, supersedes: str | None = None, cross_ledger_supersedes_ok: bool = False,
     now_ts: int | None = None, project_root: Path | None = None, project_config_path: Path | None = None,
@@ -283,7 +262,7 @@ def freeze_plan_candidate(
             expected_scope_binding_digest=expected_scope_binding_digest,
         )
         min_seats = int(scope_res.get("min_formal_seats") or 2) if scope_res is not None else 2
-        require_sup = bool(scope_res is not None and scope_res["effective_scope"] == "major")
+        require_sup = bool(scope_res and scope_res["effective_scope"] == "major" and shortage_decision is None)
         seats = _normalize_required_seats(required_seats, min_seats=min_seats, require_supervisor=require_sup)
 
         def _mutate(ledger: dict) -> dict:
@@ -304,6 +283,10 @@ def freeze_plan_candidate(
                 key, anchor, tainted, seats, resolved_mode, supersedes_id, ts, scope_res,
                 effective_max_review_stall_rounds=bound_stall_rounds,
             )
+            if shortage_decision is not None:
+                if not isinstance(shortage_decision, ShortageDecision):
+                    raise PlanCrossReviewEngineError("invalid_plan_s1_shortage")
+                shortage_decision.freeze(plan, live_eff)
             ledger["plans"][key] = plan
             return copy.deepcopy(plan)
 

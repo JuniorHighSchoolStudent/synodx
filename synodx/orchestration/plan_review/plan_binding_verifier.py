@@ -365,8 +365,8 @@ def run_seat_with_progress(round_label: str, seat: Mapping, fn):
         emit_plan_review_progress(f"[{round_label}] failed {label} elapsed_ms={int((time.perf_counter() - started) * 1000)} error={type(exc).__name__}: {exc}")
         raise
     elapsed_ms = int((time.perf_counter() - started) * 1000)
-    parsed = result[-1] if isinstance(result, tuple) and result else {}
-    verdict = parsed.get("verdict") if isinstance(parsed, Mapping) else None
+    parsed = result[3] if isinstance(result, tuple) else result
+    verdict = parsed.get("verdict", "UNAVAILABLE") if isinstance(parsed, Mapping) else "UNAVAILABLE"
     detail = (f"verdict={verdict} findings={len(parsed.get('findings') or ())}" if round_label == "R1"
               else f"verdict={verdict} retracted={len(parsed.get('retracted_finding_ids') or ())} new_findings={len(parsed.get('new_findings') or ())}") if isinstance(parsed, Mapping) else f"verdict={verdict}"
     emit_plan_review_progress(f"[{round_label}] done {label} {detail} elapsed_ms={elapsed_ms}")

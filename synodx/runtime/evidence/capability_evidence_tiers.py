@@ -111,6 +111,16 @@ def _lookup_prior_entry(
     return None
 
 
+def _implicit_tier(tier, overrides, version):
+    """Only exact overrides can opt into S1 when an implicit ceiling is set."""
+    if tier != "tier_s1" or "@implicit_s1" not in overrides:
+        return tier
+    cap = _validated_override(overrides["@implicit_s1"], taxonomy_version=version)
+    if cap not in AUDIT_RANK:
+        raise ValueError("model_tier_overrides_invalid")
+    return cap
+
+
 def derive_tier(
     model_id: str, *, model_tier_overrides: Mapping[str, str] | None = None,
     probed_tier: str | None = None, pool: str | None = None,
@@ -142,7 +152,8 @@ def derive_tier(
         return override
     if (isinstance(probed_tier, str) and probed_tier.strip()
             and probed_tier.strip().lower() != "unknown"):
-        return normalize_capability_tier(probed_tier, taxonomy_version=probed_ver)
+        tier = normalize_capability_tier(probed_tier, taxonomy_version=probed_ver)
+        return _implicit_tier(tier, overrides, ver)
     if allow_prior and prior is not None:
         container_ver = (
             prior.get("tier_taxonomy_version")
@@ -158,7 +169,7 @@ def derive_tier(
             prior_tier = normalize_capability_tier(
                 entry.get("prior_tier"), taxonomy_version=prior_ver)
             if prior_tier in ALL_TIERS:
-                return prior_tier
+                return _implicit_tier(prior_tier, overrides, ver)
     return None
 
 

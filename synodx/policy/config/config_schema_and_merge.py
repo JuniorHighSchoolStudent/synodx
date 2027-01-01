@@ -32,7 +32,7 @@ GLOBAL_ONLY_SECURITY_FIELDS = ("allowed_import_roots", "allowed_remote_hosts")
 _GLOBAL_ONLY_SECURITY_FIELDS = GLOBAL_ONLY_SECURITY_FIELDS
 PROJECT_ONLY_CONFIG_FIELDS: frozenset[str] = frozenset({
     "ranking_preference", "cost_balance_mode", "require_plan_review",
-    "plan_cross_review_mode", "quorum_min_reviewers", "quorum_min_supervisors",
+    "plan_cross_review_mode", "s1_review_mode", "quorum_min_reviewers", "quorum_min_supervisors",
     "audit_role_min_tiers", "audit_quorum_shortage_strategy",
     "quorum_shortage_min_reviewers", "quorum_shortage_min_supervisors",
     "degraded_audit_fallback_tiers", "advisory_seats_enabled", "advisory_seat_count",
@@ -93,7 +93,7 @@ _FIELDS: frozenset[str] = frozenset({
     "enforce_pool_gates", "exclude_families", "exclude_model_prefixes",
     "exclude_models", "gate_commands", "include_families", "include_models",
     "mode", "mode_authorization", "long_horizon_policy", "model_credit_multipliers", "model_tier_overrides",
-    "online_calibration_policy", "plan_cross_review_mode", "plugin_configs",
+    "online_calibration_policy", "plan_cross_review_mode", "s1_review_mode", "plugin_configs",
     "pool_allowed_roles", "pool_concurrency_limits", "pool_exclude_models",
     "pool_gates", "pool_include_models", "pool_model_controls",
     "pool_preferred_models", "pool_usage_weights", "pricing_catalog_path",

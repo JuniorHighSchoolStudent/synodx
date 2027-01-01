@@ -3,7 +3,6 @@
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from synodx.policy.config import layered_config_manager
-from synodx.policy.quorum.dispatch_quorum import resolve_audit_seats
 from synodx.policy.config.layered_config_manager import (
     _canonical_digest as _config_canonical_digest,
     load_effective_config,
@@ -189,10 +188,10 @@ def _coerce_config_view(config_view, *, root=None):
 
 
 def _quorum_counts(view):
-    """Resolve reviewer/supervisor seat counts from a validated config view."""
-    _roles, block = resolve_audit_seats(view, explicit_roles=None)
-    min_reviewers = block.get("reviewers")
-    min_supervisors = block.get("supervisors")
+    """Historical delivery proofs have their own counts, independent of plan voting."""
+    effective = view["effective"]
+    min_reviewers = effective.get("quorum_min_reviewers")
+    min_supervisors = effective.get("quorum_min_supervisors")
     if (type(min_reviewers) is not int or min_reviewers < 1
             or type(min_supervisors) is not int or min_supervisors < 1):
         raise DocGovernanceError("invalid_config_view")

@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 
+from synodx.policy.plan_review.plan_shortage import DUAL_SEATS, enabled as review_only_enabled
 from synodx.policy.allocator.capability_evidence_allocation_options import quorum_audit_roles
 
 _EXPLICIT = 'explicit'
@@ -20,6 +21,12 @@ def _field_source(config_view: Mapping, key: str) -> dict:
 
 def _config_quorum(config_view: Mapping) -> dict:
     effective = config_view.get('effective', {})
+    if review_only_enabled(effective):
+        return {
+            'origin': _CONFIG, 'reviewers': len(DUAL_SEATS), 'supervisors': 0,
+            'roles': list(DUAL_SEATS), 's1_review_mode': effective['s1_review_mode'],
+            'config_source': {'s1_review_mode': _field_source(config_view, 's1_review_mode')},
+        }
     roles = quorum_audit_roles(effective)
     if not roles:
         return {'origin': _CONFIG, 'roles': [],

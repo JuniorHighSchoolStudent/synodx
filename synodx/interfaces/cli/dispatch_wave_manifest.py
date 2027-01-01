@@ -364,6 +364,15 @@ def run_wave_manifest_dispatch(
                 }
                 if err_code is not None:
                     rec_meta["dispatch_error_code"] = err_code
+                if isinstance(receipt, Mapping) and isinstance(receipt.get("hold"), Mapping):
+                    rec_meta["hold_code"] = receipt["hold"].get("code")
+                    rec_meta["hold_reason"] = receipt["hold"].get("reason")
+                if isinstance(receipt, Mapping):
+                    execution = receipt.get("execution") or {}
+                    rec_meta["execution_error"] = execution.get("error_code")
+                    rec_meta["qualified_stop_proven"] = execution.get("qualified_stop_proven")
+                    rec_meta["profiles"] = [s.get("profile_id") for s in
+                                            (receipt.get("seats") or {}).get("execution", [])]
                 with meta_lock:
                     dispatch_meta[wp_id] = rec_meta
                 if err_code is not None:

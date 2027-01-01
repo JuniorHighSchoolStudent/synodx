@@ -4,7 +4,7 @@ import json
 import math
 from collections.abc import Mapping, Sequence, Set
 
-from synodx.runtime.evidence.capability_evidence_tiers import ALL_TIERS, AUDIT_RANK, CURRENT_TIER_TAXONOMY_VERSION
+from synodx.runtime.evidence.capability_evidence_tiers import ALL_TIERS, AUDIT_RANK, CURRENT_TIER_TAXONOMY_VERSION, derive_tier
 from synodx.policy.routing.cost_quota_policy import DEFAULT_COST_BALANCE_MODE
 from synodx.policy.config.model_family_generation import annotate_family_generations
 from synodx.policy.config.model_selection_config_helper import annotate_model_preferences, binding_explicitly_targets_pool, normalize_pool_model_controls, normalize_pool_model_lists, normalize_pool_preferred_models, normalize_role_model_bindings, resolve_effective_pool_model_controls
@@ -181,10 +181,11 @@ def _partition(profiles, norm):
         override_pool = (profile.get("backend_pool_id") or profile.get("account_group_id")
                          or profile.get("pool") or profile.get("runtime"))
         override_pool = override_pool.strip() if isinstance(override_pool, str) else ""
-        override = (norm["model_tier_overrides"].get(f"{override_pool}:{model}")
-                    if override_pool else None)
-        if override is None:
-            override = norm["model_tier_overrides"].get(model)
+        raw = profile.get("capability_tier") or profile.get("tier")
+        override = derive_tier(
+            model, pool=override_pool, model_tier_overrides=norm["model_tier_overrides"],
+            probed_tier=raw if raw == "tier_s1" and "@implicit_s1" in norm["model_tier_overrides"] else None,
+        )
         if override is not None:
             candidate.update(
                 tier=override, capability_tier=override,

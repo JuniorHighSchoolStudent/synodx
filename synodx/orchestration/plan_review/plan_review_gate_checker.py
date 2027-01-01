@@ -12,7 +12,7 @@ from synodx.storage.ledgers.store_locked_json import canonical_digest
 from synodx.storage.ledgers.store_plan_cross_review import PlanCrossReviewCorruptError, PlanCrossReviewLockError, load_plan_approval_receipt, load_plan_review_ledger
 from synodx.orchestration.plan_review.plan_review_primitives import PlanCrossReviewEngineError, _formal_seat_tier_ok, _normalized_roster_tier, _validate_formal_submission_tiers, _validate_r2_roster_tiers
 from synodx.orchestration.plan_review.plan_review_roster_and_receipt import _check_plan_record_bindings_extra
-from synodx.orchestration.plan_review.plan_review_scope_binding import validate_gate_project_binding
+from synodx.orchestration.plan_review.plan_review_scope_binding import validate_gate_project_binding, resolve_receipt_ledger
 
 
 def _blocked(reason: str, plan_id: str | None = None) -> dict:
@@ -368,14 +368,13 @@ def check_plan_approval_gate(
             return result
         check_pid = result["plan_id"]
         is_opt_in = (
-            receipt.get("review_scope") == "milestone" or receipt.get("min_formal_seats") == 1
+            "s1_review_decision" in receipt or receipt.get("review_scope") == "milestone" or receipt.get("min_formal_seats") == 1
             or len(receipt.get("required_seats") or ()) == 1 or len(receipt.get("r1_seats") or ()) == 1
         )
-        target_ledger = ledger_path
-        if target_ledger is None and not require_ledger and not is_opt_in:
-            sibling = Path(receipt_path).parent / "plan-cross-review-ledger.json"
-            if sibling.exists():
-                target_ledger = sibling
+        target_ledger = resolve_receipt_ledger(
+            receipt, ledger_path, receipt_path, project_root,
+            allow_sibling=not require_ledger and not is_opt_in,
+        )
         if project_root is not None:
             proj_err = validate_gate_project_binding(
                 project_root, ledger_path=target_ledger, receipt_path=receipt_path, require_confined=is_opt_in,

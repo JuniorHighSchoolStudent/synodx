@@ -19,6 +19,8 @@
 - **常规小包审监策略（`routine_package_review_policy`）**：项目级声明式配置，默认 `{"enabled": true, "plan_cross_review_mode": "on_disagreement", "audit_role_min_tiers": {"REVIEW": "tier_s2", "SUP": "tier_s2"}, "max_write_set_files": 8}`；仅当显式偏离默认值时写入治理摘要（保持既有默认摘要不变），具体 6 项 fail-closed 向上升级合同见 [workflow-and-plan-review.md](collaboration/workflow-and-plan-review.md)。
 - **跨层模型控制**：`pool_model_controls` 不列入 `PROJECT_ONLY_CONFIG_FIELDS` / `GLOBAL_ONLY_CONFIG_FIELDS`，允许 `default` 基线、`global` 默认与 `project` 覆写按第 3 节的单调收紧规则合并；P1 成本均衡调优键同样允许三层声明并按第 4 节范围校验。
 - **并发安全与防漂移**：`config preview` 干跑输出选路影响；`config set` 与 `/api/v1/config/apply` 强制核验 `expected_sha256`（CAS），经 Win32 NTFS WAL 原子写入，并发冲突拒绝覆盖（对应原验收 #22）。
+- **S1 显式准入**。在分级体系 v2 的 `model_tier_overrides` 中设置 `"@implicit_s1": "tier_s2"` 或 `"tier_s3"` 后，只有精确的 `池名:模型名` 或 `模型名` 覆盖项可以授予 S1。前者优先。探测、缓存或先验给出的 S1 按该上限处理，其他档位与未知模型保持原值。省略此键时沿用原有分级。模型档位不能替代只读能力证据。
+- **目录与矩阵核对**。`project-status` 的 `model_alignment` 对照当前项目的生效配置摘要、池内完整模型 ID、家族、档位、倍率和倍率来源。`missing` 表示矩阵缺项，`not_observed` 表示本次目录未见，`changed` 列出不一致的字段，`unresolved` 标出家族、档位、计价或执行器匹配缺口。成功返回的源池目录决定该池的当前成员，历史条目不能补回已退出的型号。自动方案评审发现旧矩阵不一致时重新同步，刷新失败时停止选席。找不到配置或先验倍率时，沿用目录中显式声明的有效倍率，或具有已知配额且未标记为派生值的有效倍率。旧配置派生的倍率不能充当目录声明。目录可见性和调度倍率均不能证明实际调用成功或实际扣费。
 - **版本冻结原则**：配置更新只作用于新 attempt，严禁篡改在途 attempt 的角色绑定、权限或模型身份（对应原验收 #1、#11、#17）。
 - **L2 纯物理子包拆分**：配置模式与跨层合并、字段原语、有效配置校验与治理摘要分别拆入 `synodx/policy/config/config_{schema_and_merge,field_primitives,effective_validator,governance_digest}.py`，`synodx/policy/config/layered_config_manager.py` 保留 I/O 与编排入口。
 
@@ -26,7 +28,7 @@
 
 - **源池启停门禁（`pool_gates`）**：`pool_gates.<pool_id>.enabled: true | false`、`default_pool_enabled` 与 `enforce_pool_gates` 统一控制源池准入；停用池在探测、分配、并发、执行与仲裁全链路拦截，同时保留其 `pool_usage_weights` 权重以便重新开启即时恢复。
 - **频度权重与角色白名单**：`pool_usage_weights` 声明各源池使用频度权重；`pool_allowed_roles` 限制单池可承担的角色集合（含 `EXEC-*`、`REVIEW-*`、`SUP-*`、`ADVISORY-*`）；`audit_role_min_tiers` 强制审监能力下限（对称 3+3 体系 `tier_s1 > tier_s2 > tier_s3` 对齐 `tier_e1 > tier_e2 > tier_e3`，`REVIEW*`/`SUP*` 配置底线 `rank >= 2`）。
-- **能力等级代际迁移（`tier_taxonomy_version: 2`）**：Layer 1 `capability_evidence_tiers.py` 为对称 3+3 等级全序与规范化的唯一零反向依赖真源。未声明版本的历史文件、外部补丁与缓存均保守按 v1 解释并一次性无损迁移（`tier_s -> tier_s2`、`tier_s2 -> tier_s3`，零隐式提权），落盘与新版客户端补丁显式写出 `"tier_taxonomy_version": 2`。
+- **能力等级代际迁移（`tier_taxonomy_version: 2`）**：Layer 1 `capability_evidence_tiers.py` 为对称 3+3 等级全序与规范化的唯一零反向依赖真源。向已有 v2 配置写入模型等级 `tier_s2` 或为该档设置倍率时，补丁必须显式声明版本。预览和实际写入遇到歧义时均返回 `tier_taxonomy_version_required`，原文件保持不变。历史文件、缓存和未标版本的旧配置导入仍按 v1 迁移（`tier_s -> tier_s2`、`tier_s2 -> tier_s3`，零隐式提权），落盘与新版客户端补丁显式写出 `"tier_taxonomy_version": 2`。
   - 跨层配置逐层先规范化再合并；`model_credit_multipliers` 支持显式 `null` 按版本删除当前层覆盖（无版本 `tier_s2=null` 删 `tier_s3`、无版本 `tier_s=null` 删 `tier_s2`、v2 `tier_s2=null` 删 `tier_s2`），同层键冲突 fail-closed。
 - **新旧模型过滤字段汇合**：历史字段 `exclude_models`、`pool_exclude_models`、`pool_include_models`、`pool_preferred_models` 保持向后兼容，并与第 3 节 `pool_model_controls` 汇合为统一有效控制；拒绝优先于首选，未声明 `pool_model_controls` 的池在 `config preview` 中返回 `control_conflicts` 告警。任何字段非法类型或未知策略键一律 fail-closed 拒绝。
 - **策略摘要区分**：治理派发门禁核验 `compute_effective_governance_policy_digest()`（覆盖治理关键键），与通用三层配置全量 `effective_digest` 分别计量；`pool_gates` 继续纳入治理摘要防篡改。`preview_config_patch` 增量返回 `base_governance_policy_digest`、`next_governance_policy_digest`、`governance_policy_digest_changed` 与 `governance_warnings`（仅机器可读只读诊断，不改变摘要输入亦不阻断 apply）。
@@ -81,5 +83,6 @@ Dashboard Control Center 按功能唯一职责划分 5 个配置分组，消除�
 | **项目接入与互联** | 本地挂载、远程 Git 导入与移动端扫码配对 | 提供项目接入与快捷定位入口，不复制策略编辑器 |
 | **运行监控与诊断** | 只读运行指标、多维统计与受权限约束的运维动作 | **零策略配置表单**；解除冷却、GC 与自举观测保留 Owner/Viewer 权限边界与本页可见反馈 |
 
+- **S1 正式评审策略**　项目级 `s1_review_mode` 默认 `legacy`，保留已有审批记录和旧审监合同。选择 `dual_s1` 时需要两名不同家族的 S1 评审员。选择 `dual_s1_or_mixed` 时优先同一组合，只有缺少第二个合格 S1 家族时才启用一名 S1 和两名 S2。三席均为内容评审，不能使用同源或零票顾问替代。设置页在「调度与审监策略」提供这三个选项。超过标准人数的自定义合同继续按原约束执行。配置变更进入治理摘要，旧审批不能跨策略复用。详见[方案与工作区审查](collaboration/workflow-and-plan-review.md)。
 - **共享策略保存条（`#cc-policy-toolbar`）**：仅在「调度与审监策略」或「模型源池与能力」激活时可见，两个面板共享同一策略草稿与 CAS 写回；提交含能力等级或按档倍率的配置补丁时显式携带 `"tier_taxonomy_version": 2`。
 - **审监溢出升档默认安全边界**：`audit_capability_policy.allow_unmediated_readonly_overflow` 默认 `false`（仅正向 `readonly_fs_exclusive` 证明或显式开启时允许自动溢出升档，详见 [audit-capability-routing.md](scheduler/audit-capability-routing.md)）。

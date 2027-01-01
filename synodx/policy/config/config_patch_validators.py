@@ -5,9 +5,9 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 
-from synodx.runtime.evidence.capability_evidence_tiers import ALLOWED_DEGRADED_AUDIT_TIERS, CURRENT_TIER_TAXONOMY_VERSION, normalize_capability_tier, parse_tier_taxonomy_version
+from synodx.runtime.evidence.capability_evidence_tiers import AUDIT_RANK, ALLOWED_DEGRADED_AUDIT_TIERS, CURRENT_TIER_TAXONOMY_VERSION, normalize_capability_tier, parse_tier_taxonomy_version
 from synodx.policy.routing.cost_routing_policy import normalize_model_credit_multipliers
-from synodx.policy.config.model_selection_config_helper import MODEL_DICT_FIELDS
+from synodx.policy.config.model_selection_config_helper import MODEL_DICT_FIELDS, ambiguous_tier_edit
 from synodx.policy.plan_review.routine_review_scope_policy import (
     normalize_routine_package_review_policy,
 )
@@ -95,7 +95,7 @@ def _normalize_layer_tier_overrides(value, ver: int) -> dict[str, str]:
         if key in result or not isinstance(raw_v, str):
             raise LayeredConfigError("model_tier_overrides_invalid")
         tier = normalize_capability_tier(raw_v, taxonomy_version=ver)
-        if tier is None or tier not in ALL_TIERS:
+        if tier not in ALL_TIERS or (key == "@implicit_s1" and tier not in AUDIT_RANK):
             raise LayeredConfigError("model_tier_overrides_invalid")
         result[key] = tier
     return result
@@ -292,6 +292,8 @@ def _apply_mapping(
 
 def _apply_patch(document: Mapping, patch: Mapping, *,
                  allowed_fields, invoke_validator) -> dict:
+    if ambiguous_tier_edit(document, patch):
+        raise LayeredConfigError("tier_taxonomy_version_required")
     patch_ver = _resolve_patch_taxonomy_version(patch)
     base_doc = {key: value for key, value in document.items() if key != "schema"}
     updated = _normalize_layer_tier_fields(base_doc, invoke_validator=invoke_validator)

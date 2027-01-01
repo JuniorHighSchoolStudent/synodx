@@ -211,6 +211,13 @@ def _apply_selected_attempt(receipt, selection, chosen_effective, anchor_intent,
                      'audit': selection['audit_seats']}
     if selection.get('advisory_seats'):
         seats_payload['advisory'] = selection['advisory_seats']
+    if chosen_effective.get("s1_review_mode") in ("dual_s1", "dual_s1_or_mixed"):
+        roles = [s["role"] for s in selection["audit_seats"]]
+        if roles and all(role.startswith("REVIEW-") for role in roles):
+            receipt["quorum"] = {
+                **(receipt.get("quorum") or {}), "roles": roles, "reviewers": len(roles),
+                "supervisors": 0, "s1_review_mode": chosen_effective["s1_review_mode"],
+            }
     receipt['seats'] = seats_payload
     receipt['allocation'] = selection['allocation']
     if 'quorum_shortage_resolution' in selection:

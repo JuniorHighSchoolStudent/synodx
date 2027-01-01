@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from pathlib import Path
 
+from synodx.policy.plan_review.plan_shortage import S1_REVIEW_MODES
 from synodx.runtime.evidence.capability_evidence_policy import resolve_evidence_policy
 from synodx.runtime.evidence.capability_evidence_tiers import CURRENT_TIER_TAXONOMY_VERSION
 from synodx.policy.routing.cost_quota_policy import DEFAULT_COST_BALANCE_MODE
@@ -105,6 +106,7 @@ def build_default_effective_config(project_id: str, *, audit_cap_factory=None) -
         "allowed_audit_granularities": ["slice"],
         "allow_manual_audit_receipts": False,
         "require_plan_review": False,
+        "s1_review_mode": "legacy",
         "plan_cross_review_mode": "on_disagreement",
         "audit_quorum_shortage_strategy": "strict_hold",
         "quorum_shortage_min_reviewers": 1,
@@ -272,6 +274,8 @@ def _validate_effective(eff: dict, *, swimlanes_validator=None,
         eff["allow_manual_audit_receipts"], "allow_manual_audit_receipts_invalid")
     eff["require_plan_review"] = _bool_field(
         eff["require_plan_review"], "require_plan_review_invalid")
+    eff["s1_review_mode"] = _choice(
+        eff["s1_review_mode"], S1_REVIEW_MODES, "s1_review_mode_invalid")
     eff["plan_cross_review_mode"] = _choice(
         eff["plan_cross_review_mode"], _PLAN_CROSS_REVIEW_MODES, "plan_cross_review_mode_invalid")
     eff["audit_quorum_shortage_strategy"] = _choice(

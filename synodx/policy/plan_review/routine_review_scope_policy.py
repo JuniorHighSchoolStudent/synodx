@@ -327,6 +327,9 @@ def resolve_record_role_min_tiers(record: Mapping | None) -> dict[str, str]:
     """Extract canonical per-role min tiers from a plan record or receipt (legacy -> tier_s1)."""
     if not isinstance(record, Mapping):
         return dict(_MAJOR_ROLE_MIN_TIERS)
+    if "s1_review_decision" in record:
+        from synodx.policy.plan_review.plan_shortage import validate_shortage
+        return validate_shortage(record)
     scope = record.get("review_scope")
     if scope not in ("routine", "milestone"):
         return dict(_MAJOR_ROLE_MIN_TIERS)

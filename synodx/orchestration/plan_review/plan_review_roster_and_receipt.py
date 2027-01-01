@@ -29,6 +29,32 @@ from synodx.orchestration.plan_review.plan_review_primitives import (
 )
 
 
+def _build_frozen_plan_record(
+    key: str, anchor: dict, tainted: list[str], seats: list[str],
+    resolved_mode: str, supersedes_id: str | None, ts: int, scope_res: dict | None,
+    effective_max_review_stall_rounds: int = 3,
+) -> dict:
+    plan = {
+        "plan_id": key, "state": "frozen", "anchor": anchor,
+        "tier_taxonomy_version": CURRENT_TIER_TAXONOMY_VERSION, "tainted_families": tainted,
+        "required_seats": seats, "cross_review_mode": resolved_mode, "r1_submissions": [],
+        "r2_submissions": [], "r1_bundle_sha256": None, "r2_seat_roster": None,
+        "owner_resolutions": [], "approval_receipt_digest": None, "frozen_at": ts,
+        "supersedes": supersedes_id, "superseded_by": None,
+        "effective_max_review_stall_rounds": int(effective_max_review_stall_rounds),
+    }
+    if scope_res is not None:
+        plan.update({
+            "review_scope": scope_res["effective_scope"], "requested_review_scope": scope_res["requested_scope"],
+            "escalated_from_routine": bool(scope_res["escalated_from_routine"]),
+            "escalated_to_major": bool(scope_res.get("escalated_to_major", scope_res["escalated_from_routine"])),
+            "escalation_reason": scope_res["escalation_reason"], "review_depth": scope_res["review_depth"],
+            "effective_audit_role_min_tiers": dict(scope_res["effective_audit_role_min_tiers"]),
+            "min_formal_seats": int(scope_res["min_formal_seats"]),
+        })
+    return plan
+
+
 def _receipt_seat_refs(
     submissions: list[dict], *, include_tier_version: bool = False,
 ) -> list[dict]:
@@ -109,6 +135,8 @@ def _build_approval_receipt(key: str, plan: dict, conv: dict, ts: int) -> dict:
             body["review_depth"] = plan["review_depth"]
         if plan.get("min_formal_seats") is not None:
             body["min_formal_seats"] = int(plan["min_formal_seats"])
+    if "s1_review_decision" in plan:
+        body["s1_review_decision"] = dict(plan["s1_review_decision"])
     if plan.get("advisory_submissions"):
         body["advisory_seats"] = _receipt_advisory_seat_refs(
             plan["advisory_submissions"], include_tier_version=scoped)

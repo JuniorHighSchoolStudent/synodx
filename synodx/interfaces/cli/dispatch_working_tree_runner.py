@@ -7,8 +7,12 @@ from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from synodx.interfaces.cli.dispatch_working_tree_retry import _invoke_seat_with_cold_start_retry
+from synodx.policy.plan_review.plan_shortage import (
+    DUAL_SEATS, SHORTAGE_SEATS, SHORTAGE_TIERS, allocate_review_group, enabled as review_only_enabled,
+)
 from synodx.interfaces.cli.dispatch_cmd_audit_preflight import _OverflowBudget, _audit_author_context, _audit_capability_policy
-from synodx.interfaces.cli.dispatch_cmd_audit_seats import _atomic_write_file_bytes, _audit_seat_requirement
+from synodx.interfaces.cli.dispatch_cmd_audit_seats import _audit_seat_requirement
 from synodx.interfaces.cli.dispatch_cmd_constants import _resolve_probe_budget, _roles
 from synodx.interfaces.cli.dispatch_cmd_holds import _load_public_prior
 from synodx.interfaces.cli.dispatch_cmd_local_targets import _resolve_actual_read_path
@@ -26,8 +30,8 @@ from synodx.interfaces.cli.dispatch_working_tree_scope import (
     _ensure_matrix_initialized, _probed_used, _propagate_scope_tiers, _resolve_audit_write_set_with_raw,
     filter_routine_s1_spillover_models, resolve_working_tree_audit_scope, validate_working_tree_entry_quorum, validate_working_tree_result_quorum)
 from synodx.orchestration.dispatch.dispatch_executor_profile import (
-    DispatchProfileError, capture_git_workspace_snapshot, snapshots_content_differ)
-from synodx.orchestration.dispatch.dispatch_prompt import dump_json_bytes, load_task_prompt
+    capture_git_workspace_snapshot, snapshots_content_differ)
+from synodx.orchestration.dispatch.dispatch_prompt import load_task_prompt
 from synodx.orchestration.dispatch.dispatch_seats import select_seats
 from synodx.orchestration.dispatch.seat_probe_simulation import _normalize_budget_state
 _wta = importlib.import_module('synodx.orchestration.dispatch.working_tree_audit')
@@ -50,61 +54,7 @@ from synodx.runtime.evidence.capability_evidence_policy import resolve_evidence_
 from synodx.runtime.evidence.capability_evidence_tiers import CURRENT_TIER_TAXONOMY_VERSION
 
 WORKING_TREE_AUDIT_SCHEMA = 'working-tree-audit-receipt/1'
-_COLD_START_SELECTION_ERRORS = frozenset({
-    'audit_seat_unavailable', 'no_eligible_audit_candidate', 'insufficient_cross_family_audit_pool',
-    'audit_readonly_evidence_missing', 'audit_readonly_repo_evidence_missing',
-})
-
-
 _maybe_promote_overflow_to_readonly = maybe_promote_overflow_to_readonly
-
-
-def _invoke_seat_with_cold_start_retry(seat_args, dispatch_audit_fn: Callable, *, max_probe_rounds: int = 3) -> tuple[dict, int]:
-    last_err: Exception | None = None
-    pb_state = getattr(seat_args, '_probe_budget_state', None)
-    any_true, all_false = False, True
-    for _round in range(max_probe_rounds):
-        if isinstance(pb_state, dict) and pb_state.get('remaining') is not None:
-            seat_args.probe_budget = max(0, int(pb_state['remaining']))
-        before_cnt = len(pb_state.get('probed_keys') or ()) if isinstance(pb_state, dict) else 0
-        try:
-            rec, code = dispatch_audit_fn(seat_args)
-            rec_ps = rec.get('process_spawned') if isinstance(rec, Mapping) else None
-            if rec_ps is True or code == 0:
-                any_true, all_false = True, False
-            elif rec_ps is not False:
-                all_false = False
-            if isinstance(pb_state, dict) and pb_state.get('remaining') is not None and isinstance(rec, Mapping):
-                after_cnt = len(pb_state.get('probed_keys') or ())
-                if after_cnt == before_cnt:
-                    used = _probed_used(((rec.get('scheduling_decision') or {}).get('probe_budget') or {}))
-                    pb_state['remaining'] = max(0, int(pb_state['remaining']) - used)
-            rec_out = dict(rec) if isinstance(rec, Mapping) else rec
-            if isinstance(rec_out, dict):
-                rec_out['process_spawned'] = True if any_true else (False if all_false else None)
-            rec_target = getattr(seat_args, 'receipt', None)
-            if rec_target is not None and isinstance(rec_out, Mapping):
-                _atomic_write_file_bytes(Path(rec_target), dump_json_bytes(dict(rec_out)))
-            return rec_out, code
-        except (ValueError, DispatchProfileError) as err:
-            last_err = err
-            err_ps = getattr(err, '_process_spawned', None)
-            if err_ps is True:
-                any_true, all_false = True, False
-            elif err_ps is not False:
-                all_false = False
-            err_s = str(err)
-            if err_s in _COLD_START_SELECTION_ERRORS and isinstance(pb_state, dict) and pb_state.get('remaining') is not None:
-                if len(pb_state.get('probed_keys') or ()) == before_cnt and int(pb_state['remaining']) > 0:
-                    pb_state['remaining'] = max(0, int(pb_state['remaining']) - 1)
-            if err_s not in _COLD_START_SELECTION_ERRORS and not (_round == 0 and err_s in ('audit_verdict_invalid', 'audit_verdict_missing')):
-                break
-    code_str = (getattr(last_err, 'code', None) or str(last_err)) if last_err is not None else 'audit_seat_failed'
-    is_hold = code_str in _COLD_START_SELECTION_ERRORS or code_str in (
-        'overflow_to_readonly_repo_blocked', 'overflow_unmediated_readonly_blocked',
-    )
-    agg_ps = True if any_true else (False if all_false else None)
-    return {'status': 'hold' if is_hold else 'failed', 'code': code_str, 'process_spawned': agg_ps}, (1 if is_hold else 2)
 
 
 def _preallocate_parallel_audit_plan(
@@ -148,8 +98,8 @@ def _preallocate_parallel_audit_plan(
             filter_routine_s1_spillover_models(scan.get('models'), config_view.get('selection_policy'), effective)
             if getattr(args, '_prevent_routine_s1_spillover', False) else scan.get('models')
         )
-        sel = select_seats(
-            root, models=scan_models, selection_policy=config_view.get('selection_policy') or {},
+        options = dict(
+            models=scan_models, selection_policy=config_view.get('selection_policy') or {},
             executors=executors, exec_roles=(), audit_roles=formal_roles, author_families=tuple(authors),
             now_ts=now_ts, refresh_stale=bool(getattr(args, 'refresh_stale', False)), evidence_policy=ev_policy,
             quota_evidence=quota, prior_pool_usage=prior_pool, prior_audit_usage=prior_audit,
@@ -163,6 +113,18 @@ def _preallocate_parallel_audit_plan(
             advisory_required_tool_access='readonly_repo' if adv_ro else 'any',
             require_sensitive_read_isolation=req_sri, **adv_kw,
         )
+        if getattr(args, '_review_only', False):
+            def choose(group, tiers, budget):
+                requirements = {r: _audit_seat_requirement(wave_args, effective, {'role': r}) for r in group}
+                policy = dict(options['selection_policy'], audit_role_min_tiers=tiers)
+                return select_seats(root, **dict(
+                    options, audit_roles=group, selection_policy=policy, probe_budget=budget,
+                    audit_role_requirements=requirements, audit_quorum_shortage_strategy='strict_hold',
+                    advisory_seats_enabled=False, advisory_seat_count=0, ondemand_probe=bool(budget),
+                ))
+            sel, formal_roles, _ = allocate_review_group(choose, effective['s1_review_mode'], wave_budget)
+        else:
+            sel = select_seats(root, **options)
     except Exception:
         return None, 0, {}
     pb = sel.get('probe_budget') if isinstance(sel, Mapping) else None
@@ -217,6 +179,8 @@ def _execute_parallel_seats(
             continue
         apply_role_overflow_promotion_to_seat_args(s_args, args, role)
         _propagate_scope_tiers(args, s_args, is_advisory=is_adv)
+        if getattr(args, '_review_only', False):
+            s_args.audit_seat_model = plan[role]['model']
         if shortage_meta.get('triggered') is True:
             s_args.audit_seat_model = plan.get(role, {}).get('model')
             if shortage_meta.get('strategy') == 'advisory_plus_2r1s_degraded' and not is_adv and isinstance(shortage_meta.get('resolution'), Mapping):
@@ -262,6 +226,13 @@ def _execute_seats(args, root: Path, config_view: Mapping, roles: tuple[str, ...
     else:
         plan, pre_used, shortage_meta = None, 0, {}
     rem_budget = None if wave_budget is None else max(0, wave_budget - pre_used)
+    if getattr(args, '_review_only', False):
+        if not plan or tuple(sorted(plan)) not in (DUAL_SEATS, SHORTAGE_SEATS):
+            raise ValueError('insufficient_cross_family_audit_pool')
+        roles = tuple(sorted(plan))
+        scope_res['min_formal_seats'] = len(roles)
+        if roles == SHORTAGE_SEATS:
+            args._effective_audit_role_min_tiers = dict(SHORTAGE_TIERS)
     if plan is not None:
         return _execute_parallel_seats(
             args, root, config_view, roles, authors, wp_id, slice_id, run_id, anchor, write_set,
@@ -353,6 +324,11 @@ def run_working_tree_audit_quorum(
              else ('ADVISORY-1',) if adv_code_fastpath
              else ('REVIEW-1',) if is_single_reviewer_scope_eligible(scoped_view.get('effective'), scope_res)
              else resolve_audit_seats(scoped_view)[0])
+    if scope_res['effective_scope'] == 'major' and review_only_enabled(scoped_view['effective']):
+        if explicit_roles and roles != DUAL_SEATS:
+            raise ValueError('s1_review_roles_controlled_by_policy')
+        roles = DUAL_SEATS
+        scoped_args._review_only = True
     if not roles:
         raise ValueError('audit_roles_empty')
     validate_working_tree_entry_quorum(scoped_view, roles, explicit_roles=explicit_roles, scope_res=scope_res)

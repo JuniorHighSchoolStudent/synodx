@@ -89,6 +89,7 @@ export interface EffectiveSettingsConfig {
   advisory_seat_count?: number;
   advisory_paid_cost_cap_ratio?: number;
   require_plan_review?: boolean;
+  s1_review_mode?: string;
   plan_cross_review_mode?: string;
   cost_tolerance_ratio?: number;
   probe_budget_per_dispatch?: number;

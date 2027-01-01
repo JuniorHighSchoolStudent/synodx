@@ -100,6 +100,7 @@ const PRESET_FIELD_LABELS: Record<string, string> = {
   'audit_role_min_tiers.REVIEW': '内容评审最低档',
   'audit_role_min_tiers.SUP': '独立监督最低档',
   require_plan_review: '强制方案计划评审',
+  s1_review_mode: 'S1 正式评审策略',
   plan_cross_review_mode: '方案跨审模式',
   audit_quorum_shortage_strategy: '审监短缺策略',
   session_rotation_policy: '会话轮换策略',

@@ -84,6 +84,22 @@ def pool_control_forbids_model(config: Mapping | None, pool: str, model: str) ->
     return bool(allowed) and model not in allowed
 
 
+def ambiguous_tier_edit(document: Mapping, patch: Mapping) -> bool:
+    """Legacy imports keep v1 semantics. Never silently relabel new v2 assignments."""
+    if document.get("tier_taxonomy_version") != 2 or patch.get("tier_taxonomy_version") is not None:
+        return False
+    overrides = patch.get("model_tier_overrides")
+    costs = patch.get("model_credit_multipliers")
+    ambiguous_tier = isinstance(overrides, Mapping) and any(
+        isinstance(value, str) and value.strip() == "tier_s2" for value in overrides.values()
+    )
+    ambiguous_price = isinstance(costs, Mapping) and any(
+        isinstance(key, str) and key.strip() == "tier_s2" and value is not None
+        for key, value in costs.items()
+    )
+    return ambiguous_tier or ambiguous_price
+
+
 def _tier_overrides(
     value, all_tiers, *, taxonomy_version: int = CURRENT_TIER_TAXONOMY_VERSION
 ) -> dict[str, str]:

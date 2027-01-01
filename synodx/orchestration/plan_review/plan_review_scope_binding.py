@@ -18,6 +18,9 @@ from synodx.runtime.evidence.capability_evidence_tiers import AUDIT_RANK
 from synodx.runtime.paths import is_reparse_point, reject_reparse_chain, resolve_project_runtime_dir
 
 
+from synodx.orchestration.plan_review.plan_shortage_allocation import _check_per_seat_parity, live_shortage_error
+
+
 def _is_confined_to_project(path: Path, project_root: Path) -> bool:
     try:
         reject_reparse_chain(path)
@@ -58,6 +61,20 @@ def _same_repo_identity(owner: Path, exp_root: Path) -> bool:
     except (OSError, ValueError):
         return False
     return False
+
+
+def resolve_receipt_ledger(receipt, ledger_path, receipt_path, project_root, *, allow_sibling):
+    """A reviewer-only receipt can only discover a ledger via a bound project."""
+    if ledger_path is not None:
+        return ledger_path
+    if "s1_review_decision" in receipt and project_root is not None:
+        from synodx.orchestration.plan_review.automated_plan_review_runner import default_plan_review_ledger_path
+        return default_plan_review_ledger_path(project_root)
+    if allow_sibling:
+        sibling = Path(receipt_path).parent / "plan-cross-review-ledger.json"
+        if sibling.is_file():
+            return sibling
+    return None
 
 
 def validate_gate_project_binding(
@@ -130,6 +147,8 @@ def verify_plan_record_live_scope_policy(
     allow_legacy_unscoped_seats: bool = False,
 ) -> str | None:
     """Re-evaluate a frozen/approved plan record against live effective_config."""
+    if error := live_shortage_error(record, effective_config):
+        return error
     rec_scope = record.get("review_scope") or "major"
     req_seats = list(record.get("required_seats") or ())
     r2_led = {
@@ -170,7 +189,7 @@ def verify_plan_record_live_scope_policy(
         except RoutineReviewScopePolicyError as exc:
             return exc.code
         return None
-    require_sup = not (allow_legacy_unscoped_seats and record.get("review_scope") is None)
+    require_sup = "s1_review_decision" not in record and not (allow_legacy_unscoped_seats and record.get("review_scope") is None)
     try:
         validate_formal_plan_seats(req_seats, min_formal_seats=2, require_supervisor=require_sup)
     except RoutineReviewScopePolicyError as exc:
@@ -180,27 +199,6 @@ def verify_plan_record_live_scope_policy(
     ):
         if not req_seats or not set(req_seats).issubset(r2_led):
             return "plan_r2_cross_review_required"
-    return None
-
-
-def _check_per_seat_parity(receipt_seats: list[dict], ledger_subs: list[dict]) -> str | None:
-    by_seat = {
-        str(sub.get("seat") or ""): sub
-        for sub in ledger_subs
-        if isinstance(sub, Mapping) and isinstance(sub.get("seat"), str)
-    }
-    for ref in receipt_seats:
-        seat = str(ref.get("seat") or "")
-        sub = by_seat.get(seat)
-        if not isinstance(sub, Mapping):
-            return "plan_receipt_seat_mismatch"
-        if str(ref.get("origin_family") or "").strip() != str(sub.get("origin_family") or "").strip():
-            return "plan_receipt_seat_mismatch"
-        if ref.get("capability_tier") is not None:
-            ref_tier = _normalized_roster_tier(ref)
-            sub_tier = _normalized_roster_tier(sub)
-            if ref_tier is None or sub_tier is None or ref_tier != sub_tier:
-                return "plan_receipt_seat_mismatch"
     return None
 
 
@@ -218,11 +216,13 @@ def _check_ledger_receipt_parity(
     actual_seats = list(rec_req) if isinstance(rec_req, list) else list(r1_names)
     rec_scope = receipt.get("review_scope") or "major"
     is_opt_in = bool(
-        rec_scope == "milestone"
+        rec_scope == "milestone" or "s1_review_decision" in receipt
         or len(actual_seats) == 1
         or receipt.get("min_formal_seats") == 1
     )
     if record is not None:
+        if record.get("s1_review_decision") != receipt.get("s1_review_decision"):
+            return actual_seats, rec_scope, is_opt_in, "plan_shortage_mismatch"
         led_scope = record.get("review_scope") or "major"
         if rec_scope != led_scope:
             return actual_seats, rec_scope, is_opt_in, "review_scope_mismatch"
@@ -347,7 +347,7 @@ def _check_plan_record_bindings_extra(
             return "routine_receipt_forbidden_for_major" if rec_scope == "routine" else "milestone_receipt_forbidden_for_major"
         return "review_scope_insufficient"
     need_r2 = bool(m_req_r2) if m_req_r2 is not None else (m_scope == "major")
-    if receipt.get("review_scope") == "major":
+    if receipt.get("review_scope") == "major" and "s1_review_decision" not in receipt:
         try:
             validate_formal_plan_seats(actual_seats, min_formal_seats=2, require_supervisor=True)
         except RoutineReviewScopePolicyError as exc:
@@ -355,7 +355,7 @@ def _check_plan_record_bindings_extra(
     if m_scope is not None or m_min_seats is not None or need_r2:
         seat_floor = max(1, int(m_min_seats or 0), 2 if (m_scope == "major" or need_r2) else 1)
         try:
-            validate_formal_plan_seats(actual_seats, min_formal_seats=seat_floor, require_supervisor=(m_scope == "major" and not legacy_exempt))
+            validate_formal_plan_seats(actual_seats, min_formal_seats=seat_floor, require_supervisor=(m_scope == "major" and not legacy_exempt and "s1_review_decision" not in receipt))
         except RoutineReviewScopePolicyError as exc:
             return exc.code
     if need_r2:
@@ -366,6 +366,8 @@ def _check_plan_record_bindings_extra(
         r2_rec = {str(s.get("seat") or "") for s in (receipt.get("r2_seats") or ()) if isinstance(s, dict)}
         if not req_seats or not req_seats.issubset(r2_led) or not req_seats.issubset(r2_rec):
             return "plan_r2_cross_review_required"
+    if "s1_review_decision" in receipt:
+        m_tiers = resolve_record_role_min_tiers(record)
     if m_tiers is not None:
         frozen_tiers = resolve_record_role_min_tiers(record if record is not None else receipt)
         for role_key in ("REVIEW", "SUP"):

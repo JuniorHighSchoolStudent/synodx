@@ -25,7 +25,7 @@ from synodx.orchestration.plan_review.plan_review_seat_metadata import (
     _prepare_frozen_plan_run, build_automated_review_summary, enrich_plan_seat_metadata,
     executor_has_effort_slot, project_executors_for_plan_effort, resolve_seat_runnable_effort,
 )
-from synodx.orchestration.projects.project_capability_matrix import fallback_runtime_paths, sync_project_capability_matrix
+from synodx.orchestration.projects.project_capability_matrix import fallback_runtime_paths, inspect_model_alignment, sync_project_capability_matrix
 from synodx.policy.allocator.capability_discovery_allocator import ADVISORY_ROLE_RE
 from synodx.policy.config.layered_config_manager import load_public_prior_for_config
 from synodx.policy.plan_review.review_scope_cascade_rules import (
@@ -47,8 +47,11 @@ from synodx.runtime.paths import resolve_project_runtime_dir
 from synodx.storage.analytics.dispatch_analytics import record_dispatch_telemetry
 from synodx.storage.ledgers.store_project_capability_matrix import (
     ProjectCapabilityMatrixError, load_project_active_cooldowns, load_project_capability_matrix,
-    load_project_known_quota, resolve_project_matrix_path,
+    load_project_known_quota, resolve_project_matrix_path, record_project_model_cooldown,
 )
+
+
+from synodx.orchestration.plan_review.plan_shortage_allocation import _advisory_kwargs, choose_plan_seats
 
 
 def _load_executors_with_fallback(root: Path, global_config_path: Path | None = None) -> list[dict]:
@@ -72,8 +75,10 @@ def _ensure_matrix_synced(
 ) -> None:
     m_path = resolve_project_matrix_path(root)
     existing = load_project_capability_matrix(root) if m_path.is_file() else None
-    if isinstance(existing, Mapping) and (existing.get("models") or {}):
-        return
+    if existing and existing.get("models"):
+        prior = load_public_prior_for_config(root, config_view["effective"])
+        if inspect_model_alignment(existing, config_view, list(scanned_models or ()), prior=prior)["aligned"]:
+            return
     try:
         sync_project_capability_matrix(
             root, effective_config=dict(config_view), global_config_path=global_config_path,
@@ -81,21 +86,9 @@ def _ensure_matrix_synced(
             use_global_fallbacks=True,
             scanned_models=list(scanned_models) if scanned_models else None,
         )
-    except (ProjectCapabilityMatrixError, OSError, ValueError):
-        return
-
-
-def _advisory_kwargs(effective: Mapping) -> dict:
-    raw_strategy = str(effective.get("audit_quorum_shortage_strategy") or "strict_hold")
-    strategy = "advisory_plus_1r1s" if raw_strategy == "advisory_plus_2r1s_degraded" else raw_strategy
-    return {
-        "audit_quorum_shortage_strategy": strategy,
-        "quorum_shortage_min_reviewers": int(effective.get("quorum_shortage_min_reviewers", 1)),
-        "quorum_shortage_min_supervisors": int(effective.get("quorum_shortage_min_supervisors", 1)),
-        "degraded_audit_fallback_tiers": tuple(effective.get("degraded_audit_fallback_tiers") or ("tier_s2",)),
-        "advisory_seats_enabled": bool(effective.get("advisory_seats_enabled", True)),
-        "advisory_seat_count": int(effective.get("advisory_seat_count", 1)),
-    }
+    except (ProjectCapabilityMatrixError, OSError, ValueError) as exc:
+        if existing and existing.get("models"):
+            raise PlanCrossReviewEngineError("plan_review_matrix_refresh_failed") from exc
 
 
 def _discover_models_for_plan_review(
@@ -107,7 +100,8 @@ def _discover_models_for_plan_review(
         allow_live_probe=True, allow_stale_fallback=False,
     )
     models = [
-        {**row, "pool": str(row.get("pool") or pool).strip()}
+        {**row, "pool": str(row.get("pool") or pool).strip(),
+         "source": "live_probe" if _origin == "live_probe" else "cached_probe"}
         for pool, item in (probes or {}).items()
         if isinstance(item, Mapping) and item.get("status") == "ok" and isinstance(item.get("models"), list)
         for row in item["models"] if isinstance(row, Mapping)
@@ -196,7 +190,6 @@ def allocate_plan_review_quorum(
     )
     config_view, effective = snap["config_view"], snap["effective"]
     sr = snap["scope_resolution"]
-    role_min_tiers = sr["effective_audit_role_min_tiers"]
     scanned_models = _discover_models_for_plan_review(root, effective, global_config_path=global_config_path)
     _ensure_matrix_synced(root, config_view, scanned_models=scanned_models, global_config_path=global_config_path, project_config_path=project_config_path, now_ts=ts)
     raw_executors = _load_executors_with_fallback(root, global_config_path=global_config_path)
@@ -211,15 +204,20 @@ def allocate_plan_review_quorum(
     formal_roles = _formal_roles_for_config(effective, audit_roles, min_formal_seats=min_seats, effective_scope=eff_scope)
     budget = effective.get("probe_budget_per_dispatch", 2) if probe_budget is None else int(probe_budget)
     known_quota = load_project_known_quota(root, include_quota_origin=True)
-    selection = _call_plan_review_select_seats(
-        root, effective=effective, selection_policy=snap["scoped_selection_policy"],
+    arguments = dict(
+        root=root, effective=effective, selection_policy=snap["scoped_selection_policy"],
         scanned_models=scanned_models, executors=executors, ev_policy=ev_policy,
         formal_roles=formal_roles, tainted_families=tainted_families, now_ts=ts,
         refresh_stale=refresh_stale, probe_budget=budget, allow_probe=True,
         include_advisory=True, quota_evidence=known_quota,
     )
+    selection, shortage = choose_plan_seats(
+        _call_plan_review_select_seats, arguments, snap, audit_roles=audit_roles, review_scope=review_scope,
+    )
+    role_min_tiers = sr["effective_audit_role_min_tiers"]
+    min_seats = int(sr.get("min_formal_seats") or 2)
     raw_formal, raw_advisory = _extract_allocated_plan_seats(
-        selection, role_min_tiers=role_min_tiers, min_formal_seats=min_seats, require_supervisor=(eff_scope == "major"),
+        selection, role_min_tiers=role_min_tiers, min_formal_seats=min_seats, require_supervisor=(eff_scope == "major" and shortage is None),
     )
     formal_seats = [enrich_plan_seat_metadata(s, scanned_models=scanned_models, selection=selection) for s in raw_formal]
     advisory_seats = [enrich_plan_seat_metadata(s, scanned_models=scanned_models, selection=selection) for s in raw_advisory]
@@ -229,6 +227,7 @@ def allocate_plan_review_quorum(
         "effective_cross_review_mode": snap["effective_cross_review_mode"],
         "policy_digest": snap["policy_digest"], "scope_binding_digest": snap["scope_binding_digest"],
         "evidence_policy": ev_policy, "executors": executors, "scanned_models": list(scanned_models or ()),
+        "shortage_decision": shortage,
         "formal_seats": formal_seats, "advisory_seats": advisory_seats, "selection": selection,
     }
 
@@ -263,6 +262,10 @@ def select_r2_replacement_candidate(
     """Pick one disjoint cross-family readonly standby via Scheduler eligibility rules."""
     role_min_tiers = (quorum.get("scope_resolution") or {}).get("effective_audit_role_min_tiers")
     allowed = allowed_tiers_for_seat(failed_seat, role_min_tiers)
+    decision = quorum.get("shortage_decision")
+    if decision is not None:
+        from synodx.policy.plan_review.plan_shortage import expected_tier
+        allowed = (expected_tier(failed_seat, decision.mixed),)
     blocked = {str(f).strip().lower() for f in (*occupied_families, *tainted_families) if str(f).strip()}
     executors = quorum.get("executors") or ()
     effective = quorum.get("effective") if isinstance(quorum.get("effective"), Mapping) else {}
@@ -341,10 +344,13 @@ def execute_readonly_plan_seat(
     )
     runner = run_declarative_executor if executor_runner is None else executor_runner
     dispatch_id = f"plan-{round_label.lower()}-{uuid.uuid4().hex[:10]}"
-    outcome = runner(
-        runnable, prompt, Path(project_root),
-        evidence_policy=dict(evidence_policy), evidence_now_ts=now_ts,
-    )
+    try:
+        outcome = runner(
+            runnable, prompt, Path(project_root),
+            evidence_policy=dict(evidence_policy), evidence_now_ts=now_ts,
+        )
+    except TimeoutError:
+        outcome = {"error_code": "timeout", "exit_code": None}
     reply = str((outcome or {}).get("reply_text") or "")
     patterns = semantic_failure_patterns(runnable)
     semantic = evaluate_semantic_state(outcome or {}, patterns)
@@ -357,8 +363,9 @@ def execute_readonly_plan_seat(
     elif not reply.strip() and semantic == "ok":
         semantic = "semantic_error"
         error_code = error_code or "empty_reply"
-    ok = exit_code == 0 and semantic == "ok" and bool(reply.strip())
-    timed_out = bool((outcome or {}).get("killed_tree") or (outcome or {}).get("stall_reason"))
+    timed_out = bool((outcome or {}).get("killed_tree") or (outcome or {}).get("stall_reason")
+                     or (outcome or {}).get("timed_out") or "timeout" in str(error_code).lower())
+    ok = not timed_out and exit_code == 0 and semantic == "ok" and bool(reply.strip())
     quota_origin = seat.get("quota_origin") if isinstance(seat.get("quota_origin"), str) else None
     sched_decision: dict = {}
     if type(seat.get("quota_exhausted")) is bool:
@@ -379,6 +386,8 @@ def execute_readonly_plan_seat(
         )
     except (OSError, ValueError):
         pass
+    if timed_out:
+        record_project_model_cooldown(project_root, seat["pool"], seat["model"], reason="timeout")
     if not ok:
         raise PlanCrossReviewEngineError("plan_review_seat_execution_failed", f"{seat['seat']} ({seat['pool']}:{seat['model']}) failed: {error_code or semantic}")
     return {

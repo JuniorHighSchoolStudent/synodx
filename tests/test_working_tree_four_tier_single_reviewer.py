@@ -517,7 +517,10 @@ class WorkingTreeFourTierSingleReviewerTests(unittest.TestCase):
             brief = _init_repo(root)
             cfg = _opt_in_1r_cfg(strategy="advisory_plus_2r1s_degraded", adv_enabled=True, adv_count=1)
             write_active_test_config(root, cfg)
-            eff = load_effective_config(root)["effective"]
+            # Keep synthetic S1 test profiles independent of the user's global tier ceiling.
+            global_cfg = root / "isolated-global.json"
+            global_cfg.write_text("{}", encoding="utf-8")
+            eff = load_effective_config(root, global_config_path=global_cfg)["effective"]
             digest = compute_effective_governance_policy_digest(eff)
             execs = [
                 {"pool": p, "model_id": m, "modes": ["ask"], "declared_readonly": True,
@@ -566,10 +569,9 @@ class WorkingTreeFourTierSingleReviewerTests(unittest.TestCase):
                  mock.patch("synodx.interfaces.cli.dispatch_cmd_audit_seats._use_global_executor_fallbacks", return_value=False), \
                  mock.patch.object(dar, "run_declarative_executor", side_effect=_fake_run_exec), \
                  mock.patch.object(wtr, "_preallocate_parallel_audit_plan", return_value=(fake_plan, 0, shortage_meta)):
-                rec, code = run_working_tree_audit_quorum(
-                    _wt_args(root, brief, review_scope="major", wp_id="WP-DEG-REAL", slice_id="SLICE-DEG"),
-                    dce._dispatch_audit,
-                )
+                args = _wt_args(root, brief, review_scope="major", wp_id="WP-DEG-REAL", slice_id="SLICE-DEG")
+                args.global_config_path = global_cfg
+                rec, code = run_working_tree_audit_quorum(args, dce._dispatch_audit)
             self.assertEqual(code, 0, rec)
             self.assertEqual(attempts["REVIEW-1"], 2)
             self.assertTrue(rec["shortage_triggered"])

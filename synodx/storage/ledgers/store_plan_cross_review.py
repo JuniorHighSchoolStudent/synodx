@@ -108,6 +108,7 @@ def _validate_plan_entry(key: object, value: object) -> dict:
                 state=state,
                 has_r2_roster=bool(value.get("r2_seat_roster")),
                 has_r2_data=bool(r2_subs),
+                validated_shortage="s1_review_decision" in value and scoped,
                 role_min_tiers=role_min_tiers if scoped else None,
             )
         except RoutineReviewScopePolicyError as error:

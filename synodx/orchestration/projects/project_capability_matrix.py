@@ -19,7 +19,7 @@ from synodx.runtime.evidence.capability_evidence_tiers import (
 )
 from synodx.policy.routing.cost_routing_policy import (
     normalize_model_credit_multipliers,
-    resolve_config_credit,
+    resolve_config_credit, valid_credit_cost,
 )
 from synodx.policy.config.layered_config_manager import (
     load_effective_config,
@@ -154,17 +154,57 @@ def _model_selection_block(pool, model_id, config, profile):
     return evaluate_model_selection_block(pool, model_id, config, profile, explicit_binding=explicit)
 
 
-def _model_row(pool, row, pool_row, config, executors, evidence, live_ids, multipliers, probe_ts, allow_live_probe, executors_corrupt=False, prior=None):
-    model_id = row["model_id"].strip()
-    eff_fam, decl_fam = _resolve_family(row)
+def _model_pricing(pool, model_id, row, config, multipliers, prior):
     row_ver = resolve_item_taxonomy_version(row, None, default=1)
     raw_pt = row["probed_capability_tier"] if "probed_capability_tier" in row else row.get("capability_tier")
     norm_pt = normalize_capability_tier(raw_pt, taxonomy_version=row_ver) if isinstance(raw_pt, str) and raw_pt.strip() else None
     pt = norm_pt if norm_pt in ALL_TIERS else None
     tier = derive_tier(model_id, model_tier_overrides=config.get("model_tier_overrides"), probed_tier=pt, pool=pool, prior=prior, probed_taxonomy_version=CURRENT_TIER_TAXONOMY_VERSION)
+    cost, source = resolve_config_credit(multipliers, model_id, tier, pool=pool, prior=prior)
+    declared = row.get("cost_source") == "declared" or (
+        row.get("cost_source") is None and row.get("quota_known") is True)
+    if cost is None and declared and valid_credit_cost(row.get("credit_multiplier")):
+        cost, source = float(row["credit_multiplier"]), "declared"
+    return pt, tier, cost, source
+
+
+def inspect_model_alignment(document, view, scanned_models, *, prior):
+    """Check the same scoped identities, tiers and prices used in the persisted matrix."""
+    config = view["effective"]
+    saved = (document or {}).get("models") or {}
+    multipliers = _multipliers(config)
+    changed, unresolved, seen = {}, {}, set()
+    for pool, models in _group_models(scanned_models).items():
+        for row in models:
+            model = row["model_id"]
+            key = encode_model_key(pool, model)
+            seen.add(key)
+            family, _ = _resolve_family(row)
+            _, tier, cost, source = _model_pricing(pool, model, row, config, multipliers, prior)
+            expected = dict(origin_family=family, capability_tier=tier, credit_multiplier=cost, cost_source=source)
+            if key in saved:
+                diff = [k for k, v in expected.items() if saved[key].get(k) != v]
+                if diff:
+                    changed[key] = diff
+            if not _model_selection_block(pool, model, config, row):
+                gaps = [k for k, v in expected.items() if v is None or v == "unknown"]
+                if saved.get(key, {}).get("block_reason") == "executor_model_mismatch":
+                    gaps.append("executor_model_mismatch")
+                if gaps:
+                    unresolved[key] = gaps
+    mismatch = (document or {}).get("config_digest") != view.get("effective_digest")
+    missing, extra = sorted(seen - saved.keys()), sorted(saved.keys() - seen)
+    return {"aligned": not (mismatch or missing or extra or changed or unresolved),
+            "config_changed": mismatch, "missing": missing, "not_observed": extra,
+            "changed": changed, "unresolved": unresolved}
+
+
+def _model_row(pool, row, pool_row, config, executors, evidence, live_ids, multipliers, probe_ts, allow_live_probe, executors_corrupt=False, prior=None):
+    model_id = row["model_id"].strip()
+    eff_fam, decl_fam = _resolve_family(row)
+    pt, tier, cost, source = _model_pricing(pool, model_id, row, config, multipliers, prior)
     tiers = sorted({name for (item_pool, item_model, name) in evidence if item_pool == pool and item_model == model_id})
     kinds = [kind for kind in _EVIDENCE_ORDER if kind in {_EVIDENCE_KINDS.get(name) for name in tiers}]
-    cost, source = resolve_config_credit(multipliers, model_id, tier, pool=pool, prior=prior)
     configured = executors.get(pool) or {}
     matched = pool_row["executor_configured"] and model_id in configured.get("model_ids", set())
     ready = matched and model_id in configured.get("ready_models", set())
@@ -288,6 +328,11 @@ def _sync_models_by_pool(root, existing_doc, catalog, live, stale_known, scanned
         return _merge_models(*offline_sources), keep_sig
     present = {(str(pool).strip(), row["model_id"].strip()) for source in (stale_known, catalog, live, scanned_live, scanned_fallback) for pool, rows in source.items() for row in rows if isinstance(row, dict) and isinstance(row.get("model_id"), str)}
     merged = {pool: [row for row in rows if (pool, str(row.get("model_id") or "").strip()) in present] for pool, rows in _merge_models(scanned_fallback, *offline_sources, live, scanned_live).items()}
+    # A successful listing owns membership for this pool only. Keep fallback metadata
+    # for matching IDs and independent pools, never resurrect a retired ID by union.
+    for pool, rows in {**live, **scanned_live}.items():
+        listed = {r["model_id"].strip() for r in rows if isinstance(r, dict) and isinstance(r.get("model_id"), str)}
+        merged[pool] = [r for r in merged.get(pool, ()) if r["model_id"].strip() in listed]
     return merged, (f"1:{cur_cache_sha}:{cur_cat_sha}" if (live or scanned_live) else keep_sig)
 
 
@@ -309,6 +354,10 @@ def sync_project_capability_matrix(project_root, *, effective_config=None, globa
     existing_doc = load_project_capability_matrix(root, state_dir=state_dir, matrix_path=matrix_path)
     cache_path = catalog_cache_path(root)
     scanned_live = _group_models([r for r in (scanned_models or ()) if isinstance(r, dict) and r.get("source") == "live_probe"])
+    if isinstance(scanned_probes, dict):
+        for pool, info in scanned_probes.items():
+            if isinstance(info, dict) and info.get("status") == "ok" and info.get("model_count") == 0:
+                scanned_live.setdefault(pool, [])
     scanned_fallback = _group_models([r for r in (scanned_models or ()) if isinstance(r, dict) and r.get("source") != "live_probe"])
     models_by_pool, fact_sig = _sync_models_by_pool(root, existing_doc, _catalog_models(root), live, stale_known, scanned_live, scanned_fallback, allow_live_probe or scanned_models is not None, cache_path)
     cached = cached_pool_models(root)

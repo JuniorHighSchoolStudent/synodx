@@ -2,17 +2,30 @@
 
 from __future__ import annotations
 
+import json
+import os
+import subprocess
+import sys
+import time
+import uuid
 from collections.abc import Mapping
 from pathlib import Path
 
 from synodx.interfaces.governance.verification_helpers import CORE_GATE_FILES
-from synodx.interfaces.remote.mcp_orchestration_tools import strict_silence_stdout_and_fd1
+from synodx.orchestration.plan_review.plan_review_recovery import blocked_review
+from synodx.orchestration.plan_review.plan_cross_review_engine_helpers import _derive_plan_id, _normalize_authors
+from synodx.orchestration.plan_review.plan_review_primitives import _confine_project_output_path
+from synodx.telemetry.watchdog.watchdog_runtime_telemetry_helpers import is_pid_alive
+from synodx.runtime.paths import resolve_project_runtime_dir
+from synodx.storage.ledgers.store_locked_json import atomic_write_json, canonical_digest, locked_file
+from synodx.storage.ledgers.store_plan_cross_review import load_plan_review_ledger
 from synodx.orchestration.plan_review.automated_plan_review_runner import (
-    run_automated_plan_cross_review,
+    default_plan_review_ledger_path, run_automated_plan_cross_review,
 )
 from synodx.orchestration.plan_review.plan_review_primitives import PlanCrossReviewEngineError
 
 _REVIEW_PLAN_KEYS = frozenset({
+    "action", "wait_seconds",
     "project_root",
     "project_id",
     "author_family",
@@ -42,6 +55,10 @@ def build_coop_review_plan_schema(schema_builder) -> dict:
     flag = {"type": "boolean"}
     return schema_builder(
         {
+            "action": {"type": "string", "enum": ["run", "status", "resume"],
+                       "description": "Poll by plan_id, or resume with the original request and plan_id."},
+            "wait_seconds": {"type": "integer", "minimum": 0, "maximum": 240,
+                             "description": "Maximum foreground wait. Zero returns the plan_id immediately."},
             "author_family": {"type": ["string", "array"], "items": text},
             "plan_markdown": text,
             "plan_file": text,
@@ -65,7 +82,7 @@ def build_coop_review_plan_schema(schema_builder) -> dict:
     )
 
 
-def tool_review_plan(project_root: Path, global_path, project_path, args: Mapping) -> dict:
+def _execute(project_root: Path, global_path, project_path, args: Mapping) -> dict:
     """Execute 2-round (Blind R1 + Cross-Review R2) cross-family plan dual-review via MCP."""
     unknown = sorted(str(k) for k in args.keys() if k not in _REVIEW_PLAN_KEYS)
     if unknown:
@@ -87,28 +104,144 @@ def tool_review_plan(project_root: Path, global_path, project_path, args: Mappin
             raise PlanCrossReviewEngineError("invalid_receipt_path")
         raw_rec = Path(args["receipt_output"].strip())
         rec_out = raw_rec if raw_rec.is_absolute() else (root / raw_rec)
-    with strict_silence_stdout_and_fd1():
-        return run_automated_plan_cross_review(
-            root,
-            author_family=args.get("author_family"),
-            plan_markdown=args.get("plan_markdown"),
-            plan_file=args.get("plan_file"),
-            plan_id=args.get("plan_id"),
-            base_commit=args.get("base_commit"),
-            goal_digest=args.get("goal_digest"),
-            acceptance_criteria=args.get("acceptance_criteria"),
-            non_goals=args.get("non_goals"),
-            write_set=args.get("write_set"),
-            external_priors=args.get("external_priors"),
-            require_external_priors=req_priors,
-            cross_review_mode=mode,
-            review_scope=review_scope,
-            core_gate_files=CORE_GATE_FILES,
-            supersedes=args.get("supersedes"),
-            audit_roles=args.get("audit_roles"),
-            probe_budget=args.get("probe_budget"),
-            refresh_stale=refresh,
-            receipt_output=rec_out,
-            global_config_path=global_path,
-            project_config_path=project_path,
-        )
+    return run_automated_plan_cross_review(
+        root,
+        author_family=args.get("author_family"),
+        plan_markdown=args.get("plan_markdown"),
+        plan_file=args.get("plan_file"),
+        plan_id=args.get("plan_id"), resume=args.get("action") == "resume",
+        base_commit=args.get("base_commit"),
+        goal_digest=args.get("goal_digest"),
+        acceptance_criteria=args.get("acceptance_criteria"),
+        non_goals=args.get("non_goals"),
+        write_set=args.get("write_set"),
+        external_priors=args.get("external_priors"),
+        require_external_priors=req_priors,
+        cross_review_mode=mode,
+        review_scope=review_scope,
+        core_gate_files=CORE_GATE_FILES,
+        supersedes=args.get("supersedes"),
+        audit_roles=args.get("audit_roles"),
+        probe_budget=args.get("probe_budget"),
+        refresh_stale=refresh,
+        receipt_output=rec_out,
+        global_config_path=global_path,
+        project_config_path=project_path,
+    )
+
+
+def _job_path(root, pid):
+    folder = resolve_project_runtime_dir(root) / "plan-reviews" / pid
+    return _confine_project_output_path(root, folder / "mcp-job.json", "invalid_plan_artifact_dir")
+
+
+def _worker():
+    payload = json.load(sys.stdin.buffer)
+    root, args = Path(payload["root"]), payload["args"]
+    path = _job_path(root, args["plan_id"])
+    job = json.loads(path.read_bytes())
+    if job["ticket"] != payload["ticket"]:
+        return
+    try:
+        result = _execute(root, Path(payload["global"]) if payload["global"] else None,
+                          Path(payload["project"]) if payload["project"] else None, args)
+    except Exception as exc:
+        result = {"plan_id": args["plan_id"], "state": "failed", "ok": False, "approved": False,
+                  "_mcp_is_error": True, "code": getattr(exc, "code", type(exc).__name__), "error": str(exc)}
+        if result["code"] in ("cross_review_seat_replacement_unavailable", "resume_roster_unavailable"):
+            result = blocked_review(args["plan_id"], default_plan_review_ledger_path(root), result["code"])
+        elif args.get("action") == "resume" and result["code"] == "insufficient_cross_family_plan_review_pool":
+            ledger = default_plan_review_ledger_path(root)
+            record = load_plan_review_ledger(ledger)["plans"].get(args["plan_id"])
+            if record and sorted(record["tainted_families"]) == _normalize_authors(args.get("author_family")):
+                result = blocked_review(args["plan_id"], ledger, result["code"])
+    atomic_write_json(path, {**job, "result": result})
+
+
+def _start(root, args, global_path, project_path, path, job):
+    data = json.dumps({"root": str(root), "args": args, "ticket": job["ticket"],
+                       "global": str(global_path) if global_path else None,
+                       "project": str(project_path) if project_path else None}).encode()
+    # Keep stdio independent of the server. The worker can outlive a disconnected client.
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "synodx.interfaces.remote.mcp_plan_review_tools"],
+        cwd=Path(__file__).resolve().parents[3], stdin=subprocess.PIPE,
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        start_new_session=os.name != "nt", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    try:
+        atomic_write_json(path, {**job, "pid": proc.pid})
+        with proc.stdin:
+            proc.stdin.write(data)
+    except BaseException:
+        proc.kill()
+        proc.wait()
+        raise
+    return proc
+
+
+def _status(root, path, pid, authors):
+    job = json.loads(path.read_bytes()) if path.exists() else {}
+    if job and job["authors"] != authors:
+        raise PlanCrossReviewEngineError("plan_author_mismatch")
+    if job.get("result"):
+        return job["result"]
+    ledger_path = default_plan_review_ledger_path(root)
+    plan = load_plan_review_ledger(ledger_path)["plans"].get(pid) if ledger_path.exists() else None
+    if not job and not plan:
+        raise PlanCrossReviewEngineError("plan_not_found")
+    status = {"plan_id": pid, "state": "running" if job else plan["state"], "approved": False, "ok": False}
+    if job and not is_pid_alive(job["pid"]):
+        latest = json.loads(path.read_bytes())
+        if latest.get("result"):
+            return latest["result"]
+        status.update(state="failed", code="plan_review_worker_exited", recoverable=bool(plan))
+    if plan:
+        if sorted(plan["tainted_families"]) != authors:
+            raise PlanCrossReviewEngineError("plan_author_mismatch")
+        status.update(phase=plan["state"], r1_count=len(plan["r1_submissions"]),
+                      r2_count=len(plan["r2_submissions"]), required_count=len(plan["required_seats"]))
+    return status
+
+
+def tool_review_plan(project_root: Path, global_path, project_path, args: Mapping) -> dict:
+    unknown = sorted(str(k) for k in args if k not in _REVIEW_PLAN_KEYS)
+    if unknown:
+        raise PlanCrossReviewEngineError("unknown_mcp_argument", ",".join(unknown))
+    root = Path(project_root).resolve()
+    authors = _normalize_authors(args.get("author_family"))
+    action = args.get("action", "run")
+    wait = args.get("wait_seconds", 180)
+    if type(wait) is not int or not 0 <= wait <= 240 or action not in ("run", "status", "resume"):
+        raise PlanCrossReviewEngineError("invalid_review_action_or_wait")
+    raw_id = args.get("plan_id", "plan-" + uuid.uuid4().hex if action == "run" else None)
+    if not isinstance(raw_id, str) or not raw_id.strip():
+        raise PlanCrossReviewEngineError("invalid_plan_id")
+    pid = _derive_plan_id(raw_id, "", 0)
+    path = _job_path(root, pid)
+    if action == "status":
+        return _status(root, path, pid, authors)
+    args = {**args, "plan_id": pid}
+    identity = canonical_digest({k: v for k, v in args.items() if k not in ("action", "wait_seconds")})
+    with locked_file(path, timeout_sec=2, lock_error_factory=lambda: PlanCrossReviewEngineError("plan_review_busy")):
+        if path.exists():
+            old = json.loads(path.read_bytes())
+            if old["authors"] != authors or old["identity"] != identity:
+                raise PlanCrossReviewEngineError("plan_request_mismatch")
+            current = _status(root, path, pid, authors)
+            if action == "run" or current["state"] == "running":
+                return current
+            if current.get("state") not in ("blocked", "failed"):
+                raise PlanCrossReviewEngineError("resume_plan_not_pending")
+        job = {"authors": authors, "ticket": uuid.uuid4().hex, "identity": identity}
+        proc = _start(root, args, global_path, project_path, path, job)
+    try:
+        proc.wait(timeout=wait)
+    except subprocess.TimeoutExpired:
+        from threading import Thread
+        Thread(target=proc.wait, daemon=True).start()
+    return _status(root, path, pid, authors)
+
+
+if __name__ == "__main__":
+    _worker()

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
+from synodx.policy.plan_review.plan_shortage import _live_degraded_review_tiers, reviewer_roles, review_group_tiers
 from synodx.policy.allocator.allocator_shortage_policy import ADVISORY_SHORTAGE_STRATEGIES
 from synodx.policy.allocator.capability_discovery_allocator import ADVISORY_ROLE_RE
 from synodx.policy.plan_review.review_scope_cascade_rules import (
@@ -18,7 +19,6 @@ from synodx.runtime.evidence.capability_evidence_tiers import (
 )
 
 WT_WAVE_PREFIX, WT_LOGICAL_PREFIX = "wt-run:", "wt-seat:"
-_ALLOWED_DEGRADED_TIERS = frozenset({"tier_s2", "tier_e1"})
 NEW_RECEIPT_ONLY_FIELDS = frozenset({
     "run_plan_path", "run_plan_sha256", "required_formal_roles", "shortage_triggered",
     "shortage_strategy", "review_depth", "min_formal_seats", "escalated_to_major",
@@ -105,6 +105,8 @@ def resolve_working_tree_formal_floors(
         raise ValueError("shortage_state_invalid")
     cfg = effective if isinstance(effective, Mapping) else {}
     strategy = str(cfg.get("audit_quorum_shortage_strategy") or "strict_hold").strip()
+    if not shortage_triggered and reviewer_roles(cfg, formal_roles, scope_res):
+        return len(formal_roles), 0, False
     full_rev, full_sup = max(2, int(cfg.get("quorum_min_reviewers", 2))), max(1, int(cfg.get("quorum_min_supervisors", 1)))
     if strategy in ("strict_hold", "hold"):
         return full_rev, full_sup, False
@@ -218,16 +220,6 @@ def validate_wp_receipt_payload(
     return {"verdict": v, "tier": norm_tier, "tier_taxonomy_version": CURRENT_TIER_TAXONOMY_VERSION, "profile_id": expected_profile_id}, None
 
 
-def _live_degraded_review_tiers(effective: Mapping | None) -> tuple[str, ...]:
-    cfg = effective if isinstance(effective, Mapping) else {}
-    raw = cfg.get("degraded_audit_fallback_tiers")
-    if not isinstance(raw, (list, tuple)) or not raw:
-        return ("tier_s2",)
-    ver = resolve_item_taxonomy_version(cfg, default=CURRENT_TIER_TAXONOMY_VERSION)
-    out = tuple(t for x in raw if isinstance(x, str) and x.strip() and (t := normalize_capability_tier(x.strip(), taxonomy_version=ver)) in _ALLOWED_DEGRADED_TIERS)
-    return out or ("tier_s2",)
-
-
 def validate_working_tree_seat_tiers(
     seat_rows: Sequence[Mapping], *, effective: Mapping | None, scope_res: Mapping | None = None,
     shortage_triggered: bool = False, shortage_strategy: str | None = None,
@@ -239,6 +231,8 @@ def validate_working_tree_seat_tiers(
         if isinstance(scope_res, Mapping) and isinstance(scope_res.get("effective_audit_role_min_tiers"), Mapping)
         else MAJOR_ROLE_MIN_TIERS
     )
+    if not shortage_triggered and (group_check := review_group_tiers(seat_rows, effective, scope_res)) is not None:
+        return group_check
     is_deg = shortage_triggered is True and shortage_strategy == "advisory_plus_2r1s_degraded"
     deg_rev = ("tier_s1", *_live_degraded_review_tiers(effective)) if is_deg else ()
     has_s1_rev = False

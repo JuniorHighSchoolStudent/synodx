@@ -111,6 +111,7 @@ export const PROJECT_ONLY_CONFIG_FIELDS = new Set([
   'ranking_preference',
   'cost_balance_mode',
   'require_plan_review',
+  's1_review_mode',
   'plan_cross_review_mode',
   'quorum_min_reviewers',
   'quorum_min_supervisors',

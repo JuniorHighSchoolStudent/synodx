@@ -18,7 +18,7 @@ from synodx.orchestration.dispatch.seat_catalog_and_targets import (
 from synodx.orchestration.dispatch.seat_evidence_and_quota import _resolve_cost
 from synodx.orchestration.mobile.mobile_task_executor import load_turn_executors
 from synodx.orchestration.projects.project_capability_matrix import (
-    executor_command_ready, fallback_runtime_paths, sync_project_capability_matrix,
+    executor_command_ready, fallback_runtime_paths, inspect_model_alignment, sync_project_capability_matrix,
 )
 from synodx.policy.allocator.capability_discovery_allocator import ADVISORY_ROLE_RE
 from synodx.policy.config.layered_config_manager import (
@@ -364,6 +364,7 @@ def build_live_self_host_status(project_root: Path, *, sync: bool = False,
         'recorded_at': stamp,
         'matrix_present': matrix_path.is_file(),
         'matrix_synced': matrix_synced,
+        'model_alignment': inspect_model_alignment(matrix_doc, config_view, scan.get('models'), prior=prior),
         'matrix_model_count': len(matrix_doc.get('models') or {}),
         'quorum': quorum_block,
         'pools': pools,
@@ -373,10 +374,14 @@ def build_live_self_host_status(project_root: Path, *, sync: bool = False,
 
 def render_self_host_status_markdown(payload: Mapping) -> str:
     readiness = payload.get('self_host_readiness') or {}
+    alignment = payload.get("model_alignment") or {}
     lines = [
         f"# SynodX Self-Host Status: {payload.get('project_id')}",
         '',
         f"- Matrix models: `{payload.get('matrix_model_count')}` (synced: `{payload.get('matrix_synced')}`)",
+        f"- Model alignment: `{alignment.get('aligned')}` (policy changed: {alignment.get('config_changed')}, "
+        f"missing: {len(alignment.get('missing', []))}, not observed: {len(alignment.get('not_observed', []))}, "
+        f"changed: {len(alignment.get('changed', {}))}, unresolved: {len(alignment.get('unresolved', {}))})",
         f"- Ready exec pools ({len(readiness.get('ready_exec_pools') or ())}): `{', '.join(readiness.get('ready_exec_pools') or ()) or 'none'}`",
         f"- Ready readonly audit pools ({len(readiness.get('ready_readonly_audit_pools') or ())}): `{', '.join(readiness.get('ready_readonly_audit_pools') or ()) or 'none'}`",
         f"- Ready audit families: `{', '.join(readiness.get('ready_audit_families') or ()) or 'none'}`",
