@@ -554,3 +554,229 @@ class BusinessDagDynamicRoleTest(unittest.TestCase):
             "stage_only", new_input_digest="in-r2"), "pending")
         self.assertEqual(orch._stages["stage_only"]["failed_attempts"], [])
         self.assertEqual(orch._stages["stage_only"]["tainted"], tainted_before)
+
+
+def _branch_workflow():
+    seeds = (("stage_a", "slot_a", (), "a", ["cov-a"]),
+             ("stage_b", "slot_b", (), "b", []),
+             ("stage_c", "slot_c", ("stage_a",), "c", []),
+             ("stage_d", "slot_d", ("stage_b",), "d", []))
+    stages = [{"id": sid, "slot": slot, "depends_on": list(deps), "coverage_ids": cov,
+               "input_contract_refs": [_ref("in-" + tag, "b")],
+               "output_contract_refs": [_ref("out-" + tag, "c")]}
+              for sid, slot, deps, tag, cov in seeds]
+    bindings = {slot: "role_" + tag for _sid, slot, _deps, tag, _cov in seeds}
+    coverage = [{"coverage_id": "cov-a", "contract_ref": _ref("req", "a"),
+                 "required_stage_ids": ["stage_a"]}]
+    return {"schema": "stage-contracts/1", "workflow_id": "wf-branch", "revision": 1,
+            "stages": stages, "workflow_bindings": bindings,
+            "coverage_requirements": coverage}
+
+
+def _branch_roles():
+    return {name: {"contract_ref": _ref("rc-" + name, "d"),
+                   "profile_ref": _ref("pc-" + name, "e"),
+                   "requires": [], "independent_from": []}
+            for name in ("role_a", "role_b", "role_c", "role_d")}
+
+
+def _branch_specs(root, write_sets=None):
+    specs = {}
+    for sid, tag in (("stage_a", "a"), ("stage_b", "b"),
+                     ("stage_c", "c"), ("stage_d", "d")):
+        wt_root = os.path.join(root, "WT_" + sid)
+        os.makedirs(wt_root, exist_ok=True)
+        path_list = (write_sets or {}).get(sid, ["src/" + tag + ".py"])
+        specs[sid] = {"task_trait": "domain_module", "write_set": list(path_list),
+                      "worktree_id": "wt_" + sid, "worktree_root": wt_root,
+                      "input_digest": "in-" + sid, "policy_digest": "pol-" + sid,
+                      "decision_gate_required": False}
+    return specs
+
+
+def _branch_orch(root, write_sets=None):
+    return BusinessDagOrchestrator(_branch_workflow(), _branch_roles(),
+                                   _branch_specs(root, write_sets),
+                                   pool_tracker=_StubPoolTracker(),
+                                   global_max_parallel=4, audit_seats=("REVIEW-1",))
+
+
+def _item_for(wave, sid):
+    matches = [i for i in wave["dispatched"] if i["stage_id"] == sid]
+    return matches[0] if matches else None
+
+
+def _close_branch_stage(testcase, orch, item, root, *, input_digest=None):
+    sid = item["stage_id"]
+    rel_path = "src/" + sid.split("_")[1] + ".py"
+    orch.commit_stage_files(sid, {rel_path: b"payload"},
+                            journal_dir=os.path.join(root, "journal"))
+    testcase.assertEqual(
+        orch.finish_execution_and_verify(sid, verification_passed=True,
+                                         qualified_stop_proven=True, now_ts=1100),
+        "verified_awaiting_audit")
+    digest = input_digest or "in-" + sid
+    for seat in orch.audit_seats:
+        if orch.stage_status(sid) not in ("verified_awaiting_audit",
+                                          "changes_requested"):
+            break
+        assigned = item["planned_audit_assignments"][seat]
+        orch.record_audit_vote(sid, {
+            "seat": seat, "verdict": "PASS",
+            "origin_family": assigned["origin_family"],
+            "actor_id": assigned["profile_id"], "session_id": "session:" + seat,
+            "input_digest": digest, "policy_digest": "pol-" + sid})
+    testcase.assertEqual(orch.stage_status(sid), "accepted")
+
+
+class BusinessDagLocalFailureDependencyTest(unittest.TestCase):
+    def setUp(self):
+        self._root = tempfile.mkdtemp(prefix="coop-dag-branch-")
+
+    def tearDown(self):
+        shutil.rmtree(self._root, ignore_errors=True)
+
+    def test_failed_and_requeued_dependency_holds_while_independent_branch_advances(self):
+        writes, audits = _candidates()
+        cands = writes + audits
+        journal = os.path.join(self._root, "journal")
+        orch = _branch_orch(self._root)
+        wave1 = orch.dispatch_ready_wave(cands, now_ts=1000)
+        self.assertEqual(sorted(i["stage_id"] for i in wave1["dispatched"]),
+                         ["stage_a", "stage_b"])
+        self.assertEqual(wave1["deferred"], {"stage_c": "dependency_pending",
+                                             "stage_d": "dependency_pending"})
+        item_a, item_b = _item_for(wave1, "stage_a"), _item_for(wave1, "stage_b")
+        a_root = orch._stages["stage_a"]["worktree_root"]
+        orch.commit_stage_files("stage_a", {"src/a.py": b"old-attempt"},
+                                journal_dir=journal)
+        self.assertEqual(orch.finish_execution_and_verify(
+            "stage_a", verification_passed=False, qualified_stop_proven=True,
+            now_ts=1010), "verification_failed")
+        self.assertEqual(orch.dispatch_ready_wave(cands, now_ts=1020)["dispatched"], [])
+        self.assertEqual(orch.stage_status("stage_c"), "pending")
+        _close_branch_stage(self, orch, item_b, self._root)
+        wave2 = orch.dispatch_ready_wave(cands, now_ts=1050)
+        self.assertEqual([i["stage_id"] for i in wave2["dispatched"]], ["stage_d"])
+        self.assertEqual(wave2["deferred"], {"stage_c": "dependency_pending"})
+        _close_branch_stage(self, orch, _item_for(wave2, "stage_d"), self._root)
+        self.assertEqual(orch.requeue_stage_for_remediation(
+            "stage_a", new_input_digest="in-stage_a-r2"), "pending")
+        self.assertEqual(orch._stages["stage_a"]["quorum"].expected_input_digest,
+                         "in-stage_a-r2")
+        wave3 = orch.dispatch_ready_wave(cands, now_ts=1100)
+        self.assertEqual([i["stage_id"] for i in wave3["dispatched"]], ["stage_a"])
+        self.assertEqual(wave3["deferred"], {"stage_c": "dependency_pending"})
+        new_a = _item_for(wave3, "stage_a")
+        old_claim = item_a["claim"]
+        self.assertGreater(new_a["claim"]["epoch"], old_claim["epoch"])
+        with self.assertRaises(FencingError) as fenced:
+            orch.fencing.write_file(a_root, journal, intent_id=None,
+                                    work_ref="stage_a",
+                                    claim_id=old_claim["claim_id"],
+                                    epoch=old_claim["epoch"],
+                                    rel_path="src/a.py", content_bytes=b"stale")
+        self.assertEqual(fenced.exception.code, "late_output_rejected")
+        orch.commit_stage_files("stage_a", {"src/a.py": b"fresh-a"},
+                                journal_dir=journal)
+        self.assertEqual(orch.finish_execution_and_verify(
+            "stage_a", verification_passed=True, qualified_stop_proven=True,
+            now_ts=1120), "verified_awaiting_audit")
+        for seat in orch.audit_seats:
+            assigned = new_a["planned_audit_assignments"][seat]
+            orch.record_audit_vote("stage_a", {
+                "seat": seat, "verdict": "PASS",
+                "origin_family": assigned["origin_family"],
+                "actor_id": assigned["profile_id"],
+                "session_id": "session:r2:" + seat,
+                "input_digest": "in-stage_a-r2", "policy_digest": "pol-stage_a"})
+        self.assertEqual(orch.stage_status("stage_a"), "accepted")
+        with open(os.path.join(a_root, "src/a.py"), "rb") as handle:
+            self.assertEqual(handle.read(), b"fresh-a")
+        wave4 = orch.dispatch_ready_wave(cands, now_ts=1200)
+        self.assertEqual([i["stage_id"] for i in wave4["dispatched"]], ["stage_c"])
+        self.assertEqual(wave4["deferred"], {})
+        _close_branch_stage(self, orch, _item_for(wave4, "stage_c"), self._root)
+        self.assertEqual(orch.stage_status("stage_b"), "accepted")
+        self.assertEqual(orch.stage_status("stage_d"), "accepted")
+        self.assertTrue(orch.is_workflow_complete())
+
+    def test_dependency_cycle_rejected_before_claim_or_dispatch(self):
+        for cycle_deps in ({"stage_a": ["stage_c"]}, {"stage_a": ["stage_a"]}):
+            workflow = _branch_workflow()
+            for stage in workflow["stages"]:
+                if stage["id"] in cycle_deps:
+                    stage["depends_on"] = list(cycle_deps[stage["id"]])
+            with mock.patch.object(
+                    DisjointWriteSetClaimManager, "acquire_write_claim",
+                    side_effect=AssertionError("claim must not be acquired")):
+                with self.assertRaises(OrchestrationError) as rejected:
+                    BusinessDagOrchestrator(
+                        workflow, _branch_roles(), _branch_specs(self._root),
+                        pool_tracker=_StubPoolTracker(), global_max_parallel=4)
+            self.assertEqual(rejected.exception.code, "invalid_stage_contract")
+
+    def test_conflicting_writeset_keeps_deferred_branch_closed_until_release(self):
+        writes, audits = _candidates()
+        cands = writes + audits
+        write_sets = {"stage_b": ["src/a.py", "src/b.py"]}
+        orch = _branch_orch(self._root, write_sets)
+        wave1 = orch.dispatch_ready_wave(cands, now_ts=1000)
+        self.assertEqual([i["stage_id"] for i in wave1["dispatched"]], ["stage_a"])
+        self.assertEqual(wave1["deferred"], {
+            "stage_b": "writeset_conflict",
+            "stage_c": "dependency_pending",
+            "stage_d": "dependency_pending"})
+        self.assertEqual([c["work_ref"] for c in orch.claim_manager.active_claims()],
+                         ["stage_a"])
+        self.assertEqual(orch.dispatch_ready_wave(cands, now_ts=1010)["dispatched"], [])
+        _close_branch_stage(self, orch, _item_for(wave1, "stage_a"), self._root)
+        wave2 = orch.dispatch_ready_wave(cands, now_ts=1050)
+        self.assertEqual(sorted(i["stage_id"] for i in wave2["dispatched"]),
+                         ["stage_b", "stage_c"])
+        self.assertEqual(wave2["deferred"], {"stage_d": "dependency_pending"})
+        _close_branch_stage(self, orch, _item_for(wave2, "stage_b"), self._root)
+        _close_branch_stage(self, orch, _item_for(wave2, "stage_c"), self._root)
+        wave3 = orch.dispatch_ready_wave(cands, now_ts=1100)
+        self.assertEqual([i["stage_id"] for i in wave3["dispatched"]], ["stage_d"])
+        _close_branch_stage(self, orch, _item_for(wave3, "stage_d"), self._root)
+        self.assertTrue(orch.is_workflow_complete())
+
+    def test_unproven_stop_keeps_affected_branch_claimed_and_dependent_deferred(self):
+        writes, audits = _candidates()
+        cands = writes + audits
+        journal = os.path.join(self._root, "journal")
+        orch = _branch_orch(self._root)
+        wave1 = orch.dispatch_ready_wave(cands, now_ts=1000)
+        self.assertEqual(sorted(i["stage_id"] for i in wave1["dispatched"]),
+                         ["stage_a", "stage_b"])
+        item_a = _item_for(wave1, "stage_a")
+        orch.commit_stage_files("stage_a", {"src/a.py": b"in-flight"},
+                                journal_dir=journal)
+        with self.assertRaises(OrchestrationError) as stopped:
+            orch.finish_execution_and_verify(
+                "stage_a", verification_passed=True, qualified_stop_proven=False,
+                now_ts=1010)
+        self.assertEqual(stopped.exception.code, "stop_unproven")
+        self.assertEqual(orch.stage_status("stage_a"), "claimed_running")
+        self.assertIsNotNone(orch._stages["stage_a"]["active_claim"])
+        self.assertIn("stage_a", [c["work_ref"] for c in orch.claim_manager.active_claims()])
+        self.assertEqual(_code(orch.requeue_stage_for_remediation, "stage_a"),
+                         "stage_not_remediable")
+        wave_hold = orch.dispatch_ready_wave(cands, now_ts=1020)
+        self.assertEqual(wave_hold["dispatched"], [])
+        self.assertEqual(orch.stage_status("stage_c"), "pending")
+        self.assertEqual(orch.finish_execution_and_verify(
+            "stage_a", verification_passed=True, qualified_stop_proven=True,
+            now_ts=1030), "verified_awaiting_audit")
+        for seat in orch.audit_seats:
+            assigned = item_a["planned_audit_assignments"][seat]
+            orch.record_audit_vote("stage_a", {
+                "seat": seat, "verdict": "PASS",
+                "origin_family": assigned["origin_family"],
+                "actor_id": assigned["profile_id"], "session_id": "session:" + seat,
+                "input_digest": "in-stage_a", "policy_digest": "pol-stage_a"})
+        self.assertEqual(orch.stage_status("stage_a"), "accepted")
+        wave2 = orch.dispatch_ready_wave(cands, now_ts=1100)
+        self.assertEqual([i["stage_id"] for i in wave2["dispatched"]], ["stage_c"])
+        _close_branch_stage(self, orch, _item_for(wave2, "stage_c"), self._root)
