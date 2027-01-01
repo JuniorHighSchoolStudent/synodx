@@ -4,6 +4,7 @@ import importlib, json, re
 from collections.abc import Mapping
 from pathlib import Path
 from synodx.orchestration.dispatch.acp_exec_bridge import parse_acp_envelope
+from synodx.runtime.evidence.provider_errors import attach_failure, terminal_error, envelope_error
 _ei = importlib.import_module("synodx.runtime.evidence.evidence_invalidation")
 if not hasattr(_ei, "_json_has_retry_hint"):
     _ei = importlib.reload(_ei)
@@ -99,6 +100,9 @@ _STREAM_FAULT_TEXT_KEYS = ('error_message', 'message', 'detail', 'reason', 'desc
 _GENERIC_STREAM_CODES = frozenset({'stream_json_error_result', 'json_response_error_result', 'result', 'error', 'err', 'failed', 'failure', 'fault', 'exception'})
 def _extract_stream_terminal_fault(terminal: Mapping) -> dict:
     fault, layers, fragments, raw_codes = {}, _json_error_layers(terminal), [], []
+    record = terminal_error(terminal, origin="provider.result")
+    if record:
+        fault["upstream_error"] = record
     for layer in layers:
         if 'fault_kind' not in fault:
             if isinstance(kind := layer.get('fault_kind'), str) and kind.strip():
@@ -322,6 +326,8 @@ def _acp_envelope_outcome(stdout: str, stderr: str, code_rc: int, elapsed, excer
         result["error_message"] = em
     if (telemetry_err := _validate_acp_telemetry(envelope, result)) is not None:
         result["ok"], result["error_code"] = False, telemetry_err
+    elif not env_ok:
+        attach_failure(result, envelope_error(envelope))
     return result
 def _outcome(reason, rc, stdout, stderr, elapsed, killed_tree, proven, stall_reason,
              liveness_mode, was_active, last_age, executor, output_file) -> dict:

@@ -2,7 +2,7 @@
 
 This module owns the bounded, read-only draft run: it resolves the flagship
 PLAN seat through the shared package allocator with the context injected by
-the CLI layer, invokes the declared executor once, and emits a decision
+the CLI layer, invokes one executor at a time, and emits a decision
 receipt. It never writes work artifacts, votes or approval files, and never
 imports the CLI layer (``dispatch_command``).
 """
@@ -98,7 +98,7 @@ def _resolve_plan_seat(args, context) -> dict:
         prior_audit_usage=context['prior_audit'],
         pool_concurrency_limits=effective.get('pool_concurrency_limits') or None,
         model_credit_multipliers=effective.get('model_credit_multipliers'),
-        max_credit_multiplier=context['max_credit_multiplier'],
+        max_credit_multiplier=context.get('max_credit_multiplier'),
         active_cooldowns=context['active_cooldowns'],
         quota_low_pools=context['quota_low_pools'],
         pool_coverage_probe=True, probe_budget=context['probe_budget'],
@@ -278,6 +278,13 @@ def _write_or_describe_output(args, execution) -> dict:
             'sha256': hashlib.sha256(raw).hexdigest()}
 
 
+def quota_retry_limit(cost, limit):
+    """An unknown original cost never authorizes an implicit paid upgrade."""
+    if cost is None:
+        return limit if limit is not None else 0
+    return min(cost, limit) if limit is not None else cost
+
+
 def run_plan_draft(args, context=None) -> tuple[dict, int]:
     """Execute the read-only draft lifecycle and return ``(receipt, code)``."""
     conflicts = conflicting_args(args)
@@ -289,6 +296,37 @@ def run_plan_draft(args, context=None) -> tuple[dict, int]:
         return _error_receipt(
             'plan_draft_context_missing', 'plan-draft requires injected context'), 2
     prompt = load_task_prompt(args.task_file)
+    from synodx.policy.routing.selection_audit_and_roles import normalize_audit_capability_policy
+    policy = normalize_audit_capability_policy(context['effective'].get('audit_capability_policy'))
+    budget = policy['audit_max_failover_attempts'] if policy['audit_auto_failover_enabled'] else 0
+    failures, last = [], None
+    for _ in range(budget + 1):
+        receipt, code = _draft_attempt(args, context, prompt)
+        if last and 'plan_seat' not in receipt:
+            previous = last[0]
+            previous['replacement_hold'] = receipt.get('code', 'plan_seat_unavailable')
+            return last
+        if failures:
+            receipt['failover_attempts'] = list(failures)
+        last = receipt, code
+        if not code or not receipt.get('quota_failover_eligible') or len(failures) >= budget:
+            return last
+        seat = receipt['plan_seat']
+        failures.append(dict(seat=seat, output=receipt['output'], dispatch_id=receipt['dispatch_id']))
+        limit = context.get('max_credit_multiplier')
+        from synodx.storage.ledgers.store_project_capability_matrix import load_project_known_quota
+        known = load_project_known_quota(context['root'])
+        if known.get((seat['pool'], seat['model']), {}).get('quota_exhausted') is not True:
+            receipt['replacement_hold'] = 'quota_isolation_unverified'
+            return last
+        cost = receipt.get('credit_multiplier')
+        available = [row for row in context['executors'] if row.get('pool') and row['pool'] != seat['pool']]
+        context = dict(context, executors=available, max_credit_multiplier=quota_retry_limit(cost, limit),
+                       probe_budget=0)
+    return last
+
+
+def _draft_attempt(args, context, prompt):
     selection = _resolve_plan_seat(args, context)
     if not isinstance(selection, Mapping) or selection.get('ok') is not True:
         code, message = _unavailable_plan_seat_error(
@@ -332,4 +370,14 @@ def run_plan_draft(args, context=None) -> tuple[dict, int]:
     receipt = _draft_receipt(
         context, seat, prompt_record(prompt, args.task_file), execution,
         output_info, token_usage, cost_estimate, selection)
+    if isinstance(outcome, Mapping):
+        receipt["output"].update({k: outcome[k] for k in ("upstream_error", "quota_isolation",
+                                  "fault_kind", "stop_reason", "qualified_stop_proven") if k in outcome})
+        if (not execution["ok"] and execution["semantic_state"] == "failed"
+                and (outcome.get("quota_isolation") or {}).get("state") == "blocked"
+                and outcome.get("qualified_stop_proven") is True and not outcome.get("cancelled")
+                and not outcome.get("mutating_tool_calls") and not outcome.get("denied_mutating_tool_calls")
+                and not outcome.get("denied_sensitive_read_calls") and outcome.get("telemetry_complete") is not False):
+            receipt.update(quota_failover_eligible=True, dispatch_id=dispatch_id,
+                           credit_multiplier=seat.get("credit_multiplier"))
     return receipt, 0 if execution['ok'] else 1

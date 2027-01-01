@@ -248,6 +248,8 @@ def _select_audit_seat_auto(root, args, config_view, fields, seat_req,
         from synodx.interfaces.cli.dispatch_working_tree_scope import filter_routine_s1_spillover_models
         scan_models = filter_routine_s1_spillover_models(scan_models, selection_policy, effective)
     executors = _load_executors(args, root, _use_global_executor_fallbacks(root))
+    from synodx.interfaces.cli.dispatch_cmd_audit_staging import retry_selection_view
+    selection_policy, executors = retry_selection_view(args, config_view, executors)
     evidence_policy, _ = with_dispatch_evidence_defaults(
         resolve_evidence_policy(effective),
         cli_ttl_seconds=getattr(args, 'evidence_ttl_seconds', None))
@@ -279,7 +281,8 @@ def _select_audit_seat_auto(root, args, config_view, fields, seat_req,
         eager_background_probe=_should_eager_background_probe(args, effective),
         probe_budget=_resolve_probe_budget(args, effective),
         probe_budget_state=getattr(args, '_probe_budget_state', None),
-        public_prior=_load_public_prior(root, config_view),
+        public_prior=(args._audit_public_prior if hasattr(args, '_audit_public_prior')
+                      else _load_public_prior(root, config_view)),
         explicit_now_ts=getattr(args, 'now_ts', None) is not None,
         restrict_pools=frozenset({locked_pool}) if locked_pool else None,
         exclude_profiles=frozenset(exclude_profiles),

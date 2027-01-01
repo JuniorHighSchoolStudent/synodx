@@ -193,6 +193,7 @@ def _single_acp_attempt(
     cancel_drain_timeout_sec: float = 1.5,
 ) -> dict[str, Any]:
     started = time.monotonic()
+    started_ms = time.time_ns() // 1_000_000
     try:
         client = _build_acp_client(
             client_factory, backend_argv, cwd=cwd, env=env,
@@ -231,6 +232,13 @@ def _single_acp_attempt(
         )
         stats_snapshot = _snapshot_client_turn_stats(client)
         outcome = _turn_outcome(turn, observed_model, observed_effort, session_id)
+        if not outcome["ok"]:
+            from synodx.runtime.adapters.adapters import acp_native_failure
+            from synodx.runtime.evidence.provider_errors import attach_failure
+            record = turn.get("upstream_error")
+            if not record and outcome["stop_reason"] == "refusal":
+                record = acp_native_failure(backend_argv, cwd, session_id, prompt, started_ms)
+            attach_failure(outcome, record)
         return _build_acp_envelope(
             client, started, outcome=outcome, turn=turn, stats_snapshot=stats_snapshot,
         )
@@ -241,7 +249,9 @@ def _single_acp_attempt(
             permission_policy=permission_policy,
             max_calls=max_readonly_tool_calls, max_bytes=max_readonly_return_bytes,
         )
+        from synodx.runtime.evidence.provider_errors import attach_failure
         outcome = _transport_failure_outcome(err, observed_model, observed_effort, session_id)
+        attach_failure(outcome, getattr(err, "upstream_error", None))
         return _build_acp_envelope(
             client, started, outcome=outcome,
             stderr_tail=err.diagnostic or client.stderr_tail,

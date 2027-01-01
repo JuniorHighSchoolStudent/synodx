@@ -13,7 +13,6 @@ from synodx.runtime.evidence.capability_evidence_ledger import (
 from synodx.storage.ledgers.store_project_capability_matrix import (
     ProjectCapabilityMatrixError,
     mark_project_model_quota,
-    resolve_project_matrix_path,
 )
 from synodx.orchestration.dispatch.dispatch_executor_profile import DispatchProfileError, effective_entry, evaluate_semantic_state, expand_policy_flag_argv, resolve_entry_for_mode, semantic_failure_patterns, validate_host_hook_isolation, validate_mode_overrides, validate_readonly_tool_access, validate_work_approval_mode
 from synodx.runtime.execution.process_env_policy import runtime_timeout
@@ -49,13 +48,17 @@ def sync_runtime_quota_exhaustion(project_root, pool_id: str, model_id: str,
         return
     try:
         root = Path(project_root)
-        if not resolve_project_matrix_path(root).is_file():
-            return
-        mark_project_model_quota(
+        record = (outcome or {}).get("upstream_error") or {}
+        scope = "pool" if record.get("scope") in ("account", "pool") else "model"
+        row = mark_project_model_quota(
             root, pool_id, model_id, quota_exhausted=True,
-            source="runtime_failure", now_ts=now_ts)
-    except (ProjectCapabilityMatrixError, OSError, ValueError, TypeError):
-        return
+            source="runtime_failure", now_ts=now_ts, pool_wide=scope == "pool")
+        if isinstance(outcome, dict):
+            outcome["quota_isolation"] = dict(pool=pool_id, model=model_id, scope=scope,
+                state="blocked" if row.get("quota_exhausted") is True else "superseded")
+    except (ProjectCapabilityMatrixError, OSError, ValueError, TypeError, AttributeError):
+        if isinstance(outcome, dict):
+            outcome["quota_isolation"] = dict(pool=pool_id, model=model_id, state="persistence_failed")
 
 
 _sync_runtime_quota_exhaustion = sync_runtime_quota_exhaustion
@@ -79,7 +82,8 @@ def _invalidate_evidence(evidence_policy, executor: dict, outcome: dict, project
         model=executor.get("resolved_model") or executor.get("model_id"),
         outcome=outcome, policy=evidence_policy, now_ts=ts,
         semantic_state=sem_state, evidence_tier=invalidation_tier)
-    if isinstance(evidence_policy, Mapping):
+    observed = str(outcome.get("observed_model_id") or "").strip()
+    if isinstance(evidence_policy, Mapping) and (not observed or expected_model == observed):
         _sync_runtime_quota_exhaustion(
             project_root, pool_id, expected_model,
             inv.get("reason") if isinstance(inv, Mapping) else None,
@@ -88,7 +92,6 @@ def _invalidate_evidence(evidence_policy, executor: dict, outcome: dict, project
         return inv
     if not (isinstance(evidence_policy, Mapping) and isinstance(outcome, Mapping)):
         return None
-    observed = str(outcome.get("observed_model_id") or "").strip()
     if (pool_id and expected_model and observed
             and pool_id.lower() != "unknown"
             and expected_model.lower() != "unknown"

@@ -127,6 +127,9 @@ def _normalized_role_requirements(audit_role_requirements, audit_roles,
         }
         if req.get("require_readonly_fs_exclusive") is True:
             entry["require_readonly_fs_exclusive"] = True
+        for key in ("quota_excluded_pools", "quota_retry_limit"):
+            if key in req:
+                entry[key] = req[key]
         result[str(role)] = entry
     return result
 

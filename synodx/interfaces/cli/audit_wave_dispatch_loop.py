@@ -14,7 +14,7 @@ from synodx.interfaces.cli.audit_wave_advisory_plan import _advisory_budget_rema
 from synodx.interfaces.cli.audit_wave_artifacts import _cleanup_staging_paths, _logical_audit_id
 from synodx.interfaces.cli.audit_wave_execution import _submit_audit_picks_impl
 from synodx.interfaces.cli.audit_wave_failover import _append_unique_reason, _build_failover_attempt_record, _has_governance_veto, _is_overflow_outcome, _merge_failover_records, _outcome_confirmed_not_spawned, _outcome_process_spawned_tristate, _overflow_policy_blocked_code, _record_advisory_warning, _seat_entry_from_outcome, _update_wave_attempt_counter
-from synodx.interfaces.cli.audit_wave_seat_selection import _AuditWaveHooks
+from synodx.interfaces.cli.audit_wave_seat_selection import _AuditWaveHooks, remember_quota_failure
 from synodx.interfaces.cli.audit_wave_shortage_dispatch import _dispatch_shortage_round_impl, _settle_uncommitted_overflow_reservations
 from synodx.interfaces.cli.audit_wave_shortage_rebind import _MAX_ADVISORY_ACL_RETRIES, _try_activate_shortage_impl
 from synodx.interfaces.cli.audit_wave_subset_planning import _pool_remaining_capacity
@@ -326,6 +326,7 @@ def _handle_one_completed_future(
         failed_record = _build_failover_attempt_record(role, outcome, state)
         if hooks.try_wave_failure_recovery(wp_id, role, profile_id, pool_id, outcome, state, active_profiles, active_pools, isolated_profiles):
             settle_role_overflow_reservation(state, role, ps_tristate, re_queued=True)
+            remember_quota_failure(state, role, pool_id, outcome.get('payload') or {}, failed_record)
             state.setdefault('failover_attempt_records', {}).setdefault(role, []).append(failed_record)
             _cleanup_staging_paths(outcome.get('_staging_paths') or {}, outcome.get('_final_paths') or {})
             return

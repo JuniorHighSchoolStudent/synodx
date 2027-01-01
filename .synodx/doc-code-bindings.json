@@ -36,7 +36,7 @@
         "使用规则、发布门禁与许可证",
         "文档与深入阅读导航"
       ],
-      "doc_sha256": "72fa416d44b85f49ec956be21e96093ae2da8f08d55a756612f618b0aaa9f410",
+      "doc_sha256": "b6ce138523ba006897ee4751a35673a90ccdae3fa8ac152e27b4172f1cccdd79",
       "bound_code_paths": [
         "synodx/interfaces/cli/cli.py",
         "synodx/interfaces/cli/cli_commands.py"
@@ -57,7 +57,7 @@
         "7.6.1 关键受治文档全生命周期管理合同",
         "13. 研究来源与当前交付边界"
       ],
-      "doc_sha256": "3cc5f291c56851f53aa90fc17f850d6f7d5eb2b887dd44e8c3c4e81c09b34ee6",
+      "doc_sha256": "8d2ffbae268f9b4d047fca70624b58940d33a204b27441556dc4262171610a04",
       "bound_code_paths": [
         "synodx/interfaces/governance/arch_layer_catalog.py"
       ],
@@ -74,7 +74,7 @@
         "受管产品切片矩阵",
         "历史交付入口"
       ],
-      "doc_sha256": "ec1705638ffde8912c2ca55c32085497bbd19d282a486e61ce7f4686f0ad3f71",
+      "doc_sha256": "9f3dcb970897922274ae328b36661b9740a84bf03ca50f6b56f306d5d6ca346f",
       "bound_code_paths": [
         "synodx/interfaces/governance/collaboration_status_projector.py",
         "synodx/interfaces/governance/doc_truth_auditor.py"
@@ -88,21 +88,21 @@
       "required_headings": [
         "根据配置清单与能力推荐"
       ],
-      "doc_sha256": "0ee87314b0fa843fba4456994df8d682bcb18d16500e0071bc9d1cd55aec94aa",
+      "doc_sha256": "fbbbb1338d116c6f821cb0741090e959f036a0562b07aad096a217628f6170d2",
       "bound_code_paths": [
         "synodx/orchestration/dispatch/acp_exec_bridge.py",
         "synodx/orchestration/dispatch/dispatch_executor_profile.py",
         "synodx/telemetry/watchdog/headless_subprocess_watchdog.py",
         "synodx/runtime/discovery/runtime_environment_discovery.py"
       ],
-      "bound_code_digest": "98f7d380e60dfe8e5c65f752139c1978b546600ed37ff309b4333a15280f26cb"
+      "bound_code_digest": "0b0229c8122a7fa441cbfddf4f1164ae7f4c46be74d221305665698206631ecc"
     },
     {
       "doc_slot": "architecture_diagrams",
       "path": "docs/diagrams/index.html",
       "owner_role": "visual_aid_owner",
       "required_headings": [],
-      "doc_sha256": "807f39dedd3b6d1be7b9679c578634b8b3015683b3bc04c5cf229dcd227cab72",
+      "doc_sha256": "5f318138550182defa52621db240bd2af5c6dbbc15435a0950ddc8192b55ef8d",
       "bound_code_paths": [
         "synodx/interfaces/governance/arch_layer_catalog.py",
         "synodx/interfaces/governance/doc_hygiene_auditor.py",
@@ -139,7 +139,7 @@
       "path": "docs/diagrams/06-multi-agent-dag-and-watchdog.svg",
       "owner_role": "visual_aid_owner",
       "required_headings": [],
-      "doc_sha256": "aca609d020e74288dc5b1c90f19b07c9ac996cfb5432cef8e33b5519ead224b7",
+      "doc_sha256": "1b3547ee60368958ac21bd917208f414e8909180c71641caea57b9605fe52169",
       "bound_code_paths": [
         "synodx/interfaces/governance/doc_hygiene_auditor.py",
         "synodx/interfaces/governance/doc_truth_auditor.py",
@@ -180,7 +180,7 @@
       "required_headings": [
         "Unreleased"
       ],
-      "doc_sha256": "52959a96bee745f3283ee33b60a22859d4e762f4f7ff3eada1590595f5077c90",
+      "doc_sha256": "c31efb6a4b9ca249f99d650da95764ca7307f8991ec9f3960b6feaa2d8057b19",
       "bound_code_paths": [
         "synodx/interfaces/governance/doc_hygiene_auditor.py",
         "synodx/interfaces/governance/verification.py"
@@ -271,7 +271,7 @@
       "path": "docs/design/scheduler/probe-lifecycle.md",
       "owner_role": "design_contract_owner",
       "required_headings": [],
-      "doc_sha256": "068c732e58245eaddb88306fd0c237c261ade174b8fc12e9644469b08c88d4c4",
+      "doc_sha256": "c98a25ba8271953aa337d8e92d3c395e31639f947990077f7f94451037c55e08",
       "bound_code_paths": [
         "synodx/runtime/evidence/capability_evidence_ledger.py",
         "synodx/runtime/evidence/capability_evidence_policy.py",
@@ -296,7 +296,7 @@
       "path": "docs/design/scheduler/audit-capability-routing.md",
       "owner_role": "design_contract_owner",
       "required_headings": [],
-      "doc_sha256": "666bcd1600b3a990607a31ebb55c598080452f431e9d9a50bd37179b49824203",
+      "doc_sha256": "da0be76e9a40d84f53c62b385eb15826bccea0d5be011d86bda127708d4e1d69",
       "bound_code_paths": [
         "synodx/interfaces/cli/dispatch_audit_wave.py",
         "synodx/orchestration/dispatch/dispatch_executor_profile.py",

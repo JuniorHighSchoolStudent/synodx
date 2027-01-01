@@ -69,7 +69,23 @@ def _restore_unblocked_row(document, pool_id, row):
         row.update(block_reason="executor_not_configured" if not pool_row.get("executor_configured") else "executor_model_mismatch", dispatchable=False)
 
 
-def mark_project_model_quota(project_root, pool, model_id, *, quota_exhausted, source=None, now_ts=None, state_dir=None, matrix_path=None):
+def _block_pool_models(document, pool_id, failed_key, stamp):
+    """A provider-declared shared budget also blocks this pool's other known models."""
+    history = document["historical_quotas"]
+    for key, row in document["models"].items():
+        if key == failed_key or row.get("pool") != pool_id:
+            continue
+        ex, verified, exhausted = _quota_watermarks(row, history.get(key))
+        if not exhausted and verified > stamp:
+            continue
+        row.update(quota_exhausted=True, quota_source="runtime_failure",
+                   quota_updated_at=max(stamp, ex), quota_verified_at=verified,
+                   dispatchable=False, block_reason=row.get("block_reason") or "quota_exhausted")
+        _sync_quota_history(history, key, row)
+
+
+def mark_project_model_quota(project_root, pool, model_id, *, quota_exhausted, source=None,
+                             now_ts=None, state_dir=None, matrix_path=None, pool_wide=False):
     if type(quota_exhausted) is not bool:
         raise ProjectCapabilityMatrixError("invalid_quota_flag", status_code=400)
     if not ((source is None or (isinstance(source, str) and source == "runtime_failure")) if quota_exhausted else (isinstance(source, str) and source in _RECOVERY_SOURCES)):
@@ -102,6 +118,8 @@ def mark_project_model_quota(project_root, pool, model_id, *, quota_exhausted, s
         if isinstance(pool_row, dict):
             pool_row["known_models"] = list(document["historical_models"][pool_id])
         _sync_quota_history(hist_q, key, row)
+        if quota_exhausted and pool_wide:
+            _block_pool_models(document, pool_id, key, stamp)
         _write_document(path, document)
         return row
 

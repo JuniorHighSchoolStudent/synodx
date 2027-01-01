@@ -391,10 +391,12 @@ class CliAndArchitectureTests(unittest.TestCase):
     def test_markdown_alias_output_and_now_ts(self):
         base = ('analytics', '--project-root', self.root)
         md_out, md_text = self.root / "out.md", self.root / "out2.md"
-        code, _ = self._run(*base, '--pareto', '--format', 'md',
+        # Alias equivalence requires identical input even across a second boundary.
+        instant = ('--now-ts', '12345')
+        code, _ = self._run(*base, '--pareto', '--format', 'md', *instant,
                             '--output', md_out)
         self.assertEqual(code, 0)
-        code, _ = self._run(*base, '--pareto', '--format', 'markdown',
+        code, _ = self._run(*base, '--pareto', '--format', 'markdown', *instant,
                             '--output', md_text)
         self.assertEqual(code, 0)
         self.assertEqual(md_out.read_text(encoding='utf-8'),

@@ -15,7 +15,7 @@ from synodx.interfaces.cli import dispatch_command as dc
 from synodx.interfaces.cli.dispatch_wave import _atomic_write_new_json
 from synodx.interfaces.cli.audit_wave_advisory_plan import _advisory_budget_remaining, _handle_advisory_cap, _set_req_attr, _update_formal_expected_cost
 from synodx.interfaces.cli.audit_wave_artifacts import _fallback_attempt_dispatch_id, _logical_audit_id, _payload_dispatch_id, _payload_duration_ms, _payload_error_code, _seat_metadata, _staging_paths_for_attempt, _verify_audit_receipts
-from synodx.interfaces.cli.audit_wave_seat_selection import _AuditWaveHooks
+from synodx.interfaces.cli.audit_wave_seat_selection import _AuditWaveHooks, eligible_wave_retry
 from synodx.interfaces.cli.audit_wave_subset_planning import _pool_remaining_capacity
 from synodx.interfaces.cli.audit_wave_validation import _req_attr
 from synodx.interfaces.cli.dispatch_working_tree_promotion import _OVERFLOW_POLICY_BLOCKED_CODES
@@ -332,7 +332,7 @@ def _submit_audit_picks_impl(
     for role, profile_id, pool_id, family, seat in picks:
         if (external_in_flight + len(active_futures)) >= max_parallel:
             break
-        if role not in requests:
+        if role not in requests or not eligible_wave_retry(state, role, pool_id, seat):
             continue
         cap = _pool_remaining_capacity(pool_id, lim_map, active_pools, state['pool_concurrency_limits'])
         if cap is not None and cap <= 0:

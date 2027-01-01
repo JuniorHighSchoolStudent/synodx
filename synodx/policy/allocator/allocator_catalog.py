@@ -152,8 +152,15 @@ def is_audit_candidate_eligible(
     require_sensitive_read_isolation: bool = False,
     require_readonly_fs_exclusive: bool = False,
     audit_purpose: str | None = None,
+    quota_excluded_pools=(),
+    quota_retry_limit=None,
 ) -> tuple[bool, str | None]:
     """Shared versioned eligibility contract for formal and advisory audit seats."""
+    if (cand.get("backend_pool_id") or cand.get("pool")) in quota_excluded_pools:
+        return False, "quota_pool_excluded"
+    cost = cand.get("credit_multiplier")
+    if quota_retry_limit is not None and not (type(cost) in (int, float) and 0 <= cost <= quota_retry_limit):
+        return False, "quota_retry_price_unverified"
     if (required_tool_access == "readonly_repo"
             and cand.get("tool_access") != "readonly_repo"):
         return False, "tool_access_incompatible"
@@ -182,6 +189,7 @@ def _eligibility_kwargs(requirement):
         "require_readonly_fs_exclusive": requirement.get(
             "require_readonly_fs_exclusive", False) is True,
         "audit_purpose": requirement.get("audit_purpose"),
+        **{k: requirement[k] for k in ("quota_excluded_pools", "quota_retry_limit") if k in requirement},
     }
 
 
@@ -203,7 +211,7 @@ def _role_audit_requirement(
         spec = audit_role_requirements.get(role)
         if isinstance(spec, Mapping):
             for key in ("required_tool_access", "audit_purpose",
-                        "effective_context_mode"):
+                        "effective_context_mode", "quota_excluded_pools", "quota_retry_limit"):
                 if key in spec:
                     base[key] = spec[key]
             if "require_sensitive_read_isolation" in spec:

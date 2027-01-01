@@ -58,6 +58,9 @@ def _audit_failover_record(attempt_idx: int, dispatch_id: str | None, fields,
         'tool_access': diag.get('tool_access'), 'error_code': error_code,
         'duration_ms': duration_ms,
         'output_sha256': out_sha, 'status': status,
+        **{k: execution[k] for k in ('upstream_error', 'fault_kind', 'stop_reason',
+                                      'qualified_stop_proven', 'quota_isolation')
+           if isinstance(execution, Mapping) and k in execution},
     }
 
 
@@ -268,7 +271,7 @@ def _audit_execution_diagnostics(outcome_map: Mapping | None,
         'error_code', 'duration_ms', 'stderr_excerpt', 'stall_reason',
         'liveness_mode', 'killed_tree', 'qualified_stop_proven',
         'last_activity_age_sec', 'observed_model_id', 'fault_kind',
-        'retryable', 'stop_reason',
+        'retryable', 'stop_reason', 'upstream_error', 'quota_isolation',
     )
     for key in fields:
         if key in outcome_map and outcome_map[key] is not None:
@@ -330,3 +333,64 @@ def _save_audit_raw_output(args, reply: str) -> tuple[Path, bytes, str]:
         lambda: write_reply(raw_path, reply))
     raw_bytes = raw_path.read_bytes()
     return raw_path, raw_bytes, hashlib.sha256(raw_bytes).hexdigest()
+
+
+def quota_replacement(args, fields, outcome, receipt, effective, staged_args):
+    """Return a new auto-selection request only for an unpublished, stopped read-only failure."""
+    from synodx.interfaces.cli.dispatch_working_tree_retry import _auxiliary_has_verdict, _has_governance_violation
+    from synodx.interfaces.cli.dispatch_cmd_audit_telemetry import _audit_credit_multiplier
+    from synodx.orchestration.dispatch.dispatch_plan_draft import quota_retry_limit
+
+    if (not isinstance(outcome, Mapping) or not isinstance(receipt, Mapping)
+            or receipt.get('status') in ('model_identity_mismatch', 'readonly_violation', 'governance_violation')
+            or outcome.get('qualified_stop_proven') is not True or outcome.get('cancelled')
+            or outcome.get('mutating_tool_calls') or outcome.get('ok') is True
+            or outcome.get('telemetry_complete') is False
+            or outcome.get('denied_mutating_tool_calls') or outcome.get('denied_sensitive_read_calls')
+            or (receipt.get('execution') or {}).get('semantic_state') == 'observed_model_mismatch'
+            or outcome.get('error_code') in ('acp_telemetry_invalid', 'acp_telemetry_incomplete')
+            or _has_governance_violation(receipt, args) or _auxiliary_has_verdict(staged_args)
+            or (outcome.get('quota_isolation') or {}).get('state') == 'persistence_failed'):
+        return None
+    retry = copy.copy(args)
+    retry.audit_seat_model = retry.audit_seat_pool = None
+    retry._failed_audit_pools = set(getattr(args, '_failed_audit_pools', ())) | {fields['pool']}
+    retry._audit_attempt_id = retry.attempt_id = None
+    cost = _audit_credit_multiplier(effective, fields, getattr(args, "_audit_public_prior", None))
+    limit = getattr(args, 'max_credit_multiplier', None)
+    retry.max_credit_multiplier = quota_retry_limit(cost, limit)
+    return retry
+
+
+def retry_selection_view(args, config_view, executors):
+    """Filter before probing. Existing role, capability and author exclusions still apply."""
+    failed = getattr(args, '_failed_audit_pools', None)
+    selection = config_view.get('selection_policy') or {}
+    if not failed:
+        return selection, executors
+    tiers = getattr(args, '_effective_audit_role_min_tiers', None)
+    if tiers:
+        selection = dict(selection, audit_role_min_tiers=dict(tiers))
+    return selection, [row for row in executors if row.get('pool') and row['pool'] not in failed]
+
+def reserve_retry_family(guard, authors, select, budget):
+    """Reserve only a unique family; no I/O under the lock or repeated physical execution."""
+    if not guard:
+        return select(authors)
+    lock, used = guard
+    with lock:
+        reserved = set(used)
+    while True:
+        exclusions = set(authors['formal_exclude_families']) | reserved
+        row = select(dict(authors, formal_exclude_families=exclusions))
+        fields, _, family = row[:3]
+        with lock:
+            if family not in used and family not in exclusions:
+                used.add(family)
+                return row
+            new = used.difference(reserved)
+        if budget is not None and (key := fields.get('_overflow_budget_key')):
+            budget.release(key)
+        if not new or family in exclusions:
+            raise ValueError('audit_retry_family_conflict')
+        reserved.update(new)

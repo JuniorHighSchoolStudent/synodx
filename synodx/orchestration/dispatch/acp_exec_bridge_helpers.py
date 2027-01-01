@@ -347,6 +347,8 @@ def _build_acp_envelope(
         "error_code": parsed.get("error_code"),
         "error_message": parsed.get("error_message"),
     }
+    if parsed.get("upstream_error"):
+        envelope["upstream_error"] = parsed["upstream_error"]
     envelope.update(telemetry)
     envelope.update({
         "usage": dict(usage) if isinstance(usage, Mapping) else {},

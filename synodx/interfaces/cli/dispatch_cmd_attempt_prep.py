@@ -304,6 +304,8 @@ def _execution_block(task, exec_seat) -> dict:
     observed = observed.strip() if isinstance(observed, str) else ''
     return {'ran_seat_role': exec_seat['role'], 'non_interactive': task['capability'],
             'observed_model_id': observed or 'unknown',
+            **{k: outcome[k] for k in ('upstream_error', 'quota_isolation', 'fault_kind', 'stop_reason')
+               if k in outcome},
             'semantic_state': evaluate_semantic_state(outcome, task['patterns']),
             'exit_code': outcome['exit_code'], 'error_code': outcome['error_code'],
             'duration_ms': outcome['duration_ms'], 'stderr_excerpt': outcome['stderr_excerpt'],

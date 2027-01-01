@@ -146,6 +146,62 @@ def _filter_readonly_ask_executors(executors: Any) -> Any:
     return executors
 
 
+_RETRY_CTX = contextvars.ContextVar("audit_wave_retry", default=None)
+
+
+def remember_quota_failure(state, role, pool, payload, record):
+    """Remember pool scope separately from per-profile transient exclusions."""
+    from synodx.runtime.evidence.capability_evidence_ledger import is_quota_or_billing_fault_reason
+    from synodx.orchestration.dispatch.dispatch_plan_draft import quota_retry_limit
+    info = payload.get("execution") or payload
+    record.update({k: info[k] for k in ("upstream_error", "quota_isolation", "stop_reason",
+                                       "qualified_stop_proven", "fault_kind") if k in info})
+    reason = (payload.get("evidence_invalidation") or {}).get("reason")
+    if not any(is_quota_or_billing_fault_reason(value) for value in
+               (info.get("fault_kind"), info.get("error_code"), reason)):
+        return
+    state.setdefault("quota_failed_pools", {}).setdefault(role, set()).add(pool)
+    price = state.get("attempt_prices", {}).get(role)
+    bounds = state.setdefault("quota_retry_limits", {})
+    requests = (state.get("spec") or {}).get("requests") or state.get("requests") or {}
+    request = requests.get(role, state.get("sample_req"))
+    bounds[role] = quota_retry_limit(price, bounds.get(role, _req_attr(request, "max_credit_multiplier")))
+
+
+def _wave_selection_limits(root, view, req, executors):
+    context = _RETRY_CTX.get()
+    if context is None:
+        return dc._load_public_prior(root, view), executors, _req_attr(req, "max_credit_multiplier")
+    state, targets = context
+    if "frozen_public_prior" not in state:
+        state["frozen_public_prior"] = copy.deepcopy(dc._load_public_prior(root, view))
+    denied = state.get("quota_failed_pools", {})
+    caps = state.get("quota_retry_limits", {})
+    # A global prefilter is safe only for restrictions common to every requested seat.
+    pools = set.intersection(*(set(denied.get(r, ())) for r in targets)) if targets else set()
+    limits = [max(caps[r] for r in targets)] if targets and all(r in caps for r in targets) else []
+    if pools:
+        if isinstance(executors, Mapping):
+            executors = {k: v for k, v in executors.items() if _req_attr(v, "pool") not in pools}
+        else:
+            executors = [v for v in executors if _req_attr(v, "pool") not in pools]
+    ceiling = _req_attr(req, "max_credit_multiplier") if len(targets) == 1 else None
+    if ceiling is not None:
+        limits.append(ceiling)
+    return state["frozen_public_prior"], executors, min(limits) if limits else None
+
+
+def eligible_wave_retry(state, role, pool, seat):
+    if pool in state.get("quota_failed_pools", {}).get(role, ()):
+        return False
+    cost = seat.get("credit_multiplier")
+    limit = state.get("quota_retry_limits", {}).get(role)
+    if limit is not None and not (type(cost) in (int, float) and 0 <= cost <= limit):
+        return False
+    state.setdefault("attempt_prices", {})[role] = cost
+    return True
+
+
 def _select_remaining(
     req: Any,
     roles: Any,
@@ -180,7 +236,7 @@ def _select_remaining(
     active_cooldowns = dc._load_active_cooldowns(root, now_ts)
     probe_budget = dc._resolve_probe_budget(req, effective)
     quota_evidence = dc._resolve_quota(SimpleNamespace(quota_evidence=None), root)[0]
-    public_prior = dc._load_public_prior(root, view)
+    public_prior, executors, ceiling = _wave_selection_limits(root, view, req, executors)
     recent_records = dc._recent_telemetry(root)
     enforce_default = dc._enforce_default(evidence_policy)
 
@@ -219,6 +275,7 @@ def _select_remaining(
             evidence_policy=evidence_policy,
             quota_evidence=quota_evidence,
             public_prior=public_prior,
+            **({'max_credit_multiplier': ceiling} if ceiling is not None else {}),
             model_credit_multipliers=effective['model_credit_multipliers'],
             pool_concurrency_limits=effective.get('pool_concurrency_limits'),
             enforce_exec_le_audit_default=enforce_default,
@@ -286,6 +343,12 @@ def _select_for_state_impl(
         entry = dict(call_reqs.get(tr) or {})
         entry['_explicit_advisory_target'] = True
         call_reqs[tr] = entry
+    for role in (*roles, *target_roles):
+        pools = state.get("quota_failed_pools", {}).get(role)
+        if pools:
+            rule = call_reqs.setdefault(role, {})
+            rule["quota_excluded_pools"] = sorted(pools)
+            rule["quota_retry_limit"] = state["quota_retry_limits"][role]
     t_req = _ROLE_REQUIREMENTS_CTX.set(call_reqs or None)
     t_fam = _FORMAL_AUDIT_FAMILIES_CTX.set(state.get('selected_families'))
     role_exc = state.get('role_excluded_profiles') or {}
@@ -305,6 +368,7 @@ def _select_for_state_impl(
             'require_advisory': any(role_sources.get(r) != 'optional' for r in target_roles),
         }
     t_budget = _ADVISORY_BUDGET_CTX.set(budget)
+    retry_token = _RETRY_CTX.set((state, (*roles, *target_roles)))
     try:
         result = selector(state['sample_req'], roles, excluded, busy, limits)
         if isinstance(result, dict):
@@ -319,6 +383,7 @@ def _select_for_state_impl(
                             seat['_eligible_competing_pools_by_seat'] = copy.deepcopy(mapping)
         return result
     finally:
+        _RETRY_CTX.reset(retry_token)
         _ADVISORY_BUDGET_CTX.reset(t_budget)
         _EXCLUDE_PROFILES_CTX.reset(t_exc)
         _FORMAL_AUDIT_FAMILIES_CTX.reset(t_fam)

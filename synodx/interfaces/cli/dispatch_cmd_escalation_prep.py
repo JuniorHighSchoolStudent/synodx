@@ -80,7 +80,7 @@ def _cooling_status(state, seat, active):
         compute_executor_fingerprint, match_executor_profile,
     )
     from synodx.storage.ledgers.store_project_capability_matrix import (
-        _cooldown_entry_identity, lookup_active_cooldown,
+        _cooldown_entry_identity, lookup_active_cooldown, load_project_known_quota,
     )
     pool, model = seat.get('pool'), seat.get('model')
     if not isinstance(active, dict) or not pool or not model:
@@ -88,6 +88,8 @@ def _cooling_status(state, seat, active):
     entries = [_cooldown_entry_identity(k, value) for k, value in active.items()]
     if any(pair is None for pair in entries):
         return 'unknown'
+    if state.get('root') and load_project_known_quota(state['root']).get((pool, model), {}).get('quota_exhausted') is True:
+        return 'cooled'
     if not any(pair and pair[:2] == (pool, model) for pair in entries):
         return 'clear'
     evidence = seat.get('evidence') or {}

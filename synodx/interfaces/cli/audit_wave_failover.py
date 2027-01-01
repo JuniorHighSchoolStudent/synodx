@@ -119,7 +119,8 @@ def _is_transient_failover_outcome(outcome: Mapping[str, Any]) -> bool:
     invalidation = payload.get('evidence_invalidation')
     inv_reason = (invalidation.get('reason')
                   if isinstance(invalidation, Mapping) else None)
-    return is_quota_or_billing_fault_reason(inv_reason)
+    return (is_quota_or_billing_fault_reason(inv_reason)
+            or is_quota_or_billing_fault_reason(exec_info.get("fault_kind")))
 
 
 def _release_failed_attempt_occupancy(

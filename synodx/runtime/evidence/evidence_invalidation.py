@@ -22,7 +22,8 @@ _RETRYABLE_FAULT_EXEMPTIONS = frozenset({'capacity_exhausted', 'rate_limited', '
 _QUOTA_TEXT_TOKENS = frozenset({'quota exceeded', 'quota_exceeded', 'insufficient_quota', 'payment required', 'payment_required',
                                 'credit balance is too low', 'insufficient balance', 'insufficient_balance', 'insufficient credits',
                                 'insufficient_credits', 'out of credits', 'out_of_credits', 'billing hard limit',
-                                'billing_hard_limit_reached', 'account in arrears', 'account_in_arrears', 'billing_past_due'})
+                                'billing_hard_limit_reached', 'account in arrears', 'account_in_arrears', 'billing_past_due',
+                                'quota exhausted', 'quota_exhausted', '额度已用尽', '额度耗尽', '余额不足', '配额已用尽'})
 _HARD_GLOBAL_FAULT_TOKENS = (
     'auth_required', 'authentication failed', 'authentication error', 'auth failed', 'auth_failed', 'auth error',
     'unauthorized', 'unauthenticated', 'not logged in', 'login required', 'invalid api key', 'invalid_api_key',
@@ -171,6 +172,10 @@ def _json_has_retry_hint(obj: Mapping) -> bool:
 
 def _json_error_layers(obj: Mapping) -> list[Mapping]:
     layers = [obj]
+    provider = obj.get("providerData")
+    if (obj.get("role") == "assistant" and obj.get("status") in ("failed", "incomplete")
+            and isinstance(provider, Mapping) and isinstance(provider.get("error"), Mapping)):
+        layers.append(provider["error"])
     for key in ('result', 'error', 'data'):
         if isinstance(n := obj.get(key), Mapping):
             layers.extend([n, *(inn for ik in ('result', 'error', 'data') if isinstance(inn := n.get(ik), Mapping))])

@@ -266,7 +266,10 @@ class AcpClientTransportMixin:
             text = str(err.get("message") or err.get("data") or "ACP error")
             if isinstance(err.get("data"), str) and err["data"] and err["data"] not in text:
                 text = f"{text}: {err['data']}"
-            raise classify_acp_error(text, stderr_tail=self.stderr_tail, rpc_code=code)
+            from synodx.runtime.evidence.provider_errors import error_record
+            failure = classify_acp_error(text, stderr_tail=self.stderr_tail, rpc_code=code)
+            failure.upstream_error = error_record(err, origin="acp.transport")
+            raise failure
         return msg.get("result")
 
     def request(

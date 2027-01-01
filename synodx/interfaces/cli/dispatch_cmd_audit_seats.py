@@ -245,6 +245,13 @@ def _audit_seat_and_profile(root, args, config_view, fields, now_ts):
     req_excl = seat_req.get('require_readonly_fs_exclusive') is True
     author_ctx = fields.get('_author_ctx') or _audit_author_context(args)
     scan = _scan_project(root, effective, _use_global_probe_fallbacks(root))
+    from synodx.storage.ledgers.store_project_capability_matrix import load_project_known_quota
+    if not fields.get('pool') or not fields.get('model'):
+        raise ValueError('audit_seat_unavailable')
+    ident = fields['pool'], fields['model']
+    if (fields['pool'] in getattr(args, '_failed_audit_pools', ())
+            or load_project_known_quota(root).get(ident, {}).get('quota_exhausted') is True):
+        raise ValueError('audit_seat_quota_exhausted')
     raw_profiles = build_selection_catalog(scan.get('models'))
     selection = apply_user_selection_policy(
         raw_profiles, selection_policy, audit_roles=(fields['role'],))
@@ -370,3 +377,21 @@ def _publish_with_archive_lock(root, target_paths, fn):
     """向 ``coordination/requests/<id>/`` 落盘时与 ``gc coordination-exit apply`` 共用锁 1。"""
     with _archive_lock_for_requests(target_paths, root=root):
         return fn()
+
+
+def _retry_context(args, fields, family, anchor, root, config_view):
+    from synodx.orchestration.dispatch.working_tree_diff import compute_working_tree_anchor
+    from synodx.interfaces.cli.dispatch_cmd_audit_telemetry import _audit_credit_multiplier
+
+    failed = getattr(args, '_failed_audit_pools', None)
+    ceiling = getattr(args, 'max_credit_multiplier', None)
+    if not failed or not fields.get('pool') or not fields.get('model') or ceiling is None:
+        raise ValueError('audit_retry_context_missing')
+    if fields['pool'] in failed:
+        raise ValueError('audit_retry_pool_repeated')
+    if anchor and compute_working_tree_anchor(root, anchor['write_set']) != anchor:
+        raise ValueError('working_tree_drifted')
+    prior = getattr(args, '_audit_public_prior', None)
+    cost = _audit_credit_multiplier(config_view['effective'], fields, prior)
+    if cost is not None and cost > ceiling:
+        raise ValueError('audit_retry_credit_exceeded')

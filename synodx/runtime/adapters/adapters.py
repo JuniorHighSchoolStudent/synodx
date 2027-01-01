@@ -307,3 +307,8 @@ def _result_object(raw):
 
 
 from synodx.runtime.adapters.adapters_read_proofs import parse_required_reads, parse_final, prove_required_reads, prove_required_reads_v2, _same_observed_target, required_read_coverage, _native_required_reads, required_reads_proven, _grok_reads
+
+
+def acp_native_failure(backend_argv, cwd, session_id, prompt, started_ms):
+    """Optional native diagnostics for an otherwise opaque ACP refusal."""
+    return codebuddy_adapter.acp_failure(backend_argv, cwd, session_id, prompt, started_ms)

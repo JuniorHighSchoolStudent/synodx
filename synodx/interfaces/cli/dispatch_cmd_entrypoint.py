@@ -46,6 +46,7 @@ from synodx.interfaces.cli.dispatch_cmd_audit_preflight import (
 from synodx.interfaces.cli.dispatch_cmd_audit_seats import (
     _atomic_write_file_bytes,
     _audit_seat_requirement,
+    _retry_context,
     _publish_with_archive_lock,
 )
 from synodx.interfaces.cli.dispatch_cmd_audit_telemetry import (
@@ -64,6 +65,7 @@ from synodx.interfaces.cli.dispatch_cmd_audit_staging import (
     _audit_staged_args,
     _publish_staged_audit_files,
     _record_audit_failover,
+    quota_replacement, reserve_retry_family,
     _stamp_staged_wp_audit_receipt,
 )
 from synodx.interfaces.cli.dispatch_cmd_audit_runner import (
@@ -117,9 +119,27 @@ def _prepare_attempt_staging(
     return _audit_staged_args(args, staging_dir, attempt_idx)
 
 
+def _can_reassign(args, mode, outcome, receipt, code, policy, fields, effective, attempt_args):
+    if mode == 'explicit' and not getattr(args, '_auto_preallocated_pool', False):
+        return None
+    if not _audit_can_failover(receipt, code, outcome, 'auto', policy):
+        return None
+    from synodx.runtime.evidence.capability_evidence_ledger import detect_quota_or_billing_fault
+    if detect_quota_or_billing_fault(outcome):
+        if mode != 'auto' and not getattr(args, '_auto_preallocated_pool', False):
+            return None
+        return quota_replacement(args, fields, outcome, receipt, effective, attempt_args)
+    return args if mode != 'explicit' else None
+
+
 def _dispatch_audit(args) -> tuple[dict, int]:
     if getattr(args, 'advisory_bridge_raw', None) is not None:
         return _dispatch_host_native_advisory_bridge(args)
+    root, base_fields, view, auth, requirement, policy, mode, retries = _audit_setup(args)
+    return _run_audit_attempts(args, root, base_fields, view, auth, requirement, policy, mode, retries)
+
+
+def _audit_setup(args):
     root = (Path(args.project_root).resolve() if Path(args.project_root).exists()
             else Path(args.project_root))
     base_fields = _audit_request_fields(args)
@@ -129,16 +149,28 @@ def _dispatch_audit(args) -> tuple[dict, int]:
             base_fields[key] = value
     config_view = _audit_config_view(root, args)
     effective = config_view['effective']
-    digest = compute_effective_governance_policy_digest(effective)
     author_ctx = _audit_author_context(args)
     seat_req = _audit_seat_requirement(args, effective, base_fields)
     tier_mode = _audit_seat_tier(base_fields)
     audit_policy = _audit_capability_policy(effective)
-    overflow_budget = _audit_overflow_budget(args, effective)
     max_retries = (int(audit_policy.get('audit_max_failover_attempts', 1))
-                   if (tier_mode != 'explicit'
+                   if ((tier_mode != 'explicit' or getattr(args, '_auto_preallocated_pool', False))
                        and audit_policy.get('audit_auto_failover_enabled', True))
                    else 0)
+    return root, base_fields, config_view, author_ctx, seat_req, audit_policy, tier_mode, max_retries
+
+
+def _attempt_clock(args):
+    started_ms = int(time.time() * 1000)
+    supplied = getattr(args, "now_ts", None)
+    return started_ms, int(supplied) if supplied is not None else started_ms // 1000
+
+
+def _run_audit_attempts(args, root, base_fields, config_view, author_ctx, seat_req,
+                        audit_policy, tier_mode, max_retries):
+    effective = config_view['effective']
+    overflow_budget = _audit_overflow_budget(args, effective)
+    digest = compute_effective_governance_policy_digest(effective)
     actual_task = (_resolve_actual_read_path(args.task_file, root)
                    if args.task_file is not None else None)
     task_label = (_repo_rel_if_confined(actual_task, root)
@@ -151,22 +183,36 @@ def _dispatch_audit(args) -> tuple[dict, int]:
     spawn_latch = _TriStateSpawnLatch(getattr(args, '_audit_execution_state', None))
     try:
         frozen_pricing_bundle = _audit_pricing_bundle(root, config_view)
+        args = copy.copy(args)
+        args._audit_public_prior = (frozen_pricing_bundle or {}).get("public_prior")
+        previous = None
         for local_idx in range(1, max_retries + 2):
             attempt_idx = start_attempt_index + local_idx - 1
-            attempt_started_at_ms = int(time.time() * 1000)
-            attempt_start_ts = (
-                int(args.now_ts) if getattr(args, 'now_ts', None) is not None
-                else int(attempt_started_at_ms // 1000))
+            attempt_started_at_ms, attempt_start_ts = _attempt_clock(args)
             task_prompt = load_task_prompt(actual_task) if actual_task is not None else ''
             merged_materials = _merged_dispatch_materials(
                 getattr(args, 'inline_file', []) or [], root, ())
+            def select(authors):
+                row = _resolve_audit_attempt_context(
+                    root, args, config_view, effective, base_fields, seat_req,
+                    authors, tier_mode, attempt_start_ts, exclude_profiles,
+                    task_prompt, merged_materials, overflow_budget)
+                if previous:
+                    _retry_context(args, row[0], row[2], base_fields.get('working_tree_anchor'), root, config_view)
+                return row
+
             try:
+                guard = getattr(args, '_retry_families', None) if previous else None
                 fields, eff_req, family, profile, prompt, materials, pkg_summary, rerouted = (
-                    _resolve_audit_attempt_context(
-                        root, args, config_view, effective, base_fields, seat_req,
-                        author_ctx, tier_mode, attempt_start_ts, exclude_profiles,
-                        task_prompt, merged_materials, overflow_budget))
+                    reserve_retry_family(guard, author_ctx, select, overflow_budget))
             except Exception as sel_err:
+                if previous is not None:
+                    original, old, status, raw, wp, old_req, package, route = previous
+                    _publish_staged_audit_files(original, root, raw, wp, old)
+                    _attach_audit_receipt_metadata(old, old_req, author_ctx, package, failover_attempts, route)
+                    old['replacement_hold'] = getattr(sel_err, 'code', None) or type(sel_err).__name__
+                    old['used_failover_attempts'] = local_idx - 2
+                    return old, status
                 raise spawn_latch.stamp_error(sel_err) from None
             seat_req = eff_req
             ov_key = fields.get('_overflow_budget_key')
@@ -187,12 +233,18 @@ def _dispatch_audit(args) -> tuple[dict, int]:
                 pricing_bundle=frozen_pricing_bundle)
             raw_ps = outcome_map.get('process_spawned') if isinstance(outcome_map, dict) else None
             spawn_latch.observe(raw_ps if type(raw_ps) is bool else (True if code == 0 and launch_err is None else None))
-            if (local_idx <= max_retries
-                    and _audit_can_failover(receipt, code, outcome_map, tier_mode, audit_policy)):
+            # Attempt numbers identify physical runs; the local budget counts switches.
+            retry = (_can_reassign(args, tier_mode, outcome_map, receipt, code, audit_policy,
+                                   fields, effective, attempt_args) if local_idx <= max_retries else None)
+            if retry is not None:
                 _record_audit_failover(
                     root, fields, family, profile, receipt, outcome_map,
                     launch_err, exclude_profiles, failover_attempts,
                     attempt_idx, disp_id)
+                if retry is not args:
+                    previous = (args, receipt, code, staged_raw, staged_wp, seat_req, pkg_summary, rerouted)
+                    args, tier_mode = retry, 'auto'
+                    base_fields = dict(base_fields, pool=None, model=None)
                 continue
             if launch_err is not None:
                 launch_err._process_spawned = spawn_latch.value()
@@ -207,6 +259,8 @@ def _dispatch_audit(args) -> tuple[dict, int]:
                 receipt, seat_req, author_ctx, pkg_summary, failover_attempts, rerouted)
             if isinstance(receipt, dict):
                 receipt['process_spawned'] = spawn_latch.value()
+                if failover_attempts:
+                    receipt['used_failover_attempts'] = len(failover_attempts)
             return receipt, code
     finally:
         if tmp_ctx is not None:

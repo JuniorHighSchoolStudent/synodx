@@ -386,6 +386,11 @@ class AcpClientSessionMixin:
                 "stop_reason": stop_reason,
                 "usage": usage.snapshot(),
             }
+            if stop_reason != "end_turn":
+                from synodx.runtime.evidence.provider_errors import terminal_error
+                record = terminal_error(response, origin="acp.result")
+                if record:
+                    result["upstream_error"] = record
             result.update(stats)
             return result
         finally:

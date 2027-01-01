@@ -17,8 +17,11 @@
 
 - **统一硬故障分类、欠费矩阵熔断与显式内容拒答豁免**：
   - `capability_evidence_ledger.py` 将认证/欠费配额/缺失模型/启动失败/权限违规等全局硬故障统一收口至单一分类器 `is_hard_global_fault_reason()`（兼容剥离 `failure:` / `probe_violation:` 前缀，识别 HTTP `401`/`402`/`403` 及余额不足、信用耗尽、账单硬上限等欠费信号），并提供 `is_quota_or_billing_fault_reason()` 与 `detect_quota_or_billing_fault()` 区分可外部充值恢复的欠费/配额耗尽故障与永久认证/结构性硬故障（瞬态可重试 HTTP `429` `capacity_exhausted` 豁免硬欠费判定）；
-  - `invalidate_from_outcome()` 在作废豁免判定**之前**优先识别硬故障并触发全层 `stale`（`target_tier=None`，同时作废读写双档证据）；`mobile_task_executor.py` 在命中欠费/配额耗尽时同步将已初始化的项目能力矩阵标记为 `quota_exhausted=True`（`source="runtime_failure"`），使 CLI 派发、审监波次故障转移、移动端/多项目枢纽与控制台即时熔断该池模型，无可用替代时干净进入 `HOLD` / `awaiting_owner` 而绝不静默降级；
+  - `invalidate_from_outcome()` 在作废豁免判定**之前**优先识别硬故障并触发全层 `stale`（`target_tier=None`，同时作废读写双档证据）；`mobile_task_executor.py` 在命中欠费/配额耗尽时同步在项目能力矩阵标记 `quota_exhausted=True`（`source="runtime_failure"`），使 CLI 派发、审监波次故障转移、移动端/多项目枢纽与控制台即时熔断该池模型，无可用替代时干净进入 `HOLD` / `awaiting_owner` 而绝不静默降级；
   - `_sanitize_stderr_for_matching()` 在匹配前剥离心跳行、带行号源码转储行与纯引号字面量行（原始 `stderr` / `stderr_excerpt` 保持原样），由 `_find_hard_stderr_match()` 与 `_matches_failure()` 双路径共同消费，消除源码文本回显误触发全局硬失效；
+  - `runtime/evidence/provider_errors.py` 从终态错误提取 `upstream_error`，保留来源、上游状态、业务码、重试属性、脱敏消息和摘要。原始错误和调度分类分别记录。传输层只给出 `refusal` 或 HTTP 429 时，不足以认定耗尽。明确的欠费、余额不足、额度用尽等证据才触发隔离，可重试限流仍按容量故障处理。
+  - 原生适配器可在协议丢失错误时补取同一次请求的终态。CodeBuddy 只读取准确会话号对应的本机记录，核对项目、请求时间、输入全文及终态角色。缺失、跨项目或内容不符时保留未知。原始会话留在原处，回执不复制提示词、购买链接和账户信息。
+  - `quota_isolation` 报告写入结果。默认隔离命中的源池和模型。上游明确标注账户或池级共享额度时，同一池的其他已知模型也在矩阵锁内标为耗尽。每个候选分别按更新的成功证明恢复。用户停用、拒绝名单和角色限制继续生效，冷却到期只允许重探。
   - 非硬故障的显式内容拒答 `error_code == 'stop_refusal'` 免于单次作废写/读能力证据（独立于 ACP `retryable=False`）；`empty_reply` 与 `observed_model_mismatch` 保持既有行为。
 
 - **入口行为诚实声明**：审监单席自动选路（`_select_audit_seat_auto`）与 `audit-wave` 均默认 `eager_background_probe=False`，执行入口默认 `probe_budget_per_dispatch=4`（非 0），常规路径不触发同步后台覆盖探针；仅当显式 `--probe-all-pools`、`--refresh-stale` 或显式正 `--probe-budget` 时才进入 eager 后台覆盖探针，并按活跃角色、档位、`tool_access` 与 `pool_model_controls` 严格过滤。半开恢复路径仍可在预算内执行每次派发至多 1 次单飞探测，因此不宣称所有显式请求恒为 0 探测。
@@ -53,3 +56,7 @@
 - **项目本地只读中介证明归属与全局单调探针水位（`capability_evidence_policy.py` / `evidence_ledger_core.py` / `evidence_renewal.py`）**：
   - 6 项 `READONLY_MEDIATION_META_KEYS` 严格仅归属项目本地账本（不写入也不信任宿主共享全局账本）；被动续期（`real_invocation`）保持原始 `(verified_readonly_fs_mediation_recorded_at, verified_readonly_fs_mediation_expires_at)` 不展期并继承全局单调 `last_probe_recorded_at`。
   - 延迟 `mark_stale` 与探针写盘单调推进 `last_probe_recorded_at`，共享模式下全局不可读或水位高于本地证明时间戳时 fail-closed 剥离 6 项中介键同时保留常规存活态。
+
+## 额度耗尽时换池
+
+Scheduler 可以在原审核席位和预算内重选，排除已失败的池。保留逻辑席位、波次、失败尝试及上游错误，替代席仍须满足权限、等级、成本与异族约束。用户指定的池或模型不得自动解锁。存在有效票、越权、取消或进程停止未证实时，不允许重放。没有合规替代时保留失败结果。只读 PLAN 草稿同样受换池预算限制，不能产生审批票。可能有部分写入的工作仍需按隔离与回收合同处理。

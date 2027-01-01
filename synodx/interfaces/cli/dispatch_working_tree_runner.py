@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import copy, importlib, time, uuid
+import copy, importlib, threading, time, uuid
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -163,6 +163,7 @@ def _execute_parallel_seats(
     rp_info = _freeze_run_plan(root, wp_id, slice_id, run_id, code_anchor, scope_res, authors, active_roles, shortage_meta, anchor=anchor)
     formal_plan_fams = sorted({v['family'] for v in plan.values() if not v.get('is_advisory') and v['family']})
     jobs, preset_rows = [], []
+    retry_families = (threading.Lock(), set())
     wt_keys = dict(getattr(args, '_wt_reserved_budget_keys', None) or {})
     for idx, role in enumerate(active_roles):
         is_adv = bool(ADVISORY_ROLE_RE.fullmatch(role))
@@ -195,6 +196,8 @@ def _execute_parallel_seats(
             n_jobs = max(1, len(active_roles))
             s_args.probe_budget = rem_budget // n_jobs + (1 if idx < rem_budget % n_jobs else 0)
             s_args._internal_wave_probe_budget, s_args.probe_all_pools = not caller_explicit_pb, False
+        if not is_adv:
+            s_args._retry_families = retry_families
         jobs.append((role, s_args, raw_p, wp_p))
     sibling_outs = tuple(p for _, s_a, raw_p, wp_p in jobs for p in (raw_p, wp_p, s_a.receipt))
     for _, s_args, _, _ in jobs:

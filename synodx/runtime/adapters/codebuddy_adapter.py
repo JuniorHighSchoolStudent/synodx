@@ -277,3 +277,48 @@ def delivery_format_failure(profile, stdout, session_id):
     except ValueError:
         return {'code': 'result_format_invalid', 'final_text': raw}
     return None
+
+def acp_failure(backend_argv, cwd, session_id, prompt, started_ms):
+    """A refusal may omit providerData. Read only this invocation's native session."""
+    import os
+    import re
+    from synodx.runtime.paths import reject_reparse_chain, win_long_path
+    from synodx.runtime.evidence.provider_errors import terminal_error
+
+    if not backend_argv or Path(backend_argv[0]).stem.lower() != "codebuddy":
+        return None
+    if not isinstance(session_id, str) or not re.fullmatch(r"[\da-fA-F]{8}-(?:[\da-fA-F]{4}-){3}[\da-fA-F]{12}", session_id):
+        return None
+    workspace = os.path.normcase(str(Path(cwd).resolve()))
+    slug = re.sub(r"[:/\\]+", "-", workspace)
+    path = Path.home() / ".codebuddy" / "projects" / slug / (session_id + ".jsonl")
+    try:
+        path = Path(win_long_path(path))
+        reject_reparse_chain(path)
+        if not path.is_file() or path.stat().st_nlink != 1 or path.stat().st_size > 8 * 1024 * 1024:
+            return None
+        with path.open("rb") as stream:
+            data = stream.read(8 * 1024 * 1024 + 1)
+        if len(data) > 8 * 1024 * 1024:
+            return None
+        rows = [json.loads(line) for line in data.splitlines() if line.strip()]
+        messages = [r for r in rows if r.get("type") == "message"]
+        if len(messages) < 2:
+            return None
+        user, final = messages[0], messages[-1]
+        if (user.get("role") != "user" or any(r.get("role") != "assistant" for r in messages[1:])
+                or final.get("status") != "incomplete" or user["timestamp"] < started_ms
+                or final["timestamp"] < user["timestamp"]):
+            return None
+        if any(r.get("sessionId") != session_id or os.path.normcase(r["cwd"]) != workspace for r in messages):
+            return None
+        block, = user["content"]
+        if block.get("type") != "input_text" or block["text"].replace("\r\n", "\n") != prompt.replace("\r\n", "\n"):
+            return None
+        record = terminal_error(final, origin="session.providerData")
+        if record:
+            record["session_sha256"] = hashlib.sha256(session_id.encode()).hexdigest()
+            record["timestamp_ms"] = final["timestamp"]
+        return record
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        return None
