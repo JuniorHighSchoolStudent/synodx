@@ -36,7 +36,7 @@
         "使用规则、发布门禁与许可证",
         "文档与深入阅读导航"
       ],
-      "doc_sha256": "2003de8eaccf28da0937f008d3b18322188bf2fb8a1c1c4911f1721f62e306e2",
+      "doc_sha256": "bbbb60bb52c00ecb7f176286298383009db74f47fcd5580deb55a87c78ed150c",
       "bound_code_paths": [
         "synodx/interfaces/cli/cli.py",
         "synodx/interfaces/cli/cli_commands.py"
@@ -57,7 +57,7 @@
         "7.6.1 关键受治文档全生命周期管理合同",
         "13. 研究来源与当前交付边界"
       ],
-      "doc_sha256": "4f3469ec2c7b02909c57576d5199b0047255e810765b7c0a69ed16c1f9249eb9",
+      "doc_sha256": "dfb8f66d877e4f486eb23e88055bb0cc95c1901fa4514f26a9e17763b1e03ef6",
       "bound_code_paths": [
         "synodx/interfaces/governance/arch_layer_catalog.py"
       ],
@@ -74,7 +74,7 @@
         "受管产品切片矩阵",
         "历史交付入口"
       ],
-      "doc_sha256": "4f4458ef657a80fd7bdd1f1d3dd533ee3b9f37fe475349c6ac5321caa59d62ad",
+      "doc_sha256": "2b4978b2f3741872191d13bfaccd067346a061e41b66b771d5cbdf27b706ad66",
       "bound_code_paths": [
         "synodx/interfaces/governance/collaboration_status_projector.py",
         "synodx/interfaces/governance/doc_truth_auditor.py"
@@ -88,7 +88,7 @@
       "required_headings": [
         "根据配置清单与能力推荐"
       ],
-      "doc_sha256": "0fc6d03d3c5eaa6515ad2c7bd4870694ef8e69f3acbaa072aa221071ebe4a4a5",
+      "doc_sha256": "cf6318bcff2d9b9be6df56b36056066bc7e18e818ad78921dfed2500c32efd35",
       "bound_code_paths": [
         "synodx/orchestration/dispatch/acp_exec_bridge.py",
         "synodx/orchestration/dispatch/dispatch_executor_profile.py",
@@ -102,7 +102,7 @@
       "path": "docs/diagrams/index.html",
       "owner_role": "visual_aid_owner",
       "required_headings": [],
-      "doc_sha256": "6aae4dc039630d39393f9ad07a3575c4fe2b944f3610232e09cc08e19ba7cf1e",
+      "doc_sha256": "ad2a11f6c5bf69f063a72faf72a9ba0953ad5f5a5e6cfc9ca91fc75c9c41f83d",
       "bound_code_paths": [
         "synodx/interfaces/governance/arch_layer_catalog.py",
         "synodx/interfaces/governance/doc_hygiene_auditor.py",
@@ -139,7 +139,7 @@
       "path": "docs/diagrams/06-multi-agent-dag-and-watchdog.svg",
       "owner_role": "visual_aid_owner",
       "required_headings": [],
-      "doc_sha256": "aaa566524a40cc4a013c004d5ffbe912d932645d756970850cedbda73bc6603a",
+      "doc_sha256": "2211c3a26957304d248ecb175076f56970dadf60699c9815eaaa141e13bdaaa4",
       "bound_code_paths": [
         "synodx/interfaces/governance/doc_hygiene_auditor.py",
         "synodx/interfaces/governance/doc_truth_auditor.py",
@@ -322,7 +322,7 @@
       "path": "docs/design/collaboration/index.md",
       "owner_role": "design_contract_owner",
       "required_headings": [],
-      "doc_sha256": "d9cedcccc06b32e8dbab561dd903a74ee6456e9aeccdcfd5ec0903369feab356",
+      "doc_sha256": "5274c2b62e8094fbf75912d555a0816d393249f5a322fb6d158975f3a6f8b340",
       "bound_code_paths": [
         "synodx/policy/quorum/audit_quorum_replacer.py",
         "synodx/policy/quorum/dispatch_quorum.py",
