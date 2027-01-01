@@ -204,6 +204,12 @@ def execution_directive(payload, text):
         "SynodX Scheduler: 复用已批准父方案，传递 review_metadata，缺失绑定先核验，禁止自动开新方案。"
         "实施包走 coop_dispatch_wave，L0 确定性门禁，L1 小包，L2 阶段合包，L3 最终回头看。"
         "仅恢复原轮缺席，退回意见按影响范围处理。调度监督独立于审核。"
+        "断线恢复不绑定单一 Desktop：工作包仍由 coop_dispatch_wave/CLI 交给同一个 Scheduler；"
+        "MCP 未连接或工具目录过旧时，允许用 CLI 仅预检现有已授权 manifest，"
+        "明确传入 --project、--wave-manifest、--slice-id、--wave-dry-run，"
+        "保留原 task_id/stage_id/wp_id 与父摘要（plan_anchor_digest），并查询实际回执，不开启新双审。"
+        "若请求可能已送达或停止状态不明，禁止重发或改键绕过；"
+        "跨端续作必须先确认原租约已停止并完成授权交接，宿主不得自行改代码替代回执。"
     )
 
 

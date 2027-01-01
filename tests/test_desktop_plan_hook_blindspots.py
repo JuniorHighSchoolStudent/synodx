@@ -268,6 +268,64 @@ class DesktopPlanHookBlindspotsTests(unittest.TestCase):
         )
         self.assertEqual(claude_deny["hookSpecificOutput"]["permissionDecision"], "deny")
 
+    def test_disconnected_recovery_directive_and_architecture_dual_review(self) -> None:
+        impl_prompt = "按方案继续执行"
+        arch_prompt = "新架构方案设计：重构工作包调度"
+        for host in ("codex", "antigravity", "claude"):
+            impl_payload: dict = {
+                "cwd": str(self.repo),
+                "prompt": impl_prompt,
+                "hook_event_name": "UserPromptSubmit",
+            }
+            if host == "antigravity":
+                impl_payload = {
+                    "hookEventName": "PreInvocation",
+                    "invocationNum": 0,
+                    "conversationId": "impl-recovery",
+                    "artifactDirectoryPath": str(self.base / "impl-recovery-art"),
+                    "workspacePaths": [str(self.repo)],
+                    "lastUserInput": impl_prompt,
+                }
+            impl_result = evaluate_desktop_plan_hook(host, impl_payload)
+            if host == "antigravity":
+                impl_text = impl_result["injectSteps"][0]["systemMessage"]["systemMessage"]
+            else:
+                impl_text = impl_result["hookSpecificOutput"]["additionalContext"]
+            self.assertIn("coop_dispatch_wave", impl_text, host)
+            for flag in ("--project", "--wave-manifest", "--slice-id", "--wave-dry-run"):
+                self.assertIn(flag, impl_text, f"{host} missing {flag}")
+            for token in (
+                "MCP 未连接", "工具目录过旧", "同一", "task_id", "stage_id", "wp_id",
+                "父摘要", "实际回执", "禁止重发", "改键绕过", "原租约", "授权交接", "改代码",
+            ):
+                self.assertIn(token, impl_text, f"{host} missing {token}")
+            self.assertNotIn("coop_review_plan", impl_text, host)
+            self.assertNotIn(str(self.repo), impl_text, host)
+            self.assertNotIn(str(self.base), impl_text, host)
+
+            arch_payload: dict = {
+                "cwd": str(self.repo),
+                "prompt": arch_prompt,
+                "hook_event_name": "UserPromptSubmit",
+            }
+            if host == "antigravity":
+                arch_payload = {
+                    "hookEventName": "PreInvocation",
+                    "invocationNum": 0,
+                    "conversationId": "arch-dual-review",
+                    "artifactDirectoryPath": str(self.base / "arch-dual-review-art"),
+                    "workspacePaths": [str(self.repo)],
+                    "lastUserInput": arch_prompt,
+                }
+            arch_result = evaluate_desktop_plan_hook(host, arch_payload)
+            if host == "antigravity":
+                arch_text = arch_result["injectSteps"][0]["systemMessage"]["systemMessage"]
+            else:
+                arch_text = arch_result["hookSpecificOutput"]["additionalContext"]
+            self.assertIn("coop_review_plan", arch_text, host)
+            self.assertIn("Round 1 Blind Review", arch_text, host)
+            self.assertIn("Round 2 Cross-Review", arch_text, host)
+
     def test_ac3_in_process_latency_under_30ms_and_zero_subprocess(self) -> None:
         art = self.base / "perf-art"
         # Warm once to avoid first-import/first-dir creation overhead

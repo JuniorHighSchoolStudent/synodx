@@ -322,7 +322,7 @@
       "path": "docs/design/collaboration/index.md",
       "owner_role": "design_contract_owner",
       "required_headings": [],
-      "doc_sha256": "e7e90bdb9bcd54d26d1536cc7b3a867ef0df6e283da26461fc61df7c843a5ea8",
+      "doc_sha256": "7a59978cc5d03428064fb3363156b20456d9bcaacff700341e10746773dc5732",
       "bound_code_paths": [
         "synodx/policy/quorum/audit_quorum_replacer.py",
         "synodx/policy/quorum/dispatch_quorum.py",
@@ -467,7 +467,7 @@
         "synodx/interfaces/remote/desktop_hook_directives.py",
         "synodx/interfaces/cli/cli_desktop_collab_helpers.py"
       ],
-      "bound_code_digest": "49735315de71c6792e3ef8d54e16979f6e9aa02daae618395bb4cd9b0de336df"
+      "bound_code_digest": "fc1b80ea92948e5cfeeaa0ecbdf23472ac70b7c10ee79c203aeea7b948b4c67a"
     },
     {
       "doc_slot": "design_analytics_trace",
