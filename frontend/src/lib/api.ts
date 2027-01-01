@@ -1,3 +1,5 @@
+import { buildAppUrl } from './routes';
+
 export interface RegisteredProject {
   project_id: string;
   target_root?: string;
@@ -144,12 +146,13 @@ const DEFAULT_MESSAGES: Record<number, string> = {
   409: '状态冲突，请刷新后重试',
 };
 
-function readSessionToken(): string {
+export function readSessionToken(): string {
+  if (typeof document === 'undefined') return '';
   const meta = document.querySelector('meta[name="coop-session-token"]');
   return meta?.getAttribute('content') ?? '';
 }
 
-function readDeviceToken(): string {
+export function readDeviceToken(): string {
   try {
     return window.localStorage.getItem('synodx_device_token') ?? '';
   } catch {
@@ -157,11 +160,64 @@ function readDeviceToken(): string {
   }
 }
 
+const SESSION_TOKEN_META_RE = /<meta\b[^>]*\bname=["']coop-session-token["'][^>]*\bcontent=["']([^"']*)["'][^>]*>|<meta\b[^>]*\bcontent=["']([^"']*)["'][^>]*\bname=["']coop-session-token["'][^>]*>/i;
+
+let inflightSessionRefresh: Promise<string> | null = null;
+
+function writeSessionTokenMeta(token: string): void {
+  if (typeof document === 'undefined' || !token) return;
+  let meta = document.querySelector('meta[name="coop-session-token"]');
+  if (!meta && document.head) {
+    meta = document.createElement('meta');
+    meta.setAttribute('name', 'coop-session-token');
+    document.head.appendChild(meta);
+  }
+  meta?.setAttribute('content', token);
+}
+
+export function refreshLoopbackSessionToken(): Promise<string> {
+  if (typeof window === 'undefined' || readDeviceToken()) {
+    return Promise.resolve('');
+  }
+  if (inflightSessionRefresh) return inflightSessionRefresh;
+  inflightSessionRefresh = (async () => {
+    try {
+      const response = await fetch(buildAppUrl('/'), {
+        method: 'GET',
+        credentials: 'same-origin',
+        cache: 'no-store',
+      });
+      if (!response.ok) return '';
+      const html = await response.text();
+      const match = SESSION_TOKEN_META_RE.exec(html);
+      const token = (match?.[1] ?? match?.[2] ?? '').trim();
+      if (!token) return '';
+      writeSessionTokenMeta(token);
+      return token;
+    } catch {
+      return '';
+    } finally {
+      inflightSessionRefresh = null;
+    }
+  })();
+  return inflightSessionRefresh;
+}
+
+export async function resolveFreshSessionToken(previousToken: string): Promise<string> {
+  if (readDeviceToken()) return '';
+  const current = readSessionToken();
+  if (current && current !== previousToken) return current;
+  const fresh = await refreshLoopbackSessionToken();
+  const latest = fresh || readSessionToken();
+  return latest && latest !== previousToken ? latest : '';
+}
+
 async function parseErrorBody(
   response: Response,
 ): Promise<{ code: string; message: string; body?: Record<string, unknown> }> {
   let code = `http_${response.status}`;
   let message = DEFAULT_MESSAGES[response.status] ?? `请求失败（${response.status}）`;
+  let hasExplicitMessage = false;
   let body: Record<string, unknown> | undefined;
   try {
     const parsed = (await response.json()) as unknown;
@@ -171,37 +227,61 @@ async function parseErrorBody(
       if (nested !== null && typeof nested === 'object' && !Array.isArray(nested)) {
         const envelope = nested as Record<string, unknown>;
         if (typeof envelope.code === 'string' && envelope.code) code = envelope.code;
-        if (typeof envelope.message === 'string' && envelope.message) message = envelope.message;
+        if (typeof envelope.message === 'string' && envelope.message) {
+          message = envelope.message;
+          hasExplicitMessage = true;
+        }
       } else {
         if (typeof body.code === 'string' && body.code) code = body.code;
         else if (typeof body.error === 'string' && body.error) code = body.error;
-        if (typeof body.message === 'string' && body.message) message = body.message;
+        if (typeof body.message === 'string' && body.message) {
+          message = body.message;
+          hasExplicitMessage = true;
+        }
       }
     }
   } catch {
     // Non-JSON error body; keep the structured status message.
   }
+  if (!hasExplicitMessage && code === 'forbidden_csrf_token') {
+    message = '本地会话令牌已失效，请刷新页面后重试';
+  }
   return { code, message, body };
 }
 
-export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const headers = new Headers(init?.headers);
-  const sessionToken = readSessionToken();
-  const deviceToken = readDeviceToken();
-  if (sessionToken) headers.set('X-Synodx-Session-Token', sessionToken);
-  else if (deviceToken) headers.set('Authorization', `Bearer ${deviceToken}`);
-
-  const response = await fetch(path, { ...init, headers });
-  if (!response.ok) {
-    const { code, message, body } = await parseErrorBody(response);
-    throw new ApiError(response.status, code, message, body);
-  }
+async function parseSuccessBody<T>(response: Response): Promise<T> {
   if (response.status === 204) return {} as T;
   try {
     return (await response.json()) as T;
   } catch {
     throw new ApiError(response.status, 'invalid_json', '响应格式无效');
   }
+}
+
+export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const credentials = init?.credentials ?? 'same-origin';
+  const headers = new Headers(init?.headers);
+  const sessionToken = readSessionToken();
+  const deviceToken = readDeviceToken();
+  if (sessionToken) headers.set('X-Synodx-Session-Token', sessionToken);
+  else if (deviceToken) headers.set('Authorization', `Bearer ${deviceToken}`);
+
+  const response = await fetch(path, { ...init, headers, credentials });
+  if (response.ok) return parseSuccessBody<T>(response);
+
+  const { code, message, body } = await parseErrorBody(response);
+  if (response.status === 403 && code === 'forbidden_csrf_token' && !deviceToken) {
+    const fresh = await resolveFreshSessionToken(sessionToken);
+    if (fresh) {
+      const retryHeaders = new Headers(init?.headers);
+      retryHeaders.set('X-Synodx-Session-Token', fresh);
+      const retryResponse = await fetch(path, { ...init, headers: retryHeaders, credentials });
+      if (retryResponse.ok) return parseSuccessBody<T>(retryResponse);
+      const retryError = await parseErrorBody(retryResponse);
+      throw new ApiError(retryResponse.status, retryError.code, retryError.message, retryError.body);
+    }
+  }
+  throw new ApiError(response.status, code, message, body);
 }
 
 export function apiPostJson<T>(path: string, payload: unknown, signal?: AbortSignal): Promise<T> {

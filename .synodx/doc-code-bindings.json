@@ -450,7 +450,7 @@
         "4. 标准 `stdio` MCP 协同工具契约",
         "5. 本域可否决验收判据（承接 #18、#38、#39、#40 及 A01–A17）"
       ],
-      "doc_sha256": "4183f5881f272eeadca58450ecb9fd70cceecc568462c758b8176144971e0c33",
+      "doc_sha256": "9ca3c393c7a103c0d082923ff38fdd97a5b2b260a6ad77558687757ba87dd8d6",
       "bound_code_paths": [
         "synodx/policy/quorum/role_handshake_policy.py",
         "synodx/policy/quorum/role_handshake_transitions.py",
@@ -467,7 +467,7 @@
         "synodx/interfaces/remote/desktop_hook_directives.py",
         "synodx/interfaces/cli/cli_desktop_collab_helpers.py"
       ],
-      "bound_code_digest": "8b4119e04ba12eb41713c0de1ebd54d2ca3cfb5954e58202c92eaf9444f8ce26"
+      "bound_code_digest": "20503e53b96c5507c5a7a54d81ef3968736eb9c01901fa5612f58c514f4dcd49"
     },
     {
       "doc_slot": "design_analytics_trace",

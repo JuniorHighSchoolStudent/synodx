@@ -2,3 +2,5 @@
 *.png binary
 *.jpg binary
 *.woff2 binary
+synodx/dashboard_static/assets/*.js -whitespace
+synodx/dashboard_static/assets/*.css -whitespace

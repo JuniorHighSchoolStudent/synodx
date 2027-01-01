@@ -1,6 +1,13 @@
 import * as React from 'react';
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { ApiError, fetchProjects, fetchSnapshot, type DashboardSnapshot, type RegisteredProject } from './lib/api';
+import {
+  ApiError,
+  fetchProjects,
+  fetchSnapshot,
+  refreshLoopbackSessionToken,
+  type DashboardSnapshot,
+  type RegisteredProject,
+} from './lib/api';
 import { readInitialProjectFromUrl, syncProjectToUrl, syncTraceSelectionToUrl } from './lib/routes';
 import { connectCoopEventStream, type SseStatus } from './lib/sse';
 import { applyTheme, getStoredTheme, toggleTheme, type Theme } from './lib/theme';
@@ -149,6 +156,36 @@ function useSnapshotStream(
     }
   }, [projectId, queryKey, queryClient]);
 
+  const lastResyncAtRef = React.useRef(0);
+  const trailingResyncTimerRef = React.useRef<number | null>(null);
+
+  const scheduleResync = React.useCallback((snapshot?: DashboardSnapshot) => {
+    if (snapshot && typeof snapshot === 'object') {
+      applySnapshot(snapshot);
+    }
+    const run = () => {
+      lastResyncAtRef.current = Date.now();
+      void refreshLoopbackSessionToken();
+      onRefreshTick();
+      void refreshSnapshot();
+    };
+    const elapsed = Date.now() - lastResyncAtRef.current;
+    if (elapsed >= 1000) {
+      if (trailingResyncTimerRef.current !== null) {
+        window.clearTimeout(trailingResyncTimerRef.current);
+        trailingResyncTimerRef.current = null;
+      }
+      run();
+      return;
+    }
+    if (trailingResyncTimerRef.current === null) {
+      trailingResyncTimerRef.current = window.setTimeout(() => {
+        trailingResyncTimerRef.current = null;
+        run();
+      }, 1000 - elapsed);
+    }
+  }, [applySnapshot, onRefreshTick, refreshSnapshot]);
+
   React.useEffect(() => {
     const stream = connectCoopEventStream({
       projectId,
@@ -157,16 +194,20 @@ function useSnapshotStream(
       onDelta: () => { onRefreshTick(); void refreshSnapshot(); },
       onTelemetryUpdated: () => { onRefreshTick(); void refreshSnapshot(); },
       onResyncRequired: (payload) => {
-        if (payload.snapshot && typeof payload.snapshot === 'object') {
-          applySnapshot(payload.snapshot);
-        }
-        onRefreshTick();
-        void refreshSnapshot();
+        scheduleResync(payload.snapshot);
       },
-      onReconnectCaughtUp: () => { onRefreshTick(); void refreshSnapshot(); },
+      onReconnectCaughtUp: () => {
+        scheduleResync();
+      },
     });
-    return () => stream.stop();
-  }, [projectId, applySnapshot, refreshSnapshot, onRefreshTick]);
+    return () => {
+      if (trailingResyncTimerRef.current !== null) {
+        window.clearTimeout(trailingResyncTimerRef.current);
+        trailingResyncTimerRef.current = null;
+      }
+      stream.stop();
+    };
+  }, [projectId, applySnapshot, refreshSnapshot, onRefreshTick, scheduleResync]);
 
   return { sseStatus, refreshSnapshot };
 }
@@ -329,6 +370,9 @@ export default function App() {
     handleRefreshTick,
   );
   const effectiveProjectId = state.projectId ?? state.snapshot?.project_id;
+  React.useEffect(() => {
+    document.title = `${effectiveProjectId || 'synodx'} · SynodX`;
+  }, [effectiveProjectId]);
   const navigation = useWorkbenchNavigation(setActiveView, effectiveProjectId);
   const pendingSummary = React.useMemo(
     () => computeActionPendingSummary(state.snapshot),

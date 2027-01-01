@@ -1,4 +1,4 @@
-import { ApiError, apiFetch } from './api';
+import { ApiError, apiFetch, readDeviceToken, readSessionToken, resolveFreshSessionToken } from './api';
 import { buildAppUrl } from './routes';
 
 export interface TraceBadge {
@@ -404,20 +404,14 @@ export function mergeTimelinePages(
   };
 }
 
-function buildAuthHeaders(): Headers {
+function buildAuthHeaders(overrideSessionToken?: string): Headers {
   const headers = new Headers();
-  const meta = document.querySelector('meta[name="coop-session-token"]');
-  const sessionToken = meta?.getAttribute('content') ?? '';
+  const sessionToken = overrideSessionToken ?? readSessionToken();
   if (sessionToken) {
     headers.set('X-Synodx-Session-Token', sessionToken);
     return headers;
   }
-  let deviceToken = '';
-  try {
-    deviceToken = window.localStorage.getItem('synodx_device_token') ?? '';
-  } catch {
-    deviceToken = '';
-  }
+  const deviceToken = readDeviceToken();
   if (deviceToken) headers.set('Authorization', `Bearer ${deviceToken}`);
   return headers;
 }
@@ -425,7 +419,11 @@ function buildAuthHeaders(): Headers {
 async function readExportError(response: Response): Promise<{ code: string; message: string }> {
   try {
     const body = (await response.json()) as Record<string, unknown>;
-    const code = typeof body.code === 'string' ? body.code : `http_${response.status}`;
+    const code = typeof body.code === 'string'
+      ? body.code
+      : typeof body.error === 'string'
+        ? body.error
+        : `http_${response.status}`;
     const message = typeof body.message === 'string' ? body.message : '导出失败';
     return { code, message };
   } catch {
@@ -475,13 +473,23 @@ export async function downloadChromeTraceJson(
   } else {
     url = buildAppUrl('/api/v1/trace/export', { project: projectId });
   }
-  const response = await fetch(url, { headers: buildAuthHeaders() });
+  const previousToken = readSessionToken();
+  let response = await fetch(url, { headers: buildAuthHeaders(previousToken), credentials: 'same-origin' });
   if (!response.ok) {
-    const detail = await readExportError(response);
-    if (response.status === 409 || detail.code === 'trace_projection_drift') {
-      throw new ApiError(409, 'trace_projection_drift', '轨迹版本已更新，请刷新后重试导出');
+    let detail = await readExportError(response);
+    if (response.status === 403 && detail.code === 'forbidden_csrf_token' && !readDeviceToken()) {
+      const fresh = await resolveFreshSessionToken(previousToken);
+      if (fresh) {
+        response = await fetch(url, { headers: buildAuthHeaders(fresh), credentials: 'same-origin' });
+        if (!response.ok) detail = await readExportError(response);
+      }
     }
-    throw new ApiError(response.status, detail.code, detail.message);
+    if (!response.ok) {
+      if (response.status === 409 || detail.code === 'trace_projection_drift') {
+        throw new ApiError(409, 'trace_projection_drift', '轨迹版本已更新，请刷新后重试导出');
+      }
+      throw new ApiError(response.status, detail.code, detail.message);
+    }
   }
   const scope = isTaskScope ? 'task' : 'project';
   const filename = resolveFilename(response, scope, projectId);

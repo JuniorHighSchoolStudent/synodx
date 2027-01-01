@@ -83,6 +83,7 @@ Layer 6 在 `mcp_stdio_server.py` 暴露协同入口（包裹于 fail-closed `st
 - `coop_handshake_inbox`：按角色、状态、交互模式、任务或排除家族查询握手信箱，返回前原子结算到期 `expired` 与未证停围栏。
 - `coop_handshake_transition`：按 `action` 执行带 `expected_revision` CAS、会话身份与异族回执门禁的原子跃迁。
 - `coop_handshake_wait`：基于 `handshakes/events.jsonl`（`handshake-event/1`，双锁释放后追加、`<= 2000` 条原子截断）与权威账本对账的零 Token 等待原语（`handshake-wait-receipt/1`，最长 `300s`）。
+- 提交事件幂等与有界去重：`append_commit_event_if_missing` 以 `project_id:event_type:commit_sha` 写入 `events-meta.json` 的有界 `seen_commit_events`（默认上限 `4096`，超限按插入顺序尾部裁剪），压缩后仍可去重并由 `read_handshake_events` 暴露 `cursor_gap`。
 - `coop_handoff_pack` / `coop_session_chain_arm` / `coop_session_chain_watch` / `coop_lookback_audit`：生成 `handoff-pack/1` 交接包（剥离闭合 `<think>` 块并拒残余标签）；在 `active` 下挂载 `session-chain/1` 续接链（含 R12 跨 `expires_at` 已提交重放 vs 未提交转 `expired` 且禁重提）与有界单次轮询（`<= 300s`）；执行只读五轴回头看 `builtin.long_horizon_lookback`（输出 `lookback-report/1` 与三原则评分）；CLI 对等提供 `synodx session handoff-pack`、`chain-arm`、`chain-watch` 与 `synodx lookback`。
 
 ## 5. 本域可否决验收判据（承接 #18、#38、#39、#40 及 A01–A17）
