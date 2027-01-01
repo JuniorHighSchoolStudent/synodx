@@ -849,23 +849,32 @@ export function TierMatrixSubsection({ config, readOnly }: StrategySubsectionPro
         </div>
         <ProvenanceTag layer={matrixProvenance} />
       </CardHeader>
-      <CardContent className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <TierColumn
-          title="审监旗舰系列（S 系列）"
-          subtitle="正式审监仅允许 S1 / S2；S3 仅作轻量辅助参考"
-          tiers={CANONICAL_AUDIT_TIERS}
-          multipliers={multipliers}
-          disabled={disabled}
-          onChange={config.updateTierMultiplier}
-        />
-        <TierColumn
-          title="执行开发系列（E 系列）"
-          subtitle="E1 复杂架构 · E2 常规实现 · E3 轻量免费优先"
-          tiers={CANONICAL_EXEC_TIERS}
-          multipliers={multipliers}
-          disabled={disabled}
-          onChange={config.updateTierMultiplier}
-        />
+      <CardContent className="flex flex-col gap-3">
+        <p
+          data-testid="f2-tier-multiplier-note"
+          className="rounded-lg border border-border-subtle/80 bg-surface-muted/25 px-3 py-2 text-[11px] leading-4 text-muted"
+        >
+          <span className="font-medium text-foreground/85">计费说明　</span>
+          零倍率仍受源池配额和并发限制。费用未核实时显示为“未知”。
+        </p>
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <TierColumn
+            title="审监旗舰系列（S 系列）"
+            subtitle="S1 / S2 正式审核 · S3 轻量监督 · S2 深度监督"
+            tiers={CANONICAL_AUDIT_TIERS}
+            multipliers={multipliers}
+            disabled={disabled}
+            onChange={config.updateTierMultiplier}
+          />
+          <TierColumn
+            title="执行开发系列（E 系列）"
+            subtitle="E1 复杂架构 · E2 常规实现 · E3 轻量免费优先"
+            tiers={CANONICAL_EXEC_TIERS}
+            multipliers={multipliers}
+            disabled={disabled}
+            onChange={config.updateTierMultiplier}
+          />
+        </div>
       </CardContent>
     </Card>
   );

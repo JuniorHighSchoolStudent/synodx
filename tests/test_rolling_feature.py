@@ -376,3 +376,108 @@ class RollingTests(unittest.TestCase):
         self.assertEqual(path.name, canonical_digest("test") + "-review-1-recheck.json")
         barrier._save(wp, label, dict(revision=1))
         self.assertEqual(barrier._load(wp, label), dict(revision=1))
+
+    def enable_modules(self):
+        self.anchor["module_grant"] = dict(version=1, modules=[
+            dict(root="lib", extensions=[".py"], permissions=["write"])])
+        self.stub(rf.scope, "verify_active", None)
+        (self.root / "lib").mkdir()
+        (self.root / "lib/input.py").write_bytes(b"format = 1\n")
+        self.commit_module()
+
+    def commit_module(self):
+        self.git("add", ".")
+        self.git("-c", "user.name=tester", "-c", "user.email=test@example.invalid",
+                 "commit", "-qm", "module change")
+        self.head = self.git("rev-parse", "HEAD").strip()
+        self.route.return_value["execution_head"] = self.head
+
+    @staticmethod
+    def packet(name, reads=(), deps=()):
+        return dict(task("lib/" + name + ".py"), metadata=dict(read_set=list(reads), depends_on=list(deps)))
+
+    def accepted_branch(self):
+        self.enable_modules()
+        def observe(ctx):
+            paths = {p for item in ctx["accepted"] for p in item["paths"]}
+            if "lib/a.py" not in paths:
+                return evidence("build")
+            return evidence("consume") if "lib/c.py" not in paths else evidence()
+
+        def propose(req):
+            if not req["accepted"]:
+                return {"packages": [self.packet("a", ["lib/input.py"]), self.packet("b")]}
+            return {"packages": [self.packet("c", ["lib/a.py"])]}
+
+        result = self.drive(observe, propose)
+        self.assertEqual(result["status"], "accepted", result.get("code"))
+        self.assertEqual(len(result["reusable"]), 3)
+        self.commit_module()
+        return result
+
+    def test_same_module_unrelated_commit_preserves_all_package_checkpoints(self):
+        first = self.accepted_branch()
+        (self.root / "lib/other.py").write_bytes(b"other = 1\n")
+        (self.root / "notes.txt").write_bytes(b"unrelated\n")
+        self.commit_module()
+        self.assertEqual(self.drive(Mock(), Mock()), first)
+        self.assertEqual(len(self.calls), 3)
+        self.assertEqual(len(self.audit_calls), 3)
+
+    def test_changed_input_invalidates_only_reader_and_downstream(self):
+        first = self.accepted_branch()
+        a, b, c = first["reusable"]
+        (self.root / "lib/input.py").write_bytes(b"format = 2\n")
+        self.commit_module()
+        observe = Mock(return_value=evidence(blocked=["missing input"]))
+        held = self.drive(observe, Mock())
+        self.assertEqual(held["code"], "feature_external_blockers")
+        self.assertEqual(held["reusable"], [b])
+        self.assertEqual(held["invalidated"][a]["reason"], "input_changed")
+        self.assertEqual(held["invalidated"][c]["reason"], "dependency_changed")
+        self.assertEqual(observe.call_args.args[0]["accepted"][0]["id"], b)
+        final = self.drive(lambda ctx: evidence("build") if len(ctx["accepted"]) == 1 else evidence(),
+                           lambda req: {"packages": [self.packet("a", ["lib/input.py"])]})
+        self.assertEqual(final["status"], "accepted", final["code"])
+        self.assertEqual(self.calls.count("lib/b.py"), 1)
+        self.assertEqual(self.calls.count("lib/a.py"), 2)
+
+    def test_dirty_result_cannot_be_overwritten(self):
+        first = self.accepted_branch()
+        (self.root / "lib/a.py").write_bytes(b"local = True\n")
+        result = self.drive(lambda ctx: evidence("build"), lambda req: {"packages": [self.packet("a")]})
+        self.assertEqual(result["code"], "feature_no_admissible_work")
+        self.assertEqual(result["invalidated"][first["reusable"][0]]["reason"], "output_changed")
+        self.assertEqual(len(self.calls), 3)
+
+    def test_package_cannot_read_parallel_output(self):
+        self.enable_modules()
+        result = self.drive(lambda ctx: evidence("build"),
+                            lambda req: {"packages": [self.packet("a", ["lib/b.py"]), self.packet("b")]})
+        self.assertEqual(result["code"], "package_read_write_conflict")
+        self.assertFalse(self.calls)
+
+    def test_package_cannot_supply_checkpoint_evidence(self):
+        self.enable_modules()
+        item = self.packet("a")
+        item["metadata"]["read_digest"] = "0" * 64
+        result = self.drive(lambda ctx: evidence("build"), lambda req: {"packages": [item]})
+        self.assertEqual(result["code"], "package_metadata_required")
+        self.assertFalse(self.calls)
+
+    def test_package_cannot_depend_on_missing_parent(self):
+        self.enable_modules()
+        result = self.drive(lambda ctx: evidence("build"),
+                            lambda req: {"packages": [self.packet("a", deps=["unknown"])]})
+        self.assertEqual(result["code"], "invalid_package_dependencies")
+        self.assertFalse(self.calls)
+
+    def test_tampered_package_review_is_not_reused(self):
+        first = self.accepted_branch()
+        filename = rf.canonical_digest(first["reusable"][0]) + "-review-0.json"
+        path = Path(win_long_path(self.directory / "scope-1" / filename))
+        review = json.loads(path.read_bytes())
+        review["exit_code"] = 1
+        path.write_text(json.dumps(review), encoding="utf8")
+        with self.assertRaisesRegex(ValueError, "feature_checkpoint_evidence_changed"):
+            self.drive(Mock(), Mock())

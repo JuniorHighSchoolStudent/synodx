@@ -52,7 +52,15 @@ class ApprovedWave:
         if not stage or stages != {stage} or len(tasks) != 1:
             raise DispatchProfileError("wave_stage_identity_required")
         self._validate(effective)
-        key = canonical_digest(dict(project=effective["project_id"], parent=spec["plan_id"], stage=stage))
+        self.grant = parent_anchor(root, spec["plan_id"]).get("module_grant")
+        identity = dict(project=effective["project_id"], parent=spec["plan_id"])
+        if self.grant:
+            identity["grant"] = canonical_digest(self.grant)
+            if any(row["lineage"].get("module_grant_digest") != identity["grant"] for row in rows):
+                raise DispatchProfileError("wave_module_grant_drift")
+        if not self.grant or self.grant["usage_scope"] != "single_integration":
+            identity["stage"] = stage
+        key = canonical_digest(identity)
         payload = canonical_digest(dict(wps=self.packages, policy=self.policy, head=self.head))
         self.guard = WaveHandoff(self.root, wave_key=key, payload_digest=payload, paths=spec["union_write_set"])
 
@@ -89,8 +97,20 @@ class ApprovedWave:
                 raise DispatchProfileError(result.get("code") or "handoff_hold")
         self.lease = lease_id
 
+    def validate_deletions(self, deleted):
+        if self.grant and deleted:
+            from synodx.orchestration.plan_review.module_authorization import check_paths
+            try:
+                check_paths(self.root, self.grant, deleted, deletes=deleted)
+            except ValueError as exc:
+                raise DispatchProfileError(str(exc)) from exc
+
     def publish(self, write):
         def checked_write():
             self._refresh()
             return write()
+        from synodx.orchestration.plan_review.module_authorization import publication_lock
+        if self.grant:
+            with publication_lock(self.root):
+                return self.guard.publish(checked_write)
         return self.guard.publish(checked_write)

@@ -2,7 +2,7 @@
 
 - **范围**：定义 `RuntimeAdapter`、`ExecutionProfile`、跨用户客观能力发现、ACP/结构化 CLI 传输、无头子进程防挂起看门狗与声明式执行器接入合同。
 - **维护责任 / 权威**：从属 [docs/design.md](design.md) 与 [AGENTS.md](../AGENTS.md)；隔离样例与各切片验收/合入状态以 [实施路线](roadmap.md) 及 [CHANGELOG.md](../CHANGELOG.md) 为准。
-- **状态**：完整接入设计合同（已合入主线的有界组件覆盖六层 **797** 个模块与 **32** 个统一 CLI 子命令；完整通用插件适配器持续演进）。
+- **状态**：完整接入设计合同（已合入主线的有界组件覆盖六层 **799** 个模块与 **32** 个统一 CLI 子命令；完整通用插件适配器持续演进）。
 - **来源**：[docs/design.md](design.md#41-角色完全可配置)、[docs/design/configuration.md](design/configuration.md)、[docs/design/scheduler/probe-lifecycle.md](design/scheduler/probe-lifecycle.md)。
 
 ## 1. 分离的配置维度

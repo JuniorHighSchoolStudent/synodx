@@ -255,5 +255,17 @@ class DispatchSupervisionUnknownAndPriorityTests(unittest.TestCase):
         self.assertNotIn("prompt.txt", serialized)
 
 
+
+
+class CooldownIdentityTests(unittest.TestCase):
+    def test_malformed_cache_entries_never_authorize_reselection(self):
+        from synodx.interfaces.cli.dispatch_cmd_escalation_prep import _cooling_status
+        seat = dict(pool="pool", model="model")
+        for active in (None, {"invalid":{}}, {("pool","model"):{}}, {("pool","model"):{"fingerprint":"bad"}}):
+            with self.subTest(active=active):
+                self.assertEqual(_cooling_status({"executors":[]}, seat, active), "unknown")
+        self.assertEqual(_cooling_status({}, seat, {}), "clear")
+
+
 if __name__ == "__main__":
     unittest.main()

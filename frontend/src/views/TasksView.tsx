@@ -22,7 +22,7 @@ import {
   type TurnsResponse,
   type VoiceIntakeRecord,
 } from '../lib/workbenchApi';
-import { resolveLiveRevision } from '../components/workbench/WorkbenchQuickControlCard';
+import { resolveLiveRevision, StageFeaturePanel } from '../components/workbench/WorkbenchQuickControlCard';
 import { ActionInboxPanel } from '../components/tasks/ActionInboxPanel';
 import { DemandIntakeCard } from '../components/tasks/DemandIntakeCard';
 import { SessionsPanel } from '../components/tasks/SessionsPanel';
@@ -515,6 +515,12 @@ function TasksWorkspace({
           onReload={handleReload}
         />
       )}
+      <StageFeaturePanel
+        snapshot={snapshot}
+        activeProjectId={activeProjectId}
+        routingData={routingData}
+        canWrite={canAccessSensitive}
+      />
     </div>
   );
 }

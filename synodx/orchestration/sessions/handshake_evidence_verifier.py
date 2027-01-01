@@ -354,9 +354,13 @@ def verify_handshake_plan_approval_gate(
         effective, requested_write_set,
         requested_scope=None if requested_write_set else "major", project_root=root,
     )
+    from synodx.orchestration.plan_review.module_authorization import check_handshake
+    module_anchor = {} if is_adv else check_handshake(root, plan_id, raw_rec, base_rev, requested_write_set)
+    grant = module_anchor.get("module_grant")
     gate = check_plan_approval_gate(
         receipt_path=resolved_receipt, ledger_path=target_ledger, require_ledger=True,
-        plan_id=plan_id, expected_plan_sha256=expected_plan_sha256, expected_base_commit=base_rev,
+        plan_id=plan_id, expected_plan_sha256=expected_plan_sha256,
+        expected_base_commit=module_anchor["base_commit"] if grant else base_rev,
         expected_tainted_families=list(tainted_families), expected_review_scope=scope_req["effective_scope"],
         expected_audit_role_min_tiers=scope_req["effective_audit_role_min_tiers"],
         expected_require_r2=(scope_req["effective_cross_review_mode"] == "always"),
@@ -371,7 +375,7 @@ def verify_handshake_plan_approval_gate(
         raise RoleHandshakePolicyError("blocked_by_plan_review", "plan_ledger_state_mismatch")
     _verify_frozen_plan_policy_binding(root, rt_dir, effective, gate["plan_id"], gate["plan_sha256"], plan_rec)
     approved_ws = (plan_rec.get("anchor") or {}).get("write_set")
-    if requested_write_set:
+    if requested_write_set and not grant:
         if not isinstance(approved_ws, list) or not approved_ws:
             raise RoleHandshakePolicyError("blocked_by_plan_review", "approved_plan_missing_write_set")
         allowed_norm = {p.casefold() for p in normalize_writeset(approved_ws)}
@@ -381,6 +385,6 @@ def verify_handshake_plan_approval_gate(
     return {
         "plan_id": gate["plan_id"],
         "plan_sha256": gate["plan_sha256"],
-        "base_commit": gate["base_commit"],
+        "base_commit": base_rev,
         "receipt_digest": gate["receipt_digest"],
     }

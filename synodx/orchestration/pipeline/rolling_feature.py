@@ -10,7 +10,9 @@ from pathlib import Path
 
 from synodx.orchestration.dispatch.wave_outcome_barrier import FeatureWaveBarrier, resolve_head_commit
 from synodx.orchestration.dispatch.working_tree_diff import compute_working_tree_anchor
-from synodx.orchestration.pipeline.stage_policy import compile_feature_stages
+from synodx.orchestration.plan_review import module_authorization as scope
+from synodx.orchestration.dispatch import business_dag_helpers as dag
+from synodx.orchestration.dispatch.business_dag_helpers import compile_frontier
 from synodx.orchestration.pipeline.stage_state import run_feature_steps
 from synodx.orchestration.plan_review.review_trigger import inherits_children, parent_anchor, route_work
 from synodx.orchestration.scheduler.feature_lifecycle import read_feature
@@ -61,42 +63,10 @@ def validate_observation(report):
     return report
 
 
-def compile_frontier(proposal, request):
-    """Assign identities server-side and discard future or conflicting work before dispatch."""
-    _require(type(proposal) is dict and set(proposal) == {"packages"}, "invalid_feature_proposal")
-    items = proposal["packages"]
-    _require(isinstance(items, list) and len(items) <= request["slots"], "invalid_feature_frontier")
-    packages, rejected = [], []
-    gaps = request["observation"]["gaps"]
-    stage = "r" + str(request["round"])
-    for row in items:
-        _require(type(row) is dict and set(row) == {"gap", "task", "paths", "verifier_id"},
-                 "invalid_feature_proposal_fields")
-        index = row["gap"]
-        _require(type(index) is int and 0 <= index < len(gaps) and _text(row["task"]), "unknown_feature_gap")
-        paths = row["paths"]
-        if not isinstance(paths, list) or not paths or not all(p in request["eligible_paths"] for p in paths):
-            rejected.append("feature_path_ineligible")
-            continue
-        if row["verifier_id"] not in request["verifiers"]:
-            rejected.append("feature_verifier_not_approved")
-            continue
-        uid = stage + "-" + canonical_digest([request["plan_sha256"], index, sorted(paths)])[:24]
-        text = "\n".join([gaps[index], row["task"], "## Exclusive Write Set", *("- `" + p + "`" for p in paths)])
-        package = dict(wp_id=uid, task_markdown=text, declared_write_set=paths, verifier_id=row["verifier_id"])
-        try:
-            compile_feature_stages([dict(id=stage, depends_on=[], packages=packages + [package])])
-        except ValueError:
-            rejected.append("feature_package_conflict")
-            continue
-        packages.append(package)
-    if not packages:
-        return [], rejected
-    return compile_feature_stages([dict(id=stage, depends_on=[], packages=packages)]), rejected
-
-
 def _eligible_paths(root, anchor):
     """Advisory shortlist. Never replaces per-package lineage checks or write claims."""
+    if anchor.get("module_grant"):
+        return scope.available(root, anchor["module_grant"])
     changed = set()
     for args in (["log", "--format=", "--name-only", "-z", "--no-renames", anchor["base_commit"] + "..HEAD"],
                  ["diff", "--name-only", "-z", "--no-renames", "HEAD"],
@@ -126,7 +96,8 @@ class RollingFeature:
         _require(hashlib.sha256(data).hexdigest() == plan["plan_sha256"], "feature_frozen_plan_drift")
         self.objective = data.decode("utf-8")
         self.base = runtime / "feature-runs" / canonical_digest(self.pid)
-        self.directory = self.base / "rolling"
+        self.grant = self.anchor.get("module_grant")
+        self.directory = scope.progress_directory(self.base, self.grant)
         reject_reparse_chain(self.directory)
         self.directory.mkdir(parents=True, exist_ok=True)
         self.path = self.directory / "progress.json"
@@ -134,13 +105,16 @@ class RollingFeature:
         self.policy = compute_effective_governance_policy_digest(self.cfg)
         self.barrier = FeatureWaveBarrier(self.root, self.directory, plan, self.anchor, dispatch, audit, check)
         self.identity = canonical_digest(dict(plan=plan, project=self.cfg["project_id"],
-                                              head=self.barrier.head, policy=self.policy))
+                                              head=self.grant or self.barrier.head, policy=self.policy))
         self.binding = dict(plan_id=self.pid, plan_sha256=plan["plan_sha256"])
 
     def _validate_parent(self):
         meta = dict(kind="milestone", task_id=self.pid, stage_id="observation", wp_id="observation",
                     parent_plan_id=self.pid, parent_plan_sha256=self.plan["plan_sha256"],
                     base_commit=self.anchor["base_commit"])
+        if self.grant:
+            scope.verify_active(self.root, self.cfg, meta, self.grant, self.barrier.head)
+            return
         route = route_work(self.root, self.cfg, meta, self.anchor["write_set"])
         _require(route.get("ok") and route["execution_head"] == self.barrier.head,
                  route.get("reason") or route.get("code") or "feature_authorization_missing")
@@ -153,6 +127,8 @@ class RollingFeature:
         _require(cfg.get("mode") == "active" and compute_effective_governance_policy_digest(cfg) == self.policy,
                  "feature_policy_changed")
         _require(resolve_head_commit(self.root) == self.barrier.head, "feature_head_changed")
+        if self.grant:
+            _require(parent_anchor(self.root, self.pid).get("module_grant") == self.grant, "module_grant_changed")
         return snap.get("state") == "plan_bound"
 
     def _save(self, status, code):
@@ -182,6 +158,8 @@ class RollingFeature:
         return state
 
     def _accepted(self):
+        if self.grant:
+            return dag.valid_packages(self)
         accepted = [wp for row in self.state["rounds"] if row.get("accepted") for wp in row["packages"]]
         self.barrier.verify_inputs(accepted)
         return [dict(id=wp["wp_id"], paths=wp["declared_write_set"],
@@ -189,6 +167,8 @@ class RollingFeature:
                 for wp in accepted]
 
     def _snapshot(self):
+        if self.grant:
+            return canonical_digest([self._accepted(), self.state["invalidated"]])
         return compute_working_tree_anchor(self.root, self.anchor["write_set"])["working_tree_sha256"]
 
     def _next(self):
@@ -196,6 +176,8 @@ class RollingFeature:
         number = len(self.state["rounds"]) + 1
         context = dict(plan_id=self.pid, plan_sha256=self.plan["plan_sha256"], round=number, accepted=done,
                        verifier_id=self.plan["acceptance_verifier_id"], head=self.barrier.head)
+        if self.grant:
+            context["invalidated"] = copy.deepcopy(self.state["invalidated"])
         snapshot = self._snapshot()
         report = validate_observation(self.observe(copy.deepcopy(context)))
         _require(snapshot == self._snapshot(), "feature_observation_drift")
@@ -209,21 +191,30 @@ class RollingFeature:
         if number > self.plan["max_rounds"]:
             return self._save("hold", "feature_round_limit")
         key = canonical_digest({k: sorted(report[k]) for k in ("gaps", "facts", "blocked")})
+        if self.state.get("invalidated"):
+            key = canonical_digest([key, self.state["invalidated"]])
         if any(row["input"] == key for row in self.state["rounds"]):
             return self._save("hold", "feature_no_progress")
         paths = _eligible_paths(self.root, self.anchor)
         owned = {p for item in done for p in item["paths"]}
         paths = [path for path in paths if path not in owned]
-        if not paths:
+        if not paths and not self.grant:
             return self._save("hold", "feature_no_writable_scope")
         request = dict(context, objective=self.objective, observation=report, slots=self.plan["max_workers"],
                        eligible_paths=paths, verifiers=sorted(self.cfg.get("approved_verifiers", {})))
+        if self.grant:
+            request.update(modules=self.grant["modules"], grant=canonical_digest(self.grant),
+                           reserved_paths=sorted(owned | scope.dirty_paths(self.root)), version=self.grant["version"])
+        initial = dag.planning_inputs(self)
         self._save("planning", "feature_planning")
         proposal = self.propose(copy.deepcopy(request))
         _require(snapshot == self._snapshot(), "feature_proposal_stale")
-        packages, rejected = compile_frontier(proposal, request)
+        packages, rejected = compile_frontier(proposal, request, root=self.root, initial=initial)
         self.state["rejected"] = rejected
         if not packages:
+            if self.grant and "module_scope_exceeded" in rejected:
+                self.state["needs_authorization"] = True
+                return self._save("hold", "module_scope_exceeded")
             return self._save("hold", "feature_no_admissible_work")
         self.barrier.preflight(packages, self.cfg)
         self.state["rounds"].append(dict(round=number, input=key, evidence=report, packages=packages,
@@ -247,7 +238,8 @@ class RollingFeature:
         if (summary.get("wp_id") != wp["wp_id"] or summary.get("ok") is not False
                 or summary.get("stop_unproven") is not True or not summary.get("preserved_sandbox_path")
                 or sorted(summary["write_set"]) != sorted(paths) or summary.get("applied_paths") != []
-                or summary.get("deleted_paths") != [] or not set(paths).issubset(_eligible_paths(self.root, self.anchor))):
+                or summary.get("deleted_paths") != []
+                or not scope.clean_repair(self.root, self.anchor, paths, _eligible_paths)):
             return False
         anchor = self.barrier._anchor(wp)
         proof = self.resolve_isolation(copy.deepcopy(record), self.barrier._metadata(wp, revision))
@@ -266,7 +258,8 @@ class RollingFeature:
         """A trusted project adapter may diagnose a stopped, unpublished attempt. Never import its output."""
         if code == "wave_wp_stop_unproven":
             return self._confirm_isolation(wp, revision)
-        if code not in ("ephemeral_worktree_verification_failed", "ephemeral_worktree_writeset_violation"):
+        if code not in ("ephemeral_worktree_verification_failed", "ephemeral_worktree_writeset_violation",
+                        "wave_wp_dispatch_failed"):
             return False
         if self.assess_rejection is None or not self._active():
             return False
@@ -277,13 +270,17 @@ class RollingFeature:
                 or receipt.get("deleted_paths") != [] or len(receipt.get("work_packages", [])) != 1):
             return False
         summary = receipt["work_packages"][0]
+        if code == "wave_wp_dispatch_failed" and (
+                summary.get("execution_error") != "timeout" or not summary.get("dispatch_id")
+                or summary.get("dispatch_status") != "dispatched"):
+            return False
         if (summary.get("qualified_stop_proven") is not True or summary.get("ok") is not False
                 or summary.get("stop_unproven") or summary.get("code") != code
                 or summary.get("wp_id") != wp["wp_id"] or summary.get("applied_paths") != []
                 or summary.get("deleted_paths") != [] or sorted(summary["write_set"]) != sorted(wp["declared_write_set"])
                 or summary["review_route"]["review_metadata"] != self.barrier._metadata(wp, revision)):
             return False
-        if not set(wp["declared_write_set"]).issubset(_eligible_paths(self.root, self.anchor)):
+        if not scope.clean_repair(self.root, self.anchor, wp["declared_write_set"], _eligible_paths):
             return False
         issue = self.assess_rejection(copy.deepcopy(summary))
         if not _text(issue):
@@ -302,8 +299,11 @@ class RollingFeature:
         path = self.directory / f"steps-{row['round']}.json"
         reject_reparse_chain(path)
         reject_reparse_chain(path.with_name(path.name + ".lock"))
-        if not path.exists() or (row.get("steps") and all(
-                entry.get("status") == "pending" for entry in row["steps"].values())):
+        fresh = not path.exists() or (row.get("steps") and all(
+            entry.get("status") == "pending" for entry in row["steps"].values()))
+        if self.grant:
+            dag.verify_pending_inputs(self, packages, check_before=fresh)
+        elif fresh:
             _require(row.get("snapshot") == self._snapshot(), "feature_proposal_stale")
         if self.state["status"] != "executing":
             self._save("executing", "feature_frontier_resumed")
@@ -312,11 +312,16 @@ class RollingFeature:
             max_workers=self.plan["max_workers"], max_repairs=self.plan["max_repairs"],
             invoke=self.barrier.invoke, can_start=self._active, can_recheck=self.barrier.can_recheck,
             repair_rejection=self._repair_rejection,
+            missing_review=self.barrier.missing_review,
+            reviewed_repair=lambda wp, rev, code: scope.reconcile_reviewed_repair(self.barrier, wp, rev, code),
         )
         row["steps"] = result["steps"]
         if result["status"] != "accepted":
             return self._save(result["status"], "feature_frontier_" + result["status"])
         self.barrier.verify_inputs(packages)
+        if self.grant:
+            dag.verify_pending_inputs(self, packages)
+            dag.seal_checkpoints(self.barrier, row)
         row["accepted"] = True
         self._save("observing", "feature_frontier_accepted")
         return None
@@ -332,17 +337,29 @@ class RollingFeature:
             if legacy.exists():
                 _require(json.loads(legacy.read_bytes()).get("status") == "accepted", "feature_in_use")
             self._validate_parent()
+            if self.grant:
+                scope.require_predecessor_closed(self.directory)
             self.state = self._load()
             if self.state["status"] == "planning":
                 return self._save("hold", "feature_planner_interrupted")
-            if self.state["status"] == "hold" and self.state.get("code") in (
-                    "feature_external_blockers", "feature_frontier_hold"):
+            if self.state["status"] == "hold" and (self.state.get("code") in (
+                    "feature_external_blockers", "feature_frontier_hold")
+                    or (not self.state["rounds"] and ("observation" not in self.state or
+                        ((self.directory / "plan-1.receipt").is_file() and
+                         self.state["code"] != "feature_planner_interrupted")))):
                 self.state["status"] = "observing"
-            if self.state["status"] in ("accepted", "hold"):
+            if self.state["status"] == "hold":
                 self._accepted()
-                if self.state["status"] == "accepted":
-                    _require(self.state.get("observed_snapshot") == self._snapshot(), "feature_completion_drift")
                 return self.state
+            if self.state["status"] == "accepted":
+                retained = self._accepted()
+                matches = self.state.get("observed_snapshot") == self._snapshot()
+                if not self.grant:
+                    _require(matches, "feature_completion_drift")
+                    return self.state
+                if retained and matches:
+                    return self.state
+                self._save("observing", "feature_revalidate_goal")
             _bind_confirmed_feature(self.root, self.pid, self.binding)
             try:
                 while self._active():

@@ -136,9 +136,17 @@ jobs:
           python -m pip install --upgrade playwright
           python -m playwright install --with-deps chromium
       - name: Run Playwright browser E2E suites
-        run: >-
-          python -B -m synodx verify --modules
-          tests.test_slice_f1_playwright_e2e,tests.test_slice_f2_playwright_e2e,tests.test_slice_analytics_playwright_e2e,tests.test_slice_trace_analytics_e2e_playwright
+        run: |
+          modules=$(python -B - <<'PY'
+          from pathlib import Path
+          suites = sorted(Path("tests").glob("test_frontend_*_e2e.py"))
+          if not suites:
+              raise SystemExit("Frontend E2E suites are missing")
+          suites.append(Path("tests/test_stage_browser_delivery.py"))
+          print(",".join(f"tests.{path.stem}" for path in suites))
+          PY
+          )
+          python -B -m synodx verify --modules "$modules"
 
   full-regression:
     name: Full Regression (${{ matrix.os }})

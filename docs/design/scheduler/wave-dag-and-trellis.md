@@ -27,6 +27,35 @@
 - **#47**：阶段职责模板仅按任务激活；作者自审或同 session 换角色计独立票均不得放行；修复后旧通过票失效，以旧票接收必拒。
 - **#48**：发布阶段只输出清单或沿既有授权；上游 `ship` 技能获得的 `push/merge/deploy` 权限不得生效；上游信息性设置不能降低本仓独立审核门槛。
 
+## 授权模块与操作
+
+项目所有者先确认目标和架构。新架构评审可省略具体文件清单。获得正式批准后，使用下列命令把可写模块和权限绑定到当前项目的父方案。旧批准只有在显式授权后才采用模块规则，原审核票、冻结正文和文件清单保留原样。
+
+```sh
+python -m synodx plan-review authorize-modules --project . --plan-id my-feature --spec scope.json
+```
+
+以下 `scope.json` 为模板。将两个占位值替换为父方案的冻结正文摘要和当前提交号。
+
+```json
+{
+  "plan_sha256": "<64 位小写十六进制摘要>",
+  "expected_head": "<40 位小写十六进制提交号>",
+  "previous_grant": null,
+  "revision_scope": "linear",
+  "usage_scope": "multiple_integrations",
+  "modules": [
+    {"root": "src/renderer", "extensions": [".py"], "permissions": ["write"]},
+    {"root": "public/generated", "extensions": [".css", ".js"], "permissions": ["write", "delete"]}
+  ]
+}
+```
+
+- `root` 指定互不重叠的仓库相对目录。路径逐段匹配，`src/renderer2` 不属于 `src/renderer`。不得传仓库根、通配符、隐藏目录、链接或路径别名。`write` 允许新建与修改。整合时根据真实删除集验证 `delete`。
+- `exact_head` 绑定指定提交，`linear` 允许可验证的单父后继。`single_integration` 仅允许一次原子整合，可包含多个并行包，切换阶段不能重置。多轮执行选择 `multiple_integrations`。每次派发仍须持有独立写租约。
+- 首次授权使用 `previous_grant: null`。更换边界时填入上一份返回的 `grant_digest`，撤销时同时传入空 `modules`。旧版本、失效的治理策略、被替代的父方案、无法证实的停止状态均不允许继续写入。越界时只申请所缺权限，无需重审未改变的架构。
+- Scheduler 从当前模块盘点已有文件，允许提出尚未存在的文件。先检查每包的精确路径与冲突，再按当前版本派发。写回前重新核对授权、基线和实际改动。记录按授权版本隔离，旧进度保留，先前在途执行未完成时禁止切换版本。
+
 ## 按验收结果滚动拆包
 
 项目所有者通过[已批准方案的执行入口](../collaboration/workflow-and-plan-review.md#4-本地确认后的-feature-执行参考feature-execution1)确认一次目标。Scheduler 从项目账本验证原方案，读取摘要匹配的冻结正文。每轮只规划有证据支持、当前可以交付的工作。以下是输入模板，使用前需替换父方案身份、作者家族和验收器标识。
@@ -47,6 +76,21 @@
 - 项目在 `approved_verifiers` 中注册只读目标验收器和包级验证器。目标验收器在项目根目录执行，成功退出后只输出一个 [`feature-observation/1` 对象](../configuration.md)。事实应包含可用的实际接口、测试结果或产物摘要。仅提供允许传给规划席的信息。按缺口描述区分可执行工作和权限、材料等阻断。
 - 只读 PLAN 席收到冻结目标、当前观察、已验收文件摘要、候选路径和可选验证器。它只提交本轮建议。Scheduler 分配工作包身份，检查文件互斥、父授权和执行基线。每个包使用独立隔离工作树并取得新的审核证据。规划席没有审批权。先前已验收的成果保持只读。
 - 并发数为 1 至 16。包级修复预算为 0 至 3 次。每轮全部包验收后再检查整体目标，最多规划 1 至 64 轮。即使所有包通过，也必须有独立的目标验收结果才能结束。重复观察无进展、输入漂移、证据不足和超限都会暂停推进。未证明停止的尝试禁止重发。项目适配器只能在确认隔离执行已停止且零写回后诊断拒收原因，修订仍须通过相同授权和复核。
-- 本地运行目录的 `feature-runs/<任务摘要>/rolling/progress.json` 记录观察、轮次和结果，`steps-<轮次>.json` 记录当前包状态。外部条件解除后，用相同确认文件重新检查。相同任务的并发启动受锁保护，变更目标、基线或策略不能复用旧进度。
+- 本地运行目录的 `feature-runs/<任务摘要>/rolling/progress.json` 记录原文件清单模式的观察、轮次和结果。模块授权使用同目录下的 `scope-<版本>/progress.json`。`steps-<轮次>.json` 记录当前包状态。外部条件解除后，用相同确认文件重新检查。相同任务的并发启动受锁保护，变更目标、基线或策略不能复用旧进度。
 
-滚动执行由 `synodx/orchestration/pipeline/rolling_feature.py` 协调，调用现有的 `run_feature_steps` 和 `FeatureWaveBarrier`。命令适配在 `synodx/interfaces/cli/feature_planning.py`。
+模块授权由 `synodx/orchestration/plan_review/module_authorization.py` 校验。滚动执行由 `synodx/orchestration/pipeline/rolling_feature.py` 协调，调用现有的 `run_feature_steps` 和 `FeatureWaveBarrier`。命令适配在 `synodx/interfaces/cli/feature_planning.py`。
+
+### 按工作包复用检查点
+
+模块决定读写边界，授权的提交范围决定能否在当前版本继续。Scheduler 对每个包单独判断哪些成果仍可复用。
+
+1. 模块模式下，规划席为每包提交精确写集 `paths` 和 `metadata`。例如 `{"read_set":["lib/schema.py"],"depends_on":[]}` 表示依赖一个非写入输入。逻辑依赖填写已验收包 ID。读取上游产物时，Scheduler 自动补齐对应依赖。同轮禁止读写交叉。
+2. Scheduler 校验路径与依赖，在 `package-checkpoint/1` 中绑定任务、验证器、输入与写前内容摘要及上游证据。验收后，`checkpoints` 按包保存修订号、产物和执行、审核回执的摘要。执行和审核仍绑定当次 HEAD。
+3. 恢复时，Scheduler 按依赖顺序重验。无关提交即使发生在同一模块，也不会重跑已验收包。读集或产物变化时，`invalidated` 记录本包与下游的原因，`reusable` 保留独立包。项目验收器重新判断实际缺口，未提交修改仍受保护。回执不一致时停止复用。
+4. 旧记录缺少包级依赖时，保留原始验收历史并重新观察目标。规划席须完整声明输入，未声明的隐式依赖由项目验收器检查。
+
+## 派发前纠正与集成证明
+
+已开启监督的受管波次在首次尝试启动前，按当前执行者身份复核冷却记录。只有同源池、同型号、同能力档和同执行指纹的有效冷却，才允许一次重选。绑定不可替换或替补费用资格不明时保留阻断。已有执行或停止不明的尝试不能走这条路径。
+
+提交后，项目可用 `python -m synodx lookback --project . --mode full --audit-receipt <受管回执路径>` 验证一组已审工作包。多个回执重复传递该选项。回执保留在运行目录中，仓库只提交交付文件。审核快照、首次集成提交与当前文件必须相符，随后修改又改回也会被拒绝。该入口不能混用自报清单或首次引导标记，结果仅覆盖给出的工作包。

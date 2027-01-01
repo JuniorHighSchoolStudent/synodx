@@ -4,8 +4,9 @@
 
 ## 当前交付
 
-- **当前主线基线（`v0.1.0` 公开发布基线）**：代码树涵盖六层 **797** 个 `synodx/*.py` 模块与 **32** 个统一 CLI 子命令。完整公开变更由 [CHANGELOG.md](../CHANGELOG.md) 维护，派生实时状态由 `python -m synodx docs hook run / sync-status` 投影至 `.git/synodx/derived-status/`。
+- **当前主线基线（`v0.1.0` 公开发布基线）**：代码树涵盖六层 **799** 个 `synodx/*.py` 模块与 **32** 个统一 CLI 子命令。完整公开变更由 [CHANGELOG.md](../CHANGELOG.md) 维护，派生实时状态由 `python -m synodx docs hook run / sync-status` 投影至 `.git/synodx/derived-status/`。
 - **近期主线交付**：
+  - **父方案与工作包分层**。父方案固定目标与模块权限。每轮由 Scheduler 校验精确写集和授权版本，越界只请求相应范围的授权。已接通任务面板、受管波次派发前的冷却复核、提交后回执验证。宿主接力按协议回执和实际桌面交互分别验收。
   - **四级风险分级审监、零付费小包加速与多 WP 并行波次工作树集成（Track A + Track B + FAST-1/2）**：
     - 落地 `routine` / `milestone` / `major` + 终态 `lookback` 四级分级审监与 `stall_evaluation` 停滞熔断、`.githooks/pre-commit` 精确暂存快照增量验证（`verify --changed --staged`）、可选 0 付费额度常规小包快车道（`routine_plan_review_mode` / `routine_code_review_mode: "advisory_only"`）及 `prevent_routine_s1_spillover` 防静默溢出烧 S1 额度；
     - 落地 Layer 4 `wave_worktree_integrator.py` 原子多 WP 并行工作树集成、CLI `dispatch --wave-manifest`、项目级受信任 `approved_verifiers` / `verifier_id` 白名单与第 24 个 `stdio` MCP 工具 `coop_dispatch_wave`（强制拒收原始 `verify_cmd` 并严格映射 MCP `isError`）。
@@ -40,7 +41,9 @@
 
 ## 当前产品切片：隔离纵向样例与核心治理组件
 
-当前活跃焦点为 `AC-PROD-ROADMAP-CHANGELOG-GOVERNANCE`：维护路线图活跃/归档双表联合 DAG、Keep a Changelog 变更日志与文档防膨胀机械门禁。已完成的 36 条历史切片见 [历史切片归档](roadmap-archive.md)，按日期变更摘要见 [CHANGELOG.md](../CHANGELOG.md)。
+当前交付聚焦已批准目标的滚动执行。已接通项目验收观察、按缺口拆包、模块授权、按包复用检查点、隔离写回和有界修订。后续重点是跨宿主中断、再连接和真实交付证据的持续回归。进度以当前目标的验收证据为准，发布仍由项目决定。参见[调度合同](design/scheduler/wave-dag-and-trellis.md)与[变更摘要](../CHANGELOG.md)。
+
+受管表中 `AC-PROD-ROADMAP-CHANGELOG-GOVERNANCE` 维护路线图和变更日志的联合治理，已完成的 36 条历史切片见[历史切片归档](roadmap-archive.md)。
 
 ### 受管产品切片矩阵
 

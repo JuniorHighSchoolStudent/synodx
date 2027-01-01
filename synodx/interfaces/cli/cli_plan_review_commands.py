@@ -38,9 +38,11 @@ def _leaf(actions, name, *arguments) -> None:
 
 
 def register_plan_review_subcommand(commands) -> None:
-    """注册 `plan-review` 及 9 个动作；参数即契约，省略 now-ts 使用真实 UTC 秒。"""
+    """注册 `plan-review` 及模块授权动作；参数即契约，省略 now-ts 使用真实 UTC 秒。"""
     actions = commands.add_parser('plan-review').add_subparsers(
         dest='plan_review_action', required=True)
+    _leaf(actions, 'authorize-modules', _PLAN_ID, _SPEC_FILE,
+          (('--project',), {'dest': 'project_root', 'type': Path, 'required': True}), _OUTPUT)
     _leaf(actions, 'freeze', _LEDGER, _SPEC_FILE,
           (('--review-scope',), {'choices': ('major', 'milestone', 'routine'), 'default': None}),
           _NOW, _OUTPUT)
@@ -106,6 +108,11 @@ def _read_resolutions(path: Path | None):
     if path is None:
         return None
     return json.loads(Path(path).read_text(encoding='utf-8-sig'))
+
+
+def _authorize_modules(args):
+    from synodx.orchestration.plan_review.module_authorization import authorize_modules
+    return authorize_modules(args.project_root, args.plan_id, _read_json(args.spec))
 
 
 def _freeze(args) -> dict:
@@ -347,7 +354,7 @@ def execute_plan_review_subcommand(args) -> int:
                 'submit-advisory': _submit_advisory,
                 'seal-r1': _seal_r1, 'submit-r2': _submit_r2,
                 'finalize': _finalize, 'status': _status, 'check-gate': _check_gate,
-                'run': _run_automated}
+                'authorize-modules': _authorize_modules, 'run': _run_automated}
     try:
         result = handlers[args.plan_review_action](args)
     except _CLI_ERRORS as exc:

@@ -330,5 +330,105 @@ class DispatchSupervisionFaultMatrixTests(unittest.TestCase):
         self.assertEqual(calls, ["tier_s2"])
 
 
+
+class FreshCooldownWaveTests(unittest.TestCase):
+    def setUp(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from synodx.storage.ledgers.store_role_handshakes import scheduler_write_claim_scope
+        from synodx.interfaces.cli import dispatch_cmd_escalation_prep as prep
+        from synodx.orchestration.dispatch import dispatch_executor_profile as profiles
+        from synodx.storage.ledgers import store_project_capability_matrix as matrix
+
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.paths = ["a.py"]
+        self.wave = {}
+        self.enterContext(scheduler_write_claim_scope(self.root, self.paths, wave_control=self.wave))
+        self.args = SimpleNamespace(_parent_scheduler_lease_id=self.wave["lease_id"])
+        self.select = self.enterContext(patch.object(prep, "_select_for_step"))
+        self.cached = self.enterContext(patch.object(prep, "_take_prefetched_selection"))
+        self.active = self.enterContext(patch.object(matrix, "load_project_active_cooldowns"))
+        self.enterContext(patch.object(profiles, "match_executor_profile", return_value={"id": "worker"}))
+        self.enterContext(patch.object(profiles, "compute_executor_fingerprint", return_value="verified"))
+        self.active.return_value = self.cooldowns()
+        self.cfg = dict(plugin_configs={"dispatch_supervision":{"enabled":True}})
+        self.state = dict(args=self.args,root=self.root, resolved_ws=self.paths, executors=[],
+                          config_view={},effective=self.cfg,failed_attempts=[],scan={},audit_roles=[],
+                          policy={},quota={},prior_usage={},prior_audit={},quota_low_pools=[],probe_budget_state={})
+        self.cached.return_value = self.seat("initial")
+        self.select.return_value = self.seat("free")
+
+    def cooldowns(self, fingerprint="verified", candidate="initial"):
+        value = dict(pool="pool",model_id=candidate,evidence_tier="work",fingerprint=fingerprint)
+        return {("pool",candidate,"work",fingerprint):value}
+
+    def seat(self, model, cost=0.0):
+        return dict(ok=True, exec_seats=[dict(role="EXEC-E2",pool="pool",model=model,profile_id="pool:"+model,
+                                            evidence={"evidence_tier":"work"},credit_multiplier=cost)])
+
+    def choose(self):
+        from synodx.interfaces.cli.dispatch_cmd_escalation_prep import _attempt_selection
+        return _attempt_selection(self.state, ("EXEC-E2",), {}, self.cfg, 3, 100, {}, 1, {"author"})
+
+    def test_bound_wave_reselects_once_without_probing(self):
+        result = self.choose()
+        self.assertEqual(result["exec_seats"][0]["model"], "free")
+        self.assertEqual(self.select.call_args.kwargs["probe_budget"],0)
+        self.assertEqual(self.select.call_args.kwargs["author_families"],{"author"})
+        self.assertTrue(result["selection_diagnostics"]["selection_correction"]["attempted"])
+        self.assertEqual(self.choose()["hold"]["code"], "fresh_cooldown_limit")
+        self.assertEqual(self.select.call_count,1)
+
+    def test_normal_choice_is_rechecked_after_allocation(self):
+        self.cached.return_value = None
+        self.select.side_effect = [self.seat("initial"),self.seat("free")]
+        self.assertEqual(self.choose()["exec_seats"][0]["model"],"free")
+        self.assertEqual([c.kwargs["probe_budget"] for c in self.select.call_args_list],[3,0])
+
+    def test_intervening_cooldown_blocks_second_target(self):
+        self.active.side_effect = [self.cooldowns(), self.cooldowns(), self.cooldowns(candidate="free")]
+        self.assertEqual(self.choose()["hold"]["code"],"fresh_cooldown_unavailable")
+
+    def test_inactive_supervision_unrelated_identity_and_locks(self):
+        self.active.return_value = self.cooldowns("different")
+        self.assertIs(self.choose(), self.cached.return_value)
+        self.active.return_value = self.cooldowns()
+        self.args.expected_exec_profile = "pool:initial"
+        self.assertEqual(self.choose()["hold"]["code"],"fresh_cooldown_locked")
+        self.cfg["plugin_configs"]["dispatch_supervision"]["enabled"] = False
+        self.assertIs(self.choose(), self.cached.return_value)
+        self.args._parent_scheduler_lease_id = None
+        self.assertIs(self.choose(), self.cached.return_value)
+        self.select.assert_not_called()
+
+    def test_different_role_and_stale_lease_cannot_replace(self):
+        changed = self.seat("other")
+        changed["exec_seats"][0]["role"] = "EXEC-E1"
+        self.select.return_value = changed
+        self.assertEqual(self.choose()["hold"]["code"], "fresh_cooldown_role_mismatch")
+        self.assertEqual(self.choose()["hold"]["code"], "fresh_cooldown_limit")
+        self.select.assert_called_once()
+        self.state["fresh_cooldown_reselected"] = False
+        self.args._parent_scheduler_lease_id = "nonexistent"
+        self.assertIs(self.choose(), self.cached.return_value)
+        self.select.assert_called_once()
+
+    def test_role_binding_and_already_started(self):
+        self.cfg["role_model_bindings"] = {"EXEC-E2": "initial"}
+        self.assertEqual(self.choose()["hold"]["code"], "fresh_cooldown_locked")
+        self.cfg.pop("role_model_bindings")
+        self.state["attempt_started"] = True
+        self.assertIs(self.choose(), self.cached.return_value)
+        self.select.assert_not_called()
+
+    def test_paid_unknown_and_no_candidate_fail_closed(self):
+        for result in [self.seat("paid",0.3),self.seat("unknown",None),dict(ok=False)]:
+            self.state.pop("fresh_cooldown_reselected",None)
+            self.select.return_value = result
+            self.assertFalse(self.choose()["ok"])
+
+
 if __name__ == "__main__":
     unittest.main()

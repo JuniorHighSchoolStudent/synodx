@@ -275,6 +275,23 @@ class FeatureWaveBarrier:
             text.append(path.read_text(encoding="utf-8")[:4096])
         return "\n".join(text)[:8192]
 
+    def missing_review(self, wp, revision):
+        """Only retry an unstarted review on a proven candidate. Never rerun the publisher."""
+        attempts = resolve_project_runtime_dir(self.root) / "self-host-audits" / wp["wp_id"]
+        if attempts.exists() or self._path(wp, f"review-{revision}").exists():
+            return False
+        if not self._path(wp, "candidate").is_file():
+            return False
+        candidate = self._load(wp, "candidate")
+        if candidate["revision"] != revision or candidate["anchor"] != self._anchor(wp):
+            return False
+        receipt = self._load(wp, f"execution-{revision}")
+        item, = receipt["work_packages"]
+        return (receipt.get("applied") is True and receipt.get("ok") is True
+                and receipt.get("head_commit") == self.head and item.get("qualified_stop_proven") is True
+                and item.get("wp_id") == wp["wp_id"]
+                and item["review_route"]["review_metadata"] == self._metadata(wp, revision))
+
     def can_recheck(self, wp, revision):
         """Limit automatic rechecks to one. A new deterministic failure can authorize repair only."""
         original = self._path(wp, f"review-{revision}")

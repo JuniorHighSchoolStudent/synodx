@@ -294,6 +294,7 @@ def run_long_horizon_lookback(
     project_config_path: Path | None = None,
     owner_key_path: Path | None = None,
     bootstrap_first_run: bool = False,
+    audit_receipts: Sequence[str | Path] = (),
     write_report: bool = True,
 ) -> dict:
     """Execute read-only 5-axis lookback audit and optionally persist ``lookback-report/1``."""
@@ -306,7 +307,11 @@ def run_long_horizon_lookback(
         project_config_path=project_config_path, owner_key_path=owner_key_path)
     effective = eff_view["effective"]
     _rc, head_commit = _git_out(root, "rev-parse", "HEAD")
-    manifest = _load_manifest(root, manifest_path)
+    # Explicit receipts are the only input to this branch, including in repositories
+    # with a default manifest. Never read or report a digest for that implicit file.
+    if audit_receipts and (manifest_path is not None or bootstrap_first_run):
+        raise ValueError("audit_receipt_cannot_mix_with_manifest_or_bootstrap")
+    manifest = {} if audit_receipts else _load_manifest(root, manifest_path)
     a1 = run_fast_three_principles_check(root, effective_config=effective)
     a2, f2 = _axis2_runtime_reconciliation(root, effective)
     axes: dict[str, dict] = {
@@ -325,7 +330,11 @@ def run_long_horizon_lookback(
         a4, f4 = _axis4_blackbox_drills(root)
         axes["axis4_blackbox_drills"] = a4
         all_findings.extend(f4)
-    a5, f5 = _axis5_dogfood_proofs(root, manifest, head_commit, bootstrap_first_run=bootstrap_first_run)
+    if audit_receipts:
+        from synodx.telemetry.bootstrap.committed_audit_proof import evaluate_audit_receipt_axis
+        a5, f5 = evaluate_audit_receipt_axis(root, effective, audit_receipts, head_commit)
+    else:
+        a5, f5 = _axis5_dogfood_proofs(root, manifest, head_commit, bootstrap_first_run=bootstrap_first_run)
     axes["axis5_dogfood_proof"] = a5
     all_findings.extend(f5)
     overall, exit_code = compute_lookback_exit(axes, a1["principle_audit"], mode=chosen_mode)
@@ -337,7 +346,7 @@ def run_long_horizon_lookback(
         "status": overall,
         "exit_code": exit_code,
         "code_anchor_commit": head_commit or None,
-        "manifest_digest": canonical_manifest_digest(manifest),
+        "manifest_digest": None if audit_receipts else canonical_manifest_digest(manifest),
         "generated_at": int(time.time()),
         "principle_alignment": a1["principle_audit"],
         "axes": axes,

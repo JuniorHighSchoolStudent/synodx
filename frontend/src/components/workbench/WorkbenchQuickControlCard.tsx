@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Pause, Play, Send } from 'lucide-react';
+import { ChevronDown, ChevronRight, ClipboardList, Pause, Play, Send } from 'lucide-react';
 import { ApiError, type DashboardSnapshot } from '../../lib/api';
 import { cn, UNKNOWN } from '../../lib/utils';
 import {
@@ -13,8 +13,16 @@ import {
 import {
   createTurn,
   dispatchSchedulerTurn,
+  fetchSchedulerFeature,
   fetchSchedulerRouting,
+  sendSchedulerFeatureCommand,
   submitOwnerIntent,
+  type SchedulerFeatureAction,
+  type SchedulerFeatureCommandBody,
+  buildFeatureCommandId,
+  featureReadOutcome,
+  featureActionAllowed,
+  type StageFeatureState,
   type SchedulerRoutingProjectRow,
   type SchedulerRoutingResponse,
   type TurnMode,
@@ -436,6 +444,257 @@ export function WorkbenchQuickControlCard({
           />
         </div>
       </CardContent>
+    </Card>
+  );
+}
+
+const STAGE_TASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+const STAGE_PLAN_SHA_RE = /^[0-9a-f]{64}$/;
+
+interface StageContext {
+  key: string;
+  projectId: string;
+  actorId: string;
+}
+
+function stageStateVariant(value: unknown): 'success' | 'accent' | 'warning' | 'outline' | 'danger' {
+  if (value === 'active') return 'success';
+  if (value === 'plan_bound') return 'accent';
+  if (value === 'paused' || value === 'acceptance_requested') return 'warning';
+  return 'outline';
+}
+
+function resolveStageContext(
+  snapshot: DashboardSnapshot | undefined,
+  activeProjectId: string | undefined,
+  routingData: SchedulerRoutingResponse | null,
+  canWrite: boolean,
+): StageContext | null {
+  if (!canWrite || !isVerifiedNonViewerForProject(snapshot, activeProjectId)) return null;
+  const projectId = typeof activeProjectId === 'string' ? activeProjectId.trim() : '';
+  if (!projectId || !routingData || routingData.viewer_redacted === true) return null;
+  if (routingData.actor_verifiable !== true || routingData.is_owner === false) return null;
+  const routingRole = typeof routingData.role === 'string'
+    ? routingData.role.trim().toLowerCase()
+    : (typeof routingData.actor_role === 'string' ? routingData.actor_role.trim().toLowerCase() : '');
+  if (routingRole && routingRole !== 'owner') return null;
+  if (snapshot?.is_owner === false) return null;
+  const snapshotRole = typeof snapshot?.role === 'string' ? snapshot.role.trim().toLowerCase() : '';
+  if (snapshotRole && snapshotRole !== 'owner') return null;
+  const actorId = typeof routingData.actor_id === 'string' ? routingData.actor_id.trim() : '';
+  const routingProjectId = typeof routingData.project_id === 'string' ? routingData.project_id.trim() : '';
+  if (!actorId || routingProjectId !== projectId) return null;
+  return { key: `${projectId}|${actorId}`, projectId, actorId };
+}
+
+interface StageFeaturePanelProps {
+  snapshot?: DashboardSnapshot;
+  activeProjectId?: string;
+  routingData: SchedulerRoutingResponse | null;
+  canWrite: boolean;
+}
+
+const STAGE_LABELS: Record<string, string> = {
+  active: '进行中', paused: '已登记暂停', plan_bound: '已绑定，待核验', acceptance_requested: '等待验收',
+};
+const EVENT_LABELS: Record<string, string> = {
+  create: '创建任务', bind_plan: '绑定父方案', pause: '登记暂停', resume: '登记恢复', request_acceptance: '提交验收申请',
+};
+
+function stageMessage(err: unknown): string {
+  if (err instanceof ApiError && err.status === 403) return '请使用项目所有者身份访问。';
+  if (err instanceof ApiError && err.status === 409) return '项目或身份已变化，请刷新后重新查询。';
+  return '未能确认最新结果，请先重新查询。';
+}
+
+function useFeatureSession(context: StageContext) {
+  const [input, setInput] = React.useState('');
+  const [feature, setFeature] = React.useState<StageFeatureState | null>(null);
+  const [notice, setNotice] = React.useState('');
+  const [busy, setBusy] = React.useState(false);
+  const request = React.useRef<AbortController | null>(null);
+  const taskId = input.trim();
+  React.useEffect(() => () => request.current?.abort(), []);
+
+  const changeTask = (value: string) => {
+    request.current?.abort();
+    request.current = null;
+    setBusy(false);
+    setInput(value);
+    setFeature(null);
+    setNotice('');
+  };
+
+  const run = async (action?: SchedulerFeatureAction, digest = '') => {
+    if (request.current || !STAGE_TASK_ID_RE.test(taskId)) return;
+    if (action && (!feature || !featureActionAllowed(feature, action))) return;
+    if (action === 'bind_plan' && !STAGE_PLAN_SHA_RE.test(digest)) return;
+    const ctl = new AbortController();
+    request.current = ctl;
+    setBusy(true);
+    setNotice('');
+    const previous = feature?.revision ?? 0;
+    let error = '';
+    let expected = previous;
+    try {
+      if (action) {
+        const payload = action === 'bind_plan' ? { plan_id: taskId, plan_sha256: digest } : {};
+        const command: SchedulerFeatureCommandBody = {
+          expected_actor_id: context.actorId, project_id: context.projectId, task_id: taskId,
+          command_id: buildFeatureCommandId(context.projectId, taskId, previous, action, payload),
+          expected_revision: previous, action, payload,
+        };
+        const reply = await sendSchedulerFeatureCommand(command, context.projectId, ctl.signal);
+        if (ctl.signal.aborted) return;
+        if (reply.ok === true && reply.revision === previous + 1) expected = reply.revision;
+        else error = reply.code === 'feature_revision_conflict'
+          ? '其他窗口已更新此任务。已重新读取，请确认后操作。'
+          : '未确认命令成功，请核对最新状态。';
+      }
+      const result = await fetchSchedulerFeature(context.projectId, taskId, previous, ctl.signal);
+      if (ctl.signal.aborted) return;
+      const next = featureReadOutcome(result, taskId, feature?.events ?? [], previous > 0);
+      if (!next.state || next.state.revision < expected) {
+        setFeature(null);
+        setNotice(next.error ?? '版本回读不一致，请重新查询。');
+        return;
+      }
+      setFeature(next.state);
+      setNotice(error);
+    } catch (err) {
+      if (!ctl.signal.aborted) {
+        setFeature(null);
+        setNotice(stageMessage(err));
+      }
+    } finally {
+      if (request.current === ctl) {
+        request.current = null;
+        setBusy(false);
+      }
+    }
+  };
+  return { input, changeTask, taskId, feature, notice, busy, run };
+}
+
+type StageSession = ReturnType<typeof useFeatureSession>;
+
+function StagePlan({ session }: { session: StageSession }) {
+  const { busy, feature, run } = session;
+  const [digest, setDigest] = React.useState('');
+  const pinned = feature?.snapshot?.plan?.plan_sha256;
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      <h4 className="text-sm font-semibold">方案绑定</h4>
+      {pinned ? (
+        <code className="break-all rounded-md bg-surface-muted px-2 py-1.5 text-xs">{pinned}</code>
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          <input className={cn(FORM_CONTROL_CLASS, 'min-w-0 flex-1 basis-40 font-mono text-xs')}
+            data-testid="f3-feature-plan-sha-input" aria-label="父方案 SHA-256 摘要"
+            placeholder="父方案 SHA-256 摘要" autoComplete="off" spellCheck={false}
+            disabled={busy || !featureActionAllowed(feature, 'bind_plan')}
+            value={digest} onChange={e => setDigest(e.target.value.trim().toLowerCase())} />
+          <Button variant="outline" size="sm" data-testid="f3-feature-bind-btn"
+            disabled={busy || !featureActionAllowed(feature, 'bind_plan') || !STAGE_PLAN_SHA_RE.test(digest)}
+            onClick={() => void run('bind_plan', digest)}>绑定</Button>
+        </div>
+      )}
+      <p className="text-xs leading-5 text-muted">父方案与任务使用同一 ID。派发前由 Scheduler 核验批准范围。</p>
+    </div>
+  );
+}
+
+function StageControls({ session }: { session: StageSession }) {
+  const { busy, feature, run } = session;
+  const paused = feature?.snapshot?.state === 'paused';
+  const action = paused ? 'resume' : 'pause';
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      <h4 className="text-sm font-semibold">执行控制</h4>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant="outline" disabled={busy || !featureActionAllowed(feature, action)}
+          data-testid={paused ? 'f3-feature-resume-btn' : 'f3-feature-pause-btn'}
+          onClick={() => void run(action)}>
+          {paused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
+          {paused ? '请求恢复' : '请求暂停'}
+        </Button>
+        <Button size="sm" variant="outline" data-testid="f3-feature-request-acceptance-btn"
+          disabled={busy || !featureActionAllowed(feature, 'request_acceptance')}
+          onClick={() => void run('request_acceptance')}>申请验收</Button>
+      </div>
+      <p className="text-xs leading-5 text-muted">暂停只登记请求，正在执行的进程会继续运行。验收申请需另行核验。</p>
+    </div>
+  );
+}
+
+function StageContent({ context }: { context: StageContext }) {
+  const session = useFeatureSession(context);
+  const { input, changeTask, taskId, busy, feature, notice, run } = session;
+  const panelClass = 'min-w-0 rounded-lg border border-border-subtle p-3';
+  return (
+    <div data-testid="f3-feature-content" className="flex flex-col gap-3">
+      <form data-testid="f3-feature-query-form" className="flex flex-wrap gap-2"
+        onSubmit={e => { e.preventDefault(); void run(); }}>
+        <input className={cn(FORM_CONTROL_CLASS, 'min-w-0 flex-1 basis-48 font-mono text-sm')}
+          data-testid="f3-feature-task-id-input" aria-label="任务 ID" spellCheck={false}
+          placeholder="输入任务 ID" value={input} onChange={e => changeTask(e.target.value)} />
+        <Button type="submit" size="sm" data-testid="f3-feature-query-btn"
+          disabled={busy || !STAGE_TASK_ID_RE.test(taskId)}>{busy ? '处理中…' : '查询任务'}</Button>
+      </form>
+      <div role="status" aria-live="polite" data-testid="f3-feature-status" className="break-words text-xs text-muted">
+        {notice || (taskId && !STAGE_TASK_ID_RE.test(taskId) ? '使用 1–64 位字母、数字、下划线或短横线，以字母或数字开头。'
+          : feature ? (feature.phase === 'absent' ? '当前项目没有此任务，可以创建。' : '已同步至版本 ' + feature.revision)
+          : '查询已有任务，或使用新的 ID 创建任务。')}
+      </div>
+      {feature && <div className="grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-2">
+        <div className={panelClass}>
+          <h4 className="mb-2 text-sm font-semibold">任务与状态</h4>
+          <p className="mb-2 break-all font-mono text-xs">{feature.taskId}</p>
+          {feature.phase === 'absent'
+            ? <Button size="sm" disabled={busy} data-testid="f3-feature-create-btn"
+                onClick={() => void run('create')}>创建任务</Button>
+            : <Badge variant={stageStateVariant(feature.snapshot?.state)}>
+                {STAGE_LABELS[feature.snapshot?.state ?? ''] ?? UNKNOWN}</Badge>}
+        </div>
+        <div className={panelClass}><StagePlan key={feature.taskId} session={session} /></div>
+        <div className={panelClass}><StageControls session={session} /></div>
+        <div className={panelClass}>
+          <h4 className="mb-2 text-sm font-semibold">验收与事件</h4>
+          {feature.gap && <p className="text-xs text-muted">事件已归档，已同步最新快照。</p>}
+          <ol data-testid="f3-feature-events-list" className="flex max-h-36 flex-col gap-1.5 overflow-y-auto">
+            {feature.events.slice().reverse().map(event => (
+              <li key={event.revision} data-testid="f3-feature-event-row" className="flex items-center gap-2 text-xs">
+                <span className="font-mono text-muted">#{event.revision}</span>
+                <span>{EVENT_LABELS[event.action ?? ''] ?? UNKNOWN}</span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      </div>}
+    </div>
+  );
+}
+
+export function StageFeaturePanel(props: StageFeaturePanelProps) {
+  const [expanded, setExpanded] = React.useState(false);
+  const context = resolveStageContext(props.snapshot, props.activeProjectId, props.routingData, props.canWrite);
+  return (
+    <Card data-testid="f3-stage-feature-panel" className="overflow-hidden">
+      <button type="button" data-testid="f3-feature-toggle-btn" aria-expanded={expanded}
+        className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-surface-muted/35"
+        onClick={() => setExpanded(value => !value)}>
+        <span className="flex items-center gap-2 text-sm font-semibold">
+          <ClipboardList className="h-4 w-4 text-accent" />阶段任务
+        </span>
+        <span className="flex items-center gap-1 text-xs text-muted">
+          {expanded ? '收起' : '展开'}
+          {expanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+        </span>
+      </button>
+      {expanded && <CardContent className="border-t border-border-subtle pt-3">
+        {context ? <StageContent key={context.key} context={context} /> :
+          <p className="text-xs text-muted">请以项目所有者身份打开已核验的项目。</p>}
+      </CardContent>}
     </Card>
   );
 }

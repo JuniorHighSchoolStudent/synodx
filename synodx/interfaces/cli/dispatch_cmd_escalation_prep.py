@@ -62,26 +62,139 @@ def _take_prefetched_selection(state, step_roles, chosen_view, chosen_effective,
     return selection if isinstance(selection, Mapping) else None
 
 
+def _active_wave(state, attempt_index):
+    from synodx.orchestration.dispatch.wave_worktree_integrator import is_active_scheduler_lease_covering
+    from synodx.policy.quorum.dispatch_supervision import resolve_supervision_policy
+    args = state.get('args')
+    lease = getattr(args, '_parent_scheduler_lease_id', None)
+    policy = resolve_supervision_policy(state.get('effective'))
+    # Selection precedes launch registration. The live wave lease owns the entire WP.
+    if (not lease or type(attempt_index) is not int or attempt_index != 1 or state.get('failed_attempts')
+            or state.get('attempt_started') or not policy or not policy['enabled']):
+        return False
+    return is_active_scheduler_lease_covering(state['root'], lease, state.get('resolved_ws'))
+
+
+def _cooling_status(state, seat, active):
+    from synodx.orchestration.dispatch.dispatch_executor_profile import (
+        compute_executor_fingerprint, match_executor_profile,
+    )
+    from synodx.storage.ledgers.store_project_capability_matrix import (
+        _cooldown_entry_identity, lookup_active_cooldown,
+    )
+    pool, model = seat.get('pool'), seat.get('model')
+    if not isinstance(active, dict) or not pool or not model:
+        return 'unknown'
+    entries = [_cooldown_entry_identity(k, value) for k, value in active.items()]
+    if any(pair is None for pair in entries):
+        return 'unknown'
+    if not any(pair and pair[:2] == (pool, model) for pair in entries):
+        return 'clear'
+    evidence = seat.get('evidence') or {}
+    tier = evidence.get('evidence_tier')
+    entry = match_executor_profile(state['executors'], pool, model, mode='work')
+    if not entry or not tier:
+        return 'unknown'
+    fp = compute_executor_fingerprint(entry, mode='work')
+    if not fp:
+        return 'unknown'
+    match = lookup_active_cooldown(active, pool, model, evidence_tier=tier, fingerprint=fp)
+    if match is None:
+        return 'clear'
+    if not isinstance(match, Mapping) or not match:
+        return 'unknown'
+    if match.get('fingerprint') != fp or match.get('evidence_tier') != tier:
+        return 'unknown'
+    return 'cooled'
+
+
+def _correct_selection(state, selection, now_ts, select):
+    from synodx.storage.ledgers.store_project_capability_matrix import load_project_active_cooldowns
+    from synodx.interfaces.cli.dispatch_cmd_receipt_quota import _seat_credit_multiplier
+    seats = selection.get('exec_seats')
+    if not selection.get('ok') or not seats:
+        return selection
+    first = seats[0]
+
+    def blocked(reason):
+        details = dict(reason=reason, previous=first.get('profile_id'),
+                       attempted=bool(state.get('fresh_cooldown_reselected')))
+        return dict(ok=False, hold=dict(code=reason, message=reason, gaps=[]),
+                    selection_diagnostics=dict(selection_correction=details))
+    try:
+        active = load_project_active_cooldowns(state['root'], now_ts=now_ts)
+        status = _cooling_status(state, first, active)
+    except (ValueError, TypeError, OSError, RuntimeError):
+        return blocked('fresh_cooldown_unverified')
+    if status == 'clear':
+        return selection
+    if status != 'cooled':
+        return blocked('fresh_cooldown_unverified')
+    args = state['args']
+    if not first.get('role') or not first.get('profile_id'):
+        return blocked('fresh_cooldown_unverified')
+    if (getattr(args, 'expected_exec_profile', None) or getattr(args, 'expected_exec_role', None)
+            or any(first.get('role') in (view.get('role_model_bindings') or {}) for view in
+                   (state['effective'], state.get('config_view', {}).get('selection_policy') or {}))):
+        return blocked('fresh_cooldown_locked')
+    if state.get('fresh_cooldown_reselected'):
+        return blocked('fresh_cooldown_limit')
+    # A failed attempt consumes the same budget as a successful one.
+    state['fresh_cooldown_reselected'] = True
+    active = load_project_active_cooldowns(state['root'], now_ts=now_ts)
+    if _cooling_status(state, first, active) != 'cooled':
+        return blocked('fresh_cooldown_changed')
+    candidate = select(active, 0)
+    if not candidate.get('ok') or not candidate.get('exec_seats'):
+        return blocked('fresh_cooldown_shortage')
+    replacement = candidate['exec_seats'][0]
+    if (replacement.get('role') != first.get('role') or len(candidate['exec_seats']) != 1
+            or {seat.get('role') for seat in candidate.get('audit_seats', ())}
+            != {seat.get('role') for seat in selection.get('audit_seats', ())}):
+        return blocked('fresh_cooldown_role_mismatch')
+    if replacement.get('cost_source') == 'unknown':
+        return blocked('fresh_cooldown_cost_unknown_or_paid')
+    cost = _seat_credit_multiplier(replacement, candidate.get('allocation'), replacement['role'])
+    if type(cost) not in (float, int) or cost != 0 or not replacement.get('profile_id'):
+        return blocked('fresh_cooldown_cost_unknown_or_paid')
+    if (replacement.get('profile_id') == first.get('profile_id')
+            or (first.get('pool'), first.get('model')) == (replacement.get('pool'), replacement.get('model'))):
+        return blocked('fresh_cooldown_unchanged')
+    latest = load_project_active_cooldowns(state['root'], now_ts=now_ts)
+    if not _active_wave(state, 1):
+        return blocked('fresh_cooldown_lease_changed')
+    if _cooling_status(state, replacement, latest) != 'clear':
+        return blocked('fresh_cooldown_unavailable')
+    details = dict(reason='fresh_cooldown_reselected', previous=first.get('profile_id'),
+                   selected=replacement['profile_id'], attempted=True)
+    return dict(candidate, selection_diagnostics=dict(candidate.get('selection_diagnostics') or {},
+                                                       selection_correction=details))
+
+
 def _attempt_selection(state, step_roles, chosen_view, chosen_effective,
                        probe_budget, now_ts, active_cooldowns, attempt_index,
                        author_families):
     failed_attempts = state.get('failed_attempts', ())
+
+    def select(cooldowns, budget):
+        return _select_for_step(
+            state['root'], state['scan'], chosen_view, state['executors'], step_roles,
+            state['audit_roles'], state['args'], state.get('dispatch_policy', state['policy']),
+            state['quota'], state['prior_usage'], state['prior_audit'], chosen_effective, now_ts,
+            cooldowns, author_families=author_families, quota_low_pools=state['quota_low_pools'],
+            probe_budget=budget, probe_budget_state=state['probe_budget_state'],
+            package_kwargs=state.get('package_kwargs'), failed_attempts=failed_attempts,
+            task_trait=state.get('task_trait'))
+
+    cached = None
     if attempt_index == 1:
         cached = _take_prefetched_selection(
             state, step_roles, chosen_view, chosen_effective, probe_budget,
             author_families, failed_attempts, now_ts)
-        if cached is not None:
-            return cached
-    return _select_for_step(
-        state['root'], state['scan'], chosen_view, state['executors'], step_roles,
-        state['audit_roles'], state['args'],
-        state.get('dispatch_policy', state['policy']), state['quota'],
-        state['prior_usage'], state['prior_audit'], chosen_effective, now_ts,
-        active_cooldowns, author_families=author_families,
-        quota_low_pools=state['quota_low_pools'], probe_budget=probe_budget,
-        probe_budget_state=state['probe_budget_state'],
-        package_kwargs=state.get('package_kwargs'),
-        failed_attempts=failed_attempts, task_trait=state.get('task_trait'))
+    selected = cached if cached is not None else select(active_cooldowns, probe_budget)
+    if not _active_wave(state, attempt_index):
+        return selected
+    return _correct_selection(state, selected, now_ts, select)
 
 
 def _sync_package_round_floors(state) -> None:
@@ -110,7 +223,7 @@ def _record_failed_attempt(state, exec_seat) -> None:
 
 def _selection_hold_transition(state, receipt, hold, attempt_index,
                                total_steps, step_roles) -> bool:
-    if hold.get('code') == 'execution_claim_mismatch':
+    if str(hold.get('code')).startswith('fresh_cooldown_') or hold.get('code') == 'execution_claim_mismatch':
         return False
     package = state.get('package_kwargs')
     if package is not None and package:

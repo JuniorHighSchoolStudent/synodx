@@ -6,6 +6,9 @@
 
 ### Changed
 
+- 父方案支持按模块授权。Scheduler 每轮按验收缺口确定精确写集，模块内新文件可自动继承，删除权限、跨提交范围和整合次数独立校验。旧文件清单保持原有语义。
+- 模块模式按工作包保存检查点。Scheduler 依据包的读写集、上游依赖和验收证据决定复用范围，同模块的无关提交不会触发重新派发。
+
 - **已导入项目默认两轮异族方案双审、五大外部先验对标与多 Desktop 前端 Plan 钩子闭环**：`onboard` 默认开启 `require_plan_review: true` 与 `plan_cross_review_mode: "always"`；新增自动两轮异族方案双审编排器（`automated_plan_review_runner.py`、`coop_review_plan` 第 19 个 MCP 工具、`synodx plan-review run` CLI 及控制台 `POST /api/v1/plan-reviews/run` + `PlanReviewLaunchCard` 前端发起面板），默认强制对标社区最新实践与 OpenAI / Google / Anthropic / DeepSeek 最新官方技术文档并跑满 R1 独立盲审 + R2 交叉互评签发 `plan-approval-receipt/1`；在 `coop_handshake_offer(kind="wp_delegation")` 接入方案批准回执 fail-closed 门禁，并提供 `synodx session desktop-hook` / `host-sync` 跨 Antigravity、Codex `@Plan` 与 Claude Code `Plan Mode`（含 `ExitPlanMode` 未双审阻断）统一触发方案双审。
 - 新增事件驱动零 LLM Token 握手通知确认流（`handshake-event/1`、`coop_handshake_wait` 第 18 个 MCP 工具与 `synodx session handshake-wait` CLI，支持截止时间受限加锁、2000 条原子截断与 `cursor_gap` 权威账本对账）替代跨会话定时器轮询；并收口 `viewer` 严格白名单脱敏、协作账本损坏 `collab_ledger_alert`/`degraded` 显式告警、GC 归档尝试级 `.tmp.tar` 全生命周期回收与 `ephemeral-worktree` 双 `.lock` 后缀修复。
 - **六层物理分包重构与全仓 `> 400` 行源码文件清零**：消除 `synodx/*.py` 平铺布局（顶层仅保留 `__init__.py`、`__main__.py` 与 `dashboard_static/`），将全部源码按六层单向架构物理归位至 `synodx/runtime/`、`synodx/policy/`、`synodx/storage/`、`synodx/orchestration/`、`synodx/telemetry/`、`synodx/interfaces/` 及 35 个领域子包；引入 `synodx/runtime/facade_bridge.py` 透明门面桥接，分批拆解全部 80 个历史超限文件（9 个 `> 800` 行上帝文件与 71 个 `401–775` 行历史文件）为严格无环且 `<= 400` 行的子模块，彻底清零 `LEGACY_LINE_CAPS` 白名单（全仓 707 个 Python 模块无一超过 400 行、无函数超过 100 行），并升级 `arch_layer_catalog.py` / `legacy_upward_edges.py` / `code_size_and_bloat_gate.py` 门禁。
@@ -15,6 +18,10 @@
 - 下线 19 个旧版 Python 内联 HTML/CSS/JS UI 模块（`dashboard_*_ui.py`、`dashboard_shell_styles.py` 等约 1.87 万行）及 `/legacy` 路由，统一由预构建至 `synodx/dashboard_static/` 的 React 19 + Vite 6 SPA 承载控制台与扫码自动配对。
 
 ### Added
+
+- 受管波次可在启动前复核冷却并进行一次受限重选。回头看新增 `--audit-receipt`，可从正式审核回执核对首次集成提交与当前文件。
+
+- 工作台支持创建阶段任务、绑定父方案、读取增量事件、暂停、恢复及申请验收。重连时可通过任务标识重新读取进度。
 
 - 支持已批准目标的滚动规划。Scheduler 按项目验收结果拆分当前批次，记录每轮实际成果，复用隔离执行、独立审核和有界修复。
 

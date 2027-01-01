@@ -165,6 +165,27 @@ def _require_hmac(key_bytes: bytes | None, body: Mapping, sig: str) -> None:
         raise OwnerElevationError("owner_proof_signature_invalid")
 
 
+def sign_module_authorization(root, payload: Mapping) -> dict:
+    """Called only by the local owner's explicit module authorization command."""
+    body = dict(schema="owner-module-authorization/1",
+                binding_target=resolve_mode_auth_binding_target(root), grant=dict(payload))
+    key = load_owner_key()
+    if not key:
+        raise OwnerElevationError("owner_key_unavailable")
+    return {**body, "hmac_sha256": _sign_payload(key, body)}
+
+
+def verify_module_authorization(root, proof: Mapping) -> dict:
+    if not isinstance(proof, Mapping) or set(proof) != {"schema", "binding_target", "grant", "hmac_sha256"}:
+        raise OwnerElevationError("owner_proof_invalid")
+    body, sig = _strip_proof_sig(proof)
+    if (body["schema"] != "owner-module-authorization/1" or not isinstance(body["grant"], dict)
+            or body["binding_target"] != resolve_mode_auth_binding_target(root)):
+        raise OwnerElevationError("owner_proof_invalid")
+    _require_hmac(load_owner_key(), body, sig)
+    return body["grant"]
+
+
 def issue_owner_mode_authorization(
     project_root: Path | str,
     *,

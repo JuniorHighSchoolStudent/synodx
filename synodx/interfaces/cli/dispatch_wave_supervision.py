@@ -371,6 +371,9 @@ def _make_runner(wp_spec: dict, *, root, args, dispatch_fn, lease_box, meta_lock
                 rec_meta["hold_reason"] = receipt["hold"].get("reason")
             if isinstance(receipt, Mapping):
                 execution = receipt.get("execution") or {}
+                correction = (receipt.get("selection_diagnostics") or {}).get("selection_correction")
+                if isinstance(correction, Mapping):
+                    rec_meta["selection_correction"] = dict(correction)
                 rec_meta["execution_error"] = execution.get("error_code")
                 rec_meta["qualified_stop_proven"] = execution.get("qualified_stop_proven")
                 rec_meta["profiles"] = [s.get("profile_id") for s in

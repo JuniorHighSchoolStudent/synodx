@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 
 from synodx.orchestration.plan_review.plan_lineage import INHERITANCE_CRITERION, verify_plan_lineage
+from synodx.orchestration.plan_review.module_authorization import has_scope, module_anchor, module_lineage
 from synodx.orchestration.plan_review.plan_review_gate_checker import check_plan_approval_gate
 from synodx.policy.config.layered_config_manager import load_effective_config
 from synodx.policy.plan_review.routine_review_scope_policy import resolve_minimum_required_review_scope
@@ -55,7 +56,7 @@ def _invalid_metadata(meta):
 
 
 def inherits_children(anchor):
-    return INHERITANCE_CRITERION in (anchor.get("acceptance_criteria") or ())
+    return bool(anchor.get("module_grant")) or INHERITANCE_CRITERION in (anchor.get("acceptance_criteria") or ())
 
 
 def parent_anchor(root, pid):
@@ -65,6 +66,8 @@ def parent_anchor(root, pid):
     if not ledger.is_file():
         return {}
     rec = load_plan_review_ledger(ledger)["plans"].get(pid) or {}
+    if has_scope(root, rec):
+        return module_anchor(root, rec, load_effective_config(root)["effective"])
     return rec.get("anchor") or {}
 
 
@@ -77,7 +80,7 @@ def _parent_gate(root, effective, meta, paths):
     rec = load_plan_review_ledger(ledger)["plans"].get(pid)
     if not rec:
         return _hold("parent_plan_missing")
-    anchor = rec.get("anchor") or {}
+    anchor = module_anchor(root, rec, effective)
     if anchor.get("plan_sha256") != meta["parent_plan_sha256"] or anchor.get("base_commit") != meta["base_commit"]:
         return _hold("parent_anchor_mismatch")
     if inherits_children(anchor) and meta["task_id"] != pid:
@@ -101,7 +104,13 @@ def _parent_gate(root, effective, meta, paths):
     )
     if not gate.get("ok"):
         return gate
-    lineage = verify_plan_lineage(root, anchor, paths, read_only=meta["kind"] in ("milestone", "final_lookback"))
+    if anchor.get("module_grant"):
+        try:
+            lineage = module_lineage(root, anchor["module_grant"], paths)
+        except ValueError as exc:
+            return _hold(str(exc))
+    else:
+        lineage = verify_plan_lineage(root, anchor, paths, read_only=meta["kind"] in ("milestone", "final_lookback"))
     if not lineage.get("ok"):
         return _hold(lineage["code"])
     return dict(gate, lineage=lineage)

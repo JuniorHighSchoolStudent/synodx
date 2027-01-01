@@ -2,8 +2,21 @@
 
 from __future__ import annotations
 
+import argparse
+import hashlib
+import json
+import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 
+from synodx.interfaces.cli.cli_lookback_commands import register_lookback_subcommand
+from synodx.orchestration.dispatch.working_tree_audit import (
+    canonical_working_tree_run_dir,
+    canonical_working_tree_staging_paths,
+    compute_working_tree_anchor,
+    write_working_tree_run_plan,
+)
 from synodx.policy.lifecycle.lookback_contract_policy import (
     COMPLETENESS_MANIFEST_SCHEMA,
     find_unverified_manifest_capabilities,
@@ -13,6 +26,12 @@ from synodx.policy.lifecycle.lookback_contract_policy import (
     validate_completeness_manifest,
     writesets_overlap_casefold,
 )
+from synodx.policy.plan_review.working_tree_quorum_rules import (
+    working_tree_logical_audit_id,
+    working_tree_wave_id,
+)
+from synodx.telemetry.bootstrap.lookback_plugin import run_long_horizon_lookback
+from tests._owner_auth_helper import bind_testcase_owner_key, write_active_test_config
 
 HEX40_A = "a" * 40
 HEX64_1 = "1" * 64
@@ -218,6 +237,189 @@ class LookbackContractPolicyTests(unittest.TestCase):
             norm, findings = validate_completeness_manifest(bad)
             self.assertEqual(norm["domains"], [])
             self.assertEqual(findings[0]["code"], "manifest_invalid_or_corrupt")
+
+
+def _git(root: Path, *args: str) -> str:
+    proc = subprocess.run(["git", "-C", str(root), *args], check=True,
+                          capture_output=True, text=True, encoding="utf-8")
+    return proc.stdout.strip()
+
+
+def _lookback_config() -> dict:
+    return {
+        "project_id": "lb-committed", "tier_taxonomy_version": 2, "protected_paths": ["AGENTS.md"],
+        "plan_cross_review_mode": "on_disagreement", "quorum_min_reviewers": 2,
+        "quorum_min_supervisors": 1, "audit_quorum_shortage_strategy": "advisory_plus_1r1s",
+        "advisory_seats_enabled": True, "advisory_seat_count": 1, "degraded_audit_fallback_tiers": ["tier_s2"],
+        "routine_package_review_policy": {
+            "enabled": True, "plan_cross_review_mode": "on_disagreement",
+            "audit_role_min_tiers": {"REVIEW": "tier_s2", "SUP": "tier_s2"},
+            "max_write_set_files": 8, "min_formal_seats": 1, "milestone_enabled": True,
+            "milestone_max_write_set_files": 24, "milestone_min_formal_seats": 1}}
+
+
+def _make_receipt(root: Path, *, wp_id: str = "WP-LB", run_id: str = "r1",
+                  author: str = "google-gemini", seat_family: str = "openai") -> dict:
+    anchor = compute_working_tree_anchor(root, ["app.py"])
+    roles = ["REVIEW-1"]
+    rp_path, rp_sha = write_working_tree_run_plan(
+        root, canonical_working_tree_run_dir(root, wp_id, run_id=run_id), {
+            "schema": "working-tree-audit-run-plan/1", "wp_id": wp_id, "slice_id": "SLICE-LB",
+            "run_id": run_id, "wave_id": working_tree_wave_id(run_id),
+            "code_anchor": anchor["code_anchor"], "review_scope": "routine",
+            "author_families": [author], "required_formal_roles": roles, "dispatched_roles": roles,
+            "logical_audit_ids": {r: working_tree_logical_audit_id(run_id, r) for r in roles},
+            "shortage_triggered": False, "shortage_strategy": None,
+        })
+    raw_p, wp_p = canonical_working_tree_staging_paths(root, wp_id, "REVIEW-1", run_id=run_id)
+    raw_bytes = b"VERDICT: PASS\nOK\n"
+    raw_p.write_bytes(raw_bytes)
+    seat = {"role": "REVIEW-1", "pool": "p1", "model_id": "m1", "family": seat_family,
+            "profile_id": "p1:m1", "tier": "tier_s2"}
+    wp_doc = {"schema": "wp-audit-receipt/1", "tier_taxonomy_version": 2, "wp_id": wp_id,
+              "slice_id": "SLICE-LB", "dispatch_id": "d-r", "wave_id": working_tree_wave_id(run_id),
+              "logical_audit_id": working_tree_logical_audit_id(run_id, "REVIEW-1"),
+              "code_anchor_commit": anchor["code_anchor"], "verdict": "PASS", "seat": seat,
+              "raw_receipt_path": str(raw_p), "raw_receipt_sha256": hashlib.sha256(raw_bytes).hexdigest()}
+    wp_bytes = json.dumps(wp_doc).encode("utf-8")
+    wp_p.write_bytes(wp_bytes)
+    seat_row = {"role": "REVIEW-1", "ok": True, "exit_code": 0, "advisory_only": False,
+                "voting_weight": 1, "status": "dispatched", "verdict": "PASS", "pool": "p1",
+                "model_id": "m1", "family": seat_family, "profile_id": "p1:m1", "tier": "tier_s2",
+                "tier_taxonomy_version": 2, "dispatch_id": "d-r",
+                "wp_receipt_sha256": hashlib.sha256(wp_bytes).hexdigest(),
+                "raw_output_path": str(raw_p), "wp_audit_receipt_path": str(wp_p)}
+    return {
+        "schema": "working-tree-audit-receipt/1", "tier_taxonomy_version": 2, "all_passed": True,
+        "review_scope": "routine", "requested_review_scope": "routine",
+        "review_depth": "lightweight", "min_formal_seats": 1, "escalated_from_routine": False,
+        "escalated_to_major": False, "required_formal_roles": roles,
+        "shortage_triggered": False, "shortage_strategy": None,
+        "run_plan_path": str(rp_path), "run_plan_sha256": rp_sha,
+        "project_root": str(root.resolve()), "wp_id": wp_id, "slice_id": "SLICE-LB",
+        "run_id": run_id, "author_families": [author], "family_collision": False,
+        "working_tree_drifted": False, "working_tree_anchor": anchor, "seats": [seat_row],
+    }
+
+
+def _commit_receipts(root: Path, receipts: dict[str, dict]) -> list[Path]:
+    from synodx.runtime.paths import resolve_project_runtime_dir
+    runtime = resolve_project_runtime_dir(root)
+    for rel, payload in receipts.items():
+        (runtime / rel).parent.mkdir(parents=True, exist_ok=True)
+        (runtime / rel).write_text(json.dumps(payload), encoding="utf8")
+    _git(root, "add", "app.py")
+    _git(root, "commit", "-qm", "integrate audited package")
+    return [runtime / rel for rel in receipts]
+
+
+class CommittedAuditReceiptLookbackTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.base = Path(self._tmp.name)
+        self.key = bind_testcase_owner_key(self, self.base)
+
+    def _repo(self, name: str) -> Path:
+        root = self.base / name
+        root.mkdir()
+        _git(root, "init", "-q")
+        _git(root, "config", "user.email", "dev@example.com")
+        _git(root, "config", "user.name", "dev")
+        _git(root, "config", "commit.gpgsign", "false")
+        (root / "README.md").write_text("# sample\n", encoding="utf-8")
+        (root / "app.py").write_text("v = 1\n", encoding="utf-8")
+        _git(root, "add", "README.md", "app.py")
+        _git(root, "commit", "-qm", "base")
+        write_active_test_config(root, _lookback_config())
+        (root / "app.py").write_text("v = 2\n", encoding="utf-8")
+        return root
+
+    def test_repeatable_committed_audit_receipts_verify_and_allow_text_crlf(self) -> None:
+        root = self._repo("repo-positive")
+        first = _make_receipt(root)
+        second = _make_receipt(root, wp_id="WP-LB2", run_id="r2")
+        paths = _commit_receipts(root, {"audit/r1.json": first, "audit/r2.json": second})
+        report = run_long_horizon_lookback(root, mode="fast", audit_receipts=paths, write_report=False)
+        axis = report["axes"]["axis5_dogfood_proof"]
+        self.assertEqual((report["status"], report["exit_code"]), ("pass", 0))
+        self.assertEqual((axis["status"], axis["proof_count"], axis["verified_count"]), ("pass", 2, 2))
+        self.assertTrue(all(p["verified"] for p in axis["proofs"]))
+        self.assertEqual(axis["proofs"][0]["code_anchor_commit"],
+                         first["working_tree_anchor"]["head_commit"])
+        # Workspace bytes must match the reviewed snapshot, even for text.
+        (root / "app.py").write_bytes(b"v = 2\r\n")
+        crlf = run_long_horizon_lookback(root, mode="fast", audit_receipts=paths, write_report=False)
+        expected = "pass" if first["working_tree_anchor"]["files"][0]["sha256"] == hashlib.sha256(
+            (root/"app.py").read_bytes()).hexdigest() else "unverified"
+        self.assertEqual(crlf["axes"]["axis5_dogfood_proof"]["status"], expected)
+        duplicate = run_long_horizon_lookback(root, audit_receipts=[paths[0], paths[0]], write_report=False)
+        self.assertEqual(duplicate["status"], "unverified")
+        parser = argparse.ArgumentParser()
+        register_lookback_subcommand(parser.add_subparsers(dest="cmd"))
+        parsed = parser.parse_args(["lookback", "--audit-receipt", "a.json",
+                                    "--audit-receipt", "b.json"])
+        self.assertEqual(parsed.audit_receipt, [Path("a.json"), Path("b.json")])
+
+    def test_explicit_receipts_ignore_implicit_manifest_and_validate_committed_eol(self):
+        root = self._repo("eol")
+        (root / ".gitattributes").write_bytes(b"app.py text eol=lf\n")
+        _git(root, "add", ".gitattributes")
+        (root / "app.py").write_bytes(b"v = 2\r\n")
+        paths = _commit_receipts(root, {"audit/r.json": _make_receipt(root)})
+        self.assertEqual(subprocess.check_output(["git", "-C", str(root), "show", "HEAD:app.py"]), b"v = 2\n")
+        policy = root / ".synodx"
+        policy.mkdir(exist_ok=True)
+        (policy / "completeness-manifest.json").write_bytes(b"not-json")
+        result = run_long_horizon_lookback(root, audit_receipts=paths, write_report=False)
+        self.assertEqual(result["status"], "pass", result)
+        self.assertIsNone(result["manifest_digest"])
+        (root / "app.py").write_bytes(b"v = 2\n")
+        drifted = run_long_horizon_lookback(root, audit_receipts=paths, write_report=False)
+        self.assertEqual(drifted["status"], "unverified")
+
+    def test_committed_receipt_rejects_workspace_history_and_family_tamper(self) -> None:
+        workspace_root = self._repo("repo-workspace")
+        receipt = _make_receipt(workspace_root)
+        paths = _commit_receipts(workspace_root, {"audit/r.json": receipt})
+        (workspace_root / "app.py").write_text("v = 3\n", encoding="utf-8")
+        rep = run_long_horizon_lookback(workspace_root, mode="fast", audit_receipts=paths, write_report=False)
+        axis = rep["axes"]["axis5_dogfood_proof"]
+        self.assertEqual((rep["status"], rep["exit_code"]), ("unverified", 2))
+        self.assertEqual((axis["status"], axis["verified_count"]), ("unverified", 0))
+        self.assertFalse(axis["proofs"][0]["verified"])
+        history_root = self._repo("repo-history")
+        hist_paths = _commit_receipts(history_root, {"audit/r.json": _make_receipt(history_root)})
+        (history_root / "app.py").write_text("v = 3\n", encoding="utf-8")
+        _git(history_root, "add", "app.py")
+        _git(history_root, "commit", "-qm", "intermediate change")
+        (history_root / "app.py").write_text("v = 2\n", encoding="utf-8")
+        _git(history_root, "add", "app.py")
+        _git(history_root, "commit", "-qm", "change back")
+        changed = run_long_horizon_lookback(history_root, mode="fast", audit_receipts=hist_paths, write_report=False)
+        self.assertEqual(changed["status"], "unverified")
+        self.assertEqual(changed["axes"]["axis5_dogfood_proof"]["proofs"][0]["reason"],
+                         "intermediate_write_set_change")
+        family_root = self._repo("repo-family")
+        family_receipt = _make_receipt(family_root, seat_family="google-gemini")
+        family_paths = _commit_receipts(family_root, {"audit/r.json": family_receipt})
+        family = run_long_horizon_lookback(family_root, mode="fast", audit_receipts=family_paths, write_report=False)
+        self.assertEqual(family["status"], "unverified")
+        self.assertFalse(family["axes"]["axis5_dogfood_proof"]["proofs"][0]["verified"])
+
+    def test_audit_receipts_reject_mixing_with_manifest_or_bootstrap(self) -> None:
+        root = self._repo("repo-mix")
+        with self.assertRaises(ValueError):
+            run_long_horizon_lookback(root, manifest_path=root / "manifest.json",
+                                      audit_receipts=["audit/r.json"], write_report=False)
+        with self.assertRaises(ValueError):
+            run_long_horizon_lookback(root, bootstrap_first_run=True,
+                                      audit_receipts=["audit/r.json"], write_report=False)
+        foreign = root / "foreign.json"
+        foreign.write_text("{}", encoding="utf8")
+        report = run_long_horizon_lookback(root, audit_receipts=[foreign], write_report=False)
+        self.assertEqual(report["status"], "unverified")
+        self.assertNotIn(str(root), str(report["axes"]["axis5_dogfood_proof"]))
 
 
 if __name__ == "__main__":

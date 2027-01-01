@@ -14,6 +14,7 @@ def register_lookback_subcommand(subparsers) -> None:
     cmd.add_argument("--project", type=Path, default=Path("."))
     cmd.add_argument("--mode", choices=("fast", "full"), default="fast")
     cmd.add_argument("--manifest", type=Path, default=None)
+    cmd.add_argument("--audit-receipt", action="append", type=Path, default=[])
     cmd.add_argument("--global-config", type=Path, default=None)
     cmd.add_argument("--project-config", type=Path, default=None)
     cmd.add_argument("--bootstrap-first-run", action="store_true")
@@ -32,6 +33,7 @@ def execute_lookback_command(args) -> int:
             project_config_path=args.project_config,
             bootstrap_first_run=bool(args.bootstrap_first_run),
             write_report=not bool(args.no_write),
+            audit_receipts=list(getattr(args, "audit_receipt", None) or ()),
         )
     except Exception as exc:
         err = {"ok": False, "code": getattr(exc, "code", "lookback_error"), "error": str(exc)}

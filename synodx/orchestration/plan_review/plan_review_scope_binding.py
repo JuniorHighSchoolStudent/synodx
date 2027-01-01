@@ -386,6 +386,9 @@ def _check_plan_record_bindings_extra(
             return "write_set_outside_approved_plan"
         if record is None:
             return "plan_ledger_missing_or_unverifiable"
+        from synodx.orchestration.plan_review.module_authorization import authorize_package, has_scope
+        if has_scope(project_root, record):
+            return authorize_package(project_root, record, effective_config, expected_write_set)
         approved_raw = (record.get("anchor") or {}).get("write_set")
         if not (allow_legacy_unbound_plan and record.get("review_scope") is None and not approved_raw):
             norm_app, app_err = validate_raw_write_set(approved_raw)

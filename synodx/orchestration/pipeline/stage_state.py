@@ -286,7 +286,8 @@ def _feature_final_status(state, stopped):
 
 
 def run_feature_steps(packages, *, path, identity, max_workers, max_repairs,
-                      invoke, can_start, can_recheck=None, repair_rejection=None):
+                      invoke, can_start, can_recheck=None, repair_rejection=None, missing_review=None,
+                      reviewed_repair=None):
     """持久化多包执行/审核循环；锁覆盖全程，崩溃在途转 hold。"""
     package_by_id = _validate_feature_packages(packages)
     if not is_hex64(identity, allow_upper=True):
@@ -305,13 +306,24 @@ def run_feature_steps(packages, *, path, identity, max_workers, max_repairs,
                      timeout_sec=2.0):
         state = _load_or_init_feature_state(
             state_path, package_by_id, identity, max_repairs)
-        if state['status'] == 'hold' and can_recheck is not None:
+        recovering = state['status'] == 'hold'
+        if recovering and reviewed_repair is not None and can_start() is True:
+            for key, entry in state['steps'].items():
+                if entry['status'] == 'hold' and reviewed_repair(
+                        package_by_id[key], entry['revision'], entry['code']) is True:
+                    entry.update(status='accepted', code='independent_repair_verified')
+                    state['status'] = 'running'
+        if recovering and can_recheck is not None:
             for key, entry in state['steps'].items():
                 if (entry['status'] == 'hold' and entry['code'] == 'feature_review_unproven'
                         and can_recheck(package_by_id[key], entry['revision'])):
                     entry.update(status='review_pending', code='review_snapshot_invalidated')
                     state['status'] = 'running'
-        if state['status'] == 'hold' and repair_rejection:
+                elif (entry['status'] == 'hold' and str(entry['code']).startswith('invoke_error:')
+                      and missing_review and missing_review(package_by_id[key], entry['revision'])):
+                    entry.update(status='review_pending', code='review_not_started')
+                    state['status'] = 'running'
+        if recovering and repair_rejection:
             for key, entry in state['steps'].items():
                 if (entry['status'] == 'hold' and entry['revision'] < max_repairs
                         and repair_rejection(package_by_id[key], entry['revision'], entry['code']) is True):

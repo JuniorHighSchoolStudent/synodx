@@ -249,10 +249,73 @@ export interface SchedulerRoutingResponse {
   schema?: string;
   project_id?: string;
   viewer_redacted?: boolean;
+  actor_id?: string | null;
+  actor_verifiable?: boolean;
   scheduler_routing?: Record<string, unknown>;
   projects?: SchedulerRoutingProjectRow[];
   projects_summary?: SchedulerRoutingProjectRow[];
   pending_counts?: Record<string, number>;
+  [key: string]: unknown;
+}
+
+export type SchedulerFeatureAction =
+  | 'create'
+  | 'bind_plan'
+  | 'pause'
+  | 'resume'
+  | 'request_acceptance';
+
+export interface SchedulerFeaturePlan {
+  plan_id?: string;
+  plan_sha256?: string;
+  [key: string]: unknown;
+}
+
+export interface SchedulerFeatureSnapshot {
+  task_id?: string;
+  revision?: number;
+  state?: string;
+  feature_id?: string | null;
+  plan?: SchedulerFeaturePlan | null;
+  paused_from?: string | null;
+  acceptance_requested?: boolean;
+  [key: string]: unknown;
+}
+
+export interface SchedulerFeatureEvent {
+  revision?: number;
+  command_id?: string;
+  action?: string;
+  state?: string;
+  [key: string]: unknown;
+}
+
+export interface SchedulerFeatureResponse {
+  ok?: boolean;
+  code?: string;
+  revision?: number;
+  gap?: boolean;
+  events?: SchedulerFeatureEvent[];
+  snapshot?: SchedulerFeatureSnapshot | null;
+  state?: string;
+  [key: string]: unknown;
+}
+
+export interface SchedulerFeatureCommandBody {
+  project_id: string;
+  task_id: string;
+  command_id: string;
+  expected_revision: number;
+  action: SchedulerFeatureAction;
+  payload: Record<string, unknown>;
+  expected_actor_id: string;
+}
+
+export interface SchedulerFeatureCommandResponse {
+  ok?: boolean;
+  code?: string;
+  revision?: number;
+  state?: string;
   [key: string]: unknown;
 }
 
@@ -469,4 +532,190 @@ export function fetchSchedulerRouting(
     buildAppUrl('/api/v1/scheduler/routing', { project: projectId }),
     { signal },
   );
+}
+
+export function fetchSchedulerFeature(
+  projectId: string | undefined,
+  taskId: string,
+  after = 0,
+  signal?: AbortSignal,
+): Promise<SchedulerFeatureResponse> {
+  return apiFetch<SchedulerFeatureResponse>(
+    buildAppUrl('/api/v1/scheduler/feature', {
+      project: projectId,
+      task_id: taskId,
+      after: String(after),
+    }),
+    { signal },
+  );
+}
+
+export function sendSchedulerFeatureCommand(
+  body: SchedulerFeatureCommandBody,
+  projectId?: string,
+  signal?: AbortSignal,
+): Promise<SchedulerFeatureCommandResponse> {
+  return apiPostJson<SchedulerFeatureCommandResponse>(
+    buildAppUrl('/api/v1/scheduler/feature-command', { project: projectId ?? body.project_id }),
+    body,
+    signal,
+  );
+}
+
+export interface StageFeatureState {
+  taskId: string;
+  phase: 'absent' | 'ready';
+  snapshot: SchedulerFeatureSnapshot | null;
+  revision: number;
+  events: SchedulerFeatureEvent[];
+  gap: boolean;
+}
+
+const FEATURE_CODE_MESSAGES: Record<string, string> = {
+  feature_not_found: '未找到阶段任务记录',
+  feature_invalid_task_id: '任务 ID 格式无效',
+  feature_invalid_cursor: '游标格式无效',
+  feature_revision_conflict: '阶段任务版本冲突，已准备回读最新状态',
+  feature_command_conflict: '幂等命令与已有命令内容冲突',
+  feature_invalid_transition: '当前状态不允许该操作',
+  feature_invalid_payload: '命令载荷不符合白名单',
+  feature_invalid_action: '不支持的命令动作',
+  feature_cursor_ahead: '游标超前于服务端修订',
+  feature_corrupt: '阶段任务记录损坏',
+  feature_path_rejected: '阶段任务路径被拒绝',
+  feature_lock_failed: '阶段任务记录锁不可用',
+  feature_persist_failed: '阶段任务记录持久化失败',
+  feature_invalid_fields: '请求包含非法字段',
+  actor_conflict: '操作者身份与后端不一致',
+};
+
+function stageRevisionOf(value: unknown): number | null {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null;
+}
+
+function isStageSnapshot(value: unknown): value is SchedulerFeatureSnapshot {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
+  return typeof (value as Record<string, unknown>).state === 'string';
+}
+
+function normalizeFeatureEvents(value: unknown): SchedulerFeatureEvent[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is SchedulerFeatureEvent => (
+    item !== null && typeof item === 'object' && !Array.isArray(item)
+  ));
+}
+
+function mergeFeatureEvents(
+  existing: SchedulerFeatureEvent[],
+  incoming: SchedulerFeatureEvent[],
+): SchedulerFeatureEvent[] {
+  const merged = new Map<string, SchedulerFeatureEvent>();
+  for (const event of [...existing, ...incoming]) {
+    const revision = stageRevisionOf(event.revision);
+    const commandId = typeof event.command_id === 'string' ? event.command_id : '';
+    if (revision === null || !commandId) continue;
+    merged.set(`${revision}:${commandId}`, event);
+  }
+  return Array.from(merged.values())
+    .sort((left, right) => (stageRevisionOf(left.revision) ?? 0) - (stageRevisionOf(right.revision) ?? 0))
+    .slice(-64);
+}
+
+function describeFeatureCode(code: unknown, revision?: unknown): string {
+  const raw = typeof code === 'string' ? code.trim() : '';
+  const message = FEATURE_CODE_MESSAGES[raw] ?? '阶段任务操作失败';
+  if (!raw) return message;
+  const revisionNumber = stageRevisionOf(revision);
+  const revisionText = revisionNumber !== null && raw !== 'feature_not_found'
+    ? `，服务端版本 ${revisionNumber}`
+    : '';
+  return `${message}（${raw}${revisionText}）`;
+}
+
+interface StageReadOutcome {
+  state?: StageFeatureState;
+  error?: string;
+}
+
+export function featureReadOutcome(
+  response: SchedulerFeatureResponse,
+  taskId: string,
+  previousEvents: SchedulerFeatureEvent[],
+  incremental: boolean,
+): StageReadOutcome {
+  const revision = stageRevisionOf(response.revision);
+  if (response.ok === true) {
+    if (!isStageSnapshot(response.snapshot) || revision === null) {
+      return { error: '阶段任务响应缺少有效快照或修订号' };
+    }
+    const snapshotTaskId = typeof response.snapshot.task_id === 'string'
+      ? response.snapshot.task_id.trim()
+      : '';
+    if (snapshotTaskId !== taskId) {
+      return { error: '阶段任务响应与当前任务不匹配' };
+    }
+    if (stageRevisionOf(response.snapshot.revision) !== revision) {
+      return { error: '阶段任务快照版本与响应修订号不一致' };
+    }
+    const gap = response.gap === true;
+    const incoming = normalizeFeatureEvents(response.events);
+    const events = gap ? [] : (incremental ? mergeFeatureEvents(previousEvents, incoming) : incoming);
+    return {
+      state: { taskId, phase: 'ready', snapshot: response.snapshot, revision, events, gap },
+    };
+  }
+  if (response.ok === false && response.code === 'feature_not_found') {
+    return {
+      state: {
+        taskId,
+        phase: 'absent',
+        snapshot: null,
+        revision: revision ?? 0,
+        events: [],
+        gap: false,
+      },
+    };
+  }
+  return { error: describeFeatureCode(response.code, response.revision) };
+}
+
+export function featureActionAllowed(feature: StageFeatureState | null, action: SchedulerFeatureAction): boolean {
+  if (!feature) return false;
+  if (feature.phase === 'absent') return action === 'create';
+  if (action === 'create') return false;
+  const state = feature.snapshot?.state;
+  if (action === 'bind_plan') return state === 'active';
+  if (action === 'pause') return state === 'active' || state === 'plan_bound';
+  if (action === 'resume') return state === 'paused';
+  if (action === 'request_acceptance') return state === 'active' || state === 'plan_bound';
+  return false;
+}
+
+function stableStageHash(input: string): string {
+  let first = 0x811c9dc5;
+  let second = 0x9e3779b9;
+  for (let index = 0; index < input.length; index += 1) {
+    const code = input.charCodeAt(index);
+    first = Math.imul(first ^ code, 0x01000193) >>> 0;
+    second = Math.imul(second ^ (code + index), 0x85ebca6b) >>> 0;
+  }
+  return `${first.toString(16).padStart(8, '0')}${second.toString(16).padStart(8, '0')}`;
+}
+
+export function buildFeatureCommandId(
+  projectId: string,
+  taskId: string,
+  expectedRevision: number,
+  action: SchedulerFeatureAction,
+  payload: Record<string, unknown>,
+): string {
+  const payloadText = Object.keys(payload)
+    .sort()
+    .map((key) => `${key}=${String(payload[key])}`)
+    .join('&');
+  const digest = stableStageHash(
+    [projectId, taskId, String(expectedRevision), action, payloadText].join('|'),
+  );
+  const actionToken = action.replace(/[^A-Za-z0-9_-]/g, '_');
+  return `ui-${actionToken}-${expectedRevision}-${digest}`;
 }

@@ -342,6 +342,8 @@ def integrate_parallel_worktree_wave(
                     return _wave_result(root, len(records), ok=False, applied=False, status="hold",
                                         code=WAVE_SUPERVISION_HOLD_CODE, head_commit=head_commit,
                                         work_packages=summaries())
+                if handoff is not None and hasattr(handoff, "validate_deletions"):
+                    handoff.validate_deletions([p for row in outcomes for p in row.get("deleted") or ()])
                 def publish():
                     return _commit_merged_wave_locked(
                         root, repo_top, head_commit, union_ws, outcomes, host_pre_digests,

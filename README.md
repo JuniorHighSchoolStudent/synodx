@@ -22,7 +22,7 @@
 </p>
 
 <p>
-  <sub>主线 <code>v0.1.0</code> 基于 Python 3.11+ 标准库（<b>零第三方运行依赖</b>），涵盖六层 797 个模块与 32 个统一 CLI 子命令。详见 <a href="docs/roadmap.md">实施路线</a> 与 <a href="CHANGELOG.md">CHANGELOG.md</a>。</sub>
+  <sub>主线 <code>v0.1.0</code> 基于 Python 3.11+ 标准库（<b>零第三方运行依赖</b>），涵盖六层 799 个模块与 32 个统一 CLI 子命令。详见 <a href="docs/roadmap.md">实施路线</a> 与 <a href="CHANGELOG.md">CHANGELOG.md</a>。</sub>
 </p>
 
 <p>
@@ -309,7 +309,11 @@ synodx mcp --project /path/to/repo
 
 ---
 
-需要跨会话推进已批准的目标时，参见[按验收结果滚动拆包](docs/design/scheduler/wave-dag-and-trellis.md#按验收结果滚动拆包)。项目提供验收器，Scheduler 据此分批处理剩余工作。
+### 确认目标后持续执行
+
+先确认目标、架构和可写模块。Scheduler 每轮读取项目验收结果，只给当前缺口分配文件、执行者和验证器。模块内可以增加新文件，修改或删除文件仍受具体授权约束。可在「任务」页查看阶段事件和登记暂停、恢复。
+
+本地所有者通过 `plan-review authorize-modules` 确认边界后，用 `--execute-approved` 启动独立后台进程。恢复时按[工作包检查点](docs/design/scheduler/wave-dag-and-trellis.md#按工作包复用检查点)保留独立成果，只根据最新验收缺口继续拆包。参见[模块授权示例](docs/design/scheduler/wave-dag-and-trellis.md#授权模块与操作)和[按验收结果滚动拆包](docs/design/scheduler/wave-dag-and-trellis.md#按验收结果滚动拆包)。
 
 ## 系统架构与演进边界
 
