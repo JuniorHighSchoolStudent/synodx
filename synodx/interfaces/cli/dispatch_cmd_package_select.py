@@ -324,19 +324,26 @@ def _select_for_step(root, scan, config_view, executors, step_roles, audit_roles
     # Only narrow the candidate set after a proven stop, never override a locked role.
     if getattr(args, "_stopped_exec_profiles", None):
         options["exclude_profiles"] = frozenset(args._stopped_exec_profiles)
-    from synodx.policy.plan_review.plan_shortage import allocate_review_group, enabled
+    from synodx.policy.plan_review.plan_shortage import enabled
 
     if not (enabled(effective) and audit_roles and getattr(args, 'audit_roles', None) is None
             and getattr(args, 'review_scope', 'major') == 'major'):
         return select_seats(root, **options)
 
+    result, _, _ = select_review_quorum(select_seats, root, effective, options)
+    return result
+
+
+def select_review_quorum(select, root, effective, options):
+    """Use the same strict formal groups for dispatch and zero-probe readiness."""
+    from synodx.policy.plan_review.plan_shortage import allocate_review_group
+
     def select_group(roles, tiers, budget):
         policy = dict(options['selection_policy'], audit_role_min_tiers=tiers)
-        return select_seats(root, **dict(
+        return select(root, **dict(
             options, audit_roles=roles, selection_policy=policy, probe_budget=budget,
             audit_quorum_shortage_strategy='strict_hold', advisory_seats_enabled=False,
             advisory_seat_count=0, ondemand_probe=budget != 0,
         ))
 
-    result, _, _ = allocate_review_group(select_group, effective['s1_review_mode'], probe_budget)
-    return result
+    return allocate_review_group(select_group, effective['s1_review_mode'], options['probe_budget'])

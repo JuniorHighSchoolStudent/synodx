@@ -31,10 +31,13 @@ class PlanShortageTests(unittest.TestCase):
         q["formal_seats"].append(dict(q["advisory_seats"][0], seat="REVIEW-2",
                                       capability_tier="tier_s2", is_advisory=False))
         q["advisory_seats"] = []
+        for i, (entry, seat) in enumerate(zip(q["executors"], q["formal_seats"])):
+            entry["pool"] = f"pool-{i}"
+            seat.update(pool=entry["pool"], model=f"model-{i}", origin_family=f"family-{i}")
         q["scope_resolution"] = {"effective_scope": "major", "effective_audit_role_min_tiers": SHORTAGE_TIERS,
                                  "min_formal_seats": 3}
         q["shortage_decision"] = ShortageDecision(
-            q["policy_digest"], "scope-demo", "openai-gpt", "insufficient_distinct_audit_families", "a"*64, 1000, True)
+            q["policy_digest"], "scope-demo", "family-0", "insufficient_distinct_audit_families", "a"*64, 1000, True)
         self.calls = []
         self.ledger = runner.default_plan_review_ledger_path(self.root)
         self.receipt = self.ledger.parent / "approval.json"
@@ -44,12 +47,12 @@ class PlanShortageTests(unittest.TestCase):
         return {"ok": True, "exit_code": 0, "reply_text": json.dumps({
             "verdict": "PASS", "summary": "OK", "findings": [], "new_findings": [], "cross_examinations": []})}
 
-    def review(self):
+    def review(self, *, resume=False):
         with patch.object(runner, "allocate_plan_review_quorum", return_value=self.quorum):
             return runner.run_automated_plan_cross_review(
                 self.root, author_family="author", plan_id="plan-a", plan_markdown=_sample_grounded_plan_markdown(),
                 cross_review_mode="always", write_set=["src/app.py"], now_ts=1000,
-                receipt_output=self.receipt, executor_runner=self.execute)
+                receipt_output=self.receipt, executor_runner=self.execute, resume=resume)
 
     def gate(self, **options):
         return check_plan_approval_gate(
@@ -57,6 +60,117 @@ class PlanShortageTests(unittest.TestCase):
             project_root=self.root, plan_id="plan-a", expected_write_set=["src/app.py"],
             expected_review_scope="major", expected_audit_role_min_tiers={"REVIEW":"tier_s1","SUP":"tier_s1"},
             **{"effective_config": self.quorum["effective"], **options})
+
+    def fail_first(self, occurrence, candidates):
+        original = self.execute
+        self.quorum["scanned_models"] = [
+            dict(pool="standby", model_id=f"model-{i}", origin_family=family,
+                 capability_tier=tier, tier_taxonomy_version=2)
+            for i, (family, tier) in enumerate(candidates, 3)
+        ]
+        self.quorum["executors"].append(dict(self.quorum["executors"][0], pool="standby"))
+
+        def execute(entry, *args, **kwargs):
+            result = original(entry, *args, **kwargs)
+            if entry["resolved_model"] == "model-0" and self.calls.count("model-0") == occurrence:
+                raise TimeoutError()
+            return result
+        self.execute = execute
+
+    def test_first_blind_replacement_requires_independent_s1(self):
+        self.fail_first(1, [("family-3", "tier_s2"), ("author", "tier_s1"),
+                            ("family-1", "tier_s1"), ("family-6", "tier_s1")])
+        self.assertTrue(self.review()["approved"])
+        self.assertTrue(self.gate()["ok"])
+        self.assertEqual(self.calls.count("model-6"), 2)
+        self.assertFalse(set(self.calls) & {"model-3", "model-4", "model-5"})
+        plan = load_plan_review_ledger(self.ledger)["plans"]["plan-a"]
+        self.assertEqual(plan[SHORTAGE_KEY]["s1_family"], "family-0")
+        self.assertEqual(plan["s1_replacements"], {"r1": "family-6"})
+        self.assertEqual(plan["r2_seat_roster"]["REVIEW-1"]["origin_family"], "family-6")
+
+    def test_cross_replacement_can_reuse_vacated_family_but_not_actor(self):
+        self.fail_first(2, [("family-0", "tier_s1")])
+        self.assertTrue(self.review()["approved"])
+        self.assertEqual(self.calls.count("model-3"), 1)
+        self.assertTrue(self.gate()["ok"])
+
+    def test_first_cross_replacement_keeps_original_blind_family(self):
+        self.fail_first(2, [("family-3", "tier_s1")])
+        self.assertTrue(self.review()["approved"])
+        self.assertTrue(self.gate()["ok"])
+        plan = load_plan_review_ledger(self.ledger)["plans"]["plan-a"]
+        self.assertEqual(plan["s1_replacements"], {"r2": "family-3"})
+        self.assertEqual(plan["r2_seat_roster"]["REVIEW-1"]["origin_family"], "family-3")
+
+    def test_failed_cross_replacement_can_resume_with_fresh_s1_only(self):
+        self.fail_first(2, [("family-3", "tier_s1")])
+        first = self.execute
+
+        def timeout_standby(entry, *args, **kwargs):
+            result = first(entry, *args, **kwargs)
+            if entry["resolved_model"] == "model-3":
+                raise TimeoutError()
+            return result
+
+        self.execute = timeout_standby
+        blocked = self.review()
+        self.assertEqual(blocked["missing_seats"], ["REVIEW-1"])
+        self.assertTrue(blocked["recoverable"])
+        self.assertFalse(self.receipt.exists())
+        self.quorum["formal_seats"][0].update(model="model-4", origin_family="family-4")
+        self.assertTrue(self.review(resume=True)["approved"])
+        self.assertTrue(self.gate()["ok"])
+        self.assertEqual(len(self.calls), 8)
+        plan = load_plan_review_ledger(self.ledger)["plans"]["plan-a"]
+        self.assertEqual(plan["s1_replacements"], {"r2": "family-4"})
+        self.assertEqual(plan["r2_seat_roster"]["REVIEW-1"]["actor_id"], "pool-0:model-4")
+
+    def test_missing_cross_standby_blocks_and_resumes_only_missing_seat(self):
+        self.fail_first(2, [("family-3", "tier_s2")])
+        blocked = self.review()
+        self.assertTrue(blocked["recoverable"])
+        self.assertEqual(blocked["missing_seats"], ["REVIEW-1"])
+        self.assertFalse(self.receipt.exists())
+        self.assertTrue(self.review(resume=True)["approved"])
+        self.assertEqual(len(self.calls), 7)
+
+    def test_missing_blind_standby_resumes_with_new_s1_family(self):
+        from dataclasses import replace
+        self.fail_first(1, [("family-3", "tier_s2")])
+        blocked = self.review()
+        self.assertTrue(blocked["recoverable"])
+        self.assertEqual(blocked["missing_seats"], ["REVIEW-1"])
+        self.assertFalse(self.receipt.exists())
+        self.quorum["formal_seats"][0].update(model="model-4", origin_family="family-4")
+        self.quorum["shortage_decision"] = replace(self.quorum["shortage_decision"], s1_family="family-4")
+        self.assertTrue(self.review(resume=True)["approved"])
+        self.assertTrue(self.gate()["ok"])
+        self.assertEqual(len(self.calls), 7)
+
+    def test_readiness_uses_same_ordered_quorums_as_dispatch(self):
+        from synodx.interfaces.cli import cli_self_host_status as status
+        pools = [dict(pool=f"pool-{i}", usage_weight=1, ready_for_work=False,
+                      ready_for_readonly_audit=True, probeable_for_readonly_audit=True,
+                      verified_audit_families=[f"family-{i}"]) for i in range(3)]
+        calls = []
+
+        def select(root, **kwargs):
+            calls.append(kwargs)
+            if len(kwargs["audit_roles"]) == 2:
+                return {"ok": False, "hold": {"code": "insufficient_distinct_audit_families"}}
+            return {"ok": True}
+
+        with patch.object(status, "select_seats", side_effect=select):
+            block, ready = status._summarize_quorum_and_readiness(
+                self.root, pools, self.quorum["config_view"], self.quorum["effective"],
+                {}, [], {}, {}, {}, 1000)
+        self.assertTrue(ready["cross_family_audit_ready"])
+        self.assertEqual(block["audit_roles"], ["REVIEW-1", "REVIEW-2", "REVIEW-3"])
+        self.assertEqual(block["min_reviewers"], 3)
+        self.assertEqual([len(call["audit_roles"]) for call in calls], [2, 3])
+        self.assertEqual(calls[1]["selection_policy"]["audit_role_min_tiers"]["REVIEW-1"], "tier_s1")
+        self.assertTrue(all(c["probe_budget"] == 0 and not c["advisory_seats_enabled"] for c in calls))
 
     def test_full_gate(self):
         self.assertTrue(self.review()["approved"])
@@ -75,7 +189,7 @@ class PlanShortageTests(unittest.TestCase):
         self.quorum["formal_seats"] = self.quorum["formal_seats"][:2]
         self.quorum["formal_seats"][1].update(seat="REVIEW-2", capability_tier="tier_s1")
         self.quorum["shortage_decision"] = ShortageDecision(
-            self.quorum["policy_digest"], "scope-demo", "openai-gpt", "full_s1", "b"*64, 1000, False)
+            self.quorum["policy_digest"], "scope-demo", "family-0", "full_s1", "b"*64, 1000, False)
         self.quorum["scope_resolution"].update(
             effective_audit_role_min_tiers={"REVIEW": "tier_s1", "SUP": "tier_s1"}, min_formal_seats=2)
         self.assertTrue(self.review()["approved"])

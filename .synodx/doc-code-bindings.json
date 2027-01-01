@@ -328,20 +328,20 @@
         "synodx/policy/quorum/dispatch_quorum.py",
         "synodx/policy/quorum/family_quorum_policy.py"
       ],
-      "bound_code_digest": "d82a6505920367bdcbca1bc63b04cd21541f23454aeeb108022121ea9c6f733f"
+      "bound_code_digest": "d4521c9fe321663bffc230ce7cd3ca993918c56df21e7fab22158f64af563b8a"
     },
     {
       "doc_slot": "design_collaboration_workflow_review",
       "path": "docs/design/collaboration/workflow-and-plan-review.md",
       "owner_role": "design_contract_owner",
       "required_headings": [],
-      "doc_sha256": "5aec8ec9e516d89a1632e6ef3becca7e5f49d7279777cf9acf79eb9d29be711d",
+      "doc_sha256": "872e0357b53ed2a82a1d49ac4d9855a2afdea2dfb8a47f0b8d9dd3a9a67dac02",
       "bound_code_paths": [
         "synodx/orchestration/plan_review/plan_cross_review_engine.py",
         "synodx/policy/plan_review/plan_cross_review_policy.py",
         "synodx/storage/ledgers/store_plan_cross_review.py"
       ],
-      "bound_code_digest": "36816fdb4ec60123fe696d8a1eecee1b923c8a36c2685ef5a9e3c6eacc5a4738"
+      "bound_code_digest": "7020c76f66bded7b4b569f76d50e8fa143fa9e462867f53b90348a3a3019bf81"
     },
     {
       "doc_slot": "design_collaboration_sessions",

@@ -12,7 +12,7 @@ from synodx.orchestration.plan_review.automated_plan_review_seats import (
 )
 from synodx.orchestration.plan_review.plan_binding_verifier import emit_plan_review_progress, run_seat_with_progress
 from synodx.orchestration.plan_review.plan_cross_review_engine import (
-    submit_advisory_review, submit_r1_review,
+    register_r2_replacement_seat, submit_advisory_review, submit_r1_review,
 )
 from synodx.orchestration.plan_review.plan_cross_review_engine_helpers import _derive_plan_id
 from synodx.orchestration.plan_review.plan_review_primitives import (
@@ -110,12 +110,30 @@ def resume_plan(root, ledger, pid, quorum, plan_sha, base, authors, goal, criter
             or set(plan["required_seats"]) != {s["seat"] for s in quorum["formal_seats"]}):
         raise PlanCrossReviewEngineError("resume_binding_mismatch")
     _align_roster(quorum, plan)
+    if plan.get("s1_review_decision") and plan["state"] == "r2_cross":
+        _register_missing_cross_seats(ledger, plan, quorum)
     return plan, frozen
+
+
+def _register_missing_cross_seats(ledger, plan, quorum):
+    """Only a new scheduler selection on explicit resume may supersede an unfilled R2 slot."""
+    submitted = {s["seat"] for s in plan["r2_submissions"]}
+    for seat in quorum["formal_seats"]:
+        name = seat["seat"]
+        old = plan["r2_seat_roster"][name]
+        if name in submitted or old["actor_id"] == f"{seat['pool']}:{seat['model']}":
+            continue
+        plan["r2_seat_roster"] = register_r2_replacement_seat(
+            ledger, plan["plan_id"], failed_seat=name, candidates=[seat],
+            expected_actor_id=old["actor_id"], expected_origin_family=old["origin_family"],
+            resume_missing=True,
+        )
 
 
 def _align_roster(quorum, plan):
     # Keep every previously submitted actor in its original slot, even if ranking changed.
     roster = plan.get("r2_seat_roster") or {s["seat"]: s for s in plan["r1_submissions"]}
+    done = {s["seat"] for s in plan["r2_submissions"]}
     available = list(quorum["formal_seats"])
     pinned = {}
     for name, row in roster.items():
@@ -124,14 +142,25 @@ def _align_roster(quorum, plan):
                       and s["capability_tier"] == row["capability_tier"]
                       and s["seat"].split("-")[0] == name.split("-")[0]), None)
         if not match:
+            if plan.get("s1_review_decision") and plan["state"] == "r2_cross" and name not in done:
+                continue
             raise PlanCrossReviewEngineError("resume_roster_unavailable")
         available.remove(match)
         pinned[name] = dict(match, seat=name, replacement=row.get("replacement", False))
     for name in plan["required_seats"]:
         if name not in pinned:
-            match = next(s for s in available if s["seat"].split("-")[0] == name.split("-")[0])
+            if plan.get("s1_review_decision"):
+                from synodx.policy.plan_review.plan_shortage import expected_tier
+                tier = expected_tier(name, plan["s1_review_decision"]["mixed"])
+                peers = {s["origin_family"] for s in plan["r1_submissions"] if s["seat"] != name}
+                match = next((s for s in available if s["capability_tier"] == tier
+                              and s["origin_family"] not in peers), None)
+            else:
+                match = next((s for s in available if s["seat"].split("-")[0] == name.split("-")[0]), None)
+            if not match:
+                raise PlanCrossReviewEngineError("resume_roster_unavailable")
             available.remove(match)
-            pinned[name] = dict(match, seat=name)
+            pinned[name] = dict(match, seat=name, replacement=True)
     quorum["formal_seats"] = list(pinned.values())
     quorum["advisory_seats"] = [
         dict(row, pool=row["actor_id"].split(":", 1)[0], model=row["actor_id"].split(":", 1)[1],
@@ -139,8 +168,9 @@ def _align_roster(quorum, plan):
     ]
 
 
-def _replacement(quorum, failed, tainted):
+def _replacement(quorum, failed, tainted, *, reserved=()):
     occupied = {s["origin_family"] for s in quorum["formal_seats"] if s["seat"] != failed["seat"]}
+    occupied.update(set(reserved) - {failed["origin_family"]})
     # The failed family can still supply another qualified model. Never repeat the failed actor.
     remaining = [r for r in quorum.get("scanned_models", ())
                  if (r.get("pool") or r.get("backend_pool_id"), r.get("model_id") or r.get("model"))
@@ -255,5 +285,8 @@ def run_blind_wave(
                 submission={**sub_body, "voting_weight": 0, "advisory_only": True},
             ))
         else:
-            formal_subs.append(submit_r1_review(ledger_path, plan_id=plan_id, now_ts=ts, submission=sub_body))
+            formal_subs.append(submit_r1_review(
+                ledger_path, plan_id=plan_id, now_ts=ts, submission=sub_body,
+                scheduler_replacement=seat.get("replacement") is True,
+            ))
     return formal_subs, advisory_subs

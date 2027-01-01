@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from synodx.orchestration.plan_review.plan_review_recovery import (
-    run_blind_wave as _run_r1_wave, resume_plan, blocked_review, serialized_review,
+    run_blind_wave as _run_r1_wave, resume_plan, blocked_review, serialized_review, _replacement,
 )
 from synodx.orchestration.plan_review.automated_plan_review_advisory_fastpath import maybe_run_routine_advisory_only_plan_review
 from synodx.orchestration.plan_review.plan_binding_verifier import (
@@ -109,8 +109,15 @@ def _run_r2_replacements(
     added: list[dict] = []
     for seat, orig_err in failed:
         sname = seat["seat"]
-        cand = select_r2_replacement_candidate(quorum, failed_seat=sname, occupied_families=occupied, tainted_families=tainted)
+        if quorum.get("shortage_decision") is not None:
+            cand = _replacement(quorum, seat, tainted, reserved=occupied)
+        else:
+            cand = select_r2_replacement_candidate(
+                quorum, failed_seat=sname, occupied_families=occupied, tainted_families=tainted,
+            )
         if cand is None:
+            if quorum.get("shortage_decision") is not None:
+                continue
             raise PlanCrossReviewEngineError("cross_review_seat_replacement_unavailable", str(orig_err)) from orig_err
         reg_kwargs: dict = {"failed_seat": sname, "candidates": [cand], "now_ts": ts}
         if scoped:
@@ -133,6 +140,9 @@ def _run_r2_replacements(
                 prefix_cache_sha256=prefix_cache_sha256,
             ))
         except Exception as rep_err:
+            if quorum.get("shortage_decision") is not None:
+                emit_plan_review_progress(f"[R2] replacement failed {sname} error={type(rep_err).__name__}")
+                continue
             raise PlanCrossReviewEngineError("cross_review_seat_replacement_unavailable", str(rep_err)) from rep_err
         sub = _build_r2_sub_payload(cand, parsed, plan_sha256, r1_bundle_sha256, replacement=True)
         added.append(submit_r2_cross_review(ledger_path, plan_id=plan_id, submission=sub, now_ts=ts))

@@ -59,6 +59,7 @@ def register_r2_replacement_seat(
     ledger_path: str | Path, plan_id: str, *, failed_seat: str, candidates: list[dict],
     role_min_tiers: dict[str, str] | None = None, expected_actor_id: str | None = None,
     expected_origin_family: str | None = None, now_ts: int | None = None,
+    resume_missing: bool = False,
 ) -> dict:
     """Authorize one R2 replacement seat and atomically update the roster."""
     seat = _require_text(failed_seat, "invalid_failed_seat")
@@ -71,6 +72,7 @@ def register_r2_replacement_seat(
         roster = _apply_r2_replacement_mutation(
             plan, seat, list(candidates), role_min_tiers=role_min_tiers,
             expected_actor_id=expected_actor_id, expected_origin_family=expected_origin_family,
+            resume_missing=resume_missing,
         )
         return copy.deepcopy(roster)
 
