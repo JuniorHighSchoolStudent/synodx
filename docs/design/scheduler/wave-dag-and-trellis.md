@@ -26,3 +26,27 @@
 - **#11**：插件升级、权限策略变化及新增依赖只用于新 attempt；缺能力不降级成 `unrestricted`。
 - **#47**：阶段职责模板仅按任务激活；作者自审或同 session 换角色计独立票均不得放行；修复后旧通过票失效，以旧票接收必拒。
 - **#48**：发布阶段只输出清单或沿既有授权；上游 `ship` 技能获得的 `push/merge/deploy` 权限不得生效；上游信息性设置不能降低本仓独立审核门槛。
+
+## 按验收结果滚动拆包
+
+项目所有者通过[已批准方案的执行入口](../collaboration/workflow-and-plan-review.md#4-本地确认后的-feature-执行参考feature-execution1)确认一次目标。Scheduler 从项目账本验证原方案，读取摘要匹配的冻结正文。每轮只规划有证据支持、当前可以交付的工作。以下是输入模板，使用前需替换父方案身份、作者家族和验收器标识。
+
+```json
+{
+  "schema": "feature-execution/2",
+  "plan_id": "<已批准的方案 ID>",
+  "plan_sha256": "<冻结正文摘要>",
+  "author_family": ["<实际作者家族>"],
+  "acceptance_verifier_id": "<项目注册的目标验收器>",
+  "max_workers": 3,
+  "max_repairs": 1,
+  "max_rounds": 8
+}
+```
+
+- 项目在 `approved_verifiers` 中注册只读目标验收器和包级验证器。目标验收器在项目根目录执行，成功退出后只输出一个 [`feature-observation/1` 对象](../configuration.md)。事实应包含可用的实际接口、测试结果或产物摘要。仅提供允许传给规划席的信息。按缺口描述区分可执行工作和权限、材料等阻断。
+- 只读 PLAN 席收到冻结目标、当前观察、已验收文件摘要、候选路径和可选验证器。它只提交本轮建议。Scheduler 分配工作包身份，检查文件互斥、父授权和执行基线。每个包使用独立隔离工作树并取得新的审核证据。规划席没有审批权。先前已验收的成果保持只读。
+- 并发数为 1 至 16。包级修复预算为 0 至 3 次。每轮全部包验收后再检查整体目标，最多规划 1 至 64 轮。即使所有包通过，也必须有独立的目标验收结果才能结束。重复观察无进展、输入漂移、证据不足和超限都会暂停推进。未证明停止的尝试禁止重发。项目适配器只能在确认隔离执行已停止且零写回后诊断拒收原因，修订仍须通过相同授权和复核。
+- 本地运行目录的 `feature-runs/<任务摘要>/rolling/progress.json` 记录观察、轮次和结果，`steps-<轮次>.json` 记录当前包状态。外部条件解除后，用相同确认文件重新检查。相同任务的并发启动受锁保护，变更目标、基线或策略不能复用旧进度。
+
+滚动执行由 `synodx/orchestration/pipeline/rolling_feature.py` 协调，调用现有的 `run_feature_steps` 和 `FeatureWaveBarrier`。命令适配在 `synodx/interfaces/cli/feature_planning.py`。

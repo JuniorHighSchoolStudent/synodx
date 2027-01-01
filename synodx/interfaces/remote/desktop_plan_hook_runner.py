@@ -30,6 +30,7 @@ from synodx.storage.ledgers.store_plan_cross_review import load_plan_review_ledg
 SUPPORTED_DESKTOP_HOOK_HOSTS = ("antigravity", "codex", "claude")
 ANTIGRAVITY_SAME_PROMPT_DEBOUNCE_SEC = 30
 ANTIGRAVITY_LOCK_TIMEOUT_SEC = 0.015
+_APPROVED_ROLLING_HINT = " 已批准实施可走 `feature-execution/2` 滚动执行：本地确认一次后由 Scheduler 按成果滚动派发各轮工作包；用 `python -m synodx.interfaces.remote.mcp_plan_review_tools --project . --execute-approved <plan.json>`（可加 `--foreground`）交给同一 Scheduler。本提示仅引导，不执行任何任务。"
 _HEX40_RE = re.compile(r"^[0-9a-f]{40}$")
 _PLAN_INTENT_RE = re.compile(
     r"(?:^|\s)(?:/plan|/grill-me|/brainstorm|/write-plan|@plan)\b"
@@ -366,9 +367,9 @@ def evaluate_desktop_plan_hook(host: str, payload: Mapping) -> dict:
     if not policy.get("trigger_for_architecture_discussion"):
         return emit_session_start_only(clean_host, notice) if event == "SessionStart" else {}
     project_id = str(eff.get("project_id") or project_root.name)
-    directive = execution_directive(payload, _extract_prompt_text(payload)) or build_plan_dual_review_directive(
-        project_id, project_root, policy,
-        long_horizon_notice=notice if event == "SessionStart" else "",
+    exec_text = execution_directive(payload, _extract_prompt_text(payload))
+    directive = (exec_text + _APPROVED_ROLLING_HINT) if exec_text else build_plan_dual_review_directive(
+        project_id, project_root, policy, long_horizon_notice=notice if event == "SessionStart" else "",
     )
     if clean_host == "antigravity":
         return _handle_antigravity_hook(event, payload, directive)

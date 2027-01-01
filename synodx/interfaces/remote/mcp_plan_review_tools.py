@@ -269,6 +269,7 @@ def _feature_action(root, action, args):
 
 def _feature_main():
     import argparse
+    from synodx.interfaces.cli.feature_planning import feature_progress_path
     from synodx.runtime.paths import reject_reparse_chain
 
     parser = argparse.ArgumentParser(description="Run a confirmed feature using the local Scheduler")
@@ -278,7 +279,7 @@ def _feature_main():
     opts = parser.parse_args()
     root = opts.project.resolve(strict=True)
     plan = json.loads(opts.execute_approved.read_bytes())
-    directory = resolve_project_runtime_dir(root) / "feature-runs" / canonical_digest(plan["plan_id"])
+    directory = feature_progress_path(root, plan).parent
     reject_reparse_chain(directory)
     directory.mkdir(parents=True, exist_ok=True)
     if opts.foreground:
@@ -323,6 +324,7 @@ def _package_hygiene(root, package):
 
 
 def _run_confirmed(root, plan, *, wait_for_resume):
+    from synodx.interfaces.cli.feature_planning import draft_frontier, project_observation
     from synodx.orchestration.dispatch.work_dispatch_registration import run_approved_feature
     from synodx.orchestration.scheduler.feature_lifecycle import read_feature
 
@@ -330,7 +332,9 @@ def _run_confirmed(root, plan, *, wait_for_resume):
         result = run_approved_feature(root, plan,
                                       lambda args: _feature_action(root, "execute", args),
                                       lambda args: _feature_action(root, "review", args),
-                                      check=lambda package: _package_hygiene(root, package))
+                                      check=lambda package: _package_hygiene(root, package),
+                                      observe=lambda request: project_observation(root, request),
+                                      propose=lambda request: draft_frontier(root, request))
         print(json.dumps(result, ensure_ascii=True), flush=True)
         if result["status"] != "paused" or not wait_for_resume:
             return 0 if result["status"] == "accepted" else 1

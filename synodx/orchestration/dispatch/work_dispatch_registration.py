@@ -293,8 +293,17 @@ def apply_registration(store, state, next_revision, request, controller_check):
     return None
 
 
-def run_approved_feature(root, plan, dispatch, audit, *, check=None):
+def run_approved_feature(root, plan, dispatch, audit, *, check=None, observe=None, propose=None,
+                         assess_rejection=None, resolve_isolation=None):
     """Drive disjoint packages from one local confirmation. Business acceptance stays separate."""
+    from synodx.orchestration.pipeline.rolling_feature import ROLLING_SCHEMA, RollingFeature
+
+    if isinstance(plan, dict) and plan.get("schema") == ROLLING_SCHEMA:
+        if not callable(observe) or not callable(propose):
+            raise ValueError("feature_planning_adapter_required")
+        return RollingFeature(root, plan, dispatch, audit, check=check, observe=observe,
+                              propose=propose, assess_rejection=assess_rejection,
+                              resolve_isolation=resolve_isolation).run()
     from synodx.orchestration.dispatch.wave_outcome_barrier import FeatureWaveBarrier
     from synodx.orchestration.pipeline.stage_policy import compile_feature_stages
     from synodx.orchestration.pipeline.stage_state import run_feature_steps
@@ -327,6 +336,8 @@ def run_approved_feature(root, plan, dispatch, audit, *, check=None):
     policy = compute_effective_governance_policy_digest(cfg)
     directory = resolve_project_runtime_dir(root) / "feature-runs" / canonical_digest(pid)
     reject_reparse_chain(directory)
+    if (directory / "rolling" / "progress.json").exists():
+        raise ValueError("feature_using_rolling_execution")
     directory.mkdir(parents=True, exist_ok=True)
     barrier = FeatureWaveBarrier(root, directory, plan, original, dispatch, audit, check)
     identity = canonical_digest(dict(plan=plan, policy=policy, head=barrier.head, project=cfg["project_id"]))

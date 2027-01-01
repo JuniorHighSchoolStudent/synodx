@@ -16,6 +16,8 @@
 
 ### Added
 
+- 支持已批准目标的滚动规划。Scheduler 按项目验收结果拆分当前批次，记录每轮实际成果，复用隔离执行、独立审核和有界修复。
+
 - **四级风险分级审监与零付费小包加速闭环（Track A + FAST-1 / FAST-2）**：
   - 落地 4 级风险分级策略（`routine` / `milestone` / `major` + 终态 `lookback`），支持常规小包 `1R` 单审（`min_formal_seats=1`）、`on_disagreement` 跳过冗余 R2、`allow_working_tree_metric_sync_exemption` 纯指标同步豁免及 `stall_evaluation` 停滞熔断；
   - 落地 `verify --changed --staged` 精确暂存索引快照验证、常规小包 `cost_first` 优先选路、可选 0 付费额度方案与代码快车道（`routine_plan_review_mode: "advisory_only"`、`routine_code_review_mode: "advisory_only"`）及 `prevent_routine_s1_spillover` 防 `tier_s2` 静默溢出消耗 `tier_s1` 付费额度（受保护路径与核心门禁保持 fail-closed 强制正式审监）。

@@ -286,7 +286,7 @@ def _feature_final_status(state, stopped):
 
 
 def run_feature_steps(packages, *, path, identity, max_workers, max_repairs,
-                      invoke, can_start, can_recheck=None):
+                      invoke, can_start, can_recheck=None, repair_rejection=None):
     """持久化多包执行/审核循环；锁覆盖全程，崩溃在途转 hold。"""
     package_by_id = _validate_feature_packages(packages)
     if not is_hex64(identity, allow_upper=True):
@@ -310,6 +310,12 @@ def run_feature_steps(packages, *, path, identity, max_workers, max_repairs,
                 if (entry['status'] == 'hold' and entry['code'] == 'feature_review_unproven'
                         and can_recheck(package_by_id[key], entry['revision'])):
                     entry.update(status='review_pending', code='review_snapshot_invalidated')
+                    state['status'] = 'running'
+        if state['status'] == 'hold' and repair_rejection:
+            for key, entry in state['steps'].items():
+                if (entry['status'] == 'hold' and entry['revision'] < max_repairs
+                        and repair_rejection(package_by_id[key], entry['revision'], entry['code']) is True):
+                    entry.update(status='pending', revision=entry['revision'] + 1, code='rejected_output')
                     state['status'] = 'running'
         if state['status'] in ('accepted', 'hold'):
             return state
@@ -343,6 +349,11 @@ def run_feature_steps(packages, *, path, identity, max_workers, max_repairs,
                     wp_id, action = in_flight.pop(future)
                     _apply_feature_outcome(
                         state, wp_id, action, future.result(), max_repairs)
+                    entry = state['steps'][wp_id]
+                    if (action == 'execute' and entry['status'] == 'hold' and repair_rejection
+                            and entry['revision'] < max_repairs
+                            and repair_rejection(package_by_id[wp_id], entry['revision'], entry['code']) is True):
+                        entry.update(status='pending', revision=entry['revision'] + 1, code='rejected_output')
                     state['status'] = 'running'
                     atomic_write_json(state_path, state)
         state['status'] = _feature_final_status(state, stopped)

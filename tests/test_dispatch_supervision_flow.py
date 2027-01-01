@@ -4,7 +4,10 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
+from synodx.orchestration.pipeline import rolling_feature as rf
+from synodx.orchestration.pipeline.rolling_feature import RollingFeature
 from synodx.orchestration.scheduler.dispatch_supervision import supervise_event
 
 
@@ -465,6 +468,88 @@ class DispatchSupervisionFlowTests(unittest.TestCase):
                 self.assertEqual(result["status"], "hold")
                 self.assertIn(reason, result["reasons"])
         self.assertEqual(calls, [])
+
+
+class _ReceiptBarrier:
+    def __init__(self, receipt, head, metadata):
+        self.receipt = receipt
+        self.head = head
+        self.metadata = metadata
+        self.saved = []
+
+    def _load(self, wp, key):
+        return self.receipt
+
+    def _save(self, wp, key, value):
+        self.saved.append((wp, key, value))
+
+    def _metadata(self, wp, revision):
+        return self.metadata
+
+    def _anchor(self, wp):
+        return "anchor"
+
+    def _authors(self, summary, families):
+        return ["worker"]
+
+
+class RejectionRepairContradictionTests(unittest.TestCase):
+    CODE = "ephemeral_worktree_writeset_violation"
+
+    def _fixture(self, head, metadata):
+        summary = {
+            "qualified_stop_proven": True,
+            "ok": False,
+            "stop_unproven": False,
+            "code": self.CODE,
+            "wp_id": "wp-1",
+            "applied_paths": [],
+            "deleted_paths": [],
+            "write_set": ["src/example.py"],
+            "review_route": {"review_metadata": metadata},
+        }
+        receipt = {
+            "status": "failed",
+            "ok": False,
+            "applied": False,
+            "code": self.CODE,
+            "head_commit": head,
+            "applied_paths": [],
+            "deleted_paths": [],
+            "work_packages": [summary],
+        }
+        return receipt, summary
+
+    def test_contradictory_zero_write_receipt_never_enters_repair(self):
+        head = "head-commit"
+        wp = {"wp_id": "wp-1", "declared_write_set": ["src/example.py"]}
+        metadata = {"wp_id": "wp-1", "revision": 0}
+        cases = (
+            ("receipt_applied_paths", "receipt", "applied_paths"),
+            ("receipt_deleted_paths", "receipt", "deleted_paths"),
+            ("summary_applied_paths", "summary", "applied_paths"),
+            ("summary_deleted_paths", "summary", "deleted_paths"),
+        )
+        for name, target, field in cases:
+            with self.subTest(contradiction=name):
+                receipt, summary = self._fixture(head, metadata)
+                (summary if target == "summary" else receipt)[field] = [
+                    "src/example.py"]
+                barrier = _ReceiptBarrier(receipt, head, metadata)
+                assess = mock.Mock(return_value="must not diagnose")
+                feature = RollingFeature.__new__(RollingFeature)
+                feature.barrier = barrier
+                feature.assess_rejection = assess
+                feature.plan = {"author_family": ["owner"]}
+                feature.root = Path(".")
+                feature.anchor = {}
+                feature._active = lambda: True
+                with mock.patch.object(
+                        rf, "_eligible_paths", return_value=["src/example.py"]):
+                    repaired = feature._repair_rejection(wp, 0, self.CODE)
+                self.assertIs(repaired, False)
+                assess.assert_not_called()
+                self.assertEqual(barrier.saved, [])
 
 
 if __name__ == "__main__":

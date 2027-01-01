@@ -66,7 +66,8 @@ freeze (semantic-anchor/1) → start-r1 → Blind R1 (独立盲审) → seal-r1
 
 ## 4. 本地确认后的 Feature 执行参考(`feature-execution/1`)
 
-- **入口**:项目根运行`python -m synodx.interfaces.remote.mcp_plan_review_tools --project . --execute-approved plan.json`; `--foreground`前台, 否则写`worker-*.log`、返回`submitted`/进度路径。链路`mcp_plan_review_tools._feature_main` → `run_approved_feature` → `compile_feature_stages`/`FeatureWaveBarrier` → `run_feature_steps`。
-- **清单字段**: 顶层仅`schema`(`feature-execution/1`)、`plan_id`、`plan_sha256`、`author_family`(非空无首尾空白字符串列表)、`stages`、`max_workers`(1–16)、`max_repairs`(0–3), 多缺拒`invalid_feature_execution`。阶段含`id`、`depends_on`、`packages`; 包含`wp_id`、`task_markdown`、`declared_write_set`(非空互斥)、`verifier_id`; `compile_feature_stages`验无环依赖与写集冲突, 并展开前置阶段为包`needs`。
-- **前置与状态**: 父锚点继承子项且`plan_sha256`一致, 项目须`active`, 各`verifier_id`在`approved_verifiers`中且路由预检命中同一起始`HEAD`。运行目录:`feature-runs/<canonical_digest(plan_id)>/`(项目运行时下); `progress.json`记各包步骤、修订号与状态, 每包按摘要落盘`execution-<n>.json`、`review-<n>.json`、`candidate.json`、`accepted.json`、`feedback.json`。本地确认仅绑定任务台账`plan_bound`(`active → plan_bound ↔ paused`), 不重置恢复/异绑定任务; 启动前`can_start`校验绑定与策略。
-- **修复与暂停边界**: 正式席均`PASS`/`CHANGES_REQUESTED`且要求变动时进`repair`, 修订号递增、审核意见作为数据附任务文本; `max_repairs`用尽、锚点或候选漂移即`hold`, 不覆盖历史版本。`pause`后不启新步骤并报`paused`, `resume`可从`progress.json`续跑。分派/审核回执不全、`HEAD`变更、绑定或策略变化、在途崩溃均`hold`; `accepted`仅示执行与评审通过, 返回恒带`business_accepted=False`, 不代表自动提交、合并或业务验收, 不接受任意文本自动转工作包。
+在项目根目录执行 `python -m synodx.interfaces.remote.mcp_plan_review_tools --project . --execute-approved plan.json`。默认启动独立后台进程并返回进度路径。`submitted` 仅说明进程已经启动。加 `--foreground` 可在当前终端等待。
+
+已有固定清单继续使用 `feature-execution/1`。清单绑定 `plan_id`、`plan_sha256`、`author_family`、`stages`、`max_workers` 和 `max_repairs`。阶段声明 `id`、`depends_on` 与 `packages`。每包提供 `wp_id`、`task_markdown`、互斥的 `declared_write_set` 和 `verifier_id`。任务按依赖验收结果释放后继。
+
+新任务可使用同一入口的 [`feature-execution/2` 滚动规划](../scheduler/wave-dag-and-trellis.md#按验收结果滚动拆包)。两种模式都要求活动项目和可继承的父授权。任务暂停后，在途工作可交回结果。后台进程仍在时，`resume` 会唤醒执行。进程退出后通过同一入口重新读取进度，停止未证实的尝试保持隔离。技术验收不会自动提交、合并或发布。

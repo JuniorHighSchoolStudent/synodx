@@ -10,7 +10,7 @@ from pathlib import Path
 
 from synodx.orchestration.dispatch.dispatch_executor_profile import DispatchProfileError
 from synodx.orchestration.dispatch.ephemeral_worktree import _commit_locked_write_set
-from synodx.runtime.paths import resolve_project_runtime_dir
+from synodx.runtime.paths import resolve_project_runtime_dir, win_long_path
 from synodx.storage.ledgers.store_locked_json import locked_file
 
 WAVE_SUPERVISION_CLEAR_STATUS = "clear"
@@ -191,7 +191,8 @@ class FeatureWaveBarrier:
     def _path(self, wp, label):
         from synodx.runtime.paths import reject_reparse_chain
         from synodx.storage.ledgers.store_locked_json import canonical_digest
-        path = self.directory / (canonical_digest(wp["wp_id"]) + "-" + label + ".json")
+        name = canonical_digest(wp["wp_id"]) + "-" + label + ".json"
+        path = Path(win_long_path(self.directory / name))
         reject_reparse_chain(path)
         return path
 
@@ -233,7 +234,8 @@ class FeatureWaveBarrier:
             task += "\n遵守项目已配置的文档字节上限，必要时精简冗余表述并保留全部合同与锚点。校验最终文件字节数。"
         authors = self.plan["author_family"]
         if revision:
-            previous = self._load(wp, "candidate")
+            rejected = f"rejected-{revision - 1}"
+            previous = self._load(wp, rejected if self._path(wp, rejected).is_file() else "candidate")
             if previous["anchor"] != self._anchor(wp) or previous["revision"] != revision - 1:
                 raise ValueError("feature_repair_drift")
             authors = previous["authors"]

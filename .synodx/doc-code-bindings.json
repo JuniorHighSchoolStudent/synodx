@@ -36,7 +36,7 @@
         "使用规则、发布门禁与许可证",
         "文档与深入阅读导航"
       ],
-      "doc_sha256": "bbbb60bb52c00ecb7f176286298383009db74f47fcd5580deb55a87c78ed150c",
+      "doc_sha256": "44e88a47ed5b1e1ecfc59c24d4319cd12f2a4426d788c4b24e032188f2101727",
       "bound_code_paths": [
         "synodx/interfaces/cli/cli.py",
         "synodx/interfaces/cli/cli_commands.py"
@@ -57,7 +57,7 @@
         "7.6.1 关键受治文档全生命周期管理合同",
         "13. 研究来源与当前交付边界"
       ],
-      "doc_sha256": "dfb8f66d877e4f486eb23e88055bb0cc95c1901fa4514f26a9e17763b1e03ef6",
+      "doc_sha256": "4d401f27d128af68d66d640ac1451de242baf77cc5403d935209b22c54ae7d6a",
       "bound_code_paths": [
         "synodx/interfaces/governance/arch_layer_catalog.py"
       ],
@@ -74,7 +74,7 @@
         "受管产品切片矩阵",
         "历史交付入口"
       ],
-      "doc_sha256": "2b4978b2f3741872191d13bfaccd067346a061e41b66b771d5cbdf27b706ad66",
+      "doc_sha256": "97db0295e22d1073ea0912a0244d290a6de2533639b96a77376573e8bbd5947e",
       "bound_code_paths": [
         "synodx/interfaces/governance/collaboration_status_projector.py",
         "synodx/interfaces/governance/doc_truth_auditor.py"
@@ -88,7 +88,7 @@
       "required_headings": [
         "根据配置清单与能力推荐"
       ],
-      "doc_sha256": "cf6318bcff2d9b9be6df56b36056066bc7e18e818ad78921dfed2500c32efd35",
+      "doc_sha256": "bd32dbafd0a947132e7e9c097f02016c902a7aff54db6c701f65b7904ef7eb56",
       "bound_code_paths": [
         "synodx/orchestration/dispatch/acp_exec_bridge.py",
         "synodx/orchestration/dispatch/dispatch_executor_profile.py",
@@ -102,7 +102,7 @@
       "path": "docs/diagrams/index.html",
       "owner_role": "visual_aid_owner",
       "required_headings": [],
-      "doc_sha256": "ad2a11f6c5bf69f063a72faf72a9ba0953ad5f5a5e6cfc9ca91fc75c9c41f83d",
+      "doc_sha256": "a04803124b3c76c7014f84562fec74fc534c58b70d061a8289ba32b1210e241c",
       "bound_code_paths": [
         "synodx/interfaces/governance/arch_layer_catalog.py",
         "synodx/interfaces/governance/doc_hygiene_auditor.py",
@@ -139,7 +139,7 @@
       "path": "docs/diagrams/06-multi-agent-dag-and-watchdog.svg",
       "owner_role": "visual_aid_owner",
       "required_headings": [],
-      "doc_sha256": "2211c3a26957304d248ecb175076f56970dadf60699c9815eaaa141e13bdaaa4",
+      "doc_sha256": "11028d5515b6c4951949d04599fe99f23495f1db47cb2bf0087a5b2acd4016a1",
       "bound_code_paths": [
         "synodx/interfaces/governance/doc_hygiene_auditor.py",
         "synodx/interfaces/governance/doc_truth_auditor.py",
@@ -180,7 +180,7 @@
       "required_headings": [
         "Unreleased"
       ],
-      "doc_sha256": "feac4620fd86777713d2d9c4a863e79a4fff8ba28c7bd958ab9d9a49bc1e11ca",
+      "doc_sha256": "c535210c015fe6c0093ed214818ac48eaf8bbd1c6a27e2545e2aa5c3885e04fd",
       "bound_code_paths": [
         "synodx/interfaces/governance/doc_hygiene_auditor.py",
         "synodx/interfaces/governance/verification.py"
@@ -206,7 +206,7 @@
       "path": "docs/design/configuration.md",
       "owner_role": "design_contract_owner",
       "required_headings": [],
-      "doc_sha256": "c9ed05e3c6dfbadf16c91e09e774b8faec419639c815c1e34daa5c28028cb846",
+      "doc_sha256": "3dee845e69b8d9476bc2e6319f47f88ea751fbb8baea047e7dd01996fb379417",
       "bound_code_paths": [
         "synodx/policy/config/layered_config_manager.py",
         "synodx/policy/config/model_selection_config_helper.py",
@@ -245,7 +245,7 @@
       "path": "docs/design/scheduler/wave-dag-and-trellis.md",
       "owner_role": "design_contract_owner",
       "required_headings": [],
-      "doc_sha256": "d79066114f0afc24d00f3b11bc45c8c1986514123dd229759feed1b7b7adebb1",
+      "doc_sha256": "376ede1e0a51b112f47d495e2d937efa4bc6609f45176f3ead6875953d4f4aa4",
       "bound_code_paths": [
         "synodx/orchestration/dispatch/business_dag_orchestrator.py",
         "synodx/storage/fencing/disjoint_writeset_claims.py",
@@ -335,7 +335,7 @@
       "path": "docs/design/collaboration/workflow-and-plan-review.md",
       "owner_role": "design_contract_owner",
       "required_headings": [],
-      "doc_sha256": "b6c4c38842125193b4f98136b6d3eeb4e5f53e8edc031550ea5876f8730deb41",
+      "doc_sha256": "5aec8ec9e516d89a1632e6ef3becca7e5f49d7279777cf9acf79eb9d29be711d",
       "bound_code_paths": [
         "synodx/orchestration/plan_review/plan_cross_review_engine.py",
         "synodx/policy/plan_review/plan_cross_review_policy.py",
@@ -467,7 +467,7 @@
         "synodx/interfaces/remote/desktop_hook_directives.py",
         "synodx/interfaces/cli/cli_desktop_collab_helpers.py"
       ],
-      "bound_code_digest": "fc1b80ea92948e5cfeeaa0ecbdf23472ac70b7c10ee79c203aeea7b948b4c67a"
+      "bound_code_digest": "bd8451a9f49a32dd594fa11c41798abb1649a6f9ed528bb5114a2fe87e8c1da1"
     },
     {
       "doc_slot": "design_analytics_trace",

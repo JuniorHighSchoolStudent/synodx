@@ -87,3 +87,7 @@ Dashboard Control Center 按功能唯一职责划分 5 个配置分组，消除�
 - **S1 正式评审策略**　项目级 `s1_review_mode` 默认 `legacy`，保留已有审批记录和旧审监合同。选择 `dual_s1` 时需要两名不同家族的 S1 评审员。选择 `dual_s1_or_mixed` 时优先同一组合，只有缺少第二个合格 S1 家族时才启用一名 S1 和两名 S2。三席均为内容评审，不能使用同源或零票顾问替代。设置页在「调度与审监策略」提供这三个选项。超过标准人数的自定义合同继续按原约束执行。配置变更进入治理摘要，旧审批不能跨策略复用。详见[方案与工作区审查](collaboration/workflow-and-plan-review.md)。
 - **共享策略保存条（`#cc-policy-toolbar`）**：仅在「调度与审监策略」或「模型源池与能力」激活时可见，两个面板共享同一策略草稿与 CAS 写回；提交含能力等级或按档倍率的配置补丁时显式携带 `"tier_taxonomy_version": 2`。
 - **审监溢出升档默认安全边界**：`audit_capability_policy.allow_unmediated_readonly_overflow` 默认 `false`（仅正向 `readonly_fs_exclusive` 证明或显式开启时允许自动溢出升档，详见 [audit-capability-routing.md](scheduler/audit-capability-routing.md)）。
+
+## 6. 滚动验收依据（`implemented`）
+
+项目配置 `acceptance_verifier_id` 只能指向已注册的 `approved_verifiers`。验收器须成功退出并输出 `feature-observation/1` JSON：`schema` 标识、布尔 `satisfied`、非空字符串数组 `facts`、字符串数组 `gaps` 与 `blocked`；`gaps` 与 `blocked` 均空时方为满足。禁止以 PLAN 自报完成替代验收。

@@ -233,3 +233,21 @@ def write_json(path, value, *, exclusive=False):
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)
+
+
+def win_long_path(path: Path, *, always_prefix: bool = False) -> str:
+    r"""Win32 `\\?\` form for resolved paths near MAX_PATH; other platforms unchanged.
+
+    `always_prefix` forces the prefix even for short roots so a shallow root can be
+    walked recursively into >MAX_PATH descendants without losing the passthrough.
+    """
+    if os.name != "nt":
+        return str(path)
+    raw = os.path.abspath(str(path))
+    if raw.startswith("\\\\?\\"):
+        return raw
+    if not always_prefix and len(raw) < 240:
+        return str(path)
+    if raw.startswith("\\\\"):
+        return "\\\\?\\UNC\\" + raw[2:]
+    return "\\\\?\\" + raw

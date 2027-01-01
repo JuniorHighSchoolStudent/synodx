@@ -22,7 +22,7 @@
 </p>
 
 <p>
-  <sub>主线 <code>v0.1.0</code> 基于 Python 3.11+ 标准库（<b>零第三方运行依赖</b>），涵盖六层 795 个模块与 32 个统一 CLI 子命令。详见 <a href="docs/roadmap.md">实施路线</a> 与 <a href="CHANGELOG.md">CHANGELOG.md</a>。</sub>
+  <sub>主线 <code>v0.1.0</code> 基于 Python 3.11+ 标准库（<b>零第三方运行依赖</b>），涵盖六层 797 个模块与 32 个统一 CLI 子命令。详见 <a href="docs/roadmap.md">实施路线</a> 与 <a href="CHANGELOG.md">CHANGELOG.md</a>。</sub>
 </p>
 
 <p>
@@ -308,6 +308,8 @@ synodx mcp --project /path/to/repo
    ```
 
 ---
+
+需要跨会话推进已批准的目标时，参见[按验收结果滚动拆包](docs/design/scheduler/wave-dag-and-trellis.md#按验收结果滚动拆包)。项目提供验收器，Scheduler 据此分批处理剩余工作。
 
 ## 系统架构与演进边界
 
