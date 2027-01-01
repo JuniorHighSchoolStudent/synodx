@@ -3,6 +3,7 @@ from __future__ import annotations
 import concurrent.futures, contextlib, datetime, hashlib, json, os, subprocess, time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from synodx.runtime.execution.process_env_policy import runtime_timeout
 from synodx.telemetry.gc import coordination_exit_orchestrator as exit_orch, request_archive_compressor as compressor
 from synodx.runtime import paths
 from synodx.policy.lifecycle import runtime_gc_policy
@@ -11,7 +12,6 @@ from synodx.storage.ledgers import store_locked_json
 PLAN_SCHEMA = "coordination-exit-plan/1"
 RECEIPT_SCHEMA = "coordination-exit-receipt/1"
 _MIN_ACTIVE_HOURS = 24.0
-_GIT_TIMEOUT_SEC = 15
 
 class CoordinationExitError(RuntimeError):
     def __init__(self, code: str, message: str | None = None):
@@ -83,7 +83,7 @@ def _recheck_request(req_dir: Path, hold_set: set[str], root: Path,
 def _git_stdout(cwd: Path, args: Sequence[str]) -> tuple[str | None, str | None]:
     try:
         proc = subprocess.run(["git", *args], cwd=cwd, capture_output=True,
-                              text=True, timeout=_GIT_TIMEOUT_SEC, check=False,
+                              text=True, timeout=runtime_timeout("GIT_DIFF"), check=False,
                               encoding="utf-8", errors="replace")
     except (OSError, subprocess.SubprocessError) as error:
         return None, str(error)
@@ -94,7 +94,7 @@ def _git_stdout(cwd: Path, args: Sequence[str]) -> tuple[str | None, str | None]
 def _git_exit_code(cwd: Path, args: Sequence[str]) -> int | None:
     try:
         proc = subprocess.run(["git", *args], cwd=cwd, capture_output=True,
-                              timeout=_GIT_TIMEOUT_SEC, check=False)
+                              timeout=runtime_timeout("GIT_DIFF"), check=False)
         return proc.returncode
     except (OSError, subprocess.SubprocessError):
         return None

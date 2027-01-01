@@ -4,11 +4,11 @@ import json
 import os
 import sys
 import tempfile
-import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
+from tests.performance import measure
 from synodx.runtime.evidence.capability_evidence_ledger import record_evidence
 from synodx.interfaces.dashboard.dashboard_preview_candidates import _pool_cap, build_preview_candidates
 from synodx.interfaces.dashboard.dashboard_snapshot_service import preview_dashboard_config
@@ -188,7 +188,7 @@ class DispatchPreferenceAlignmentTests(unittest.TestCase):
         self.assertEqual(allocation['allocation']['audit_assignments']
                          ['SUP-1']['model_id'], 'model-6.3')
 
-    def test_large_discovery_preview_stays_fast_and_prefers_model(self):
+    def test_large_discovery_preview_prefers_model(self):
         models_path = self.root / 'models.json'
         rows, probes = [], []
         for number in range(1, 6):
@@ -203,13 +203,11 @@ class DispatchPreferenceAlignmentTests(unittest.TestCase):
         overrides = {**{f'model-6.{index}': 'tier_s1' for index in range(1, 15)},
                      'model-exec-a': 'tier_e1', 'model-exec-b': 'tier_e1'}
         preferred = {f'pool-{number}': ['model-6.9'] for number in range(1, 6)}
-        started = time.perf_counter()
-        preview = self._preview({'model_tier_overrides': overrides,
-                                 'pool_preferred_models': preferred})
-        elapsed = time.perf_counter() - started
+        with measure("discovery"):
+            preview = self._preview({'model_tier_overrides': overrides,
+                                     'pool_preferred_models': preferred})
         allocation = preview['allocation_preview']
         self.assertTrue(allocation['ok'], allocation)
-        self.assertLess(elapsed, 2.0)
         chosen = {row['model_id']
                   for row in allocation['allocation']['audit_assignments'].values()}
         self.assertIn('model-6.9', chosen)
@@ -286,7 +284,7 @@ class DispatchPreferenceAlignmentTests(unittest.TestCase):
         self.assertEqual(len(kept), 6)
         self.assertNotIn('a7', kept)
 
-    def test_four_active_weighted_pools_spread_exec_and_stay_fast(self):
+    def test_four_active_weighted_pools_spread_exec(self):
         models_path = self.root / 'models.json'
         rows, probes = [], []
         for number in range(1, 5):
@@ -298,18 +296,19 @@ class DispatchPreferenceAlignmentTests(unittest.TestCase):
         _seed(self.root, probes)
         overrides = {**{f'p{n}-e{i}': 'tier_e1' for n in range(1, 5) for i in range(1, 5)},
                      **{f'p{n}-a{i}': 'tier_s1' for n in range(1, 5) for i in range(1, 4)}}
-        started = time.perf_counter()
-        preview = self._preview({
-            'model_tier_overrides': overrides,
-            'pool_usage_weights': {'pool-1': 4.0, 'pool-2': 2.0, 'pool-3': 2.0, 'pool-4': 2.0},
-            'quorum_min_reviewers': 2, 'quorum_min_supervisors': 1})
-        elapsed = time.perf_counter() - started
+        with measure("weighted"):
+            preview = self._preview({
+                'model_tier_overrides': overrides,
+                'pool_usage_weights': {'pool-1': 4.0, 'pool-2': 2.0, 'pool-3': 2.0, 'pool-4': 2.0},
+                'quorum_min_reviewers': 2, 'quorum_min_supervisors': 1})
         self.assertEqual(_pool_cap(4), 2)
-        self.assertLess(elapsed, 1.0)
         allocation = preview['allocation_preview']
         self.assertTrue(allocation['ok'], allocation)
         seats = [row['backend_pool_id'] for row in allocation['allocation']['exec_assignments'].values()]
+        self.assertEqual(len(seats), 2)
         self.assertEqual(len(set(seats)), 2)
+        auditors = allocation['allocation']['audit_assignments'].values()
+        self.assertEqual(len({row['origin_family'] for row in auditors}), 3)
         self.assertIn('pool-1', seats)
 
 

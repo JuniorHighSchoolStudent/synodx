@@ -10,6 +10,7 @@ from collections import deque
 from collections.abc import Sequence
 from pathlib import Path
 
+from synodx.runtime.execution.process_env_policy import runtime_timeout
 from synodx.interfaces.governance.verification_helpers import (
     CORE_GATE_FILES, KNOWN_CLI_SUBCOMMANDS, _git_head_commit, _isolated_test_home,
     _iter_verify_py_files, _normalize_rel_path, doc_governance_checks, documentation,
@@ -31,7 +32,7 @@ def _run_git_lines(root: Path, args: Sequence[str]) -> tuple[list[str], str | No
             text=True,
             encoding='utf-8',
             errors='replace',
-            timeout=15,
+            timeout=runtime_timeout("GIT_DIFF"),
         )
     except (OSError, subprocess.SubprocessError):
         return [], 'git_diff_failed'

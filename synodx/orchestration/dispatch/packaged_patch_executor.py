@@ -8,6 +8,7 @@
 import subprocess
 from pathlib import Path
 
+from synodx.runtime.execution.process_env_policy import runtime_timeout
 from synodx.orchestration.dispatch.packaged_patch_validation import (
     PackagedPatchError,
     RESULT_SCHEMA,
@@ -237,10 +238,11 @@ def run_packaged_patch_executor(
     commit=False,
     commit_message=None,
     max_retries=1,
-    timeout_sec=900,
+    timeout_sec=None,
     runner=None,
 ):
     """品牌中立的打包补丁端到端执行入口。"""
+    timeout_sec = runtime_timeout("PATCH_EXEC", explicit=timeout_sec)
     runner = runner or _default_runner
     workspace = Path(workspace)
     probe = detect_write_probe_artifact(prompt)

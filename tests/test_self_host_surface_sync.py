@@ -5,11 +5,11 @@ from __future__ import annotations
 import json
 import subprocess
 import tempfile
-import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
+from tests.performance import measure
 from synodx.interfaces.remote.desktop_hook_directives import (
     build_session_start_long_horizon_notice,
     read_worktree_head_no_subprocess,
@@ -162,7 +162,7 @@ class TestSelfHostSurfaceSync(unittest.TestCase):
         self.assertIn("coop_lookback_audit", rule_md)
         self.assertIn("coop_session_chain_arm", skill_md)
 
-    def test_session_start_decoupled_chains_lookback_and_zero_subprocess_latency(self) -> None:
+    def test_session_start_decoupled_chains_lookback_and_zero_subprocess(self) -> None:
         repo = self.base / "repo"
         head_main = _init_repo(repo)
         rt_dir = repo / ".git" / "synodx"
@@ -253,14 +253,11 @@ class TestSelfHostSurfaceSync(unittest.TestCase):
             _write_chains(rt_dir, {"c4": {"chain_id": "c4", "state": "escalation_required", "hold_active": False}})
             payload = {"hookEventName": "SessionStart", "workspacePaths": [str(wt)]}
             evaluate_desktop_plan_hook("antigravity", payload)  # warmup
-            samples_ms: list[float] = []
+
             for _ in range(5):
-                t0 = time.perf_counter()
-                res = evaluate_desktop_plan_hook("antigravity", payload)
-                samples_ms.append((time.perf_counter() - t0) * 1000.0)
+                with measure("session"):
+                    res = evaluate_desktop_plan_hook("antigravity", payload)
                 self.assertIn("stale_head_mismatch", res["injectSteps"][0]["systemMessage"]["systemMessage"])
-            samples_ms.sort()
-            self.assertLess(samples_ms[2], 30.0, f"median SessionStart latency {samples_ms[2]:.2f}ms >= 30ms")
 
 
 if __name__ == "__main__":

@@ -6,6 +6,7 @@ import subprocess
 from collections.abc import Mapping
 from pathlib import Path
 
+from synodx.runtime.execution.process_env_policy import runtime_timeout
 from synodx.orchestration.dispatch.escalation_workspace import _capture_escalation_workspace_state, _check_escalation_workspace, _escalation_hold, _git_capture_bytes
 
 
@@ -23,7 +24,7 @@ def _resolve_git_toplevel(exec_root, *, run_subprocess=None) -> Path | None:
         runner = subprocess.run if run_subprocess is None else run_subprocess
         res = runner(
             ['git', '-C', str(exec_root), 'rev-parse', '--show-toplevel'],
-            capture_output=True, text=True, timeout=15)
+            capture_output=True, text=True, timeout=runtime_timeout("GIT_DIFF"))
     except (OSError, subprocess.SubprocessError, ValueError):
         return None
     if res.returncode != 0:

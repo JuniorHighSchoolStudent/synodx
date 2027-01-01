@@ -8,6 +8,7 @@ import subprocess
 import time
 from collections.abc import Mapping
 from pathlib import Path
+from synodx.runtime.execution.process_env_policy import runtime_timeout
 from synodx.policy.allocator.capability_discovery_allocator import ROLE_RANK
 from synodx.orchestration.dispatch.dispatch_executor_profile import evaluate_semantic_state
 from synodx.policy.config.layered_config_manager import (
@@ -191,6 +192,7 @@ def _stop_verify_process_tree(proc) -> bool:
 def _run_explicit_verify(verify_cmd: str, work_dir: Path, *,
                          max_excerpt_chars: int = 4000) -> tuple:
     """Run verify in its own process group; report timeout and stop proof."""
+    timeout = runtime_timeout("VERIFY_COMMAND")
     started = time.time()
     group = ({'creationflags': getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0)}
              if os.name == 'nt' else {'start_new_session': True})
@@ -208,7 +210,7 @@ def _run_explicit_verify(verify_cmd: str, work_dir: Path, *,
         return 1, started, max(finished, started), '', False, True
     timed_out, stop_proven, excerpt = False, True, ''
     try:
-        stdout, stderr = proc.communicate(timeout=900)
+        stdout, stderr = proc.communicate(timeout=timeout)
         try:
             exit_code = int(proc.returncode)
         except (TypeError, ValueError):

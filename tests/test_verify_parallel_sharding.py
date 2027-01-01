@@ -571,25 +571,28 @@ class TestAC4ConcurrencyBarriersCancelAndSigint(unittest.TestCase):
 
             # (h) BrokenPipeError during stdin.write under plain threading.Lock
             real_popen = subprocess.Popen
+            launched = []
+
             def _broken_stdin_popen(*args, **kwargs):
                 p = real_popen(*args, **kwargs)
+                launched.append(p)
                 orig_stdin = p.stdin
                 fake_in = mock.Mock()
                 fake_in.write.side_effect = BrokenPipeError("pipe broken")
                 fake_in.close.side_effect = lambda: orig_stdin.close()
                 p.stdin = fake_in
                 return p
-            t0 = time.monotonic()
             meta_h: dict = {}
             ok_h, _ = run_sharded_unittest_modules(
                 root, ["tests.test_a", "tests.test_b"], jobs=2, mode="modules",
                 collect_meta=meta_h, popen_fn=_broken_stdin_popen,
             )
             self.assertFalse(ok_h)
-            self.assertLess(time.monotonic() - t0, 5.0)
+            self.assertTrue(launched)
+            self.assertTrue(all(proc.poll() is not None for proc in launched))
             self.assertIsNone(meta_h["fallback_reason"])
             self.assertTrue(any(
-                "stdin_write_failed:BrokenPipeError" in (ro.get("cleanup_error") or "")
+                not ro["stop_proven"] and "stdin_write_failed:BrokenPipeError" in (ro.get("cleanup_error") or "")
                 for ro in meta_h["reap_outcomes"].values()
             ))
 
@@ -652,37 +655,46 @@ class TestAC4ConcurrencyBarriersCancelAndSigint(unittest.TestCase):
     def test_fast_fail_cancels_30s_sibling_and_sigint_bounded_reap(self):
         with tempfile.TemporaryDirectory() as td:
             pid_file = Path(td) / "sib.pid"
-            fail_src = "import unittest\nclass F(unittest.TestCase):\n    def test_f(self): self.fail('boom')\n"
+            done = Path(td) / "unexpected-completion"
+            fail_src = (
+                "import time, unittest, pathlib\nclass F(unittest.TestCase):\n"
+                "    def test_f(self):\n"
+                f"        pid = pathlib.Path({str(pid_file)!r})\n"
+                "        deadline = time.monotonic() + 10\n"
+                "        while not pid.exists() and time.monotonic() < deadline: time.sleep(0.02)\n"
+                "        self.fail('boom')\n"
+            )
             slow_src = (
-                f"import os, pathlib, time, unittest\nclass S(unittest.TestCase):\n"
-                f"    def test_s(self):\n"
+                "import os, pathlib, time, unittest\nclass S(unittest.TestCase):\n"
+                "    def test_s(self):\n"
                 f"        pathlib.Path({str(pid_file)!r}).write_text(str(os.getpid()), encoding='utf-8')\n"
-                f"        time.sleep(30)\n"
+                "        time.sleep(30)\n"
+                f"        pathlib.Path({str(done)!r}).touch()\n"
             )
             root = self._two_mod_repo(td, fail_src, slow_src)
-            t0 = time.monotonic()
             ok, _ = run_sharded_unittest_modules(root, ["tests.test_a", "tests.test_b"], jobs=2, mode="modules")
-            elapsed = time.monotonic() - t0
             self.assertFalse(ok)
-            self.assertLess(elapsed, 5.0)
-            if pid_file.is_file():
-                self.assertFalse(_pid_alive(int(pid_file.read_text(encoding="utf-8").strip())))
+            self.assertFalse(done.exists())
+            self.assertFalse(_pid_alive(int(pid_file.read_text(encoding="utf-8"))))
 
-            # (g) real SIGINT while slow shards are running
-            pid_file.unlink(missing_ok=True)
+            # Signal only after a real worker has registered its PID.
+            pid_file.unlink()
             root_sig = _make_repo(Path(td) / "sig", {"tests/test_a.py": slow_src, "tests/test_b.py": slow_src})
+
             def _send_sigint():
-                time.sleep(0.6)
+                deadline = time.monotonic() + 10
+                while not pid_file.exists() and time.monotonic() < deadline:
+                    time.sleep(0.02)
                 signal.raise_signal(signal.SIGINT)
+
             bg = threading.Thread(target=_send_sigint, daemon=True)
             bg.start()
-            t1 = time.monotonic()
             with self.assertRaises(KeyboardInterrupt):
                 run_sharded_unittest_modules(root_sig, ["tests.test_a", "tests.test_b"], jobs=2, mode="modules")
             bg.join(timeout=2.0)
-            self.assertLess(time.monotonic() - t1, 5.0)
-            if pid_file.is_file():
-                self.assertFalse(_pid_alive(int(pid_file.read_text(encoding="utf-8").strip())))
+            self.assertFalse(bg.is_alive())
+            self.assertFalse(done.exists())
+            self.assertFalse(_pid_alive(int(pid_file.read_text(encoding="utf-8"))))
 
 
 @unittest.skipUnless(os.name == "nt", "Windows Job Object sharding tests")

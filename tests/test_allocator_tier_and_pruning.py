@@ -1,8 +1,8 @@
 """Tests for tier derivation, exec<=audit enforcement, pruning, and config options."""
 
-import time
 import unittest
 
+from tests.performance import measure
 from synodx.policy.allocator.capability_evidence_allocation_options import allocation_options_from_effective, quorum_audit_roles
 from synodx.policy.allocator.capability_evidence_prune import prune_by_family
 from synodx.runtime.evidence.capability_evidence_tiers import derive_tier
@@ -130,7 +130,7 @@ class FamilyPruningTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             prune_by_family(rows, keep_per_tier=0)
 
-    def test_allocator_prunes_and_stays_fast(self):
+    def test_allocator_prunes_by_family(self):
         rows = []
         for family in range(10):
             for number in range(2):
@@ -141,12 +141,10 @@ class FamilyPruningTests(unittest.TestCase):
                                   model=f"aud-model-{family}-{number}",
                                   pool=f"pool_aud_{family}"))
         self.assertEqual(len(rows), 50)
-        started = time.monotonic()
-        result = allocate_diverse_topology(
-            rows, exec_roles=("EXEC-E2", "EXEC-E3"), audit_roles=("SUP", "REVIEW"),
-            family_keep_per_tier=1)
-        elapsed = time.monotonic() - started
-        self.assertLess(elapsed, 2.0)
+        with measure("allocator"):
+            result = allocate_diverse_topology(
+                rows, exec_roles=("EXEC-E2", "EXEC-E3"), audit_roles=("SUP", "REVIEW"),
+                family_keep_per_tier=1)
         self.assertEqual(len(result["exec_assignments"]), 2)
         self.assertEqual(len(result["audit_assignments"]), 2)
         with self.assertRaises(ValueError):

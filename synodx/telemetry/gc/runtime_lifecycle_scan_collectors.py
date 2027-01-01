@@ -8,13 +8,13 @@ from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
 
+from synodx.runtime.execution.process_env_policy import runtime_timeout
 from synodx.telemetry.gc.runtime_lifecycle_scan_helpers import (
     _BLOCK_RE,
     _CN_NEGATED_MERGE_RE,
     _EMPTY_FACTS,
     _EMPTY_SUPERSEDED,
     _EN_NEGATED_MERGE_RE,
-    _GIT_TIMEOUT_SEC,
     _MAX_HASH_FILES,
     _SELF_SUPERSEDED_RE,
     _STATUS_LINE_LIMIT,
@@ -143,7 +143,7 @@ def _git(cwd: Path, *args: str) -> str | None:
     try:
         done = subprocess.run(
             ["git", "-C", str(cwd), *args], capture_output=True, text=True,
-            encoding="utf-8", errors="replace", timeout=_GIT_TIMEOUT_SEC)
+            encoding="utf-8", errors="replace", timeout=runtime_timeout("GIT_WORKTREE"))
     except (OSError, subprocess.SubprocessError):
         return None
     return done.stdout if done.returncode == 0 else None

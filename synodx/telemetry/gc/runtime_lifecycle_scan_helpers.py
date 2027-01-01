@@ -105,7 +105,7 @@ _EMPTY_FACTS = dict.fromkeys(("git_inspect_ok", "dirty_count", "unmerged_commits
                               "head_commit_ts", "worktree_head", "fingerprint_body"))
 
 
-_GIT_TIMEOUT_SEC, _MAX_HASH_FILES, _FAST_FILE_BUDGET = 30, 50000, 2000
+_MAX_HASH_FILES, _FAST_FILE_BUDGET = 50000, 2000
 
 
 _CONTENT_HASH_FILE_CAP = 200

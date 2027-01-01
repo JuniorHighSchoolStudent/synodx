@@ -10,6 +10,7 @@ import subprocess
 import urllib.parse
 from pathlib import Path
 
+from synodx.runtime.execution.process_env_policy import runtime_timeout
 from synodx.runtime.paths import reject_reparse_chain
 from synodx.orchestration.projects.external_onboard_inspect import REMOTE_IMPORT_RECEIPT_SCHEMA, ExternalOnboardingError, _REMOTE_HOST_RE, _RESERVED_DEST_STEMS, _SCP_URL_RE, _allowed_import_root_paths, _iter_arg_values
 from synodx.orchestration.projects.external_onboard_publish import onboard_external_project
@@ -298,7 +299,7 @@ def _verify_cloned_repo(dest_dir: Path) -> None:
         completed = subprocess.run(
             ["git", "-C", str(dest_dir), "status", "--porcelain"],
             capture_output=True, text=True, encoding="utf-8", errors="replace",
-            timeout=30, check=False, stdin=subprocess.DEVNULL, env=_git_clone_env())
+            timeout=runtime_timeout("GIT_WORKTREE"), check=False, stdin=subprocess.DEVNULL, env=_git_clone_env())
     except (OSError, subprocess.TimeoutExpired):
         return
     if completed.returncode == 0 and completed.stdout.strip():

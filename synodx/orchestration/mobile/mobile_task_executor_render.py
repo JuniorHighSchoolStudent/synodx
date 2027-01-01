@@ -14,6 +14,7 @@ import subprocess
 from collections.abc import Mapping
 from pathlib import Path
 
+from synodx.runtime.execution.process_env_policy import runtime_timeout
 from synodx.orchestration.scheduler.owner_intent_gateway import get_mobile_sync_summary
 from synodx.runtime.execution.process_env_policy import check_env_policy_conflicts, merge_process_env, validate_blocked_env_keys, validate_env_mapping
 
@@ -51,7 +52,7 @@ def _git_text(root: Path, args: list[str]) -> str:
     env = {**os.environ, "GIT_CEILING_DIRECTORIES": os.fspath(root)}
     try:
         done = subprocess.run(["git", "-C", os.fspath(root), *args], capture_output=True, check=False,
-                              text=True, encoding="utf-8", errors="replace", timeout=3, shell=False, env=env)
+                              text=True, encoding="utf-8", errors="replace", timeout=runtime_timeout("GIT_PROMPT"), shell=False, env=env)
     except (OSError, subprocess.SubprocessError):
         return ""
     return done.stdout.strip() if done.returncode == 0 else ""

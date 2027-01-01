@@ -8,6 +8,7 @@ import json
 import subprocess
 from pathlib import Path
 
+from synodx.runtime.execution.process_env_policy import runtime_timeout
 from synodx.orchestration.dispatch.wave_outcome_barrier import FeatureWaveBarrier, resolve_head_commit
 from synodx.orchestration.dispatch.working_tree_diff import compute_working_tree_anchor
 from synodx.orchestration.plan_review import module_authorization as scope
@@ -71,7 +72,7 @@ def _eligible_paths(root, anchor):
     for args in (["log", "--format=", "--name-only", "-z", "--no-renames", anchor["base_commit"] + "..HEAD"],
                  ["diff", "--name-only", "-z", "--no-renames", "HEAD"],
                  ["ls-files", "-o", "--exclude-standard", "-z"]):
-        raw = subprocess.check_output(["git", "-C", str(root), *args], stderr=subprocess.PIPE, timeout=30)
+        raw = subprocess.check_output(["git", "-C", str(root), *args], stderr=subprocess.PIPE, timeout=runtime_timeout("GIT_WORKTREE"))
         changed.update(item.casefold() for item in raw.decode("utf8").split("\0") if item)
     return sorted(p for p in anchor["write_set"] if p.casefold() not in changed)
 

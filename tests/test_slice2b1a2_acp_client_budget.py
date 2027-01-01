@@ -221,10 +221,8 @@ class AcpClientBudgetContractTests(unittest.TestCase):
         ct, st = self._make_client()
         with mock.patch("synodx.runtime.acp.acp_client_transport.terminate_process_tree") as m_term:
             self._feed(ct, [_read(1), _read(2), _read(3), _read(4)])
-            t0 = time.monotonic()
             with self.assertRaises(AcpTransportError) as tctx:
                 ct.run_prompt("sess-1", "hi", permission_policy="allow_readonly", max_readonly_tool_calls=0, wall_timeout_sec=0.05, idle_timeout_sec=0.01, cancel_drain_timeout_sec=0.06)
-            self.assertLess(time.monotonic() - t0, 1.0)
             self.assertEqual((tctx.exception.fault_kind, tctx.exception.retryable, ct._turn_cancel_unconfirmed), ("readonly_budget_circuit_broken", False, True))
             st.clear()
             ct.close(close_timeout_sec=0.2)

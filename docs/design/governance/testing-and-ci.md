@@ -40,3 +40,24 @@
 4. **验证真实性红线**：严禁以 `--no-verify` 规避失败门禁，也不得仅凭 CI 文件存在宣称验证通过；所有合入与发版结论必须绑定实际执行记录。
 5. **多进程分片并行与回退契约（`-j`/`--jobs`、`SYNODX_VERIFY_JOBS`）**：`verify`（`--full`、`--changed`、`--modules`）默认解析 `min(8, max(1, os.cpu_count()))` 个分片并可通过 `-j`/`--jobs` 或 `SYNODX_VERIFY_JOBS` 指定正整数（非法值返回退出码 `2`）。Windows 经 `python -I -S -B` 启动隔离 worker 并在 `go\n` 握手前绑定匿名 Win32 Job Object，独立隔离 `HOME`/`TEMP` 并注入 `SYNODX_VERIFY_JOBS=1` 防递归。
 6. **诚实并行度与安全串行回退**：POSIX、非平凡 `__init__.py`、自定义 `load_tests`、不支持嵌套 Job（未放行分片且全部空闲进程证明回收）及外部仓全空套件均输出 `VERIFY_SHARD_FALLBACK=<reason>` 并回退串行，同时如实打印 `VERIFY_REQUESTED_JOBS` 与 `VERIFY_JOBS`。
+
+## 4. 功能验收、运行超时与性能回归
+
+功能测试根据可观察结果验收。选席要核对资格、角色和实际分配，事件等待要核对游标和返回状态，并发要证明多个工作线程同时进入。进程终止要分别核对故障原因、退出和停止证明。等待上限用于中止失去进展的操作。分片超时会使验证失败，输出 `SHARD_TIMEOUT`，并在收集元数据时记录 `timed_out_shards`。停止未证实仍阻止回退。上表的目标耗时只用于规划。
+
+### 配置操作时限
+
+运行前在启动进程的环境中设置 `SYNODX_<操作名>_TIMEOUT_SEC`，单位为秒。显式参数或执行器字段优先，未指定时读取对应环境变量，再使用 [进程环境策略](../../../synodx/runtime/execution/process_env_policy.py) 中的默认值。每项操作开始时解析自己的时限。非正数、非有限值和超出有符号 32 位毫秒范围的值会被拒绝。
+
+- `VERIFY_SHARD` 控制并行测试单个分片，`VERIFY_COMMAND` 控制工作包验证命令。两者默认均为 900 秒。串行回退没有分片计时器。
+- `WAVE_LOCK` 控制波次发布及审核等待同一工作树锁的时间。`PATCH_EXEC` 控制补丁执行，命令行可用 `--timeout-sec` 覆盖。
+- `MOBILE_WALL` 与 `MOBILE_IDLE` 对应移动执行器的 `timeout_sec` 与 `idle_timeout_sec`。仅总时限模式忽略空闲计时，默认空闲预算仅在短于总时限时启用。`DASHBOARD_START` 控制服务就绪等待，`SPEECH` 控制语音转写。
+- Git 按调用用途区分 `GIT_PROMPT`、`GIT_METADATA`、`GIT_INSPECT`、`GIT_DIFF`、`GIT_LINEAGE`、`GIT_WORKTREE`、`GIT_MUTATE` 和 `GIT_RESOURCE`。这些时限不改变授权、租约、进程回收或停止证明要求。
+
+例如，PowerShell 中用 `$env:SYNODX_VERIFY_SHARD_TIMEOUT_SEC = "1200"` 调整后续并行验证。完成后用 `Remove-Item Env:SYNODX_VERIFY_SHARD_TIMEOUT_SEC` 恢复默认。
+
+### 单独测量性能
+
+在仓库根目录运行 `python -B -m tests.performance --repeat 3 --output latency.json`。该命令串行运行工作负载，报告各指标的原始样本、中位数和毫秒预算。用 `--limits limits.json` 覆盖指定指标，例如 `{"weighted":1000,"idle_stop":3000}`。指标名和默认预算由 [性能入口](../../../tests/performance.py) 维护。比较时应固定机器及负载条件。
+
+退出码 0 表示全部指标达标，1 表示缺样或中位数达到或超过预算，2 表示工作负载未完成或功能检查失败。常规 `verify` 不启动性能采样。更改性能预算不会改变功能验收或运行超时。

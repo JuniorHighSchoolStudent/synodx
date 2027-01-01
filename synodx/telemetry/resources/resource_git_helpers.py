@@ -5,13 +5,14 @@ import json
 import re
 import subprocess
 from pathlib import Path
+from synodx.runtime.execution.process_env_policy import runtime_timeout
 from synodx.runtime.paths import canonical_absolute, write_json
 from synodx.storage.store.store import canonical_digest
 
 
 def run(argv, *, stdin=None):
     proc = subprocess.run(argv, input=None if stdin is None else stdin.encode('utf-8'),
-                          capture_output=True, timeout=120)
+                          capture_output=True, timeout=runtime_timeout("GIT_RESOURCE"))
     result = {'argv': list(argv), 'exit_code': proc.returncode,
               'stdout': proc.stdout.decode('utf-8'), 'stderr': proc.stderr.decode('utf-8')}
     if stdin is not None:

@@ -16,6 +16,7 @@ from synodx.storage.ledgers.store_project_capability_matrix import (
     resolve_project_matrix_path,
 )
 from synodx.orchestration.dispatch.dispatch_executor_profile import DispatchProfileError, effective_entry, evaluate_semantic_state, expand_policy_flag_argv, resolve_entry_for_mode, semantic_failure_patterns, validate_host_hook_isolation, validate_mode_overrides, validate_readonly_tool_access, validate_work_approval_mode
+from synodx.runtime.execution.process_env_policy import runtime_timeout
 from synodx.telemetry.watchdog.headless_subprocess_watchdog import terminate_process_tree
 from synodx.telemetry.watchdog.mobile_task_executor_process import _arm_telemetry, _finish_telemetry, _liveness_mode, _spawn, _stop_tree as _process_stop_tree, _wait_reason, launch_executor_process
 from synodx.orchestration.mobile.mobile_task_executor_render import _expand_argv, build_turn_prompt, check_env_policy_conflicts, expand_executor_blocked_env_keys, expand_executor_env
@@ -191,14 +192,16 @@ def run_declarative_executor(executor: dict, prompt_text: str, project_root: Pat
                              invalidation_tier: str | None = None) -> dict:
     executor = _resolve_runtime_executor(executor)
     eff_tier = _infer_invalidation_tier(executor, invalidation_tier)
-    started, raw_timeout = time.monotonic(), executor.get("timeout_sec", 180)
-    timeout = 180.0 if raw_timeout is None else float(raw_timeout)
+    started = time.monotonic()
+    timeout = runtime_timeout("MOBILE_WALL", explicit=executor.get("timeout_sec"))
     liveness_mode = _liveness_mode(executor)
     prompt_text = prompt_text if frozen_prompt is None else frozen_prompt
     raw_idle = executor.get("idle_timeout_sec")
-    idle = _positive(raw_idle)
-    if idle is None and raw_idle is None and timeout > 120.0 and liveness_mode != "wall_only":
-        idle = 120.0
+    idle = None
+    if liveness_mode != "wall_only":
+        budget = runtime_timeout("MOBILE_IDLE", explicit=raw_idle)
+        if raw_idle is not None or budget < timeout:
+            idle = budget
     executor = {**executor, "liveness_mode": liveness_mode}
     inv_root = Path(evidence_root) if evidence_root is not None else Path(project_root)
     with tempfile.TemporaryDirectory(prefix="coop-turn-", ignore_cleanup_errors=True) as folder:

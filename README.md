@@ -405,6 +405,8 @@ synodx mcp --project /path/to/repo
 
 ### 2. 开发提交与发版四级门禁
 
+运行 `python -B -m tests.performance` 可[单独验证性能或查看超时配置](docs/design/governance/testing-and-ci.md#4-功能验收运行超时与性能回归)。
+
 核心包维持 `dependencies = []`（修改 `frontend/` 后须执行 `cd frontend && npm ci && npm run build` 同步前端静态资源），禁止用 `--no-verify` 跳过检查（详见 [AGENTS.md](AGENTS.md) 与 [测试与 CI 规范](docs/design/governance/testing-and-ci.md)）：
 
 | 级别 | 触发时机 | 必过检查 |

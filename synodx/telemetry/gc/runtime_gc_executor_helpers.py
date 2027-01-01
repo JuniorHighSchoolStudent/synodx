@@ -10,6 +10,7 @@ import subprocess
 import sys
 from collections.abc import Mapping
 from pathlib import Path
+from synodx.runtime.execution.process_env_policy import runtime_timeout
 from synodx.telemetry.gc.runtime_gc_admission import (
     GcAdmissionError,
     acquire_plan_lock_safe,
@@ -40,7 +41,6 @@ _TARGET_FIELDS = ("entry_id", "rel_path", "kind", "is_worktree", "size_bytes",
                   "evidence_class")
 
 
-_GIT_TIMEOUT_SEC = 120
 
 
 _REPARSE_POINT = 0x400
@@ -215,7 +215,7 @@ def _is_registered_worktree(root: Path, path: Path) -> bool:
         done = subprocess.run(
             ["git", "-C", str(root), "worktree", "list", "--porcelain"],
             capture_output=True, text=True, encoding="utf-8", errors="replace",
-            timeout=_GIT_TIMEOUT_SEC)
+            timeout=runtime_timeout("GIT_RESOURCE"))
     except (OSError, subprocess.SubprocessError):
         return True
     if done.returncode != 0:
@@ -240,7 +240,7 @@ def _git_worktree_remove(root: Path, path: Path) -> tuple[bool, str]:
     def run(*args: str) -> int:
         return subprocess.run(
             ["git", "-C", str(root), *args], capture_output=True, text=True,
-            encoding="utf-8", errors="replace", timeout=_GIT_TIMEOUT_SEC).returncode
+            encoding="utf-8", errors="replace", timeout=runtime_timeout("GIT_RESOURCE")).returncode
 
     if run("worktree", "remove", str(path)) != 0:
         return False, "git_worktree_remove_failed"

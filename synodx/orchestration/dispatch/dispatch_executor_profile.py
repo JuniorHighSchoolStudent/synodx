@@ -7,6 +7,7 @@ import subprocess
 from collections.abc import Mapping
 from pathlib import Path
 
+from synodx.runtime.execution.process_env_policy import runtime_timeout
 from synodx.orchestration.dispatch.executor_profile_boundaries import CURRENT_ACP_ADAPTER_VERSION, CURRENT_ACP_MEDIATION_MECHANISM, _agent_profile_has_bypass_permission_mode, _has_auto_approve_marker, _has_forbidden_readonly_token, _parse_agent_profile_tools, _resolve_current_adapter_artifact_sha256, _validate_argv_policy_files, _validate_readonly_agent_profile, _validate_readonly_repo_boundary, _validate_readonly_settings_file, infer_work_approval_mode, resolve_host_hook_isolation, resolve_readonly_fs_mediation, resolve_sensitive_read_isolation, validate_host_hook_isolation, validate_readonly_tool_access, validate_work_approval_mode
 from synodx.orchestration.dispatch.executor_profile_capabilities import _ATTACHMENT_DELIVERY_FIELDS, _ATTACHMENT_DELIVERY_POSITIVE_INTS, _MISSING, _VALID_EXECUTION_STYLES, _cap_values_equal, _extract_layer_capability_keys, _nonempty_str_or_missing, _normalize_attachment_delivery, _positive_int_or_missing, _resolved_capability_view, _role_fit_tuple, _validate_layer_capability_keys, resolve_executor_execution_style, resolve_executor_input_limits, resolve_executor_role_fit
 from synodx.orchestration.dispatch.executor_profile_env_paths import _checked_policy_path, _effective_argv, _entry_blocked_env_keys, _entry_policy_env, _expand_policy_home, _expand_policy_path, _expand_policy_text, _expanded_policy_flag_value, _explicit_env_value, _explicit_home_override, _flag_value, _flag_values, _json_safe, _normalized_non_interactive, _policy_home_from_env, _policy_path_text, _raw_text, _resolved_policy_mode, _string_list, _stripped, _validate_external_policy_files, expand_policy_flag_argv
@@ -22,7 +23,7 @@ def _run_git_bytes(root: Path, *args: str) -> tuple[int, bytes, str]:
     try:
         proc = subprocess.run(
             ['git', '--no-optional-locks', *args],
-            cwd=str(root), env=env, capture_output=True, timeout=30)
+            cwd=str(root), env=env, capture_output=True, timeout=runtime_timeout("GIT_WORKTREE"))
     except (OSError, subprocess.SubprocessError) as err:
         return -1, b'', str(err)
     return int(proc.returncode), proc.stdout or b'', (proc.stderr or b'').decode('utf-8', 'replace')

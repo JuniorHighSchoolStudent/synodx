@@ -6,6 +6,7 @@ live in sibling Layer 1 modules and stay read-only.
 """
 from __future__ import annotations
 
+from synodx.runtime.execution.process_env_policy import runtime_timeout
 import fnmatch
 import subprocess
 import time
@@ -75,7 +76,7 @@ def _git_lookup(directory: Path, *args: str) -> str | None:
     try:
         completed = subprocess.run(
             ["git", "-C", str(directory), *args],
-            capture_output=True, text=True, timeout=5,
+            capture_output=True, text=True, timeout=runtime_timeout("GIT_METADATA"),
             stdin=subprocess.DEVNULL, check=False,
         )
     except (OSError, subprocess.SubprocessError):

@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from synodx.runtime.execution.process_env_policy import runtime_timeout
 from synodx.interfaces.governance.verify_change_routing import (
     _aggregate_shard_records,
     _build_shard_worker_env,
@@ -311,13 +312,18 @@ def _poll_shard_futures(
     return (records, saw_exc)
 
 
+_DEFAULT_TIMEOUT = object()
+
+
 def run_sharded_unittest_modules(
     root: Path, items: Sequence[str], *, jobs: int, mode: str = "modules",
-    timeout_sec: float = 900.0, extra_env: Mapping[str, str] | None = None,
+    timeout_sec: float = _DEFAULT_TIMEOUT, extra_env: Mapping[str, str] | None = None,
     extra_pythonpath: Sequence[str] = (), collect_meta: dict | None = None,
     job_attacher=None, job_reaper=None, terminate_fn=None,
     popen_fn=subprocess.Popen, hooks: Mapping | None = None,
 ) -> tuple[bool, int]:
+    if timeout_sec is _DEFAULT_TIMEOUT:
+        timeout_sec = runtime_timeout("VERIFY_SHARD")
     invalid_t = (
         isinstance(timeout_sec, bool) or not isinstance(timeout_sec, (int, float))
         or not math.isfinite(timeout_sec) or timeout_sec <= 0

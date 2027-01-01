@@ -14,6 +14,7 @@ import urllib.request
 from pathlib import Path
 from urllib.error import HTTPError
 
+from synodx.runtime.execution.process_env_policy import runtime_timeout
 from synodx.interfaces.dashboard.dashboard_server import _maybe_open_browser, probe_coop_dashboard_api
 from synodx.policy.config.layered_config_manager import default_project_config_path
 from synodx.orchestration.projects.onboarded_project_registry import build_dashboard_binding, register_onboarded_project
@@ -181,9 +182,10 @@ def _stop_child(child: subprocess.Popen) -> None:
         return
 
 def _launch_detached(resolved: Path, label: str, actual_port: int, open_browser: bool, registry_path: Path | None, service_state_path: Path | None, global_config_path: Path | None, project_config_path: Path | None, candidates_path: Path | None, remote: bool = False) -> dict:
+    timeout = runtime_timeout("DASHBOARD_START")
     ctrl_token = secrets.token_urlsafe(24)
     child = _spawn_detached(_child_argv(resolved, actual_port, global_config_path, project_config_path, candidates_path, remote), _child_env(ctrl_token, registry_path))
-    if not _poll_probe(actual_port, expect_online=True, timeout_sec=5.0):
+    if not _poll_probe(actual_port, expect_online=True, timeout_sec=timeout):
         _stop_child(child)
         raise DashboardServiceError("dashboard_service_start_timeout")
     started_at = time.time()

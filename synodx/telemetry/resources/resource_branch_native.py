@@ -6,6 +6,7 @@ import re
 import subprocess
 from pathlib import Path
 
+from synodx.runtime.execution.process_env_policy import runtime_timeout
 from synodx.telemetry.resources import resource_git as native
 from synodx.runtime.paths import canonical_absolute
 from synodx.storage.store.store import canonical_digest
@@ -19,7 +20,7 @@ _PREFIX = 'refs/heads/'
 
 def _call(p, *args):
     return subprocess.run(['git', '--git-dir', p['common_git_dir'], *args],
-                          capture_output=True, timeout=120)
+                          capture_output=True, timeout=runtime_timeout("GIT_RESOURCE"))
 
 
 def _common(p):
@@ -28,7 +29,7 @@ def _common(p):
         raise ValueError('branch common Git directory required')
     canonical = canonical_absolute(value)
     check = subprocess.run(['git', '--git-dir', value, 'rev-parse', '--absolute-git-dir'],
-                           capture_output=True, timeout=120)
+                           capture_output=True, timeout=runtime_timeout("GIT_RESOURCE"))
     if check.returncode != 0:
         raise ValueError('branch common Git repository unknown')
     actual = check.stdout.decode('utf-8', 'replace').strip()
@@ -38,7 +39,7 @@ def _common(p):
 
 
 def _format(ref):
-    check = subprocess.run(['git', 'check-ref-format', ref], capture_output=True, timeout=120)
+    check = subprocess.run(['git', 'check-ref-format', ref], capture_output=True, timeout=runtime_timeout("GIT_RESOURCE"))
     if check.returncode != 0:
         raise ValueError('branch ref format invalid')
 
@@ -188,7 +189,7 @@ def delete_branch(p, row, manifest):
         raise ValueError('branch execution original exists; reconcile instead')
     argv = ['git', '--git-dir', p['common_git_dir'], 'update-ref', '--no-deref', '--stdin']
     text = _transaction(row, manifest)
-    proc = subprocess.run(argv, input=text.encode('utf-8'), capture_output=True, timeout=120)
+    proc = subprocess.run(argv, input=text.encode('utf-8'), capture_output=True, timeout=runtime_timeout("GIT_RESOURCE"))
     receipt = {'argv': argv, 'stdin': text, 'exit_code': proc.returncode,
                'stdout': proc.stdout.decode('utf-8', 'replace'),
                'stderr': proc.stderr.decode('utf-8', 'replace')}

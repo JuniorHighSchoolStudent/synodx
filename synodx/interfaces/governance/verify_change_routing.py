@@ -368,6 +368,8 @@ def _aggregate_shard_records(
     all_ok = (not saw_exc) and (len(records) == shard_count)
     for rec in sorted(records, key=lambda r: r["worker_index"]):
         out = rec.get("output") or ""
+        if rec.get("timed_out"):
+            print(f"SHARD_TIMEOUT index={rec['worker_index']} stop_proven={rec.get('stop_proven')}")
         if out and not rec["ok"]:
             print(out, end="" if out.endswith("\n") else "\n")
         d = rec.get("data")
@@ -390,6 +392,7 @@ def _aggregate_shard_records(
             "tests_run": total_tests, "skipped": total_skip,
             "failures": total_fail, "errors": total_err, "outcomes": outcomes,
             "worker_pids": pids, "shard_timings": timings,
+            "timed_out_shards": sorted(r["worker_index"] for r in records if r.get("timed_out")),
             "fallback_reason": fallback_reason,
             "reap_outcomes": {k: dict(v) for k, v in reap_outcomes.items()},
         })

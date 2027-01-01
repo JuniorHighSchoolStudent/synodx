@@ -12,6 +12,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
+from synodx.runtime.execution.process_env_policy import runtime_timeout
 from synodx.orchestration.projects.project_collab_inbox_reader import (
     project_action_inbox_for_viewer,
     summarize_collab_action_inbox,
@@ -152,7 +153,7 @@ def _run_git(root: Path, args: list[str]) -> subprocess.CompletedProcess[str] | 
     try:
         return subprocess.run(
             ["git", "-C", os.fspath(root), *args], capture_output=True, check=False,
-            text=True, encoding="utf-8", errors="replace", timeout=5, shell=False,
+            text=True, encoding="utf-8", errors="replace", timeout=runtime_timeout("GIT_METADATA"), shell=False,
         )
     except (OSError, subprocess.SubprocessError):
         return None

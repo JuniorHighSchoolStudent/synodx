@@ -10,6 +10,7 @@ import copy
 import os
 import subprocess
 from pathlib import Path
+from synodx.runtime.execution.process_env_policy import runtime_timeout
 from synodx.storage.ledgers.store_semantic_checkpoints import (
     list_semantic_checkpoints,
     read_execution_anchor,
@@ -92,7 +93,7 @@ def _git_head(worktree: str | None) -> str | None:
     try:
         proc = subprocess.run(
             ["git", "-C", worktree, "rev-parse", "HEAD"],
-            capture_output=True, text=True, timeout=10, check=False)
+            capture_output=True, text=True, timeout=runtime_timeout("GIT_INSPECT"), check=False)
     except (OSError, subprocess.SubprocessError, ValueError):
         return None
     if proc.returncode != 0:

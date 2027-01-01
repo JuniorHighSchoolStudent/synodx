@@ -123,7 +123,7 @@ def _register_patch_apply_exec(commands):
     command.add_argument('--commit', action='store_true')
     command.add_argument('--commit-message', default=None)
     command.add_argument('--max-retries', type=int, default=1)
-    command.add_argument('--timeout-sec', type=int, default=900)
+    command.add_argument('--timeout-sec', type=int)
     command.add_argument('--json', action='store_true')
     command.add_argument('backend_command', nargs=argparse.REMAINDER)
 

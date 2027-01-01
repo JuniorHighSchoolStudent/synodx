@@ -10,6 +10,7 @@ import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
+from synodx.runtime.execution.process_env_policy import runtime_timeout
 from synodx.policy.config.layered_config_manager import load_effective_config
 from synodx.policy.lifecycle.lookback_contract_policy import (
     COMPLETENESS_MANIFEST_SCHEMA,
@@ -71,7 +72,7 @@ def _git_out(root: Path, *args: str) -> tuple[int, str]:
     try:
         proc = subprocess.run(
             ["git", "-C", str(root), *args],
-            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10, check=False)
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=runtime_timeout("GIT_INSPECT"), check=False)
         return proc.returncode, proc.stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return 1, ""

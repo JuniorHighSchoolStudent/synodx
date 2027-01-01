@@ -8,6 +8,7 @@ import subprocess
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
+from synodx.runtime.execution.process_env_policy import runtime_timeout
 from synodx.orchestration.dispatch.dispatch_executor_profile import DispatchProfileError
 from synodx.orchestration.dispatch.ephemeral_worktree import _commit_locked_write_set
 from synodx.runtime.paths import resolve_project_runtime_dir, win_long_path
@@ -46,7 +47,7 @@ def commit_merged_wave_locked(
             seen.add(rel); wave_deleted.append(rel)
     wave_changed.sort(); wave_deleted.sort()
     lock_target = resolve_project_runtime_dir(root) / "ephemeral-worktree"
-    with locked_file(lock_target, timeout_sec=900, lock_error_factory=lambda: DispatchProfileError("ephemeral_worktree_lock_failed")):
+    with locked_file(lock_target, timeout_sec=runtime_timeout("WAVE_LOCK"), lock_error_factory=lambda: DispatchProfileError("ephemeral_worktree_lock_failed")):
         from synodx.policy.config.layered_config_manager import LayeredConfigError, load_effective_config
         try:
             if resolve_head_commit(repo_top) != head_commit:
@@ -365,6 +366,6 @@ class FeatureWaveBarrier:
         if action == "review":
             # Audits snapshot the entire working tree. Serialize only with final publication.
             lock = resolve_project_runtime_dir(self.root) / "ephemeral-worktree"
-            with locked_file(lock, timeout_sec=900, lock_error_factory=lambda: DispatchProfileError("feature_audit_lock_failed")):
+            with locked_file(lock, timeout_sec=runtime_timeout("WAVE_LOCK"), lock_error_factory=lambda: DispatchProfileError("feature_audit_lock_failed")):
                 return self._review(wp, revision, meta)
         raise ValueError("feature_action_invalid")

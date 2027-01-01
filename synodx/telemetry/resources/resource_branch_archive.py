@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from synodx.runtime.execution.process_env_policy import runtime_timeout
 from synodx.telemetry.resources.archive import _copy_verified
 from synodx.runtime.paths import canonical_absolute, write_json
 from synodx.telemetry.resources.resource_archive import _budget, _bundle, _fetch_bundle, _restore_identity
@@ -277,7 +278,7 @@ def cold_verify(p, archive, expected, owned_tmp):
         facts = _fetch_bundle(p, Path(manifest['bundle']['path']), roots, restore,
                               expected_refs=manifest['retained_refs'])
         fsck = subprocess.run(['git', '-c', 'core.longpaths=true', '--git-dir', str(restore),
-                               'fsck', '--strict'], capture_output=True, timeout=120)
+                               'fsck', '--strict'], capture_output=True, timeout=runtime_timeout("GIT_RESOURCE"))
         if fsck.returncode != 0:
             raise ValueError('branch cold strict fsck failed: '
                              + fsck.stderr.decode('utf-8', 'replace'))

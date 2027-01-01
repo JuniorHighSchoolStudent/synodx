@@ -242,51 +242,38 @@ class DashboardAutoGcTests(_TmpCase):
                             global_config_path=self.root / "global.json")
         self.assertFalse(captured["server"]._auto_gc_thread.is_alive())
 
-    def test_serve_dashboard_waits_for_slow_sweep_over_2s_before_returning(self):
-        sweep_started, release_sweep, sweep_finished, server_ready = (
-            threading.Event(), threading.Event(), threading.Event(),
-            threading.Event())
-        self.addCleanup(release_sweep.set)
-
-        def slow_sweep(_server, _root):
-            sweep_started.set()
-            release_sweep.wait(10.0)
-            sweep_finished.set()
-            return {"triggered": False, "reason": "slow_sweep_fixture"}
-
-        real_serve = dashboard_server._DashboardServer.serve_forever
+    def test_serve_dashboard_joins_inflight_sweep_before_returning(self):
+        started, release, finished = threading.Event(), threading.Event(), threading.Event()
+        self.addCleanup(release.set)
         captured = {}
 
-        def fast_serve(server):
-            captured["server"] = server
-            server_ready.set()
-            real_serve(server, poll_interval=0.01)
+        def slow_sweep(_server, _root):
+            started.set()
+            if release.wait(10):
+                finished.set()
+            return {"triggered": False, "reason": "slow_sweep_fixture"}
 
-        def drive_shutdown():
-            server_ready.wait(5.0)
-            started = sweep_started.wait(5.0)
-            if started:
-                timer = threading.Timer(2.15, release_sweep.set)
-                timer.daemon = True
-                timer.start()
-            try:
-                captured.get("server").shutdown()
-            finally:
-                if not started:
-                    release_sweep.set()
+        def shutdown_during_sweep(server):
+            self.assertTrue(started.wait(10))
+            thread = server._auto_gc_thread
+            captured["worker"] = thread
+            real_join = thread.join
 
-        threading.Thread(target=drive_shutdown, daemon=True).start()
-        started_at = time.monotonic()
+            def join(*args, **kwargs):
+                captured["joined_alive"] = thread.is_alive() and not finished.is_set()
+                release.set()
+                return real_join(*args, **kwargs)
+
+            thread.join = join
+
         with mock.patch.object(dashboard_server, "_auto_gc_cycle", slow_sweep), \
-                mock.patch.object(dashboard_server._DashboardServer, "serve_forever", fast_serve), \
+                mock.patch.object(dashboard_server._DashboardServer, "serve_forever", shutdown_during_sweep), \
                 mock.patch("builtins.print"):
             serve_dashboard(self.root, 0, registry_path=self.root / "registry.json",
-                            auto_gc_interval_sec=0.05,
-                            global_config_path=self.root / "global.json")
-        elapsed = time.monotonic() - started_at
-        self.assertTrue(sweep_finished.is_set())
-        self.assertGreaterEqual(elapsed, 2.1)
-        self.assertFalse(captured["server"]._auto_gc_thread.is_alive())
+                            auto_gc_interval_sec=0.05, global_config_path=self.root / "global.json")
+        self.assertTrue(captured["joined_alive"])
+        self.assertTrue(finished.is_set())
+        self.assertFalse(captured["worker"].is_alive())
 
     def test_periodic_sweep_uses_snapshot_config_paths(self):
         _global_config(self.root, {"enabled": False})

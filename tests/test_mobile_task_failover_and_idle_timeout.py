@@ -4,6 +4,7 @@ from __future__ import annotations
 import json, sys, tempfile, time, unittest
 from pathlib import Path
 
+from tests.performance import measure
 from synodx.orchestration.mobile.mobile_task_bridge import MobileTaskBridge
 from synodx.orchestration.mobile.mobile_task_executor import run_declarative_executor
 from synodx.orchestration.mobile.mobile_task_turn_store import create_task_turn, get_task_turn
@@ -56,15 +57,18 @@ class IdleTimeoutTests(unittest.TestCase):
         self._tmp.cleanup()
 
     def test_idle_timeout_kills_silent_hung_subprocess(self):
-        started = time.monotonic()
-        result = run_declarative_executor(
-            {"pool": "local", "idle_timeout_sec": 0.6, "timeout_sec": 10,
-             "argv_template": [sys.executable, "-c", "import time; time.sleep(10)"]},
-            "x", self.root)
-        elapsed = time.monotonic() - started
-        self.assertLess(elapsed, 3.0)
+        with measure("idle_stop"):
+            result = run_declarative_executor(
+                {"pool": "local", "idle_timeout_sec": 0.6, "timeout_sec": 10,
+                 "argv_template": [sys.executable, "-c", "import time; time.sleep(10)"]},
+                "x", self.root)
         self.assertEqual((result["ok"], result["cancelled"], result["exit_code"]), (False, False, -1))
         self.assertEqual(result["error_code"], "executor_idle_timeout")
+        self.assertTrue(result["process_spawned"])
+        self.assertEqual(result["stall_reason"], "output_idle_exceeded")
+        self.assertFalse(result["was_active_at_timeout"])
+        self.assertTrue(result["killed_tree"])
+        self.assertTrue(result["qualified_stop_proven"])
 
     def test_active_output_resets_idle_timer(self):
         result = run_declarative_executor(

@@ -6,6 +6,7 @@ import subprocess
 from collections.abc import Mapping
 from pathlib import Path
 
+from synodx.runtime.execution.process_env_policy import runtime_timeout
 from synodx.storage.fencing.disjoint_writeset_claims import ClaimConflictError, path_within_writeset
 from synodx.orchestration.dispatch.dispatch_executor_profile import capture_git_workspace_snapshot
 
@@ -17,7 +18,7 @@ def _verify_git_head(work_dir: Path, *, run_subprocess=None):
         proc = runner(
             ['git', 'rev-parse', 'HEAD'], cwd=str(work_dir),
             capture_output=True, text=True, encoding='utf-8', errors='replace',
-            timeout=30)
+            timeout=runtime_timeout("GIT_WORKTREE"))
     except (OSError, subprocess.SubprocessError):
         return None
     if proc.returncode != 0:
@@ -49,7 +50,7 @@ def _git_capture_bytes(work_dir, *args, run_subprocess=None):
     try:
         runner = subprocess.run if run_subprocess is None else run_subprocess
         proc = runner(
-            ['git', *args], cwd=str(work_dir), capture_output=True, timeout=60)
+            ['git', *args], cwd=str(work_dir), capture_output=True, timeout=runtime_timeout("GIT_MUTATE"))
     except (OSError, subprocess.SubprocessError):
         return None
     return proc.stdout if proc.returncode == 0 else None

@@ -67,17 +67,22 @@ class ParallelProbeTests(unittest.TestCase):
     def test_probes_run_concurrently_and_keep_input_order(self):
         items = [_item('pool-a', f'model-{index}') for index in range(4)]
 
+        barrier = threading.Barrier(len(items), timeout=10)
+        workers = set()
+        lock = threading.Lock()
+
         def fake_probe(item, **_kwargs):
-            time.sleep(0.15)
+            with lock:
+                workers.add(threading.get_ident())
+            barrier.wait()
             return {'ok': True, 'tag': item['model']}
 
         with mock.patch.object(dispatch_probe, 'probe_one', side_effect=fake_probe):
-            started = time.monotonic()
             rows = dispatch_probe.probe_items(
                 items, executors=None, project_root='/tmp', max_workers=4)
-            elapsed = time.monotonic() - started
 
-        self.assertLess(elapsed, 0.50, elapsed)
+        self.assertFalse(barrier.broken)
+        self.assertEqual(len(workers), len(items))
         self.assertEqual([row['tag'] for row in rows],
                          [item['model'] for item in items])
 

@@ -11,6 +11,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from urllib.parse import unquote
+from synodx.runtime.execution.process_env_policy import runtime_timeout
 from synodx.interfaces.governance.arch_doc_sync_auditor import audit_architecture_doc_sync
 from synodx.interfaces.governance.arch_layer_catalog import (
     all_architecture_design_refs, audit_architecture_catalog_and_imports,
@@ -254,7 +255,7 @@ def _git_head_commit(root: Path) -> str:
     try:
         result = subprocess.run(
             ['git', 'rev-parse', 'HEAD'], cwd=root, capture_output=True,
-            text=True, timeout=10,
+            text=True, timeout=runtime_timeout("GIT_INSPECT"),
         )
     except (OSError, subprocess.SubprocessError):
         return 'unknown'

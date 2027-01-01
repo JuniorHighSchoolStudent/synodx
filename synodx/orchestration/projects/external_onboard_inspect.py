@@ -8,6 +8,7 @@ import re
 import subprocess
 from pathlib import Path
 
+from synodx.runtime.execution.process_env_policy import runtime_timeout
 from synodx.orchestration.projects.onboarded_project_registry import list_registered_projects
 from synodx.runtime.paths import reject_reparse_chain, resolve_git_common_dir, resolve_project_runtime_dir
 from synodx.orchestration.projects.project_swimlane_topology import discover_repository_business_domains
@@ -52,7 +53,7 @@ def _git_line(root: Path, args: list[str]) -> str | None:
     try:
         completed = subprocess.run(
             command, capture_output=True, text=True, encoding="utf-8", errors="replace",
-            timeout=10, check=False, stdin=subprocess.DEVNULL)
+            timeout=runtime_timeout("GIT_INSPECT"), check=False, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.TimeoutExpired):
         return None
     if completed.returncode != 0:

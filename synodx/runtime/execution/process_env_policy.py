@@ -139,3 +139,42 @@ def resolve_command_executable(command: str, env: Mapping[str, str] | None = Non
             return None
         return shutil.which(command, path=eff_path)
     return shutil.which(command)
+
+
+# Operator-controlled deadlines for operations without an executor or project setting.
+# Limits for proving shutdown, draining pipes and nonblocking locks are separate safeguards.
+_TIMEOUT_DEFAULTS = {
+    "VERIFY_SHARD": 900,
+    "VERIFY_COMMAND": 900,
+    "WAVE_LOCK": 900,
+    "PATCH_EXEC": 900,
+    "DASHBOARD_START": 5,
+    "SPEECH": 60,
+    "MOBILE_WALL": 180,
+    "MOBILE_IDLE": 120,
+    "GIT_PROMPT": 3,
+    "GIT_METADATA": 5,
+    "GIT_INSPECT": 10,
+    "GIT_DIFF": 15,
+    "GIT_LINEAGE": 20,
+    "GIT_WORKTREE": 30,
+    "GIT_MUTATE": 60,
+    "GIT_RESOURCE": 120,
+}
+
+
+def runtime_timeout(operation: str, *, explicit=None) -> float:
+    """Resolve once per operation, before starting work. Never treat zero as unlimited."""
+    key = f"SYNODX_{operation}_TIMEOUT_SEC"
+    default = _TIMEOUT_DEFAULTS[operation]
+    raw = os.environ.get(key, default) if explicit is None else explicit
+    try:
+        if isinstance(raw, bool):
+            raise ValueError
+        seconds = float(raw)
+        # Keep a finite millisecond count representable by subprocess wait implementations.
+        if not 0 < seconds <= (2**31 - 1) / 1000:
+            raise ValueError
+        return seconds
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError(f"invalid_timeout:{key}") from None

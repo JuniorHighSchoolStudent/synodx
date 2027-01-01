@@ -1,5 +1,6 @@
 """本地优先语音口述接入：清洗转写并写入私有账本，音频不上云。"""
 from __future__ import annotations
+from synodx.runtime.execution.process_env_policy import runtime_timeout
 import importlib.util
 import json
 import os
@@ -17,7 +18,6 @@ MAX_TRANSCRIPT_CHARS = 8000
 MAX_AUDIO_BYTES = 10 * 1024 * 1024
 ALLOWED_VOICE_SOURCES = ("keyboard_dictation", "browser_web_speech", "local_stt", "manual_transcript")
 _LEDGER_LIMIT = 200
-_STT_TIMEOUT_SEC = 60
 _AUDIO_SUFFIXES = {".webm", ".wav", ".ogg", ".mp3", ".m4a", ".flac", ".mp4"}
 _LOCK_GUARD = threading.Lock()
 _LOCKS: dict[str, threading.RLock] = {}
@@ -132,7 +132,7 @@ def _run_cli(executable: str, backend_name: str, temp_path: str, locale: str) ->
     try:
         completed = subprocess.run(
             argv, check=False, capture_output=True, text=True,
-            timeout=_STT_TIMEOUT_SEC, stdin=subprocess.DEVNULL,
+            timeout=runtime_timeout("SPEECH"), stdin=subprocess.DEVNULL,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise VoiceCapabilityError("capability_missing", _HINT, status_code=501) from exc

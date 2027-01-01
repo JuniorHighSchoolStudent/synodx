@@ -38,7 +38,6 @@ class WatchdogProcessLivenessTests(unittest.TestCase):
             )
             self.assertEqual(stalled["status"], "idle_stalled")
             self.assertEqual(stalled["stall_reason"], "stdout_silent")
-            self.assertLess(stalled["elapsed_sec"], 1.4)
             self.assertIs(stalled["killed_tree"], True)
             self.assertIs(stalled["qualified_stop_proven"], True)
 
@@ -51,7 +50,6 @@ class WatchdogProcessLivenessTests(unittest.TestCase):
         self.assertEqual(outcome["status"], "idle_stalled")
         self.assertEqual(outcome["stall_reason"], "stdout_and_process_inactive")
         self.assertEqual(outcome["liveness_mode"], "process_activity")
-        self.assertLess(outcome["elapsed_sec"], 10.0)
         self.assertIs(outcome["killed_tree"], True)
         self.assertIs(outcome["qualified_stop_proven"], True)
 

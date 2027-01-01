@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from synodx.runtime.execution.process_env_policy import runtime_timeout
 import hashlib
 import os
 import re
@@ -16,7 +17,6 @@ _OID_RE = re.compile(r"[0-9a-f]{40}")
 _OID_BYTES_RE = re.compile(rb"[0-9a-f]{40}")
 _MODE_RE = re.compile(r"[0-7]{6}")
 _MAX_COMMITS = 256
-_GIT_TIMEOUT_SECONDS = 20.0
 _REGULAR_MODES = frozenset({"100644", "100755"})
 _MODE_ERRORS = {"120000": "symlink_mode_forbidden", "160000": "gitlink_mode_forbidden", "040000": "directory_not_allowed"}
 _ZERO_OID = "0" * 40
@@ -50,7 +50,7 @@ def _run_git(root: Path, args: list[str], failure: str = "git_command_failed") -
     env.update(_GIT_ENV_OVERRIDES)
     command = ["git", "--no-replace-objects", "-C", str(root), "-c", "core.quotepath=false", *args]
     try:
-        proc = subprocess.run(command, capture_output=True, timeout=_GIT_TIMEOUT_SECONDS, env=env, check=False)
+        proc = subprocess.run(command, capture_output=True, timeout=runtime_timeout("GIT_LINEAGE"), env=env, check=False)
     except subprocess.TimeoutExpired:
         raise _Reject("git_timeout") from None
     except (OSError, ValueError, subprocess.SubprocessError):

@@ -12,6 +12,7 @@ import tempfile
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
+from synodx.runtime.execution.process_env_policy import runtime_timeout
 from synodx.runtime import paths
 from synodx.interfaces.governance.arch_layer_catalog import audit_architecture_catalog_and_imports
 from synodx.interfaces.governance.collaboration_doc_governance import DocGovernanceError
@@ -99,7 +100,7 @@ def _git_output(root: Path, *args: str) -> str | None:
         proc = subprocess.run(
             ['git', '-C', str(root), *args],
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            timeout=5, check=False,
+            timeout=runtime_timeout("GIT_METADATA"), check=False,
         )
     except (OSError, subprocess.SubprocessError):
         return None

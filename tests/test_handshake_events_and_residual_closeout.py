@@ -115,7 +115,6 @@ class HandshakeEventAndResidualCloseoutTests(unittest.TestCase):
                 )
 
             worker = threading.Thread(target=_delayed_deliver, daemon=True)
-            t0 = time.monotonic()
             worker.start()
             resp = handle_mcp_request(
                 {
@@ -135,13 +134,12 @@ class HandshakeEventAndResidualCloseoutTests(unittest.TestCase):
                 project_root=root,
             )
             worker.join(timeout=2.0)
-            elapsed = time.monotonic() - t0
             self.assertFalse(resp["result"]["isError"])
             body = resp["result"]["structuredContent"]
             self.assertEqual(body["outcome"], "matched")
             self.assertTrue(body["matched"])
             self.assertEqual(body["handshake"]["state"], "delivered")
-            self.assertLess(elapsed, 1.0)
+            self.assertFalse(worker.is_alive())
             wrong_actor = wait_for_handshake_confirmation(
                 root, after_seq=body["latest_seq"], handshake_id=offered["handshake_id"],
                 target_states=["delivered"], actor_session_id="sess-discuss", timeout_sec=0.05,
@@ -426,19 +424,18 @@ class HandshakeEventAndResidualCloseoutTests(unittest.TestCase):
             holder = threading.Thread(target=_hold_lock, daemon=True)
             holder.start()
             self.assertTrue(ready.wait(timeout=1.0))
-            t0 = time.monotonic()
             try:
                 timed = wait_for_handshake_confirmation(
                     root, after_seq=0, event_types=["slice_closeout_committed"],
                     timeout_sec=0.08, poll_interval_sec=0.02,
                 )
-                elapsed = time.monotonic() - t0
+                self.assertTrue(holder.is_alive(), "contention ended before the decision")
             finally:
                 release.set()
                 holder.join(timeout=1.0)
             self.assertTrue(lock_path.is_file())
             self.assertEqual(timed["outcome"], "ledger_unavailable")
-            self.assertLess(elapsed, 0.8)
+            self.assertFalse(holder.is_alive())
 
 
 if __name__ == "__main__":

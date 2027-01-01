@@ -10,6 +10,7 @@ import subprocess
 from collections.abc import Mapping
 from pathlib import Path
 
+from synodx.runtime.execution.process_env_policy import runtime_timeout
 from synodx.orchestration.dispatch.ephemeral_worktree import _snapshot_tree_state
 from synodx.orchestration.dispatch.ephemeral_worktree_lease import (
     EPHEMERAL_SANDBOXES_DIRNAME,
@@ -359,11 +360,11 @@ def prune_orphan_ephemeral_worktrees(
             if wt_path.exists():
                 subprocess.run(
                     ["git", "-C", str(root), "worktree", "remove", "--force", str(wt_path)],
-                    capture_output=True, text=True, check=False, timeout=60,
+                    capture_output=True, text=True, check=False, timeout=runtime_timeout("GIT_MUTATE"),
                 )
                 if wt_path.parent.name.startswith("synodx-ephemeral-wt-") and not wt_path.exists():
                     shutil.rmtree(wt_path.parent, ignore_errors=True)
-            subprocess.run(["git", "-C", str(root), "worktree", "prune"], capture_output=True, check=False, timeout=30)
+            subprocess.run(["git", "-C", str(root), "worktree", "prune"], capture_output=True, check=False, timeout=runtime_timeout("GIT_WORKTREE"))
             if not wt_path.exists():
                 if manifest_pair is not None:
                     with contextlib.suppress(OSError):

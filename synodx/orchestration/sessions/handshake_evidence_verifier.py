@@ -10,6 +10,7 @@ import subprocess
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
+from synodx.runtime.execution.process_env_policy import runtime_timeout
 from synodx.orchestration.dispatch.working_tree_audit import canonical_working_tree_run_dir, canonical_working_tree_staging_paths
 from synodx.policy.plan_review.review_scope_cascade_rules import VALID_REVIEW_SCOPES, classify_seat_row, is_passing_verdict_for_role
 from synodx.policy.plan_review.routine_review_scope_policy import resolve_effective_review_scope
@@ -31,7 +32,7 @@ def resolve_live_git_head(project_root: Path) -> str:
     try:
         proc = subprocess.run(
             ["git", "-C", str(project_root), "rev-parse", "HEAD"],
-            check=False, capture_output=True, text=True, timeout=5,
+            check=False, capture_output=True, text=True, timeout=runtime_timeout("GIT_METADATA"),
         )
     except (OSError, subprocess.SubprocessError) as exc:
         raise RoleHandshakePolicyError("git_head_resolution_failed") from exc

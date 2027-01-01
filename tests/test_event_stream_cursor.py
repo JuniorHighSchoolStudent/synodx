@@ -3,6 +3,7 @@
 import threading
 import time
 import unittest
+from unittest import mock
 
 from synodx.storage.ledgers.event_stream_cursor import CURSOR_STREAM_SCHEMA, EventCursorBuffer, format_sse_frame, parse_cursor_id
 
@@ -177,22 +178,23 @@ class EventCursorBufferTests(unittest.TestCase):
         self.assertNotEqual(buffer.epoch_id, "ep-")
         self.assertEqual(buffer.latest_seq, 0)
         self.assertEqual(buffer.latest_cursor(), f"{buffer.epoch_id}:0")
-        stamped = buffer.append_event("tick", {"n": 1})
+        with mock.patch("synodx.storage.ledgers.event_stream_cursor.time.time", return_value=123.5):
+            stamped = buffer.append_event("tick", {"n": 1})
         self.assertEqual(stamped["state_revision"], "")
-        self.assertLess(abs(stamped["timestamp"] - time.time()), 5)
+        self.assertEqual(stamped["timestamp"], 123.5)
 
     def test_wait_for_after_returns_buffered_tail_immediately(self):
         buffer = EventCursorBuffer(epoch_id="ep-ready", max_events=8)
         buffer.append_event("tick", {"n": 1}, timestamp=1)
         buffer.append_event("tick", {"n": 2}, timestamp=2)
-        started = time.monotonic()
-        found = buffer.wait_for_after(1, timeout=2.0)
-        self.assertLess(time.monotonic() - started, 0.5)
+        with mock.patch.object(buffer._cond, "wait", side_effect=AssertionError("buffered tail blocked")):
+            found = buffer.wait_for_after(1, timeout=2.0)
         self.assertEqual([item["seq"] for item in found], [2])
         idle = EventCursorBuffer(epoch_id="ep-idle", max_events=4)
-        idle_started = time.monotonic()
-        self.assertEqual(idle.wait_for_after(0, timeout=0.05), [])
-        self.assertGreaterEqual(time.monotonic() - idle_started, 0.03)
+        with mock.patch.object(idle._cond, "wait") as wait, mock.patch(
+                "synodx.storage.ledgers.event_stream_cursor.time.monotonic", side_effect=[10, 10, 11]):
+            self.assertEqual(idle.wait_for_after(0, timeout=1), [])
+        wait.assert_called_once_with(1)
 
     def test_concurrent_waiters_wake_on_append(self):
         buffer = EventCursorBuffer(epoch_id="ep-wake", max_events=8)
