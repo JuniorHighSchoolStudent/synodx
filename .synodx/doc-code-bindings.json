@@ -36,7 +36,7 @@
         "使用规则、发布门禁与许可证",
         "文档与深入阅读导航"
       ],
-      "doc_sha256": "834a126e3245c9b0cd878accb01e71abefcc1ff4a000c21544ffd9ccd8767343",
+      "doc_sha256": "ccc057124bd348f14890ac3511b070f87a23779f735e4e4e9167493b3eeecf52",
       "bound_code_paths": [
         "synodx/interfaces/cli/cli.py",
         "synodx/interfaces/cli/cli_commands.py"
@@ -57,7 +57,7 @@
         "7.6.1 关键受治文档全生命周期管理合同",
         "13. 研究来源与当前交付边界"
       ],
-      "doc_sha256": "3cc5f291c56851f53aa90fc17f850d6f7d5eb2b887dd44e8c3c4e81c09b34ee6",
+      "doc_sha256": "fb7935361e3f052a3c7335d57a62985cf7ba112e5ba6e54dfe2a695f79332664",
       "bound_code_paths": [
         "synodx/interfaces/governance/arch_layer_catalog.py"
       ],
@@ -74,7 +74,7 @@
         "受管产品切片矩阵",
         "历史交付入口"
       ],
-      "doc_sha256": "ec1705638ffde8912c2ca55c32085497bbd19d282a486e61ce7f4686f0ad3f71",
+      "doc_sha256": "b300874c90f4014b60b4530214efdf842cad15529d42888264cc6f6ef2754a98",
       "bound_code_paths": [
         "synodx/interfaces/governance/collaboration_status_projector.py",
         "synodx/interfaces/governance/doc_truth_auditor.py"
@@ -88,21 +88,25 @@
       "required_headings": [
         "根据配置清单与能力推荐"
       ],
-      "doc_sha256": "0ee87314b0fa843fba4456994df8d682bcb18d16500e0071bc9d1cd55aec94aa",
+      "doc_sha256": "6660e935f955b85a5e50a3d770915d61c74a3bcb1f42e4b0cc322b51ec975c38",
       "bound_code_paths": [
+        "synodx/interfaces/cli/cli_product_extensions.py",
+        "synodx/interfaces/remote/mcp_gateway.py",
+        "synodx/interfaces/remote/mcp_release.py",
+        "synodx/interfaces/remote/mcp_worker.py",
         "synodx/orchestration/dispatch/acp_exec_bridge.py",
         "synodx/orchestration/dispatch/dispatch_executor_profile.py",
         "synodx/telemetry/watchdog/headless_subprocess_watchdog.py",
         "synodx/runtime/discovery/runtime_environment_discovery.py"
       ],
-      "bound_code_digest": "9c688111c4b6405f7b6a785a08596346f44c097dbec9f17e28a3175931ac5021"
+      "bound_code_digest": "c0e1551d062b69d1d27151cbba9fd4a3affd0b9a9649a48ce95a8f0ae4e5001a"
     },
     {
       "doc_slot": "architecture_diagrams",
       "path": "docs/diagrams/index.html",
       "owner_role": "visual_aid_owner",
       "required_headings": [],
-      "doc_sha256": "807f39dedd3b6d1be7b9679c578634b8b3015683b3bc04c5cf229dcd227cab72",
+      "doc_sha256": "2d66a93fe01ffdce37a6d8f73d8de27d97cc7691399236c041c5f42b87f91ddd",
       "bound_code_paths": [
         "synodx/interfaces/governance/arch_layer_catalog.py",
         "synodx/interfaces/governance/doc_hygiene_auditor.py",
@@ -139,7 +143,7 @@
       "path": "docs/diagrams/06-multi-agent-dag-and-watchdog.svg",
       "owner_role": "visual_aid_owner",
       "required_headings": [],
-      "doc_sha256": "aca609d020e74288dc5b1c90f19b07c9ac996cfb5432cef8e33b5519ead224b7",
+      "doc_sha256": "337b959de08c52c1a7da349ba0419914d5422dcf94c8ac8f25b9c766ee508a05",
       "bound_code_paths": [
         "synodx/interfaces/governance/doc_hygiene_auditor.py",
         "synodx/interfaces/governance/doc_truth_auditor.py",
@@ -180,7 +184,7 @@
       "required_headings": [
         "Unreleased"
       ],
-      "doc_sha256": "4230778c0152297c990dcb71a02996107c6d6f0e293823bf157e62c51302a31a",
+      "doc_sha256": "67124844f2ab614344dc040f9509901c020cac330f85d93b79d3c13685017e15",
       "bound_code_paths": [
         "synodx/interfaces/governance/doc_hygiene_auditor.py",
         "synodx/interfaces/governance/verification.py"
@@ -450,7 +454,7 @@
         "4. 标准 `stdio` MCP 协同工具契约",
         "5. 本域可否决验收判据（承接 #18、#38、#39、#40 及 A01–A17）"
       ],
-      "doc_sha256": "7ecdf79643f5fb3321cf141ffeea2fb82fd3218f6d739dacb8e06aa4df81cc01",
+      "doc_sha256": "1e5878adaa6ab10d5c399dadd73b074658a73cb35f3870f1861f3d13eb21d585",
       "bound_code_paths": [
         "synodx/policy/quorum/role_handshake_policy.py",
         "synodx/policy/quorum/role_handshake_transitions.py",
