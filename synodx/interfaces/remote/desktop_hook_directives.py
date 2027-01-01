@@ -185,6 +185,28 @@ def emit_session_start_only(host: str, text: str) -> dict:
     return {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}}
 
 
+def execution_directive(payload, text):
+    """Host text suggests a route only. Scheduler still checks every binding."""
+    meta = payload.get("review_metadata")
+    if meta is None and isinstance(payload.get("metadata"), Mapping):
+        meta = payload["metadata"].get("review_metadata")
+    if isinstance(meta, Mapping) and meta.get("kind") == "architecture_change":
+        return ""
+    if meta is None:
+        if re.search(r"架构变更|重新设计|新架构|新方案|redesign", text, re.I):
+            return ""
+        if not re.search(
+            r"按.{0,10}方案.{0,8}(执行|实施|推进|拆)|继续.{0,6}(P\d+|工作包|推进)|只补.{0,8}(席|票)|"
+            r"阶段验收|阶段合包|最终回头看|交给\s*Scheduler|implement this plan|resume (the )?wave", text, re.I
+        ):
+            return ""
+    return (
+        "SynodX Scheduler: 复用已批准父方案，传递 review_metadata，缺失绑定先核验，禁止自动开新方案。"
+        "实施包走 coop_dispatch_wave，L0 确定性门禁，L1 小包，L2 阶段合包，L3 最终回头看。"
+        "仅恢复原轮缺席，退回意见按影响范围处理。调度监督独立于审核。"
+    )
+
+
 def build_plan_dual_review_directive(
     project_id: str,
     project_root: Path,
@@ -200,8 +222,8 @@ def build_plan_dual_review_directive(
         f"[SynodX Onboarded Project Active: `{project_id}` ({project_root})]\n"
         f"- Dual-Review Policy: `require_plan_review={req_flag}`, `plan_cross_review_mode={mode_val}` (2 full rounds: Blind R1 + Cross-Review R2).\n"
         f"- Mandatory Architecture Discussion & Frontend Plan Mode Rules:\n"
-        f"  1. **External Prior Grounding (Pre-Proposal Gate)**: Before proposing ANY architectural optimization, multi-file refactor, or work-package plan (even in plain discussion prior to calling `coop_review_plan`), you MUST perform live lookup against latest community practices plus official OpenAI, Google, Anthropic, and DeepSeek technical documentation ({sources}) and summarize the prior comparison.\n"
-        f"  2. **2-Round Cross-Family Dual Review**: Before finalizing a plan for user implementation approval, exiting Plan Mode (pass matching `plan` markdown or `plan_id` to `ExitPlanMode`), or offering a `wp_delegation` coding handshake, you MUST invoke the `synodx` MCP tool `coop_review_plan` (`project_root=\"{project_root}\"`, `author_family=\"<your_model_family>\"`, `cross_review_mode=\"{mode_val}\"`) so disjoint heterogeneous flagship models execute Round 1 Blind Review + Round 2 Cross-Review and issue `plan-approval-receipt/1`.\n"
-        f"  3. **Handshake Gate**: Pass `plan_approval_receipt_path` when calling `coop_handshake_offer(kind=\"wp_delegation\")`."
+        f"  1. **External Prior Grounding (Pre-Proposal Gate)**: Before proposing a new architecture or modifying the approved design (even in plain discussion prior to calling `coop_review_plan`), you MUST perform live lookup against latest community practices plus official OpenAI, Google, Anthropic, and DeepSeek technical documentation ({sources}) and summarize the prior comparison.\n"
+        f"  2. **2-Round Cross-Family Dual Review**: Only for a new or changed architecture (review_metadata.kind=architecture_change), you MUST invoke the `synodx` MCP tool `coop_review_plan` (`project_root=\"{project_root}\"`, `author_family=\"<your_model_family>\"`, `cross_review_mode=\"{mode_val}\"`) so disjoint heterogeneous flagship models execute Round 1 Blind Review + Round 2 Cross-Review and issue `plan-approval-receipt/1`.\n"
+        f"  3. **Handshake Gate**: Reuse approved plans for implementation via coop_dispatch_wave with review_metadata. Never restart a plan for a milestone or final lookback. Pass `plan_approval_receipt_path` when calling `coop_handshake_offer(kind=\"wp_delegation\")`."
     )
     return f"{base}\n\n{long_horizon_notice}" if long_horizon_notice else base

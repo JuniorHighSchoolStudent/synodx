@@ -14,7 +14,7 @@ from synodx.interfaces.cli.dispatch_wave_supervision import (
     build_wave_supervision_session,
 )
 from synodx.interfaces.cli.dispatch_wave_worker import _av_verification_ok
-from synodx.interfaces.cli.dispatch_working_tree_scope import verify_ordinary_dispatch_plan_approval
+from synodx.interfaces.cli.dispatch_review_metadata import preflight_wave as _preflight_plan_approval
 from synodx.orchestration.dispatch.dispatch_executor_profile import DispatchProfileError
 from synodx.orchestration.dispatch.ephemeral_worktree import _resolve_git_repo_top
 from synodx.orchestration.dispatch.wave_worktree_integrator import (
@@ -36,7 +36,7 @@ _MANIFEST_KEYS = frozenset({
 })
 _WP_KEYS = frozenset({
     "wp_id", "declared_write_set", "task_file", "task_markdown",
-    "verify_cmd", "verifier_id", "exec_roles", "complexity", "author_family",
+    "verify_cmd", "verifier_id", "exec_roles", "complexity", "author_family", "review_metadata",
 })
 _VALID_COMPLEXITIES = frozenset({"auto", "simple", "medium", "complex"})
 _UNCHECKED_DRY_RUN_GATES = ("executor_quota_and_liveness", "live_scheduler_lease_contention")
@@ -116,6 +116,8 @@ def _validate_single_wp_spec(
         raise DispatchProfileError("invalid_wave_manifest")
     task_file: Path | None = None
     task_markdown: str | None = None
+    if "review_metadata" in item and not isinstance(item["review_metadata"], Mapping):
+        raise DispatchProfileError("invalid_review_metadata")
     if has_file:
         task_file = _resolve_confined_file(root, item["task_file"], "invalid_wave_task_file")
         _read_utf8_confined(task_file, "invalid_wave_task_file")
@@ -136,6 +138,7 @@ def _validate_single_wp_spec(
         raise DispatchProfileError("invalid_wave_manifest")
     return {
         "wp_id": item.get("wp_id"),
+        "review_metadata": item.get("review_metadata"),
         "declared_write_set": item.get("declared_write_set"),
         "task_file": task_file,
         "task_markdown": task_markdown,
@@ -225,24 +228,6 @@ def _load_effective_for_wave(root: Path, global_path: Path | None, project_path:
         raise DispatchProfileError("config_unavailable") from err
 
 
-def _preflight_plan_approval(root: Path, base_args, spec: Mapping, effective: Mapping) -> dict | None:
-    plan_ns = SimpleNamespace(
-        plan_approval_receipt=getattr(base_args, "plan_approval_receipt", None) or spec["plan_approval_receipt"],
-        plan_id=getattr(base_args, "plan_id", None) or spec["plan_id"],
-        plan_anchor_digest=getattr(base_args, "plan_anchor_digest", None) or spec["plan_anchor_digest"],
-        review_scope=getattr(base_args, "review_scope", "major"),
-        _review_scope_explicit=bool(getattr(base_args, "_review_scope_explicit", False)),
-        plan_ledger_path=getattr(base_args, "plan_ledger_path", None),
-    )
-    for wp in spec["work_packages"]:
-        _pid, _dig, hold = verify_ordinary_dispatch_plan_approval(root, plan_ns, effective, wp["declared_write_set"])
-        if _dig and isinstance(spec, dict):
-            spec["plan_anchor_digest"] = _dig
-        if hold is not None:
-            return {**hold, "wp_id": wp["wp_id"]}
-    return None
-
-
 def _check_wp_receipt_admissible(receipt, code: int, wp_args) -> str | None:
     if not isinstance(receipt, Mapping):
         return "wave_wp_dispatch_failed"
@@ -306,6 +291,8 @@ def _build_wp_dispatch_args(root: Path, base_args, wp: Mapping, sandbox_root: Pa
         write_set=list(wp["declared_write_set"]), _structured_write_set=True,
         slice_id=getattr(base_args, "slice_id", None), code_anchor=None,
         plan_id=getattr(base_args, "plan_id", None),
+        review_metadata=wp.get("review_metadata"),
+        _review_scope_explicit=bool(getattr(base_args, "_review_scope_explicit", False)),
         plan_anchor_digest=getattr(base_args, "plan_anchor_digest", None),
         plan_approval_receipt=getattr(base_args, "plan_approval_receipt", None),
         task_title=None, wp_title=None, slice_title=None,
@@ -357,8 +344,17 @@ def run_wave_manifest_dispatch(
             "wp_count": len(spec["work_packages"]), "max_workers": spec["max_workers"],
             "union_write_set": list(spec["union_write_set"]),
             "unchecked_runtime_gates": list(_UNCHECKED_DRY_RUN_GATES),
-            "work_packages": [{"wp_id": wp["wp_id"], "declared_write_set": wp["declared_write_set"]} for wp in spec["work_packages"]],
+            "work_packages": [
+                {"wp_id": wp["wp_id"], "declared_write_set": wp["declared_write_set"],
+                 **({"review_route": wp["review_route"]} if "review_route" in wp else {})}
+                for wp in spec["work_packages"]
+            ],
         }, 0
+    # The child must use the exact binding validated from the manifest, including receipt-only CLI calls.
+    args = SimpleNamespace(**vars(args))
+    for key in ("plan_id", "plan_anchor_digest", "plan_approval_receipt"):
+        if not getattr(args, key, None):
+            setattr(args, key, spec.get(key))
     if dispatch_fn is None:
         from synodx.interfaces.cli.dispatch_cmd_dispatch_loop_core import _dispatch as dispatch_fn
     meta_lock, dispatch_meta, lease_box = threading.Lock(), {}, {"lease_id": None}
@@ -392,6 +388,9 @@ def run_wave_manifest_dispatch(
     if supervision.evidence is not None:
         result["supervision"] = supervision.evidence
     for row in result.get("work_packages") or ():
+        route = next((w.get("review_route") for w in spec["work_packages"] if w["wp_id"] == row.get("wp_id")), None)
+        if route:
+            row["review_route"] = route
         if row.get("wp_id") in dispatch_meta:
             row.update(dispatch_meta[row["wp_id"]])
     return result, (0 if result.get("ok") is True else 1)

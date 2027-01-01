@@ -53,6 +53,7 @@ export function PlanReviewLaunchCard({ projectId, onCompleted }: PlanReviewLaunc
       const res = await runAutomatedPlanReview(
         {
           author_family: authorFamily,
+          review_metadata: { kind: 'architecture_change' },
           plan_markdown: planMarkdown,
           ...(planId.trim() ? { plan_id: planId.trim() } : {}),
           ...(ws.length > 0 ? { write_set: ws } : {}),

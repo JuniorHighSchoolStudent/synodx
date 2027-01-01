@@ -147,7 +147,7 @@ class BackgroundTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             _init_git_repo(root)
-            base = {"plan_id": "background", "author_family": "author"}
+            base = {"review_metadata": {"kind": "architecture_change"}, "plan_id": "background", "author_family": "author"}
             started = tool_review_plan(root, None, None, dict(base, plan_markdown="missing priors", wait_seconds=0))
             self.assertEqual(started["state"], "running")
             deadline = time.monotonic() + 15

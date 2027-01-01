@@ -637,6 +637,7 @@ class PlanReviewStallCircuitBreakerTests(unittest.TestCase):
                 side_effect=lambda *a, **kw: _pass_exec(None, "", repo),
             ):
                 fresh = _run_plan_review_route(h_op, {
+                    "review_metadata": {"kind": "architecture_change"},
                     "author_family": "google-gemini", "plan_markdown": _GROUNDED_PLAN, "plan_id": "dr-fresh",
                 }, {})
             self.assertTrue(fresh["approved"])

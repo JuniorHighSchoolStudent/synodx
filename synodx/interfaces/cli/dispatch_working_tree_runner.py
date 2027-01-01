@@ -281,11 +281,7 @@ def _execute_seats(args, root: Path, config_view: Mapping, roles: tuple[str, ...
     return seat_rows, {}, rp_info, adv_warnings
 
 
-def run_working_tree_audit_quorum(
-    args,
-    dispatch_audit_fn: Callable,
-) -> tuple[dict, int]:
-    """Dispatch cross-family audit seats over an uncommitted working-tree write-set."""
+def _working_tree_context(args):
     if (getattr(args, 'plan_draft', False)
             or getattr(args, 'audit_exec_seat', None) is not None
             or getattr(args, 'advisory_bridge_raw', None) is not None
@@ -300,12 +296,25 @@ def run_working_tree_audit_quorum(
     authors = sorted(_audit_author_context(run_base)['effective_tainted'])
     if not authors:
         raise ValueError('audit_author_family_required')
+    return root, run_base, config_view, authors
+
+
+def run_working_tree_audit_quorum(
+    args,
+    dispatch_audit_fn: Callable,
+) -> tuple[dict, int]:
+    """Dispatch cross-family audit seats over an uncommitted working-tree write-set."""
+    root, run_base, config_view, authors = _working_tree_context(args)
     write_set, raw_ws = _resolve_audit_write_set_with_raw(run_base, root)
     anchor_before = compute_working_tree_anchor(root, write_set)
     validate_explicit_working_tree_anchor(
         getattr(run_base, 'code_anchor', None), anchor_before['code_anchor'],
         getattr(run_base, 'base_commit', None), anchor_before['head_commit'],
     )
+    from synodx.interfaces.cli.dispatch_review_metadata import bind_tree_policy
+    route = bind_tree_policy(root, run_base, config_view["effective"], write_set)
+    if route and not route["ok"]:
+        return route, 1
     scoped_args, scoped_view, scope_res = resolve_working_tree_audit_scope(
         run_base, config_view, write_set=write_set, raw_write_set=raw_ws, project_root=root,
     )
@@ -369,7 +378,7 @@ def run_working_tree_audit_quorum(
     status = resolve_working_tree_audit_status(
         seat_rows, drifted=drifted, family_collision=family_collision, all_ok=all_ok,
     )
-    return build_working_tree_audit_receipt(
+    result = build_working_tree_audit_receipt(
         schema=WORKING_TREE_AUDIT_SCHEMA, tier_taxonomy_version=CURRENT_TIER_TAXONOMY_VERSION,
         status=status, all_ok=all_ok, scope_res=scope_res, rp_info=rp_info,
         shortage_meta=shortage_meta, root=root, wp_id=wp_id, slice_id=slice_id,
@@ -378,4 +387,7 @@ def run_working_tree_audit_quorum(
         distinct_formal=distinct_formal, family_collision=family_collision,
         anchor_before=anchor_before, drifted=drifted, seat_rows=seat_rows,
         advisory_warnings=adv_warnings, drift_reason=drift_reason,
-    ), (0 if all_ok else 2)
+    )
+    if route:
+        result["review_route"] = route
+    return result, (0 if all_ok else 2)

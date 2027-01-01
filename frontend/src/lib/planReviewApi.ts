@@ -88,6 +88,7 @@ export function fetchPlanReviewDetail(
 export interface RunAutomatedPlanReviewRequest {
   author_family: string;
   plan_markdown: string;
+  review_metadata: { kind: 'architecture_change' };
   plan_id?: string;
   goal_digest?: string;
   write_set?: string[];

@@ -31,6 +31,16 @@ from synodx.storage.ledgers.store_plan_cross_review import load_plan_review_ledg
 def serialized_review(fn):
     @wraps(fn)
     def run(project_root, **kwargs):
+        if (metadata := kwargs.get("review_metadata")) is not None:
+            from synodx.orchestration.plan_review.review_trigger import route_plan_request
+            if kwargs.get("resume"):
+                raise PlanCrossReviewEngineError("resume_uses_frozen_metadata")
+            decision = route_plan_request(
+                project_root, metadata, kwargs.get("write_set"), core_gate_files=kwargs.get("core_gate_files"),
+                global_config_path=kwargs.get("global_config_path"), project_config_path=kwargs.get("project_config_path"))
+            if decision is not None:
+                return decision
+            kwargs.update(review_scope="major", cross_review_mode="always")
         pid = kwargs.get("plan_id")
         if not isinstance(pid, str) or not pid.strip():
             if kwargs.get("resume"):
@@ -43,6 +53,11 @@ def serialized_review(fn):
         path = resolve_project_runtime_dir(root) / "plan-reviews" / pid / "run"
         _confine_project_output_path(root, path.with_suffix(".lock"), "invalid_plan_artifact_dir")
         with locked_file(path, timeout_sec=0, lock_error_factory=lambda: PlanCrossReviewEngineError("plan_review_busy")):
+            if metadata is not None:
+                from synodx.orchestration.plan_review.automated_plan_review_runner import default_plan_review_ledger_path
+                ledger = Path(kwargs.get("ledger_path") or default_plan_review_ledger_path(root))
+                if ledger.is_file() and pid in load_plan_review_ledger(ledger)["plans"]:
+                    raise PlanCrossReviewEngineError("plan_already_exists")
             return fn(project_root, **kwargs)
     return run
 
@@ -126,7 +141,7 @@ def _replacement(quorum, failed, tainted):
     return None
 
 
-def _collect_blind(seats, execute, quorum, tainted):
+def _collect_blind(seats, execute, quorum, tainted, *, allow_replacement=True):
     results, failed, unavailable = [], [], []
     with ThreadPoolExecutor(max_workers=max(1, len(seats))) as pool:
         futures = [(s, pool.submit(execute, s)) for s in seats]
@@ -139,6 +154,8 @@ def _collect_blind(seats, execute, quorum, tainted):
                                             advisory_only=True, error=getattr(exc, "code", type(exc).__name__)))
                 else:
                     failed.append(seat)
+    if not allow_replacement:
+        return results, unavailable
     for seat in failed:
         try:
             cand = _replacement(quorum, seat, tainted)
@@ -193,7 +210,7 @@ def run_blind_wave(
     advisory_subs = list((previous or {}).get("advisory_submissions", ()))
     done = {s["seat"] for s in formal_subs + advisory_subs}
     pending = [s for s in all_seats if s["seat"] not in done]
-    results, unavailable = _collect_blind(pending, _one_r1, quorum, tainted)
+    results, unavailable = _collect_blind(pending, _one_r1, quorum, tainted, allow_replacement=previous is None)
     advisory_subs.extend(unavailable)
     # Blind barrier: no peer transcripts are published while a standby is running.
     for seat, prompt_text, raw_reply, parsed, meta in results:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
+from synodx.interfaces.cli.dispatch_review_metadata import parse_review_metadata
 from synodx.policy.allocator.capability_discovery_allocator import ROLE_RANK
 from synodx.orchestration.dispatch.dispatch_executor_profile import DispatchProfileError
 from synodx.policy.routing.user_selection_policy import VALID_AUDIT_CONTEXT_MODES, VALID_AUDIT_PURPOSES
@@ -64,9 +65,7 @@ def register_dispatch_subcommand(commands) -> None:
                          help='anchor single-seat audit against uncommitted working-tree write-set bytes')
     command.add_argument('--working-tree-audit', action='store_true', default=False,
                          help='run multi-seat cross-family audit quorum against uncommitted working-tree write-set')
-    command.add_argument('--review-scope', choices=('major', 'milestone', 'routine'),
-                         default='major', action=_ExplicitChoiceAction,
-                         help='risk-tiered review scope (major=always+S1, milestone=deep+S2, routine=lightweight+S2)')
+    _register_review_routing(command)
     command.add_argument('--verify-cmd', default=None,
                          help='verification command forwarded to packaged-patch executor')
     command.add_argument('--commit-work', action='store_true',
@@ -116,6 +115,14 @@ def register_dispatch_subcommand(commands) -> None:
     command.add_argument('--task-title', default=None)
     command.add_argument('--wp-title', default=None)
     command.add_argument('--slice-title', default=None)
+
+
+def _register_review_routing(command):
+    command.set_defaults(_review_scope_explicit=False)
+    command.add_argument('--review-metadata', type=parse_review_metadata, help='JSON work identity and approved parent')
+    command.add_argument('--review-scope', choices=('major', 'milestone', 'routine'),
+                         default='major', action=_ExplicitChoiceAction,
+                         help='risk-tiered review scope (major=always+S1, milestone=deep+S2, routine=lightweight+S2)')
 
 
 def _replace_cli_option(argv, flag: str, value: str) -> list:

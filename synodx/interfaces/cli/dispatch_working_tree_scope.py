@@ -26,10 +26,8 @@ from synodx.policy.plan_review.working_tree_quorum_rules import (
 from synodx.runtime.evidence.capability_evidence_tiers import CURRENT_TIER_TAXONOMY_VERSION
 from synodx.runtime.paths import is_reparse_point, reject_reparse_chain, resolve_project_runtime_dir
 
-_HIGH_RISK_TASK_TRAITS = frozenset({
-    "architecture", "architectural", "cross_cutting", "security",
-    "governance", "core_gate", "protocol",
-})
+from synodx.orchestration.plan_review.review_trigger import HIGH_RISK_TRAITS as _HIGH_RISK_TASK_TRAITS
+
 _MAJOR_TIERS = {"REVIEW": "tier_s1", "SUP": "tier_s1"}
 
 
@@ -138,13 +136,16 @@ def verify_ordinary_dispatch_plan_approval(
     require_plan = bool(effective.get("require_plan_review"))
     explicit_raw = getattr(args, "plan_approval_receipt", None)
     has_explicit_receipt = explicit_raw is not None and bool(str(explicit_raw).strip())
-    if not require_plan and not has_explicit_receipt:
+    bound = getattr(args, "review_metadata", None) is not None
+    if not bound and not require_plan and not has_explicit_receipt:
         plan_id, digest = _resolve_approved_plan_binding(root, args)
         return plan_id, digest, None
     if has_explicit_receipt:
         receipt_path = _resolve_confined_receipt_path(root, explicit_raw)
         if receipt_path is None:
             return None, None, _plan_hold("plan_receipt_missing")
+    elif bound:
+        receipt_path = None  # Check the authoritative ledger directly, never a guessed sibling.
     else:
         candidates, _ = _plan_receipt_candidates(Path(root), args)
         receipt_path = candidates[0] if candidates else None
@@ -159,6 +160,8 @@ def verify_ordinary_dispatch_plan_approval(
     expected_scope, expected_tiers, expected_require_r2, expected_min_seats = resolve_expected_plan_review_policy(
         effective, resolved_ws, task_trait=task_trait, requested_scope=explicit_scope, project_root=root,
     )
+    if bound:
+        expected_scope, expected_tiers, expected_require_r2, expected_min_seats = "major", dict(_MAJOR_TIERS), True, 2
     try:
         target_ledger = resolve_authoritative_plan_ledger_path(
             root, explicit_ledger_path=getattr(args, "plan_ledger_path", None)

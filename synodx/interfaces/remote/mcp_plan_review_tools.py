@@ -11,6 +11,7 @@ import uuid
 from collections.abc import Mapping
 from pathlib import Path
 
+from synodx.interfaces.cli.dispatch_review_metadata import review_metadata_schema
 from synodx.interfaces.governance.verification_helpers import CORE_GATE_FILES
 from synodx.orchestration.plan_review.plan_review_recovery import blocked_review
 from synodx.orchestration.plan_review.plan_cross_review_engine_helpers import _derive_plan_id, _normalize_authors
@@ -25,6 +26,7 @@ from synodx.orchestration.plan_review.automated_plan_review_runner import (
 from synodx.orchestration.plan_review.plan_review_primitives import PlanCrossReviewEngineError
 
 _REVIEW_PLAN_KEYS = frozenset({
+    "review_metadata",
     "action", "wait_seconds",
     "project_root",
     "project_id",
@@ -59,6 +61,7 @@ def build_coop_review_plan_schema(schema_builder) -> dict:
                        "description": "Poll by plan_id, or resume with the original request and plan_id."},
             "wait_seconds": {"type": "integer", "minimum": 0, "maximum": 240,
                              "description": "Maximum foreground wait. Zero returns the plan_id immediately."},
+            "review_metadata": review_metadata_schema(),
             "author_family": {"type": ["string", "array"], "items": text},
             "plan_markdown": text,
             "plan_file": text,
@@ -107,6 +110,7 @@ def _execute(project_root: Path, global_path, project_path, args: Mapping) -> di
     return run_automated_plan_cross_review(
         root,
         author_family=args.get("author_family"),
+        review_metadata=None if args.get("action") == "resume" else args.get("review_metadata"),
         plan_markdown=args.get("plan_markdown"),
         plan_file=args.get("plan_file"),
         plan_id=args.get("plan_id"), resume=args.get("action") == "resume",
@@ -221,6 +225,16 @@ def tool_review_plan(project_root: Path, global_path, project_path, args: Mappin
     path = _job_path(root, pid)
     if action == "status":
         return _status(root, path, pid, authors)
+    if (action == "run" and "review_metadata" not in args and not args.get("supersedes")
+            and args.get("review_scope") not in ("routine", "milestone")):
+        from synodx.orchestration.plan_review.review_trigger import missing_review_metadata
+        return missing_review_metadata()
+    if "review_metadata" in args:
+        meta = args["review_metadata"]
+        if not isinstance(meta, Mapping):
+            raise PlanCrossReviewEngineError("invalid_review_metadata")
+        if action == "run" and meta.get("kind") != "architecture_change":
+            return _execute(root, global_path, project_path, args)
     args = {**args, "plan_id": pid}
     identity = canonical_digest({k: v for k, v in args.items() if k not in ("action", "wait_seconds")})
     with locked_file(path, timeout_sec=2, lock_error_factory=lambda: PlanCrossReviewEngineError("plan_review_busy")):

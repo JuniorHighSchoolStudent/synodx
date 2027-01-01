@@ -11,7 +11,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from synodx.interfaces.remote.desktop_hook_directives import (
-    build_plan_dual_review_directive,
+    build_plan_dual_review_directive, execution_directive,
     build_session_start_long_horizon_notice,
     emit_session_start_only,
 )
@@ -130,7 +130,7 @@ def _line_has_perf_cooccurrence(line: str) -> bool:
 
 def _is_plan_discussion_signal(payload: Mapping) -> bool:
     perm = str(payload.get("permission_mode") or payload.get("permissionMode") or "").strip().lower()
-    if perm == "plan":
+    if perm == "plan" or execution_directive(payload, _extract_prompt_text(payload)) or payload.get("review_metadata"):
         return True
     text = _extract_prompt_text(payload)
     if not text:
@@ -366,7 +366,7 @@ def evaluate_desktop_plan_hook(host: str, payload: Mapping) -> dict:
     if not policy.get("trigger_for_architecture_discussion"):
         return emit_session_start_only(clean_host, notice) if event == "SessionStart" else {}
     project_id = str(eff.get("project_id") or project_root.name)
-    directive = build_plan_dual_review_directive(
+    directive = execution_directive(payload, _extract_prompt_text(payload)) or build_plan_dual_review_directive(
         project_id, project_root, policy,
         long_horizon_notice=notice if event == "SessionStart" else "",
     )

@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 
+from synodx.interfaces.cli.dispatch_review_metadata import parse_review_metadata
 from synodx.interfaces.governance.verification_helpers import CORE_GATE_FILES
 from synodx.orchestration.plan_review.automated_plan_review_runner import (
     default_plan_review_ledger_path, run_automated_plan_cross_review,
@@ -65,6 +66,7 @@ def register_plan_review_subcommand(commands) -> None:
     _leaf(actions, 'run',
           (('--project', '--project-root'), {'dest': 'project_root', 'type': Path, 'default': Path('.')}),
           (('--author-family',), {'action': 'append', 'required': True}),
+          (('--review-metadata',), {'type': parse_review_metadata, 'help': 'JSON work identity and approved parent binding'}),
           (('--plan-file',), {'type': Path}),
           (('--plan-markdown',), {}),
           (('--plan-id',), {}),
@@ -220,10 +222,14 @@ def _parse_external_priors_arg(raw: str | None):
 def _run_automated(args) -> dict:
     raw_ws = getattr(args, 'write_set', None)
     ws = None if raw_ws is None else raw_ws.split(',')
+    if not args.resume and not args.supersedes and args.review_metadata is None and args.review_scope == "major":
+        from synodx.orchestration.plan_review.review_trigger import missing_review_metadata
+        return missing_review_metadata()
     priors = _parse_external_priors_arg(args.external_priors_json)
     return run_automated_plan_cross_review(
         args.project_root,
         author_family=args.author_family,
+        review_metadata=getattr(args, "review_metadata", None),
         plan_markdown=args.plan_markdown,
         plan_file=args.plan_file,
         plan_id=args.plan_id,

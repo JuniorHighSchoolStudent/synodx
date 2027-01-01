@@ -14,6 +14,7 @@ from synodx.interfaces.dashboard.session_route_common import (
     SessionRouteError, _plan_ledger_path, _query_first, _read_actor, _read_body,
     _require_operator, _require_owner, _state, _target,
 )
+from synodx.interfaces.governance.verification_helpers import CORE_GATE_FILES
 from synodx.orchestration.plan_review.automated_plan_review_runner import (
     run_automated_plan_cross_review,
 )
@@ -308,8 +309,11 @@ def _run_plan_review_route(handler, body, selector) -> dict:
         author_family = ""
     if not author_family:
         raise SessionRouteError("author_family_required", 400)
+    metadata = payload.get("review_metadata")
+    if "review_metadata" in payload and not isinstance(metadata, dict):
+        raise SessionRouteError("invalid_review_metadata", 400)
     plan_md = payload.get("plan_markdown")
-    if not isinstance(plan_md, str) or not plan_md.strip():
+    if (not metadata or metadata.get("kind") == "architecture_change") and (not isinstance(plan_md, str) or not plan_md.strip()):
         raise SessionRouteError("plan_markdown_required", 400)
     raw_ws = payload.get("write_set")
     if raw_ws is not None and (not isinstance(raw_ws, list) or any(not isinstance(x, str) or not x.strip() for x in raw_ws)):
@@ -329,9 +333,12 @@ def _run_plan_review_route(handler, body, selector) -> dict:
         if not isinstance(raw_sup, str) or not raw_sup.strip():
             raise SessionRouteError("invalid_supersedes", 400)
         supersedes = raw_sup.strip()
+    if metadata is None and not supersedes:
+        raise SessionRouteError("review_metadata_required", 400)
     try:
         result = run_automated_plan_cross_review(
-            root, author_family=author_family, plan_markdown=plan_md,
+            root, author_family=author_family, plan_markdown=plan_md, review_metadata=metadata,
+            core_gate_files=CORE_GATE_FILES,
             plan_id=payload.get("plan_id"), goal_digest=payload.get("goal_digest"),
             acceptance_criteria=criteria, write_set=ws,
             external_priors=payload.get("external_priors"), require_external_priors=req_priors,
@@ -342,7 +349,8 @@ def _run_plan_review_route(handler, body, selector) -> dict:
     except (PlanCrossReviewPolicyError, PlanCrossReviewEngineError) as exc:
         status = 409 if exc.code == "plan_review_stall_escalation_required" else 400
         raise SessionRouteError(exc.code, status, payload={"error": exc.code, "code": exc.code, "message": str(exc)}) from None
-    publish_cursor(handler, "plan_cross_review_completed", {
+    event = "review_routed" if result.get("new_plan_review") is False else "plan_cross_review_completed"
+    publish_cursor(handler, event, {
         "project_id": project_id, "plan_id": result.get("plan_id"),
         "state": result.get("state"), "approved": result.get("approved"),
     })

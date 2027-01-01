@@ -11,6 +11,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from types import SimpleNamespace
 
+from synodx.interfaces.cli.dispatch_review_metadata import review_metadata_schema
+
 __all__ = (
     'build_coop_review_working_tree_schema',
     'resolve_mcp_target_project',
@@ -29,6 +31,7 @@ def build_coop_review_working_tree_schema(schema_builder) -> dict:
             'author_family': text, 'write_set': strings, 'task_file': text,
             'task_markdown': text, 'trellis_task': text, 'audit_roles': text,
             'audit_purpose': text, 'context_mode': text,
+            'review_metadata': review_metadata_schema(),
             'review_scope': {'type': 'string', 'enum': ['major', 'milestone', 'routine']},
             'wp_id': text, 'slice_id': text, 'refresh_stale': flag,
             'require_readonly_repo': flag,
@@ -185,6 +188,7 @@ def _build_review_namespace(project_root: Path, global_path, project_path,
         ephemeral_worktree=False,
         working_tree=False,
         working_tree_audit=True,
+        review_metadata=args.get('review_metadata'), _review_scope_explicit='review_scope' in args,
         review_scope=(args.get('review_scope').strip()
                       if isinstance(args.get('review_scope'), str) and args.get('review_scope').strip()
                       else 'major'),
@@ -323,6 +327,7 @@ def build_coop_dispatch_wave_schema(schema_fn):
     wp_schema = {
         'type': 'object',
         'properties': {
+            'review_metadata': review_metadata_schema(),
             'wp_id': text,
             'declared_write_set': strings,
             'task_file': text,

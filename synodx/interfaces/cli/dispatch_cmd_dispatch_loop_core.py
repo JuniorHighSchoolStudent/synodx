@@ -103,6 +103,25 @@ def _apply_prompt_write_set_fallback(args, receipt, task_prompt, resolved_ws):
     return resolved_ws, plan_ws
 
 
+def _bind_dispatch_review(root, args, effective, plan_ws, trait, receipt, config_view, audit_roles, quorum):
+    from synodx.interfaces.cli.dispatch_working_tree_scope import (
+        verify_ordinary_dispatch_plan_approval,
+    )
+    if getattr(args, "review_metadata", None) is not None:
+        from synodx.interfaces.cli.dispatch_review_metadata import bind_package_policy, review_route
+        route = review_route(root, args, effective, plan_ws, trait=trait)
+        if not route["ok"] or route["action"] != "dispatch":
+            return config_view, audit_roles, quorum, None, None, route
+        config_view, audit_roles, quorum = bind_package_policy(
+            args, receipt, route, effective, plan_ws, config_view)
+        args.plan_id = route["review_metadata"]["parent_plan_id"]
+        args.plan_anchor_digest = route["review_metadata"]["parent_plan_sha256"]
+    plan_id, plan_anchor_digest, plan_hold = verify_ordinary_dispatch_plan_approval(
+        root, args, effective, plan_ws, task_trait=trait,
+    )
+    return config_view, audit_roles, quorum, plan_id, plan_anchor_digest, plan_hold
+
+
 def _dispatch(args) -> tuple[dict, int]:
     root = _dispatch_root(args)
     if args.sync_matrix:
@@ -144,12 +163,8 @@ def _dispatch(args) -> tuple[dict, int]:
                 'gaps': ['project_observe_only']}
         return {**receipt, 'status': 'hold', 'hold': hold}, 1
     package_floor, eligible_roles = floors
-    from synodx.interfaces.cli.dispatch_working_tree_scope import (
-        verify_ordinary_dispatch_plan_approval,
-    )
-    plan_id, plan_anchor_digest, plan_hold = verify_ordinary_dispatch_plan_approval(
-        root, args, effective, plan_ws, task_trait=trait,
-    )
+    config_view, audit_roles, quorum, plan_id, plan_anchor_digest, plan_hold = _bind_dispatch_review(
+        root, args, effective, plan_ws, trait, receipt, config_view, audit_roles, quorum)
     if plan_hold is not None:
         return {**receipt, 'status': 'hold', 'hold': plan_hold}, 1
     quota, quota_info = _resolve_quota(args, root)

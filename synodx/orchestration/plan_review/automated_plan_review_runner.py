@@ -179,7 +179,8 @@ def _run_r2_wave(
         sub = _build_r2_sub_payload(seat, parsed, plan_sha256, r1_bundle_sha256,
                                     replacement=bool(previous and previous.get("r2_seat_roster") and seat.get("replacement")))
         r2_subs.append(submit_r2_cross_review(ledger_path, plan_id=plan_id, submission=sub, now_ts=ts))
-    if failed:
+    # Resume is a single collection of the missing seats, never a new search.
+    if failed and previous is None:
         r2_subs.extend(_run_r2_replacements(
             root, failed, quorum=quorum, shared_prefix=shared_prefix, ledger_path=ledger_path,
             plan_id=plan_id, plan_sha256=plan_sha256, r1_bundle_sha256=r1_bundle_sha256,
@@ -238,12 +239,24 @@ def _run_rounds(root, quorum, shared_prefix, target_ledger, pid, plan_sha, artif
         artifact_dir=artifact_dir, project_id=project_id, ts=ts, executor_runner=executor_runner,
         tainted=tainted, scoped=(review_scope is not None), prefix_cache_sha256=prefix_sha, previous=previous,
     ) if sealed.get("r2_triggered") else []
+    if sealed.get("r2_triggered") and len(r2_subs) != len(quorum["formal_seats"]):
+        return blocked_review(pid, target_ledger, "r2_missing_seats")
     return r1_subs, adv_subs, sealed, r2_subs
+
+
+def _candidate_content(root, require_external_priors, global_config_path, project_config_path,
+                       plan_markdown, plan_file, external_priors, goal_digest, acceptance_criteria):
+    eff_req_priors = _enforce_prior_anti_downgrade(root, require_external_priors, global_config_path, project_config_path)
+    raw_plan, plan_rel = _load_plan_text(root, plan_markdown, plan_file)
+    priors = validate_architecture_external_priors(raw_plan, external_priors, require_external_priors=eff_req_priors)
+    goal, criteria = _derive_goal_and_criteria(raw_plan, goal_digest, acceptance_criteria)
+    return raw_plan, plan_rel, priors, goal, criteria
 
 
 @serialized_review
 def run_automated_plan_cross_review(
     project_root: Path | str, *, author_family: str | Sequence[str],
+    review_metadata: Mapping | None = None,
     plan_markdown: str | None = None, plan_file: str | Path | None = None,
     plan_id: str | None = None, base_commit: str | None = None,
     goal_digest: str | None = None, acceptance_criteria: Sequence[str] | None = None,
@@ -261,10 +274,9 @@ def run_automated_plan_cross_review(
     root = Path(project_root).resolve()
     ts = int(time.time()) if now_ts is None else int(now_ts)
     tainted = _normalize_authors(author_family)
-    eff_req_priors = _enforce_prior_anti_downgrade(root, require_external_priors, global_config_path, project_config_path)
-    raw_plan, plan_rel = _load_plan_text(root, plan_markdown, plan_file)
-    priors = validate_architecture_external_priors(raw_plan, external_priors, require_external_priors=eff_req_priors)
-    goal, criteria = _derive_goal_and_criteria(raw_plan, goal_digest, acceptance_criteria)
+    raw_plan, plan_rel, priors, goal, criteria = _candidate_content(
+        root, require_external_priors, global_config_path, project_config_path,
+        plan_markdown, plan_file, external_priors, goal_digest, acceptance_criteria)
     pid, resolved_base = _derive_plan_id(plan_id, goal, ts), _resolve_base_commit(root, base_commit)
     if not resume and (adv_fast := maybe_run_routine_advisory_only_plan_review(
         root, pid=pid, raw_plan=raw_plan, plan_rel=plan_rel, priors=priors, goal=goal, criteria=criteria,
