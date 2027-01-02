@@ -7,8 +7,10 @@ from collections.abc import Mapping
 from pathlib import Path
 from synodx.policy.allocator.capability_discovery_allocator import ADVISORY_ROLE_RE
 from synodx.runtime.evidence.capability_evidence_tiers import (
+    ALL_TIERS,
     CURRENT_TIER_TAXONOMY_VERSION,
     derive_tier,
+    normalize_capability_tier,
     pool_gate_allows,
 )
 from synodx.policy.routing.cost_routing_policy import resolve_config_credit
@@ -96,10 +98,46 @@ def _write_wp_audit_receipt(args, root, fields, family, digest, prompt_sha,
         lambda: _atomic_write_file_bytes(wp_path, dump_json_bytes(wp_receipt)))
 
 
+def _audit_resolved_tier(effective, fields) -> str:
+    """Prefer a canonical seat tier, then a trusted override, else tier_s1."""
+    raw_tier = fields.get('tier') if isinstance(fields, Mapping) else None
+    if isinstance(raw_tier, str) and raw_tier.strip():
+        normalized = normalize_capability_tier(
+            raw_tier.strip(), taxonomy_version=CURRENT_TIER_TAXONOMY_VERSION)
+        if normalized in ALL_TIERS:
+            return normalized
+    overrides = effective.get('model_tier_overrides') if isinstance(effective, Mapping) else None
+    model = fields.get('model') if isinstance(fields, Mapping) else None
+    if isinstance(overrides, Mapping) and isinstance(model, str) and model.strip():
+        try:
+            derived = derive_tier(
+                model, model_tier_overrides=overrides,
+                pool=fields.get('pool'), allow_prior=False)
+        except (TypeError, ValueError):
+            derived = None
+        if derived in ALL_TIERS:
+            return derived
+    return 'tier_s1'
+
+
 def _audit_credit_resolution(effective, fields, prior=None) -> tuple[float | None, str | None]:
     multipliers = effective.get('model_credit_multipliers') if isinstance(effective, Mapping) else None
+    resolved_tier = _audit_resolved_tier(effective, fields)
     return resolve_config_credit(
-        multipliers, fields['model'], 'tier_s1', pool=fields['pool'], prior=prior)
+        multipliers, fields['model'], resolved_tier, pool=fields['pool'], prior=prior)
+
+
+def _telemetry_cost_balance_mode(config_view) -> str | None:
+    if not isinstance(config_view, Mapping):
+        return None
+    for key in ('selection_policy', 'effective'):
+        section = config_view.get(key)
+        if not isinstance(section, Mapping):
+            continue
+        mode = section.get('cost_balance_mode')
+        if isinstance(mode, str) and mode.strip():
+            return mode.strip()
+    return None
 
 
 def _audit_credit_multiplier(effective, fields, prior=None) -> float | None:
@@ -147,7 +185,9 @@ def _audit_emit_telemetry(args, root, fields, family, digest, now_ts, *, ok,
         wp_id=fields.get('wp_id'), task_terminal=True, cancelled=False,
         plan_id=plan_id, plan_anchor_digest=plan_anchor_digest,
         task_title=titles.get("task_title"), wp_title=titles.get("wp_title"),
-        slice_title=titles.get("slice_title"))
+        slice_title=titles.get("slice_title"),
+        review_scope=getattr(args, 'review_scope', None),
+        cost_balance_mode=_telemetry_cost_balance_mode(config_view))
     finish_ts = now_ts
     if finished_at_ms is not None and getattr(args, 'now_ts', None) is None:
         finish_ts = int(finished_at_ms // 1000)

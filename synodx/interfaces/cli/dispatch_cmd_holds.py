@@ -38,6 +38,31 @@ from synodx.interfaces.cli.dispatch_cmd_receipt_quota import (
 )
 
 
+def _string_mode(value) -> str | None:
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    return None
+
+
+def _cost_balance_mode_from_mapping(source) -> str | None:
+    if not isinstance(source, Mapping):
+        return None
+    for key in ('selection_policy', 'effective'):
+        section = source.get(key)
+        if isinstance(section, Mapping):
+            mode = _string_mode(section.get('cost_balance_mode'))
+            if mode is not None:
+                return mode
+    return _string_mode(source.get('cost_balance_mode'))
+
+
+def _attempt_cost_balance_mode(args) -> str | None:
+    view = getattr(args, 'config_view', None)
+    if not isinstance(view, Mapping):
+        view = getattr(args, '_config_view', None)
+    return _cost_balance_mode_from_mapping(view)
+
+
 def _record_attempt_post(args, root, exec_seat, exec_block, *, current_role, plan,
                          dispatch_id, attempt_index, finish_ts, allocation=None,
                          token_usage=None, cost_estimate=None, scheduling_decision=None,
@@ -122,7 +147,8 @@ def _record_attempt_post(args, root, exec_seat, exec_block, *, current_role, pla
             wp_title=(semantic_titles or {}).get("wp_title"),
             slice_title=(semantic_titles or {}).get("slice_title"),
             started_at_ms=attempt_started_at_ms,
-            finished_at_ms=attempt_finished_at_ms)
+            finished_at_ms=attempt_finished_at_ms,
+            cost_balance_mode=_attempt_cost_balance_mode(args))
     except (OSError, ValueError):
         pass
     _maybe_record_quota(

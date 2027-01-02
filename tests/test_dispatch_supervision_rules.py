@@ -257,6 +257,108 @@ class DispatchSupervisionUnknownAndPriorityTests(unittest.TestCase):
 
 
 
+class ReceiptFactsFreeSkipTests(unittest.TestCase):
+    def _receipt(self, multiplier=1.0, diagnostics=None, skipped=None):
+        rec = {
+            "status": "dispatched",
+            "dispatch_id": "dispatch-1",
+            "seats": {"execution": [{"model": "model-a", "credit_multiplier": multiplier}]},
+        }
+        if diagnostics is not None:
+            rec["selection_diagnostics"] = diagnostics
+        if skipped is not None:
+            rec["skipped"] = skipped
+        return rec
+
+    def _flag(self, receipt):
+        return rules.receipt_facts(receipt, 0)["free_skipped_unexplained"]
+
+    def test_explicit_flag_preserved(self):
+        rec = self._receipt()
+        rec["free_skipped_unexplained"] = True
+        self.assertTrue(self._flag(rec))
+
+    def test_unexplained_reasons_and_empty_reason_trigger_true(self):
+        for reason in ("probe_budget_deferred", "unprobed_or_expired", "quota_evidence_missing", "", "   "):
+            with self.subTest(reason=reason):
+                rec = self._receipt(diagnostics={"filtered_out": [
+                    {"credit_multiplier": 0.0, "reason": reason}]})
+                self.assertTrue(self._flag(rec))
+
+    def test_reason_string_and_reasons_list_and_sources(self):
+        cases = (
+            {"filtered_out": [{"credit_multiplier": 0.0, "reason": "  Probe_Budget_Deferred  "}]},
+            {"skipped": [{"credit_multiplier": 0.0, "reasons": ["healthy", "UNPROBED_OR_EXPIRED"]}]},
+            None,
+        )
+        for diagnostics in cases[:2]:
+            with self.subTest(diagnostics=diagnostics):
+                self.assertTrue(self._flag(self._receipt(diagnostics=diagnostics)))
+        top = self._receipt(skipped=[{"credit_multiplier": 0, "reason": "quota_evidence_missing"}])
+        self.assertTrue(self._flag(top))
+        self.assertTrue(self._flag(self._receipt(skipped=[
+            {"credit_multiplier": 0.0, "reasons": ["quota_evidence_missing"]}])))
+
+    def test_legitimate_skip_reasons_do_not_trigger(self):
+        for reason in (
+            "tier_mismatch", "pool_disabled", "pool_gate_blocked", "role_not_allowed",
+            "cooldown_active", "quota_exhausted", "free_trial_circuit_open",
+            "denylisted", "unavailable", "family_conflict", "model_excluded",
+            "role_binding_excluded", "capability_mismatch", "unsupported",
+        ):
+            with self.subTest(reason=reason):
+                rec = self._receipt(diagnostics={"filtered_out": [
+                    {"credit_multiplier": 0.0, "reason": reason}]})
+                self.assertFalse(self._flag(rec))
+
+    def test_exact_token_matching_no_loose_substring(self):
+        rec = self._receipt(diagnostics={"filtered_out": [
+            {"credit_multiplier": 0.0, "reason": "probe_budget_deferred_extra"}]})
+        self.assertFalse(self._flag(rec))
+
+    def test_free_selected_or_bad_multiplier_returns_false(self):
+        candidates = {"filtered_out": [{"credit_multiplier": 0.0, "reason": ""}]}
+        for multiplier in (0.0, 0, None, "0.0", True, -1.0, float("nan"), float("inf")):
+            with self.subTest(multiplier=multiplier):
+                rec = self._receipt(multiplier=multiplier, diagnostics=candidates)
+                self.assertFalse(self._flag(rec))
+        rec = self._receipt()
+        rec["seats"] = {"execution": [{"model": "model-a"}]}
+        rec["selection_diagnostics"] = candidates
+        self.assertFalse(self._flag(rec))
+
+    def test_non_execution_channels_and_roles_ignored(self):
+        entries = (
+            {"channel": "AUDIT", "credit_multiplier": 0.0, "reason": ""},
+            {"role": "monitor", "credit_multiplier": 0.0, "reason": ""},
+            {"role": "REVIEWER", "credit_multiplier": 0.0, "reason": ""},
+            {"role": "advisory_seat", "credit_multiplier": 0.0, "reason": ""},
+            {"role": "plan_lead", "credit_multiplier": 0.0, "reason": ""},
+            {"role": "sup_model", "credit_multiplier": 0.0, "reason": ""},
+        )
+        for entry in entries:
+            with self.subTest(entry=entry):
+                self.assertFalse(self._flag(self._receipt(diagnostics={"filtered_out": [entry]})))
+
+    def test_non_free_or_malformed_candidates_and_sources_ignored(self):
+        rec = self._receipt(diagnostics={
+            "filtered_out": [
+                {"credit_multiplier": 1.0, "reason": ""},
+                {"credit_multiplier": None, "reason": ""},
+                {"credit_multiplier": "0.0", "reason": ""},
+                {"credit_multiplier": True, "reason": ""},
+                {"credit_multiplier": -1.0, "reason": ""},
+                {"reason": ""},
+                "not-a-mapping",
+            ],
+            "skipped": "not-a-list",
+        }, skipped=("not-a-mapping",))
+        self.assertFalse(self._flag(rec))
+        rec = self._receipt()
+        rec["selection_diagnostics"] = "not-a-mapping"
+        self.assertFalse(self._flag(rec))
+
+
 class CooldownIdentityTests(unittest.TestCase):
     def test_malformed_cache_entries_never_authorize_reselection(self):
         from synodx.interfaces.cli.dispatch_cmd_escalation_prep import _cooling_status

@@ -184,7 +184,7 @@
       "required_headings": [
         "Unreleased"
       ],
-      "doc_sha256": "9d55e429cc434b440e245373fe8b268b4536e42131bdbcb0347d298e5015b762",
+      "doc_sha256": "74e5c25d52209f968febbd7e8a240b9c7a931900162d560a6d46ce79cb0917b6",
       "bound_code_paths": [
         "synodx/interfaces/governance/doc_hygiene_auditor.py",
         "synodx/interfaces/governance/verification.py"
@@ -249,7 +249,7 @@
       "path": "docs/design/scheduler/wave-dag-and-trellis.md",
       "owner_role": "design_contract_owner",
       "required_headings": [],
-      "doc_sha256": "00e8a37ff39c8a839fa67c130fd5ef854ed65fa2b8d79edf085af5405799d9da",
+      "doc_sha256": "c7007d94746917e8a91f5f6542d629209c990b7283d40e98b004fa9a17e37a43",
       "bound_code_paths": [
         "synodx/orchestration/dispatch/business_dag_orchestrator.py",
         "synodx/orchestration/pipeline/frontier_review.py",
@@ -257,7 +257,7 @@
         "synodx/storage/fencing/disjoint_writeset_claims.py",
         "synodx/interfaces/cli/dispatch_wave.py"
       ],
-      "bound_code_digest": "5f27c8fd2ed3c66b04affd3062e7eb6cc76b380d6ee78c1ebe2e21e379ab17e0"
+      "bound_code_digest": "7e1127b95c90a8b8c7feabb5f8dc73e3edc0e4ba5cf5f3ef30f65e4e4478c053"
     },
     {
       "doc_slot": "design_scheduler_selection_cost",
@@ -480,7 +480,7 @@
       "path": "docs/design/analytics-and-trace.md",
       "owner_role": "design_contract_owner",
       "required_headings": [],
-      "doc_sha256": "e499c9482556fca80bb83c41db32c07149e3acfd65947c31e2a0612b20c0d21c",
+      "doc_sha256": "6bf8204299409365f9bab84556153e9c72e96250acb3026622ecc899c7eea0da",
       "bound_code_paths": [
         "synodx/storage/analytics/dispatch_analytics.py",
         "synodx/telemetry/trace/trace_lane_registry.py",
@@ -489,7 +489,7 @@
         "synodx/interfaces/api/api_trace_unified_routes.py",
         "synodx/interfaces/api/api_analytics_unified_routes.py"
       ],
-      "bound_code_digest": "5646af7fe9e9393f8f02ac07c53af8c4374a51085283ab9775ff8c3e121cfddb"
+      "bound_code_digest": "ae02872f728e6e456e4f74f0021392deb04e323454662760022a50be2fffd68d"
     },
     {
       "doc_slot": "design_plugins_knowledge",

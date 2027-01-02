@@ -310,3 +310,135 @@ class CostPolicyTests(unittest.TestCase):
         self.assertCountEqual(calls, [("a","execute",0),("b","execute",0),("a","execute",1)])
         self.assertEqual(run_feature_steps(tasks, **args), result)
         self.assertEqual(len(groups), 2)
+
+
+class SliceACostRouteTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        from synodx.policy.config.layered_config_manager import load_effective_config
+        defaults = load_effective_config(self.root, global_config_path=self.root / "empty.json")["effective"]
+        self.cfg = dict(defaults, routine_package_review_policy=guarded(), project_id="scope",
+                        audit_quorum_shortage_strategy="advisory_plus_1r1s", tier_taxonomy_version=2,
+                        ranking_preference="capability_first", cost_balance_mode="weighted_then_cost")
+
+    def test_milestone_package_tree_and_plan_snapshot_use_cost_first(self):
+        from synodx.interfaces.cli.dispatch_working_tree_scope import resolve_working_tree_audit_scope
+        from synodx.orchestration.plan_review.plan_review_primitives import build_plan_review_allocation_snapshot
+        from synodx.policy.config.config_governance_digest import compute_effective_governance_policy_digest
+        from synodx.policy.config.layered_config_manager import load_effective_config
+        from synodx.policy.plan_review.routine_review_scope_policy import compute_review_scope_binding_digest
+
+        receipt = {"quorum": {"origin": "stage_policy", "roles": ["REVIEW-1", "SUP-1"],
+                              "reviewers": 1, "supervisors": 1}}
+        view, _roles, _quorum = meta.bind_package_policy(
+            SimpleNamespace(), receipt, {"review_scope": "milestone"}, self.cfg, ["src/a.py"],
+            {"selection_policy": {"ranking_preference": "capability_first",
+                                  "cost_balance_mode": "weighted_then_cost"}})
+        self.assertEqual(view["selection_policy"]["ranking_preference"], "cost_first")
+        self.assertEqual(view["selection_policy"]["cost_balance_mode"], "cost_first")
+
+        _args, scoped, scope = resolve_working_tree_audit_scope(
+            SimpleNamespace(review_scope="milestone"),
+            {"effective": dict(self.cfg), "selection_policy": {
+                "ranking_preference": "capability_first", "cost_balance_mode": "weighted_then_cost"}},
+            write_set=["src/a.py"], project_root=self.root)
+        self.assertEqual(scope["effective_scope"], "milestone")
+        self.assertEqual(scoped["selection_policy"]["ranking_preference"], "cost_first")
+        self.assertEqual(scoped["selection_policy"]["cost_balance_mode"], "cost_first")
+        self.assertEqual(scoped["effective"]["ranking_preference"], "cost_first")
+        self.assertEqual(scoped["effective"]["cost_balance_mode"], "cost_first")
+
+        cfg_path = self.root / "project.json"
+        cfg_path.write_text(json.dumps({
+            "schema": "project-coop-config/1", "tier_taxonomy_version": 2,
+            "ranking_preference": "capability_first", "cost_balance_mode": "weighted_then_cost",
+            "audit_quorum_shortage_strategy": "advisory_plus_1r1s",
+            "routine_package_review_policy": guarded(),
+        }), encoding="utf-8")
+        loaded = load_effective_config(
+            self.root, global_config_path=self.root / "empty.json", project_config_path=cfg_path)
+        before = compute_effective_governance_policy_digest(loaded["effective"])
+        binding = compute_review_scope_binding_digest(loaded["effective"], governance_digest=before)
+        snap = build_plan_review_allocation_snapshot(
+            self.root, review_scope="milestone", raw_write_set=["src/a.py"],
+            global_config_path=self.root / "empty.json", project_config_path=cfg_path)
+        self.assertEqual(snap["scope_resolution"]["effective_scope"], "milestone")
+        self.assertEqual(snap["scoped_selection_policy"]["ranking_preference"], "cost_first")
+        self.assertEqual(snap["scoped_selection_policy"]["cost_balance_mode"], "cost_first")
+        self.assertEqual(snap["effective"]["ranking_preference"], "cost_first")
+        self.assertEqual(snap["effective"]["cost_balance_mode"], "cost_first")
+        self.assertEqual(snap["policy_digest"], before)
+        self.assertEqual(snap["scope_binding_digest"], binding)
+
+    def test_audit_credit_resolution_uses_canonical_tier_override_or_s1(self):
+        from synodx.interfaces.cli.dispatch_cmd_audit_telemetry import _audit_credit_resolution
+        table = {"tier_s1": 0.8, "tier_s2": 0.6}
+        effective = {"model_credit_multipliers": table, "model_tier_overrides": {
+            "grok-4.7": "tier_s2", "kimi-code:k3.1-pro": "tier_s2", "Qwen 4 Max": "S2"}}
+        fields = lambda **extra: {"model": "grok-4.7", "pool": "grok", **extra}
+
+        self.assertEqual(_audit_credit_resolution(effective, fields(tier="tier_s2")), (0.6, "config_tier"))
+        self.assertEqual(_audit_credit_resolution(effective, fields(tier="  tier_s  ")), (0.6, "config_tier"))
+        self.assertEqual(_audit_credit_resolution(effective, fields(tier="tier_s1")), (0.8, "config_tier"))
+        self.assertEqual(_audit_credit_resolution(effective, fields(tier="S2")), (0.6, "config_tier"))
+        self.assertEqual(_audit_credit_resolution(effective, fields(tier="")), (0.6, "config_tier"))
+        self.assertEqual(_audit_credit_resolution(effective, fields(tier=None)), (0.6, "config_tier"))
+        self.assertEqual(_audit_credit_resolution(
+            {"model_credit_multipliers": table}, fields(tier="S2")), (0.8, "config_tier"))
+        self.assertEqual(_audit_credit_resolution(
+            {"model_credit_multipliers": table}, fields(tier="")), (0.8, "config_tier"))
+        self.assertEqual(_audit_credit_resolution(
+            {"model_credit_multipliers": table}, fields(model="unknown", tier=None)), (0.8, "config_tier"))
+        pooled = _audit_credit_resolution(effective, {"model": "k3.1-pro", "pool": "kimi-code", "tier": None})
+        self.assertEqual(pooled, (0.6, "config_tier"))
+        broken = _audit_credit_resolution(
+            {"model_credit_multipliers": table, "model_tier_overrides": {"grok-4.7": "not-a-tier"}},
+            fields(tier=""))
+        self.assertEqual(broken, (0.8, "config_tier"))
+
+    def test_telemetry_persists_explicit_and_projected_cost_balance_mode(self):
+        from synodx.interfaces.cli.dispatch_cmd_audit_telemetry import _audit_emit_telemetry
+        from synodx.interfaces.cli.dispatch_cmd_holds import _record_attempt_post
+        from synodx.storage.analytics.dispatch_analytics import load_dispatch_telemetry, record_dispatch_telemetry
+
+        def row(dispatch_id, **kwargs):
+            record_dispatch_telemetry(
+                self.root, pool="p", model="m", role="REVIEW-1", ok=True,
+                dispatch_id=dispatch_id, now_ts=20, **kwargs)
+            rows, corrupt = load_dispatch_telemetry(self.root, now_ts=20)
+            self.assertEqual(corrupt, 0)
+            return next(item for item in rows if item["dispatch_id"] == dispatch_id)
+
+        explicit = row("explicit", cost_balance_mode=" cost_first ",
+                       scheduling_decision={"cost_balance_mode": "weighted_then_cost"})
+        self.assertEqual(explicit["cost_balance_mode"], "cost_first")
+        projected = row("projected", scheduling_decision={"cost_balance_mode": " cost_first "})
+        self.assertEqual(projected["cost_balance_mode"], "cost_first")
+        nested = row("nested", scheduling_decision={
+            "cost_balance_mode": "  ", "cost_tolerance_band": {"mode": " weighted_then_cost "}})
+        self.assertEqual(nested["cost_balance_mode"], "weighted_then_cost")
+        blank = row("blank", scheduling_decision={"cost_balance_mode": 1, "cost_tolerance_band": {"mode": ""}})
+        self.assertNotIn("cost_balance_mode", blank)
+
+        args = SimpleNamespace(no_record_usage=False, review_scope=" milestone ", task_file=None,
+                               task_title=None, wp_title=None, slice_title=None, anchor_id=None, slice_id="s",
+                               config_view={"selection_policy": {"cost_balance_mode": " cost_first "},
+                                            "effective": {"cost_balance_mode": "weighted_then_cost"}})
+        _audit_emit_telemetry(
+            args, self.root, {"pool": "p", "model": "m", "role": "REVIEW-1", "slice_id": "s", "wp_id": "w"},
+            "xai-grok", "digest", 20, ok=True, semantic_state="ok", error_code=None, timed_out=False,
+            duration_ms=1, audit_verdict="PASS", token_usage=None, cost_estimate=None, credit_multiplier=0.6,
+            dispatch_id="audit-forward", config_view=args.config_view)
+        _record_attempt_post(
+            args, self.root, {"pool": "p", "model": "m", "family": "xai-grok"},
+            {"semantic_state": "ok", "duration_ms": 1}, current_role="EXEC-E1",
+            plan={"classification": {}, "initial_roles": ["EXEC-E1"]},
+            dispatch_id="hold-forward", attempt_index=1, finish_ts=20)
+        rows, _corrupt = load_dispatch_telemetry(self.root, now_ts=20)
+        audit = next(item for item in rows if item["dispatch_id"] == "audit-forward")
+        hold = next(item for item in rows if item["dispatch_id"] == "hold-forward")
+        self.assertEqual(audit["cost_balance_mode"], "cost_first")
+        self.assertEqual(audit["review_scope"], "milestone")
+        self.assertEqual(hold["cost_balance_mode"], "cost_first")

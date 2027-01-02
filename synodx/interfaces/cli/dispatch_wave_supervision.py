@@ -88,9 +88,16 @@ def _resolve_tier_seat(root, effective, policy, *, tier: str, now_ts: int, globa
         evidence_policy = resolve_evidence_policy(effective)
         requirements = {"MONITOR": resolve_audit_capability_requirement(
             "MONITOR", audit_purpose="general", audit_policy=effective.get("audit_capability_policy"))}
+        selection_policy = {
+            **build_selection_policy_from_effective_config(dict(effective)),
+            "cost_balance_mode": "cost_first",
+            "explicit_cost_balance_mode": True,
+            "ranking_preference": "cost_first",
+            "prefer_higher_capability": False,
+        }
         selection = select_seats(
             root, models=tier_models,
-            selection_policy=build_selection_policy_from_effective_config(dict(effective)),
+            selection_policy=selection_policy,
             executors=executors, exec_roles=(), audit_roles=("MONITOR",), author_families=(),
             now_ts=now_ts, refresh_stale=False, evidence_policy=evidence_policy,
             active_cooldowns=load_project_active_cooldowns(root, now_ts=now_ts),

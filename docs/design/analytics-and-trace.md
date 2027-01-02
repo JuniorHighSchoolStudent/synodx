@@ -16,7 +16,7 @@
 
 - **`task_summary`（`unit="dispatch_group"`）**：以每组最新尝试判定状态，已完成只含成功/失败，取消/等待/执行中/未知分列；移动端可信终态优先。
 - **`slice_task_summary`（`unit="slice_task"`, `status_scope="execution_telemetry"`）**：按 `slice_id` 或 Trace 无冲突 `dispatch_slice_map` 归属（冲突/无归属计入 `unattributed_dispatch_count`）；剔除审监/顾问席（含无 verdict 的 `ADVISORY-*`）仅入 `audit_calls` 与成本/Token；同 WP 多次重派取完成时间最新态，按 `failed > in_progress > pending > all_cancelled > all_succeeded > unknown` 归约。
-- **可选遥测标量扩展（`record_dispatch_telemetry`）**：支持 `review_scope`、`reasoning_effort`、`prefix_cache_sha256`（本地 UTF-8 前缀摘要，非服务端命中声明）、`quota_origin` 与布尔 `overflow_promoted`（缺省不落盘；保留 `scheduling_decision["quota_exhausted"]=False`）。
+- **可选遥测标量扩展（`record_dispatch_telemetry`）**：支持 `review_scope`、`cost_balance_mode`（缺省从 `scheduling_decision` / `cost_tolerance_band.mode` 投影）、`reasoning_effort`、`prefix_cache_sha256`、`quota_origin` 与布尔 `overflow_promoted`（缺省不落盘，保留 `quota_exhausted=False`）。
 - **CLI 只读 Pareto/影子回放**：`analytics --pareto`/`--shadow-replay`/`--now-ts`（`--format text|md|markdown|json`）经 `dispatch_analytics.py` 委托 L2 `pareto_harness_tax.py`，输出三维 Pareto 前沿与严格配对 walk-forward 反事实模拟（空集 `baseline_cost_usd`/`simulated_cost_usd` 返 `null` 不伪造 `0.0`）；与 `--report` 互斥（退出码 `2`）。
 
 ## 2. 四态成本、定价目录与 Token 提取对账

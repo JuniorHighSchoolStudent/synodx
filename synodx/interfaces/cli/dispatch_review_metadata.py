@@ -50,7 +50,7 @@ def bind_package_policy(args, receipt, route, effective, paths, view):
     if getattr(args, "audit_roles", None) is not None:
         raise ValueError("explicit_audit_roles_conflict_with_scheduled_work")
     selection = dict(view["selection_policy"], audit_role_min_tiers=scope["effective_audit_role_min_tiers"])
-    if level == "routine":
+    if level in ("routine", "milestone"):
         selection.update(ranking_preference="cost_first", cost_balance_mode="cost_first")
     if scope.get("code_min_formal_seats") == 0:
         roles = ()

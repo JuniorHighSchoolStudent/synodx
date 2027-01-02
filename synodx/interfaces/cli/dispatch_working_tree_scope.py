@@ -236,7 +236,7 @@ def resolve_working_tree_audit_scope(
         run_args._effective_audit_role_min_tiers = role_tiers
         scoped_sel["audit_role_min_tiers"] = role_tiers
         scoped_sel["tier_taxonomy_version"] = CURRENT_TIER_TAXONOMY_VERSION
-        if scope_res["effective_scope"] == "routine":
+        if scope_res["effective_scope"] in ("routine", "milestone"):
             scoped_sel["ranking_preference"] = "cost_first"
             scoped_sel["cost_balance_mode"] = "cost_first"
             scoped_eff["ranking_preference"] = "cost_first"

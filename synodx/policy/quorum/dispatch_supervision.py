@@ -288,6 +288,74 @@ def _text_or(value, default=None):
     return value.strip() if isinstance(value, str) and value.strip() else default
 
 
+_LEGITIMATE_FREE_SKIP_REASONS = frozenset({
+    "tier_mismatch", "pool_disabled", "pool_gate_blocked", "role_not_allowed",
+    "cooldown_active", "quota_exhausted", "free_trial_circuit_open",
+    "denylisted", "unavailable", "family_conflict", "model_excluded",
+    "role_binding_excluded", "capability_mismatch", "unsupported",
+})
+_UNEXPLAINED_FREE_SKIP_REASONS = frozenset({
+    "probe_budget_deferred", "unprobed_or_expired", "quota_evidence_missing",
+})
+_NON_EXECUTION_ROLE_PREFIXES = ("REVIEW", "SUP", "ADVISORY", "PLAN", "MONITOR")
+
+
+def _finite_nonneg_float(value) -> float | None:
+    if type(value) not in (int, float):
+        return None
+    if not math.isfinite(value) or value < 0:
+        return None
+    return float(value)
+
+
+def _free_skip_reason_tokens(entry: Mapping) -> set[str]:
+    tokens: set[str] = set()
+    raw_reason = entry.get("reason")
+    values = [raw_reason] if isinstance(raw_reason, str) else []
+    raw_reasons = entry.get("reasons")
+    if isinstance(raw_reasons, (list, tuple)):
+        values.extend(item for item in raw_reasons if isinstance(item, str))
+    for value in values:
+        tokens.update(value.strip().lower().split())
+    return tokens
+
+
+def _is_non_execution_candidate(entry: Mapping) -> bool:
+    channel = entry.get("channel")
+    if isinstance(channel, str) and channel.strip().lower() == "audit":
+        return True
+    role = entry.get("role")
+    return (isinstance(role, str)
+            and role.strip().upper().startswith(_NON_EXECUTION_ROLE_PREFIXES))
+
+
+def _has_unexplained_free_skip(rec: Mapping) -> bool:
+    seats = rec.get("seats") if isinstance(rec.get("seats"), Mapping) else {}
+    rows = seats.get("execution")
+    if not (isinstance(rows, list) and len(rows) == 1 and isinstance(rows[0], Mapping)):
+        return False
+    multiplier = _finite_nonneg_float(rows[0].get("credit_multiplier"))
+    if multiplier is None or multiplier <= 0.0:
+        return False
+    diagnostics = rec.get("selection_diagnostics")
+    diagnostics = diagnostics if isinstance(diagnostics, Mapping) else {}
+    candidates: list[Mapping] = []
+    for source in (diagnostics.get("filtered_out"), diagnostics.get("skipped"), rec.get("skipped")):
+        if isinstance(source, (list, tuple)):
+            candidates.extend(item for item in source if isinstance(item, Mapping))
+    for entry in candidates:
+        if _is_non_execution_candidate(entry):
+            continue
+        if _finite_nonneg_float(entry.get("credit_multiplier")) != 0.0:
+            continue
+        tokens = _free_skip_reason_tokens(entry)
+        if tokens & _LEGITIMATE_FREE_SKIP_REASONS:
+            continue
+        if not tokens or tokens & _UNEXPLAINED_FREE_SKIP_REASONS:
+            return True
+    return False
+
+
 def receipt_facts(receipt, code) -> dict:
     rec = receipt if isinstance(receipt, Mapping) else {}
     execution = rec.get("execution") if isinstance(rec.get("execution"), Mapping) else {}
@@ -312,4 +380,5 @@ def receipt_facts(receipt, code) -> dict:
         "duplicate": rec.get("duplicate") is True,
         "budget_exhausted": rec.get("budget_exhausted") is True or execution.get("budget_exhausted") is True,
         "free_skipped_unexplained": (rec.get("free_skipped_unexplained") is True
-                                     or execution.get("free_skipped_unexplained") is True)}
+                                     or execution.get("free_skipped_unexplained") is True
+                                     or _has_unexplained_free_skip(rec))}

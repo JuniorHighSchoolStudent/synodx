@@ -89,7 +89,7 @@ def record_dispatch_telemetry(
     logical_audit_id: str | None = None, wave_id: str | None = None,
     review_scope: str | None = None, reasoning_effort: str | None = None,
     prefix_cache_sha256: str | None = None, quota_origin: str | None = None,
-    overflow_promoted: bool | None = None,
+    overflow_promoted: bool | None = None, cost_balance_mode: str | None = None,
 ) -> dict:
     """Normalize and append one dispatch telemetry record under file lock."""
     return _atw.record_dispatch_telemetry_impl(
@@ -110,7 +110,7 @@ def record_dispatch_telemetry(
         logical_audit_id=logical_audit_id, wave_id=wave_id, verification_ok=verification_ok,
         review_scope=review_scope, reasoning_effort=reasoning_effort,
         prefix_cache_sha256=prefix_cache_sha256, quota_origin=quota_origin,
-        overflow_promoted=overflow_promoted)
+        overflow_promoted=overflow_promoted, cost_balance_mode=cost_balance_mode)
 
 def _append_telemetry_idempotent(path: Path, record: dict) -> dict:
     return _atw._append_telemetry_idempotent_impl(path, record, hooks=_analytics_hooks())

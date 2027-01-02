@@ -278,6 +278,59 @@ class WaveIdentityIntegrationTests(unittest.TestCase):
             self.assertNotEqual(identity([a, b], 10, "v1"), identity([a, b], 10, "v2"))
 
 
+class TierSeatCostFirstTests(unittest.TestCase):
+    def test_resolve_tier_seat_requests_cost_first_selection(self):
+        from contextlib import ExitStack
+        from synodx.interfaces.cli import dispatch_wave_supervision as mod
+
+        captured = {}
+
+        def fake_select(root, **kwargs):
+            captured.update(kwargs)
+            return None
+
+        base_policy = {
+            "cost_balance_mode": "balanced",
+            "ranking_preference": "capability",
+            "prefer_higher_capability": True,
+            "sentinel_base_key": "kept",
+        }
+        patches = (
+            (mod, "_discover_models_for_plan_review", mock.patch.object(
+                mod, "_discover_models_for_plan_review",
+                return_value=[{"pool": "pool-a", "model_id": "model-a"}])),
+            (mod, "_row_tier", mock.patch.object(mod, "_row_tier", return_value="tier_s3")),
+            (mod, "_load_executors_with_fallback", mock.patch.object(
+                mod, "_load_executors_with_fallback", return_value=[{"entry": True}])),
+            (mod, "_no_tool_view", mock.patch.object(
+                mod, "_no_tool_view", return_value={"declared_readonly": True})),
+            (mod, "resolve_evidence_policy", mock.patch.object(
+                mod, "resolve_evidence_policy", return_value={})),
+            (mod, "resolve_audit_capability_requirement", mock.patch.object(
+                mod, "resolve_audit_capability_requirement", return_value={})),
+            (mod, "build_selection_policy_from_effective_config", mock.patch.object(
+                mod, "build_selection_policy_from_effective_config", return_value=dict(base_policy))),
+            (mod, "select_seats", mock.patch.object(mod, "select_seats", side_effect=fake_select)),
+            (mod, "load_project_active_cooldowns", mock.patch.object(
+                mod, "load_project_active_cooldowns", return_value={})),
+            (mod, "load_project_known_quota", mock.patch.object(
+                mod, "load_project_known_quota", return_value={})),
+        )
+        with ExitStack() as stack:
+            for _owner, _attr, patcher in patches:
+                stack.enter_context(patcher)
+            result = mod._resolve_tier_seat(
+                Path("."), {}, {"allow_paid": True, "max_credit_multiplier": 1.0},
+                tier="tier_s3", now_ts=1, global_config_path=None)
+        self.assertIsNone(result)
+        selection_policy = captured["selection_policy"]
+        self.assertEqual(selection_policy["cost_balance_mode"], "cost_first")
+        self.assertIs(selection_policy["explicit_cost_balance_mode"], True)
+        self.assertEqual(selection_policy["ranking_preference"], "cost_first")
+        self.assertIs(selection_policy["prefer_higher_capability"], False)
+        self.assertEqual(selection_policy["sentinel_base_key"], "kept")
+
+
 class FeatureWaveBarrierRegressionTests(unittest.TestCase):
     def _fixture(self, audit):
         from synodx.orchestration.dispatch.wave_outcome_barrier import FeatureWaveBarrier

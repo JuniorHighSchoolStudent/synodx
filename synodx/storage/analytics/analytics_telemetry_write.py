@@ -54,6 +54,21 @@ def _append_telemetry_idempotent_impl(
     return record
 
 
+def _scheduling_cost_balance_mode(decision: object) -> str | None:
+    """Project a non-empty mode from a decision or its tolerance band."""
+    if not isinstance(decision, dict):
+        return None
+    mode = decision.get("cost_balance_mode")
+    if isinstance(mode, str) and mode.strip():
+        return mode.strip()
+    band = decision.get("cost_tolerance_band")
+    if isinstance(band, Mapping):
+        nested = band.get("mode")
+        if isinstance(nested, str) and nested.strip():
+            return nested.strip()
+    return None
+
+
 def _apply_telemetry_scalar_fields(record: dict, fields: Mapping, *,
                                    task_terminal=None, cancelled=None,
                                    started_at_ms=None, finished_at_ms=None) -> None:
@@ -115,7 +130,7 @@ def _build_telemetry_record(
     task_trait: str | None = None, verification_ok: bool | None = None,
     review_scope: str | None = None, reasoning_effort: str | None = None,
     prefix_cache_sha256: str | None = None, quota_origin: str | None = None,
-    overflow_promoted: bool | None = None,
+    overflow_promoted: bool | None = None, cost_balance_mode: str | None = None,
 ) -> dict:
     idx = int(attempt_index)
     if idx < 1:
@@ -151,7 +166,8 @@ def _build_telemetry_record(
          "plan_anchor_digest": plan_anchor_digest,
          "logical_audit_id": logical_audit_id, "wave_id": wave_id,
          "review_scope": review_scope, "reasoning_effort": reasoning_effort,
-         "prefix_cache_sha256": prefix_cache_sha256, "quota_origin": quota_origin},
+         "prefix_cache_sha256": prefix_cache_sha256, "quota_origin": quota_origin,
+         "cost_balance_mode": cost_balance_mode},
         task_terminal=task_terminal, cancelled=cancelled,
         started_at_ms=started_at_ms, finished_at_ms=finished_at_ms)
     if overflow_promoted is not None:
@@ -168,6 +184,10 @@ def _build_telemetry_record(
         if not isinstance(value, dict):
             raise ValueError(f"{key} must be a dict")
         record[key] = dict(value)
+    if not record.get("cost_balance_mode"):
+        projected = _scheduling_cost_balance_mode(record.get("scheduling_decision"))
+        if projected is not None:
+            record["cost_balance_mode"] = projected
     _apply_trait_and_verification_projection(
         record, task_trait=task_trait, verification_ok=verification_ok)
     return record
@@ -198,7 +218,7 @@ def record_dispatch_telemetry_impl(
     task_trait: str | None = None, verification_ok: bool | None = None,
     review_scope: str | None = None, reasoning_effort: str | None = None,
     prefix_cache_sha256: str | None = None, quota_origin: str | None = None,
-    overflow_promoted: bool | None = None,
+    overflow_promoted: bool | None = None, cost_balance_mode: str | None = None,
     hooks: _AnalyticsHooks,
 ) -> dict:
     """Normalize and append one dispatch telemetry record under file lock."""
@@ -219,7 +239,7 @@ def record_dispatch_telemetry_impl(
         task_trait=task_trait, verification_ok=verification_ok,
         review_scope=review_scope, reasoning_effort=reasoning_effort,
         prefix_cache_sha256=prefix_cache_sha256, quota_origin=quota_origin,
-        overflow_promoted=overflow_promoted,
+        overflow_promoted=overflow_promoted, cost_balance_mode=cost_balance_mode,
     )
     _attach_semantic_titles(
         record, task_title=task_title, wp_title=wp_title, slice_title=slice_title)

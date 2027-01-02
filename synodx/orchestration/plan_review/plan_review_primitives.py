@@ -303,7 +303,7 @@ def build_plan_review_allocation_snapshot(
         "audit_role_min_tiers": dict(scope_res["effective_audit_role_min_tiers"]),
         "tier_taxonomy_version": CURRENT_TIER_TAXONOMY_VERSION,
     }
-    if scope_res["effective_scope"] == "routine":
+    if scope_res["effective_scope"] in ("routine", "milestone"):
         scoped_selection_policy["ranking_preference"] = "cost_first"
         scoped_selection_policy["cost_balance_mode"] = "cost_first"
         effective = {**effective, "ranking_preference": "cost_first", "cost_balance_mode": "cost_first"}

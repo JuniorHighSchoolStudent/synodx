@@ -89,9 +89,12 @@ python -m synodx plan-review authorize-modules --project . --plan-id my-feature 
 3. 恢复时，Scheduler 按依赖顺序重验。无关提交即使发生在同一模块，也不会重跑已验收包。读集或产物变化时，`invalidated` 记录本包与下游的原因，`reusable` 保留独立包。项目验收器重新判断实际缺口，未提交修改仍受保护。回执不一致时停止复用。
 4. 旧记录缺少包级依赖时，保留原始验收历史并重新观察目标。规划席须完整声明输入，未声明的隐式依赖由项目验收器检查。
 
-## 派发前纠正与集成证明
+## 派发前纠正、过程监督与集成证明
 
 已开启监督的受管波次在首次尝试启动前，按当前执行者身份复核冷却记录。只有同源池、同型号、同能力档和同执行指纹的有效冷却，才允许一次重选。绑定不可替换或替补费用资格不明时保留阻断。已有执行或停止不明的尝试不能走这条路径。
+
+- 波次过程监督（`dispatch_supervision.py`、`dispatch_wave_supervision.py`）对执行回执运行零模型确定性检查：选中付费执行席（`credit_multiplier > 0`）且候选跳过列表含免费执行候选（`0.0`、排除审计通道与合法排除原因）因空原因或 `probe_budget_deferred`/`unprobed_or_expired`/`quota_evidence_missing` 被跳过时，自动标 `free_skipped_unexplained=True`（`STATUS_SUSPECT`）触发有界 S3→S2 监督。
+- S3/S2 监督选席（`_resolve_tier_seat`）显式覆写 `cost_balance_mode="cost_first"` 与 `ranking_preference="cost_first"`，在同档位内恒选最低成本模型，同时保留 `allow_paid=False -> paid_not_allowed` 门禁。
 
 提交后，项目可用 `python -m synodx lookback --project . --mode full --audit-receipt <受管回执路径>` 验证一组已审工作包。多个回执重复传递该选项。回执保留在运行目录中，仓库只提交交付文件。审核快照、首次集成提交与当前文件必须相符，随后修改又改回也会被拒绝。该入口不能混用自报清单或首次引导标记，结果仅覆盖给出的工作包。
 
@@ -99,7 +102,7 @@ python -m synodx plan-review authorize-modules --project . --plan-id my-feature 
 
 [阶段分组](../../../synodx/orchestration/pipeline/frontier_review.py)负责组合候选和关联证据，[审核入口](../../../synodx/interfaces/cli/dispatch_review_metadata.py)负责识别重复请求。
 
-项目开启常规审核并设置 `prevent_routine_s1_spillover=true` 后，调度器按实际文件、任务风险和父授权选席。普通实现包不能仅凭 `milestone` 标签升级。审核下限均为 S2 的普通包和阶段审核排除所有 S1，包括免费候选。正式席位不足时暂停，顾问不能替代正式票。
+项目开启常规审核并设置 `prevent_routine_s1_spillover=true` 后，调度器按实际文件、任务风险和父授权选席。普通实现包不能仅凭 `milestone` 标签升级。审核下限均为 S2 的普通包（L1 `routine`）和阶段合包审核（L2 `milestone`）统一启用 `cost_first` 最低成本路由并排除 S1 溢出（包括免费候选），同时审监计费（`_audit_credit_resolution`）按归一化真实席位档位与 `model_tier_overrides` 解析，避免将 S2 席位误按 `tier_s1` 计价。正式席位不足时暂停，顾问不能替代正式票。
 
 - 未绑定父方案的纯文档和经核验的指标同步先过本地文档门禁。返回 `local-verification/1`，不生成正式审核票。核心门禁和非豁免保护文件仍需集成审核，缺少明确的重大审核请求或父授权时返回 `aggregate_review_required`。
 - 未绑定阶段的普通正式审核请求先做本地差异检查与 Python 语法检查，返回 `stage_review_pending` 等待阶段收口。这些检查不能代替项目验收。启用阶段审核的滚动执行先对各包独立验证，再按阶段、风险和文件数合并候选。整包超过字节预算时先尝试完整统一差异和所有文件的摘要清单。差异无法完整投递或仍然超限时才分片，不截断内容，不增加读取权限。审核家族排除所有作者。通过后每个成员引用同一份组回执，检查点还要核对包版本、文件和依赖摘要。只重做明确退回的成员，无法定位时暂停。
