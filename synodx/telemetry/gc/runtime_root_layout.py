@@ -5,7 +5,6 @@ from __future__ import annotations
 import contextlib
 import json
 import os
-import shutil
 import subprocess
 from collections.abc import Mapping
 from pathlib import Path
@@ -14,6 +13,8 @@ from synodx.runtime.execution.process_env_policy import runtime_timeout
 from synodx.orchestration.dispatch.ephemeral_worktree import _snapshot_tree_state
 from synodx.orchestration.dispatch.ephemeral_worktree_lease import (
     EPHEMERAL_SANDBOXES_DIRNAME,
+    MANAGED_EPHEMERAL_WORKTREE_PREFIXES,
+    _rmtree_with_retry,
     normalize_worktree_key,
     read_ephemeral_sandbox_manifest,
 )
@@ -35,6 +36,7 @@ FORCED_ZERO_INTRUSION_PROTECTED = frozenset({
     "handshakes", "plan-reviews", "plan-cross-review-ledger.json", "relay-manifests",
     "derived-status", "mobile_sync", "config_wal", "toolchains", "locks",
     "gc-receipts", "gc-archives", "gc-leases", "gc-fences", EPHEMERAL_SANDBOXES_DIRNAME, ".runtime",
+    "task-resources",
 })
 _EXPANDABLE_DIAGNOSTIC_SUBDIRS = frozenset({
     "self-host-audits",
@@ -217,7 +219,7 @@ def _classify_attempt_file(entry: dict, path: Path, *, diag_allowed: bool, pid_p
 
 def is_ephemeral_worktree_path(wt_path: Path) -> bool:
     parts = Path(wt_path).parts
-    return any(part.startswith("synodx-ephemeral-wt-") for part in parts)
+    return any(part.startswith(MANAGED_EPHEMERAL_WORKTREE_PREFIXES) for part in parts)
 
 
 def _scan_sandbox_leases_and_manifests(
@@ -273,14 +275,16 @@ def evaluate_ephemeral_external_worktree(
     project_root: Path, wt_path: Path, *, detached: bool, git_facts: Mapping | None,
     pid_probe_fn=None, ignore_lease_names: frozenset[str] = frozenset(),
 ) -> dict | None:
-    """Classify ``synodx-ephemeral-wt-*`` worktrees without losing unharvested edits."""
-    if not detached or not is_ephemeral_worktree_path(wt_path):
+    """Classify managed ephemeral sandbox worktrees without losing unharvested edits."""
+    if not detached:
         return None
     rt_dir = resolve_project_runtime_dir(project_root)
     norm_wt = normalize_worktree_key(wt_path)
     init_busy, locked_paths, manifests = _scan_sandbox_leases_and_manifests(
         rt_dir, ignore_lease_names=ignore_lease_names
     )
+    if not is_ephemeral_worktree_path(wt_path) and norm_wt not in manifests:
+        return None
     manifest_pair = manifests.get(norm_wt)
     if norm_wt in locked_paths or (init_busy and manifest_pair is None) or _has_in_flight_attempt_for_worktree(
         rt_dir, norm_wt, pid_probe_fn=pid_probe_fn
@@ -362,8 +366,8 @@ def prune_orphan_ephemeral_worktrees(
                     ["git", "-C", str(root), "worktree", "remove", "--force", str(wt_path)],
                     capture_output=True, text=True, check=False, timeout=runtime_timeout("GIT_MUTATE"),
                 )
-                if wt_path.parent.name.startswith("synodx-ephemeral-wt-") and not wt_path.exists():
-                    shutil.rmtree(wt_path.parent, ignore_errors=True)
+                if wt_path.parent.name.startswith(MANAGED_EPHEMERAL_WORKTREE_PREFIXES) and not wt_path.exists():
+                    _rmtree_with_retry(wt_path.parent)
             subprocess.run(["git", "-C", str(root), "worktree", "prune"], capture_output=True, check=False, timeout=runtime_timeout("GIT_WORKTREE"))
             if not wt_path.exists():
                 if manifest_pair is not None:

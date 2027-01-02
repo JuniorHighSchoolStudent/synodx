@@ -262,27 +262,20 @@ def resolve_minimum_required_review_scope(
     requested_scope: str | None = None,
     core_gate_files: Sequence[str] | set[str] | frozenset[str] | None = None,
     project_root: str | Path | None = None,
+    allow_working_tree_metric_sync: bool = False,
 ) -> dict:
     """Resolve the minimum authorized scope for raw_write_set (routine -> milestone -> major)."""
+    kw = dict(core_gate_files=core_gate_files, project_root=project_root, allow_working_tree_metric_sync=allow_working_tree_metric_sync)
     if requested_scope is not None:
-        return resolve_effective_review_scope(
-            effective_config, requested_scope=requested_scope, raw_write_set=raw_write_set,
-            core_gate_files=core_gate_files, project_root=project_root,
-        )
-    routine_res = resolve_effective_review_scope(
-        effective_config, requested_scope="routine", raw_write_set=raw_write_set,
-        core_gate_files=core_gate_files, project_root=project_root,
-    )
+        return resolve_effective_review_scope(effective_config, requested_scope=requested_scope, raw_write_set=raw_write_set, **kw)
+    routine_res = resolve_effective_review_scope(effective_config, requested_scope="routine", raw_write_set=raw_write_set, **kw)
     if routine_res["effective_scope"] == "routine":
         return routine_res
     if routine_res.get("escalation_reason") == "write_set_exceeds_routine_limit":
         cfg = effective_config if isinstance(effective_config, Mapping) else {}
         policy = normalize_routine_package_review_policy(cfg.get("routine_package_review_policy"))
         if policy["enabled"] is True and policy["milestone_enabled"] is True:
-            return resolve_effective_review_scope(
-                effective_config, requested_scope="milestone", raw_write_set=raw_write_set,
-                core_gate_files=core_gate_files, project_root=project_root,
-            )
+            return resolve_effective_review_scope(effective_config, requested_scope="milestone", raw_write_set=raw_write_set, **kw)
     return routine_res
 
 

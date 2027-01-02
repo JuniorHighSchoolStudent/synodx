@@ -77,7 +77,7 @@ Layer 6 的 `mcp_stdio_server.py` 维护协议。输出隔离失败报 `mcp_stdo
 - `coop_review_plan`：面向讨论会话与各 Desktop Plan 模式的一键两轮（R1 盲审 + R2 交叉审）异族双审入口，核验五大外部先验并落盘 `plan-approval-receipt/1`（详见 [workflow-and-plan-review.md](workflow-and-plan-review.md)）。
 - `coop_session_rotate`：凭 `rotation_auth_token` 原子淘汰旧会话、预留后继会话与单次 `handoff_grant_token`，产出含 `launch_contract` 的 `<= 4096B` `desktop-session-relay-packet/1` 接力包及后继握手单。
 - `coop_session_preflight`：拉起新对话前执行四维防冲突预检；CLI 对等提供 `synodx session desktop-{preflight,register,rotate,hook}`、`host-sync` 与 `handshake-*`，在 Antigravity、Codex `@Plan` 与 Claude Code `Plan Mode`（含 `ExitPlanMode` 未双审阻断）触发双审。
-- **零子进程 `SessionStart` 提醒（`desktop_hook_directives.py`）**：纯磁盘解析 worktree `HEAD` 与 `lookback/latest-report.json` / `session-chains.json`（`by_state.armed`、`hold_count`、`escalation_count`、`corrupt`），满足 `<30ms`；与架构双审开关独立并故障隔离，仅发非阻塞顾问提醒（`lookback_trigger_scope="manual"` 仅抑制回头看提醒，不抑制续接链提醒；`PreInvocation` 保持不变）。
+- **零子进程 `SessionStart` 提醒与防误触发（`desktop_hook_directives.py`、`desktop_plan_hook_runner.py`、`session_chain_service.py`）**：纯磁盘解析 `HEAD` 与 `lookback`/`session-chains`（过期链入 `stale_expired_count`，不计活跃告警），`<30ms`；停审/清理语境抑制重复双审，修复语境走父方案复用，显式架构变更与 `on_disagreement` 项目配置均按原合同保持。
 - `coop_review_working_tree`：支持可选 `trellis_task`，校验工作包写集归属并向异族审监席注入 `.trellis/spec` 规范。
 - `coop_trellis_status`：只读返回 `project_spec.trellis` 状态、规范计数及各工作包 DAG 握手与检查点进度。
 - `coop_handshake_offer`：按 `kind` 及 `target_interaction_mode`（禁将可写任务投向只读模式）发起幂等握手单；开启 `require_plan_review` 时发起 `wp_delegation` 须携带 `plan_approval_receipt_path`，否则拒 `blocked_by_plan_review`。

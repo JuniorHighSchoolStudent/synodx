@@ -3,7 +3,7 @@
 - **范围**：承接原 `docs/design.md` §5.2（关键交流、finding 链、证据分层、保留策略、归档与删除分离）、状态管理四层自动退出与分层清理体系，以及 §11 判据 #55–#62。
 - **维护责任 / 权威**：从属 [docs/design.md](../../design.md#52-交流与归档合同) 与 [AGENTS.md](../../../AGENTS.md)，由治理与状态生命周期维护者更新。
 - **状态**：有效（手工压缩、运行时 GC 底座、合入投影钩子与 `plan_coordination_lifecycle_exit` 五重终态正向证明已实现；自动删除执行仍为 `planned`）。
-- **来源**：`request_archive_compressor.py`、`runtime_gc_executor.py`、`runtime_root_layout.py`、`ledger_retention_compactor.py`、`ephemeral_worktree_lease.py`、`runtime_gc_policy.py`、`post_merge_projection_hook.py`、`coordination_exit_orchestrator.py`、`code_size_and_bloat_gate.py`、`verification.py`。
+- **来源**：`request_archive_compressor.py`、`runtime_gc_executor.py`、`runtime_root_layout.py`、`store_task_resources.py`、`worktree_reclaim.py`、`ledger_retention_compactor.py`、`ephemeral_worktree_lease.py`、`runtime_gc_policy.py`、`post_merge_projection_hook.py`、`coordination_exit_orchestrator.py`、`code_size_and_bloat_gate.py`、`verification.py`。
 
 ## 1. 关键交流留存与 `finding_id` 闭环（§5.2.1 & §5.2.2）
 
@@ -28,7 +28,8 @@
 | **L4 调度与会话记忆态** | 24h 探测目录缓存 TTL、7 天证据 TTL、失败池作用域冷却（`seat_probe_cooldown.py`）、`ledger_retention_compactor.py`（`gc compact-ledgers` 双账本不动点墓碑紧凑） | 控制台/CLI 可观测并执行受控紧凑或清理续接会话 | 探测统一 TTL 淘汰与 `W-1..W-4` 指数退避/隔离区、池用量欠额时间衰减 `gamma^(dt)` |
 
 - **L3 基线源码调用点实证**：`synodx/policy/lifecycle/runtime_gc_policy.py`（双开关默认 `False`）、`synodx/telemetry/gc/runtime_gc_executor.py`（自动规划/执行/回执）、`synodx/interfaces/cli/dispatch_cmd_entrypoint.py`（成功派发触发 `_maybe_auto_gc()`）、`synodx/interfaces/dashboard/dashboard_service_manager.py`（默认 300s 周期清扫，已由 `tests/test_runtime_gc_auto_loop.py` 覆盖）。
-- **零侵入 `.git/synodx` 双布局保护与沙箱/账本紧凑细则**：`runtime_root_layout.py` 兼容 `coordination/.runtime` 并纳管 `<git-common-dir>/synodx`，强制保护全部持久账本与 `*.lock` inode；`ephemeral_worktree_lease.py` 以全生命周期 OS `.lease` 与覆盖层基线清单保护在途或未回写崩溃沙箱（仅回收零增量崩溃或已回写孤儿）；`ledger_retention_compactor.py` 按血缘不动点将超龄退役条目迁入 `compacted-collaboration-archive.json`，在原账本保留 `archived_sessions`/`archived_handshakes` 永久墓碑与 `idempotency_index`。
+- **零侵入 `.git/synodx` 双布局保护与账本紧凑**：`runtime_root_layout.py` 兼容 `coordination/.runtime` 并纳管 `<git-common-dir>/synodx`，强制保护持久账本、`task-resources` 与 `*.lock` inode；`ledger_retention_compactor.py` 将超龄退役条目迁入 `compacted-collaboration-archive.json` 并保留永久墓碑索引。
+- **单任务资源状态表与受控回收**：`store_task_resources.py`（`task-resource-ledger/1`）按 `task_id` 登记任务名下的临时/波次/链式工作树与临时目录（`active → harvested / quarantined → reclaimed`）；`ephemeral_worktree_lease.py` 与 `wave_worktree_integrator.py` 自动迁移状态并带重试权限清理；`worktree_reclaim.py` 以状态表为主路径持锁复核回收（`gc register-worktree` / `reclaim-task` / `prune-worktrees` 与 `docs closeout` 非致命收尾），历史无表孤儿走统一前缀兜底。
 
 ## 4. 本域可否决验收判据（原 §11 #55–#62）
 

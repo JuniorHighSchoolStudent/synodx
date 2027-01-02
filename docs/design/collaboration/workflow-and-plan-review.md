@@ -37,9 +37,10 @@ freeze (semantic-anchor/1) → start-r1 → Blind R1 → seal-r1
 - **收件**：R1/R2 按完成顺序入账。盲审期只显计数。失败席按原等级、只读、配额与家族替补一次。顾问不计票。`wait_seconds` 默认 180（0–240）；超时返回 `running`。`action=resume` 只补缺席，不改已封 R2。
 - **向上升级**：显式 `milestone` 在策略未启用时，配置锁内先于账本拒绝（`milestone_policy_disabled`）。写集缺失、越界、超文件上限、命中 `protected_paths`、`REVIEW_SCOPE_CORE_GATE_PATHS` 或目录前缀时升为 `major`。文件上限缺省 8（L1）与 24（L2）。
 - **全消费方**：`plan_review_scope_binding.py` 校验角色构成、`(origin_family,capability_tier)`、实时写集与单调格 `routine < milestone < major`。`dispatch`、握手、波次校验、`gate_plan_and_policy`、Desktop `ExitPlanMode`、CLI `check-gate` 与 Trace 使用同一覆盖规则。
-- **工作区**：`coop_review_working_tree` 接受 `major`/`milestone`/`routine`。`advisory_seats_enabled:false` 拒显式 `ADVISORY-*`。启动前写不可变 `run-plan.json`（作者家族、`wave_id`、逻辑席、是否短缺）。无标记的旧多席 `major` 回执只走 `resolve_legacy_working_tree_formal_floors`，永不进入 1 席。失败恢复见 [index.md](index.md)。
+- **工作区**：`coop_review_working_tree` 与 `dispatch --working-tree-audit` 接受 `major`/`milestone`/`routine`；CLI 省略 `--review-scope` 且无高风险 trait/元数据时按最小必要分级解析（受保护/核心门禁/目录前缀仍升 `major`）。
+- **工作区回执与恢复**：`advisory_seats_enabled:false` 拒显式 `ADVISORY-*`；启动前写不可变 `run-plan.json`；旧多席 `major` 回执只走 `resolve_legacy_working_tree_formal_floors`，失败恢复见 [index.md](index.md)。
 - **指标豁免**：仅当显式 `allow_working_tree_metric_sync_exemption:true`（缺省 `false`）且调用方是未提交工作区审监时，才校验 `.synodx/doc-governance-policy.json` 的 `live_metric_assertions`。核心门禁与该策略文件本身不豁免。`plan-review`、Trace、`dispatch` 与 `gate_plan_and_policy` 保持关闭。
-- **停滞**：`plan_review_stall.py` 在 `global -> project -> ledger` 锁序下冻结 `effective_max_review_stall_rounds`。在途评审沿用冻结值。恢复只走已鉴权的 `POST /api/v1/plan-reviews/resume-stalled`。自动修订上限、连续达标与停滞轮次的产品参数仍是 `planned`。
+- **停滞**：`plan_review_stall.py` 在 `global -> project -> ledger` 锁序下冻结 `effective_max_review_stall_rounds`，同时追踪连续 `changes_requested` 轮次（`consecutive_stall_rounds`）与连续未收敛/中断轮次（`consecutive_non_converged_rounds`），单次中断头仍可替换，连续未收敛达阈值即阻断；恢复只走已鉴权的 `POST /api/v1/plan-reviews/resume-stalled`。自动修订上限、连续达标与停滞轮次的产品参数仍是 `planned`。
 - **子模块**：编排在 `synodx/orchestration/plan_review/`，策略在 `synodx/policy/plan_review/`，工作区作用域在来源所列 CLI 模块。`store_plan_cross_review.py` 保存回执。
 
 ## 2. 工作流推荐、业务解耦与多方发布条件(§8.5)

@@ -9,7 +9,7 @@
   <rect width="1200" height="840" fill="#FBFCFD"/>
   <text x="32" y="46" font-size="28" font-weight="700" fill="#132E40">多源编排、成本账本与文档自举</text>
   <rect x="700" y="16" width="468" height="40" rx="12" fill="#E1F5EE" stroke="#96CEBC"/>
-  <text x="716" y="42" font-size="15" font-weight="700" fill="#007864">六层架构 805 模块 · 32 个统一 CLI 子命令</text>
+  <text x="716" y="42" font-size="15" font-weight="700" fill="#007864">六层架构 807 模块 · 32 个统一 CLI 子命令</text>
 
   <rect x="32" y="80" width="560" height="300" rx="12" fill="#FFFFFF" stroke="#D6E1E7" stroke-width="1.5"/>
   <rect x="32" y="80" width="8" height="300" rx="4" fill="#225B92"/>

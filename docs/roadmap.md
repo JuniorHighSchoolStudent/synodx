@@ -4,7 +4,7 @@
 
 ## 当前交付
 
-- **当前主线基线（`v0.1.0` 公开发布基线）**：代码树涵盖六层 **805** 个 `synodx/*.py` 模块与 **32** 个统一 CLI 子命令。完整公开变更由 [CHANGELOG.md](../CHANGELOG.md) 维护，派生实时状态由 `python -m synodx docs hook run / sync-status` 投影至 `.git/synodx/derived-status/`。
+- **当前主线基线（`v0.1.0` 公开发布基线）**：代码树涵盖六层 **807** 个 `synodx/*.py` 模块与 **32** 个统一 CLI 子命令。完整公开变更由 [CHANGELOG.md](../CHANGELOG.md) 维护，派生实时状态由 `python -m synodx docs hook run / sync-status` 投影至 `.git/synodx/derived-status/`。
 - **近期主线交付**：
   - **父方案与工作包分层**。父方案固定目标与模块权限。每轮由 Scheduler 校验精确写集和授权版本，越界只请求相应范围的授权。已接通任务面板、受管波次派发前的冷却复核、提交后回执验证。宿主接力按协议回执和实际桌面交互分别验收。
   - **四级风险分级审监、零付费小包加速与多 WP 并行波次工作树集成（Track A + Track B + FAST-1/2）**：

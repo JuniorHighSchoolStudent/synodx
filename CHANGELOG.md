@@ -18,6 +18,7 @@
 
 ### Fixed
 
+- 根治无休止审核循环与任务后 worktree/运行态滞留：收敛 Desktop Hook 停审与执行路由、保留项目显式 on_disagreement、补齐 plan_review_stall 连续未收敛熔断、修复未指定 --review-scope 缺省 major 短路；新增 L3 单任务资源状态表（store_task_resources.py）与 L5 状态表驱动回收（worktree_reclaim.py、gc register-worktree/reclaim-task/prune-worktrees）、统一临时/波次沙箱前缀与 Windows 重试删除、接入 docs closeout 非致命收尾钩子并过滤过期 session-chains 告警。
 - 修复波次派发（`dispatch_wave_manifest.py`）硬编码 `no_record_usage=True` 静默丢弃工作包执行遥测与配额记录的缺陷，补齐 `dispatch --task-id/--stage-id`、`--wave-manifest`、`coop_dispatch_wave`、`coop_review_working_tree` 与 `plan-review` R1/R2 的 `task_id` 全链路透传；同步修复 `dispatch_wave_supervision.py` 在 `allow_paid=False` 时误拦截 `0.0` 免费只读监督席的问题。
 - 同步全量受管设计文档、路线图与 README 对齐统一任务工作台与分阶段调度架构：明确 L0–L3 分级审核预设、纯评审席 dual_s1_or_mixed、执行过程监督（零模型规则→S3→S2）与零容忍最低成本配置组合边界。
 - 普通包先本地检查，阶段审核支持完整差异与摘要清单。核心退回按变化文件复核并保留原席位要求。

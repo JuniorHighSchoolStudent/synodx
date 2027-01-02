@@ -14,7 +14,7 @@ from synodx.orchestration.dispatch.ephemeral_worktree import (
     _strip_repo_subprefix, _write_bytes_preserving_mode,
 )
 from synodx.orchestration.dispatch.ephemeral_worktree_lease import (
-    finalize_ephemeral_sandbox, open_sandbox_lifecycle_lease,
+    WAVE_WORKTREE_PREFIX, finalize_ephemeral_sandbox, open_sandbox_lifecycle_lease,
 )
 from synodx.orchestration.dispatch.wave_outcome_barrier import (
     WAVE_SUPERVISION_HOLD_CODE, commit_merged_wave_locked as _commit_merged_wave_locked,
@@ -197,7 +197,7 @@ def _run_wp_in_sandbox(
 ) -> dict:
     wp_id, write_set, runner, repo_ws = rec["wp_id"], rec["write_set"], rec["runner"], rec["repo_ws"]
     try:
-        tmp_dir = Path(tempfile.mkdtemp(prefix="synodx-wave-wt-"))
+        tmp_dir = Path(tempfile.mkdtemp(prefix=WAVE_WORKTREE_PREFIX))
         worktree_top = tmp_dir / "worktree"
         rec["tmp_dir"], rec["worktree_top"], rec["sb_proj"] = tmp_dir, worktree_top, worktree_top
         with git_wt_lock:
@@ -284,6 +284,7 @@ def integrate_parallel_worktree_wave(
     lease_observer: Callable[[str], None] | None = None,
     handoff=None,
     pre_harvest_check: Callable[[list[dict]], Mapping] | None = None,
+    task_id: str | None = None,
 ) -> dict:
     """Execute disjoint WPs in parallel isolated worktrees under one wave lease and harvest atomically."""
     packages, union_ws = validate_wave_work_packages(work_packages, max_workers=max_workers)
@@ -306,11 +307,14 @@ def integrate_parallel_worktree_wave(
         union_repo_ws = tuple(f"{sub_prefix}/{p}" if sub_prefix else p for p in union_ws)
         dirty_snapshot = _capture_dirty_overlay_snapshot(repo_top, _dirty_host_paths(repo_top, union_repo_ws))
         git_wt_lock, records = threading.Lock(), []
+        eff_task_id = (task_id if isinstance(task_id, str) and task_id.strip()
+                       else (wave_ctl.get("lease_id") or "unscoped"))
         with contextlib.ExitStack() as stack:
             for wp_id, ws, runner in packages:
                 records.append({
                     "wp_id": wp_id, "write_set": ws, "runner": runner,
-                    "lease_ctl": stack.enter_context(open_sandbox_lifecycle_lease(root)),
+                    "lease_ctl": stack.enter_context(open_sandbox_lifecycle_lease(
+                        root, task_id=str(eff_task_id), resource_kind="wave_worktree")),
                     "repo_ws": tuple(f"{sub_prefix}/{p}" if sub_prefix else p for p in ws),
                     "tmp_dir": None, "worktree_top": None, "sb_proj": None,
                     "added": False, "harvested": False, "stop_unproven": False,
@@ -326,6 +330,8 @@ def integrate_parallel_worktree_wave(
                 summaries = lambda: [_summarize_wp_outcome(r, by_id[r["wp_id"]]) for r in records]
                 if isolated := [r for r in records if r["stop_unproven"]]:
                     wave_ctl["isolate_write_set"] = sorted({p for r in isolated for p in r["write_set"]})
+                    for rec in isolated:
+                        rec["lease_ctl"]["mark_quarantined"]("wave_wp_stop_unproven")
                     _persist_aborted_recoveries(records, by_id, "wave_wp_stop_unproven")
                     return _wave_result(root, len(records), ok=False, applied=False, status="worktree_isolated",
                                         code="wave_wp_stop_unproven", head_commit=head_commit, work_packages=summaries(),

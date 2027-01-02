@@ -374,24 +374,26 @@ def watch_session_chain_once(project_root: Path | str, chain_id: str, *,
         time.sleep(interval)
 
 
-def summarize_session_chains(project_root: Path | str) -> dict:
+def summarize_session_chains(project_root: Path | str, *, now_ts: int | None = None) -> dict:
     """Read-only zero-create summary for Dashboard ``multi_agent_collaboration``."""
     l_path = session_chain_ledger_path(project_root)
     if not l_path.is_file():
-        return {"total": 0, "by_state": {}, "hold_count": 0, "escalation_count": 0}
+        return {"total": 0, "by_state": {}, "hold_count": 0, "escalation_count": 0, "stale_expired_count": 0}
     try:
         doc = _load_chains(l_path)
     except SessionChainPolicyError:
-        return {"total": 0, "by_state": {}, "hold_count": 0, "escalation_count": 0, "status": "corrupt"}
+        return {"total": 0, "by_state": {}, "hold_count": 0, "escalation_count": 0, "stale_expired_count": 0, "status": "corrupt"}
     counts: dict[str, int] = {}
-    holds, escalations = 0, 0
+    holds, escalations, stale_expired = 0, 0, 0
     for rec in doc["chains"].values():
         if not isinstance(rec, Mapping):
             continue
         st = str(rec.get("state") or "unknown")
+        if st in ("escalation_required", "armed") and type(exp := rec.get("expires_at")) is int and 0 < exp < int(time.time() if now_ts is None else now_ts):
+            stale_expired += 1; continue
         counts[st] = counts.get(st, 0) + 1
         if rec.get("hold_active") is True or st in HOLD_CHAIN_STATES:
             holds += 1
         if st == "escalation_required":
             escalations += 1
-    return {"total": sum(counts.values()), "by_state": counts, "hold_count": holds, "escalation_count": escalations}
+    return {"total": sum(counts.values()), "by_state": counts, "hold_count": holds, "escalation_count": escalations, "stale_expired_count": stale_expired}

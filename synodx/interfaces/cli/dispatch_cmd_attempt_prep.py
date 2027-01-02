@@ -18,6 +18,7 @@ from synodx.policy.config.layered_config_manager import (
 )
 from synodx.runtime.execution.process_env_policy import fold_env_key
 from synodx.telemetry.gc.runtime_gc_admission import GcAdmissionError
+from synodx.telemetry.gc.runtime_root_layout import resolve_managed_runtime_layout
 from synodx.telemetry.gc.runtime_gc_executor import (
     RuntimeGcExecutionError,
     maybe_auto_gc_on_terminal,
@@ -329,8 +330,8 @@ def _maybe_auto_gc(root: Path) -> dict:
     plan_id = (result.get('plan') or {}).get('plan_id')
     receipt_path = None
     if result.get('receipt') is not None and plan_id:
-        receipt_path = str(Path(root) / 'coordination' / '.runtime' / 'gc-receipts'
-                           / f'auto-gc-{plan_id}.json')
+        runtime_root = Path(resolve_managed_runtime_layout(root)['runtime_root'])
+        receipt_path = str(runtime_root / 'gc-receipts' / f'auto-gc-{plan_id}.json')
     return {'triggered': bool(result.get('triggered')), 'reason': result.get('reason'),
             'deleted_count': receipt.get('deleted_count'),
             'freed_bytes': receipt.get('freed_bytes'), 'receipt_path': receipt_path}

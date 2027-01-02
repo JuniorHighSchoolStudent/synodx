@@ -15,6 +15,23 @@ from synodx.runtime.paths import is_reparse_point, reject_reparse_chain
 from synodx.telemetry.bootstrap.lookback_plugin import load_latest_lookback_report
 
 _HEX40_RE = re.compile(r"^[0-9a-f]{40}$")
+_STOP_REVIEW_RE = re.compile(
+    r"不要.{0,8}(?:重复|再|反复).{0,6}(?:双审|重审|审核|评审)"
+    r"|别再?.{0,6}(?:双审|重审|反复审核)"
+    r"|停止.{0,6}(?:双审|反复审核|循环)"
+    r"|无休止.{0,6}审"
+    r"|(?:清理|回收).{0,8}worktree"
+    r"|还.{0,6}在反复审核",
+    re.IGNORECASE,
+)
+_EXPLICIT_ARCH_CMD_RE = re.compile(
+    r"(?:/plan|/grill-me|/brainstorm|/write-plan|@plan)\b|(?<!最)新架构|架构变更|重新设计|redesign",
+    re.IGNORECASE,
+)
+_EXEC_FIX_RE = re.compile(
+    r"落地.{0,8}(?:修复|根治)|并行推进|按最新架构.{0,8}(?:修正|推进|实施)|执行.{0,6}安全清理",
+    re.IGNORECASE,
+)
 
 
 def _safe_read_text(path: Path) -> str | None:
@@ -185,6 +202,14 @@ def emit_session_start_only(host: str, text: str) -> dict:
     return {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}}
 
 
+def is_stop_review_or_cleanup_prompt(text: str) -> bool:
+    """True when the user is stopping review or cleaning worktrees, unless a new architecture is explicit."""
+    raw = text or ""
+    if _EXPLICIT_ARCH_CMD_RE.search(raw):
+        return False
+    return _STOP_REVIEW_RE.search(raw) is not None
+
+
 def execution_directive(payload, text):
     """Host text suggests a route only. Scheduler still checks every binding."""
     meta = payload.get("review_metadata")
@@ -193,11 +218,15 @@ def execution_directive(payload, text):
     if isinstance(meta, Mapping) and meta.get("kind") == "architecture_change":
         return ""
     if meta is None:
-        if re.search(r"架构变更|重新设计|新架构|新方案|redesign", text, re.I):
+        raw_text = text or ""
+        if re.search(r"(?:/plan|/grill-me|/brainstorm|/write-plan|@plan)\b|架构变更|重新设计|(?<!最)新架构|redesign", raw_text, re.I):
             return ""
-        if not re.search(
+        is_fix_route = _EXEC_FIX_RE.search(raw_text) is not None
+        if not is_fix_route and re.search(r"(?<!最)新方案", raw_text, re.I):
+            return ""
+        if not is_fix_route and not re.search(
             r"按.{0,10}方案.{0,8}(执行|实施|推进|拆)|继续.{0,6}(P\d+|工作包|推进)|只补.{0,8}(席|票)|"
-            r"阶段验收|阶段合包|最终回头看|交给\s*Scheduler|implement this plan|resume (the )?wave", text, re.I
+            r"阶段验收|阶段合包|最终回头看|交给\s*Scheduler|implement this plan|resume (the )?wave", raw_text, re.I
         ):
             return ""
     return (

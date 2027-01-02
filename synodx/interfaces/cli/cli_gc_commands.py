@@ -1,6 +1,8 @@
 """`gc` subcommand: lifecycle scan/resume, sealed plan and guarded apply."""
 
+import hashlib
 import json
+import os
 from pathlib import Path
 
 from synodx.interfaces.cli.cli_coordination_exit import execute_coordination_exit_subcommand, register_coordination_exit_subcommand
@@ -15,6 +17,14 @@ from synodx.telemetry.gc.runtime_root_layout import (
     prune_orphan_ephemeral_worktrees,
     resolve_gc_target_path,
     resolve_managed_runtime_layout,
+)
+from synodx.storage.ledgers.store_task_resources import (
+    normalize_task_resource_id,
+    register_task_resource,
+)
+from synodx.telemetry.gc.worktree_reclaim import (
+    prune_reclaimable_external_worktrees,
+    reclaim_task_resources,
 )
 
 
@@ -51,6 +61,25 @@ def register_gc_subcommand(commands) -> None:
     prune_eph = actions.add_parser("prune-ephemeral")
     _common(prune_eph)
     prune_eph.add_argument("--apply", action="store_true")
+    prune_wt = actions.add_parser("prune-worktrees")
+    _common(prune_wt)
+    prune_wt.add_argument("--apply", action="store_true")
+    prune_wt.add_argument("--delete-merged-branches", action="store_true")
+    reg = actions.add_parser("register-worktree")
+    reg.add_argument("project_root", type=Path)
+    reg.add_argument("--task-id", required=True)
+    reg.add_argument("--worktree-path", required=True)
+    reg.add_argument("--branch")
+    reg.add_argument(
+        "--kind", choices=["linked_worktree", "ephemeral_worktree", "wave_worktree"],
+        default="linked_worktree",
+    )
+    reg.add_argument("--output", type=Path)
+    reclaim_task = actions.add_parser("reclaim-task")
+    _common(reclaim_task)
+    reclaim_task.add_argument("--task-id")
+    reclaim_task.add_argument("--apply", action="store_true")
+    reclaim_task.add_argument("--delete-merged-branches", action="store_true")
     compact = actions.add_parser("compact-ledgers")
     compact.add_argument("project_root", type=Path)
     compact.add_argument("--retention-days", type=float, default=7.0)
@@ -145,6 +174,21 @@ def _plan_policy(args, policy):
     return policy
 
 
+def _register_worktree(args) -> dict:
+    path = Path(args.worktree_path).resolve(strict=False)
+    norm = os.path.normcase(os.fspath(path))
+    resource_id = "wt-" + hashlib.sha256(norm.encode("utf-8")).hexdigest()[:12]
+    branch = args.branch.strip() if isinstance(getattr(args, "branch", None), str) and args.branch.strip() else None
+    row = register_task_resource(
+        Path(args.project_root), args.task_id, resource_id=resource_id, kind=args.kind,
+        path=path, branch=branch)
+    return {
+        "schema": "task-resource-registration/1", "ok": True,
+        "task_id": normalize_task_resource_id(args.task_id), "resource_id": row["resource_id"],
+        "state": row["state"], "resource": row,
+    }
+
+
 def _execute(args, policy):
     root = Path(args.project_root)
     if args.gc_action == "scan":
@@ -172,6 +216,16 @@ def _execute(args, policy):
         return _archive(root, args, policy)
     if args.gc_action == "prune-ephemeral":
         return prune_orphan_ephemeral_worktrees(root, base_ref=args.base_ref, apply=bool(args.apply))
+    if args.gc_action == "prune-worktrees":
+        return prune_reclaimable_external_worktrees(
+            root, base_ref=args.base_ref, apply=bool(args.apply),
+            delete_merged_branches=bool(args.delete_merged_branches))
+    if args.gc_action == "register-worktree":
+        return _register_worktree(args)
+    if args.gc_action == "reclaim-task":
+        return reclaim_task_resources(
+            root, task_id=args.task_id, base_ref=args.base_ref,
+            apply=bool(args.apply), delete_merged_branches=bool(args.delete_merged_branches))
     if args.gc_action == "compact-ledgers":
         return compact_collaboration_ledgers(root, retention_days=args.retention_days, apply=bool(args.apply))
     if args.gc_action == "plan":

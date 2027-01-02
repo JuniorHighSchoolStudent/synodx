@@ -24,6 +24,7 @@ from synodx.interfaces.governance.doc_truth_auditor import (
 from synodx.interfaces.governance.post_merge_projection_hook import sync_live_status_projection
 from synodx.runtime import paths
 from synodx.storage.ledgers.store_handshake_events import publish_handshake_event_best_effort
+from synodx.telemetry.gc.worktree_reclaim import post_closeout_runtime_cleanup
 
 BINDINGS_REFRESH_SCHEMA = 'doc-code-bindings-refresh/1'
 SLICE_CLOSEOUT_SCHEMA = 'slice-closeout-receipt/1'
@@ -390,4 +391,5 @@ def run_slice_closeout(
             root, event_type='slice_closeout_committed', project_id=root.name,
             state='committed', commit_sha=git_res.get('commit_sha'),
         )
+        result['cleanup'] = post_closeout_runtime_cleanup(root, task_id=slice_id)
     return result

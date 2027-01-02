@@ -130,6 +130,8 @@ def evaluate_plan_review_stall(
     lineage: list[str] = []
     stalled_records: list[Mapping] = []
     consecutive = 0
+    non_converged = 0
+    count_non_conv = True
     cycle_detected = False
     head_id = str(plan_id or "").strip()
     cur_id: str | None = head_id or None
@@ -148,6 +150,14 @@ def evaluate_plan_review_stall(
         status = _plan_converged_status(rec)
         if is_head and include_current_as_changes_requested:
             status = "changes_requested"
+        state = str(rec.get("state") or "")
+        if count_non_conv:
+            if status in ("approved", "changes_requested"):
+                count_non_conv = False
+            elif status is None and state in ("frozen", "r1_blind", "r2_cross", "superseded"):
+                non_converged += 1
+            else:
+                count_non_conv = False
         if status == "changes_requested":
             consecutive += 1
             stalled_records.append(rec)
@@ -156,7 +166,8 @@ def evaluate_plan_review_stall(
         is_head = False
         nxt = rec.get("supersedes")
         cur_id = nxt.strip() if isinstance(nxt, str) and nxt.strip() else None
-    stalled = consecutive >= threshold
+    non_converged_stalled = non_converged >= threshold
+    stalled = (consecutive >= threshold) or non_converged_stalled
     head_rec = plans.get(head_id) if isinstance(plans, Mapping) and head_id else None
     open_blockers = _open_blocker_ids(head_rec)
     if not open_blockers and not _plan_converged_status(head_rec or {}) and stalled_records:
@@ -164,6 +175,8 @@ def evaluate_plan_review_stall(
     return {
         "plan_id": str(plan_id or ""),
         "consecutive_stall_rounds": consecutive,
+        "consecutive_non_converged_rounds": non_converged,
+        "non_converged_stalled": non_converged_stalled,
         "max_review_stall_rounds": threshold,
         "convergence_stalled": stalled,
         "escalation_required": stalled,
@@ -212,9 +225,16 @@ def evaluate_plan_stall_blocked(
             "evaluation": evaluation,
         }
     state = str(rec.get("state") or "")
+    nc_stalled = bool(evaluation.get("non_converged_stalled"))
     if state in ("frozen", "r1_blind", "r2_cross") and _plan_converged_status(rec) is None:
         return {
-            "blocked": False, "resumed": False, "interrupted_head": True,
+            "blocked": nc_stalled, "resumed": False, "interrupted_head": True,
+            "target_plan_id": clean_id, "effective_threshold": eff_threshold,
+            "evaluation": evaluation,
+        }
+    if nc_stalled and state == "superseded":
+        return {
+            "blocked": True, "resumed": False, "interrupted_head": True,
             "target_plan_id": clean_id, "effective_threshold": eff_threshold,
             "evaluation": evaluation,
         }
@@ -241,12 +261,17 @@ def evaluate_plan_stall_blocked(
 def format_stall_escalation_message(target_id: str, gate: Mapping) -> str:
     """Format actionable circuit-breaker message pointing to owner Dashboard resume."""
     ev = gate.get("evaluation") if isinstance(gate.get("evaluation"), Mapping) else {}
-    rounds = ev.get("consecutive_stall_rounds", 0)
     limit = gate.get("effective_threshold") or ev.get("max_review_stall_rounds", 3)
     zero_blk = bool(ev.get("zero_blocker_stall"))
     suffix = " (0 open blockers)" if zero_blk else ""
+    if ev.get("non_converged_stalled"):
+        shown = ev.get("consecutive_non_converged_rounds", 0)
+        detail = f"{shown}/{limit} non-converged/interrupted rounds{suffix}"
+    else:
+        shown = ev.get("consecutive_stall_rounds", 0)
+        detail = f"{shown}/{limit} rounds{suffix}"
     return (
-        f"plan '{target_id}' hit convergence stall escalation ({rounds}/{limit} rounds{suffix}); "
+        f"plan '{target_id}' hit convergence stall escalation ({detail}); "
         "review dedup_divergences and call owner-authenticated POST /api/v1/plan-reviews/resume-stalled "
         "before superseding"
     )

@@ -22,9 +22,16 @@ from synodx.runtime.io_primitives import (
     try_acquire_nonblocking_lease,
 )
 from synodx.runtime.paths import reject_reparse_chain, resolve_project_runtime_dir
+from synodx.storage.ledgers.store_task_resources import (
+    register_task_resource,
+    transition_task_resource,
+)
 
 EPHEMERAL_SANDBOXES_DIRNAME = "ephemeral-sandboxes"
 EPHEMERAL_MANIFEST_SCHEMA = "ephemeral-worktree-manifest/1"
+EPHEMERAL_WORKTREE_PREFIX = "synodx-ephemeral-wt-"
+WAVE_WORKTREE_PREFIX = "synodx-wave-wt-"
+MANAGED_EPHEMERAL_WORKTREE_PREFIXES = (EPHEMERAL_WORKTREE_PREFIX, WAVE_WORKTREE_PREFIX)
 
 
 def normalize_worktree_key(path: Path | str) -> str:
@@ -154,23 +161,96 @@ def _attempt_recovery_persistence(
     return {}
 
 
+def _rmtree_onerror(func, path, _exc_info):
+    with contextlib.suppress(OSError):
+        os.chmod(path, 0o700 if Path(path).is_dir() else 0o600)
+    func(path)
+
+
+def _make_writable_tree(target: Path) -> None:
+    if not target.exists():
+        return
+    for dirpath, dirnames, filenames in os.walk(target):
+        for name in (*dirnames, *filenames):
+            entry = Path(dirpath) / name
+            if entry.is_symlink():
+                continue
+            with contextlib.suppress(OSError):
+                os.chmod(entry, 0o700 if entry.is_dir() else 0o600)
+    with contextlib.suppress(OSError):
+        os.chmod(target, 0o700 if target.is_dir() else 0o600)
+
+
+def _rmtree_with_retry(target: Path) -> tuple[bool, str | None]:
+    target = Path(target)
+    if not target.exists():
+        return True, None
+    delays = (0.05, 0.1)
+    last_error = None
+    for attempt in range(3):
+        try:
+            if target.is_dir() and not target.is_symlink():
+                shutil.rmtree(target, onerror=_rmtree_onerror)
+            else:
+                target.unlink()
+            if not target.exists():
+                return True, None
+        except OSError as err:
+            last_error = f"{type(err).__name__}:{err}"
+        _make_writable_tree(target)
+        if attempt < len(delays):
+            time.sleep(delays[attempt])
+    if not target.exists():
+        return True, None
+    return False, last_error or "rmtree_failed"
+
+
 def finalize_ephemeral_sandbox(
     repo_top: Path, tmp_dir: Path, worktree_top: Path, *,
     added: bool, harvested: bool, lease_ctl: Mapping, teardown_args: tuple,
-) -> None:
+) -> dict:
     """Clean up temporary sandbox unless unharvested edits could not be archived to recovery."""
     if added and not harvested and lease_ctl["recovery_status"]() not in ("saved", "no_delta", "failed"):
         lease_ctl["persist_recovery"](*teardown_args, "unharvested_context_exit")
     if lease_ctl["should_preserve"]():
-        return
+        wt_gone, tmp_gone = not worktree_top.exists(), not tmp_dir.exists()
+        return {
+            "removed": wt_gone and tmp_gone, "worktree_removed": wt_gone,
+            "temp_dir_removed": tmp_gone, "cleanup_ok": wt_gone and tmp_gone,
+            "cleanup_error": None if wt_gone and tmp_gone else "worktree_preserved",
+        }
+    wt_remove_rc = 0
     if added:
-        subprocess.run(["git", "-C", str(repo_top), "worktree", "remove", "--force", str(worktree_top)], capture_output=True, check=False)
+        first = subprocess.run(
+            ["git", "-C", str(repo_top), "worktree", "remove", "--force", str(worktree_top)],
+            capture_output=True, check=False,
+        )
+        wt_remove_rc = first.returncode
+        if first.returncode != 0 and worktree_top.exists():
+            second = subprocess.run(
+                ["git", "-C", str(repo_top), "worktree", "remove", "--force", str(worktree_top)],
+                capture_output=True, check=False,
+            )
+            wt_remove_rc = second.returncode
+    tmp_removed, cleanup_error = _rmtree_with_retry(tmp_dir)
+    if added:
         subprocess.run(["git", "-C", str(repo_top), "worktree", "prune"], capture_output=True, check=False)
-    shutil.rmtree(tmp_dir, ignore_errors=True)
+    wt_gone, tmp_gone = not worktree_top.exists(), not tmp_dir.exists()
+    if cleanup_error is None and not wt_gone:
+        cleanup_error = f"worktree_remove_failed:rc={wt_remove_rc}" if wt_remove_rc else "worktree_remove_failed"
+    return {
+        "removed": wt_gone and tmp_gone, "worktree_removed": wt_gone,
+        "temp_dir_removed": tmp_gone,
+        "cleanup_ok": tmp_removed and cleanup_error is None and wt_gone and tmp_gone,
+        "cleanup_error": cleanup_error,
+    }
 
 
 @contextlib.contextmanager
-def open_sandbox_lifecycle_lease(project_root: Path | str):
+def open_sandbox_lifecycle_lease(
+    project_root: Path | str, *, task_id: str | None = None,
+    resource_kind: str = "ephemeral_worktree",
+):
     """Hold an OS-level lease across ``add -> overlay -> execute -> harvest -> remove``."""
     sandboxes_dir = resolve_ephemeral_sandboxes_dir(project_root)
     sandbox_id = f"ewt-{uuid.uuid4().hex[:12]}"
@@ -202,6 +282,13 @@ def open_sandbox_lifecycle_lease(project_root: Path | str):
         }
         atomic_write_json(manifest_path, doc, prefix=f".{sandbox_id}-", sort_keys=True)
         state["manifest"], state["worktree_top"] = doc, wt_resolved
+        with contextlib.suppress(OSError, ValueError, RuntimeError):
+            register_task_resource(
+                project_root, task_id, resource_id=sandbox_id, kind=resource_kind,
+                path=wt_resolved, parent_dir=wt_resolved.parent,
+                lease_path=lease_path, manifest_path=manifest_path,
+                owner_pid=os.getpid(), create_time_ns=ct_ns,
+            )
         return doc
 
     def _mark_harvested() -> None:
@@ -210,14 +297,27 @@ def open_sandbox_lifecycle_lease(project_root: Path | str):
             updated = {**doc, "harvest_completed": True, "harvested_at": int(time.time())}
             atomic_write_json(manifest_path, updated, prefix=f".{sandbox_id}-", sort_keys=True)
             state["manifest"] = updated
+        with contextlib.suppress(OSError, ValueError, RuntimeError):
+            transition_task_resource(project_root, task_id, sandbox_id, "harvested")
+
+    def _mark_quarantined(reason: str) -> None:
+        state["quarantined"] = True
+        with contextlib.suppress(OSError, ValueError, RuntimeError):
+            transition_task_resource(
+                project_root, task_id, sandbox_id, "quarantined", reason=reason,
+            )
 
     def _persist_recovery(*args) -> dict:
-        return _attempt_recovery_persistence(sandboxes_dir, sandbox_id, state, *args)
+        info = _attempt_recovery_persistence(sandboxes_dir, sandbox_id, state, *args)
+        if state.get("preserve_worktree") is True:
+            _mark_quarantined("recovery_persist_failed")
+        return info
 
     try:
         yield {
             "sandbox_id": sandbox_id, "lease_path": lease_path, "manifest_path": manifest_path,
             "record_baseline": _record_baseline, "mark_harvested": _mark_harvested,
+            "mark_quarantined": _mark_quarantined,
             "persist_recovery": _persist_recovery,
             "should_preserve": lambda: bool(state.get("preserve_worktree")),
             "recovery_status": lambda: state.get("recovery_status"),
@@ -228,4 +328,8 @@ def open_sandbox_lifecycle_lease(project_root: Path | str):
         if removed:
             with contextlib.suppress(OSError):
                 manifest_path.unlink()
+            with contextlib.suppress(OSError, ValueError, RuntimeError):
+                transition_task_resource(
+                    project_root, task_id, sandbox_id, "reclaimed", cleanup_ok=True,
+                )
         release_nonblocking_lease(handle, lease_path, unlink=removed)

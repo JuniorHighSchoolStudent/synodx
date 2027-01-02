@@ -213,18 +213,19 @@ def resolve_working_tree_audit_scope(
     project_root: str | Path | None = None,
 ) -> tuple[object, dict, dict]:
     """Resolve scope on validated write_set and build isolated run_args & scoped config_view."""
+    eff = config_view.get("effective")
     requested = getattr(args, "review_scope", None) or "major"
-    ws_input = (
-        _expand_cli_raw_write_set(args, raw_write_set)
-        if raw_write_set is not None else write_set
+    policy = eff.get("routine_package_review_policy") if isinstance(eff, Mapping) else None
+    trait = str(getattr(args, "task_trait", "") or "").strip().lower()
+    implicit = (
+        getattr(args, "_review_scope_explicit", None) is False
+        and isinstance(policy, Mapping) and policy.get("enabled", True) is True
+        and getattr(args, "review_metadata", None) is None and trait not in _HIGH_RISK_TASK_TRAITS
     )
-    scope_res = resolve_effective_review_scope(
-        config_view.get("effective"),
-        requested_scope=requested,
-        raw_write_set=ws_input,
-        core_gate_files=CORE_GATE_FILES,
-        project_root=project_root,
-        allow_working_tree_metric_sync=True,
+    ws_input = _expand_cli_raw_write_set(args, raw_write_set) if raw_write_set is not None else write_set
+    scope_res = resolve_minimum_required_review_scope(
+        eff, ws_input, requested_scope=(None if implicit else requested),
+        core_gate_files=CORE_GATE_FILES, project_root=project_root, allow_working_tree_metric_sync=True,
     )
     if requested == "milestone" and scope_res.get("escalation_reason") == "milestone_policy_disabled":
         raise RoutineReviewScopePolicyError("milestone_policy_disabled")

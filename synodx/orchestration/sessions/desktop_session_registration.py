@@ -199,16 +199,21 @@ def resolve_project_plan_review_policy(
     cfg_file = Path(project_config_path) if project_config_path is not None else default_project_config_path(root)
     onboarded = cfg_file.is_file()
     raw_flag = None
+    proj_mode = None
     if onboarded:
         try:
             proj_layer, _ = read_project_layer_config(root, project_config_path=cfg_file)
             raw_flag = proj_layer.get("require_plan_review")
+            proj_mode = proj_layer.get("plan_cross_review_mode")
         except Exception:
             raw_flag = None
+            proj_mode = None
     strict_gate = bool(effective.get("require_plan_review"))
     trigger_default = bool(strict_gate or (onboarded and raw_flag is not False))
     eff_mode = str(effective.get("plan_cross_review_mode") or "always")
     resolved_mode = "always" if (eff_mode == "always" or trigger_default) else eff_mode
+    if proj_mode == "on_disagreement" and eff_mode == "on_disagreement":
+        resolved_mode = "on_disagreement"
     return {
         "onboarded": onboarded,
         "require_plan_review": strict_gate,
