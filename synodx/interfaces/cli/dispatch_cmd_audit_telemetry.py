@@ -14,6 +14,7 @@ from synodx.runtime.evidence.capability_evidence_tiers import (
     pool_gate_allows,
 )
 from synodx.policy.routing.cost_routing_policy import resolve_config_credit
+from synodx.storage.analytics.analytics_task_cost import extract_review_task_context
 from synodx.storage.analytics.dispatch_analytics import (
     record_dispatch_telemetry,
     resolve_telemetry_project_id,
@@ -168,6 +169,8 @@ def _audit_emit_telemetry(args, root, fields, family, digest, now_ts, *, ok,
     titles = _resolve_dispatch_semantic_titles(
         root, args, wp_id=fields.get('wp_id'), slice_id=fields.get('slice_id'),
         plan_id=plan_id, plan_anchor_digest=plan_anchor_digest)
+    effective = config_view.get('effective') if isinstance(config_view, Mapping) else None
+    task_id, stage_id = extract_review_task_context(args)
     record_dispatch_telemetry(
         root, pool=fields['pool'], model=fields['model'], role=fields['role'],
         ok=ok, semantic_state=semantic_state, error_code=error_code,
@@ -187,7 +190,9 @@ def _audit_emit_telemetry(args, root, fields, family, digest, now_ts, *, ok,
         task_title=titles.get("task_title"), wp_title=titles.get("wp_title"),
         slice_title=titles.get("slice_title"),
         review_scope=getattr(args, 'review_scope', None),
-        cost_balance_mode=_telemetry_cost_balance_mode(config_view))
+        cost_balance_mode=_telemetry_cost_balance_mode(config_view),
+        task_id=task_id, stage_id=stage_id,
+        tier=_audit_resolved_tier(effective, fields))
     finish_ts = now_ts
     if finished_at_ms is not None and getattr(args, 'now_ts', None) is None:
         finish_ts = int(finished_at_ms // 1000)

@@ -29,6 +29,7 @@ from synodx.storage.analytics.analytics_timestamps import _is_start_timestamp_ro
 from synodx.storage.analytics.analytics_cost_markdown import _build_recommendations, _compute_group_metrics, _format_cost_summary_md, _format_seats_md, _format_strata_md, _format_verdicts_md, _group_by_key, _md_cell, _md_table, format_analytics_text, format_execution_cost_report_markdown, percentile
 from synodx.storage.analytics import analytics_record_filters as _arf, analytics_telemetry_write as _atw, analytics_telemetry_read as _atr, analytics_task_classifier as _atc, analytics_slice_summary as _ass, analytics_summary_and_cost as _asc
 from synodx.storage.analytics.analytics_record_filters import DISPATCH_ANALYTICS_SCHEMA, DISPATCH_TELEMETRY_SCHEMA, FILTER_SOURCE_KINDS, RECORD_SOURCE_KINDS, _AnalyticsHooks, _UNSET
+from synodx.storage.analytics.analytics_task_cost import build_task_cost_summary, classify_call_category, dedupe_telemetry_calls
 
 
 def _load_mobile_task_turn_getter():
@@ -90,6 +91,8 @@ def record_dispatch_telemetry(
     review_scope: str | None = None, reasoning_effort: str | None = None,
     prefix_cache_sha256: str | None = None, quota_origin: str | None = None,
     overflow_promoted: bool | None = None, cost_balance_mode: str | None = None,
+    task_id: str | None = None, stage_id: str | None = None,
+    tier: str | None = None,
 ) -> dict:
     """Normalize and append one dispatch telemetry record under file lock."""
     return _atw.record_dispatch_telemetry_impl(
@@ -110,7 +113,8 @@ def record_dispatch_telemetry(
         logical_audit_id=logical_audit_id, wave_id=wave_id, verification_ok=verification_ok,
         review_scope=review_scope, reasoning_effort=reasoning_effort,
         prefix_cache_sha256=prefix_cache_sha256, quota_origin=quota_origin,
-        overflow_promoted=overflow_promoted, cost_balance_mode=cost_balance_mode)
+        overflow_promoted=overflow_promoted, cost_balance_mode=cost_balance_mode,
+        task_id=task_id, stage_id=stage_id, tier=tier)
 
 def _append_telemetry_idempotent(path: Path, record: dict) -> dict:
     return _atw._append_telemetry_idempotent_impl(path, record, hooks=_analytics_hooks())
@@ -131,7 +135,8 @@ def load_dispatch_telemetry(
     project_root: str | Path, *, window_days: int | float | None = None,
     now_ts: int | float | None = None, state_dir: str | Path | None = None,
     telemetry_path: str | Path | None = None, since_ts: int | None = None,
-    slice_id: str | None = None, source_kind: str = "all",
+    slice_id: str | None = None, task_id: str | None = None,
+    source_kind: str = "all",
     include_watched_exec: bool = False,
     exclude_source_kinds: Sequence[str] | None = None,
     project_id: str | None = None,
@@ -141,7 +146,7 @@ def load_dispatch_telemetry(
     return _atr.load_dispatch_telemetry(
         project_root, window_days=window_days, now_ts=now_ts, state_dir=state_dir,
         telemetry_path=telemetry_path, since_ts=since_ts, slice_id=slice_id,
-        source_kind=source_kind, include_watched_exec=include_watched_exec,
+        task_id=task_id, source_kind=source_kind, include_watched_exec=include_watched_exec,
         exclude_source_kinds=exclude_source_kinds, project_id=project_id,
         project_id_aliases=project_id_aliases)
 
@@ -223,7 +228,8 @@ def summarize_dispatch_analytics(
     project_root: str | Path, *, window_days: int | float | None = 30,
     now_ts: int | float | None = None, state_dir: str | Path | None = None,
     telemetry_path: str | Path | None = None, since_ts: int | None = None,
-    slice_id: str | None = None, source_kind: str = "all",
+    slice_id: str | None = None, task_id: str | None = None,
+    source_kind: str = "all",
     project_id: str | None = None, activity_check=None,
     pricing_table: Mapping | None = _UNSET, public_prior: Mapping | None = _UNSET,
     dispatch_slice_map: Mapping[str, str] | None = None,
@@ -235,10 +241,10 @@ def summarize_dispatch_analytics(
     return _asc.summarize_dispatch_analytics_impl(
         project_root, window_days=window_days, now_ts=now_ts, state_dir=state_dir,
         telemetry_path=telemetry_path, since_ts=since_ts, slice_id=slice_id,
-        source_kind=source_kind, project_id=project_id, activity_check=activity_check,
-        pricing_table=pricing_table, public_prior=public_prior,
-        dispatch_slice_map=dispatch_slice_map, global_config_path=global_config_path,
-        project_config_path=project_config_path,
+        task_id=task_id, source_kind=source_kind, project_id=project_id,
+        activity_check=activity_check, pricing_table=pricing_table,
+        public_prior=public_prior, dispatch_slice_map=dispatch_slice_map,
+        global_config_path=global_config_path, project_config_path=project_config_path,
         allow_prior_fallback=allow_prior_fallback, hooks=_analytics_hooks())
 
 def _classify_subunit_dispatches(
@@ -270,14 +276,15 @@ def _build_slice_task_summary(
 def _report_records(
     project_root, *, since_ts, slice_id, window_days, now_ts, state_dir,
     telemetry_path, source_kind="all", project_id=None,
-    include_watched_exec=False, dispatch_slice_map=None,
+    include_watched_exec=False, dispatch_slice_map=None, task_id=None,
 ) -> tuple[list[dict], int]:
     return _asc._report_records_impl(
         project_root, since_ts=since_ts, slice_id=slice_id, window_days=window_days,
         now_ts=now_ts, state_dir=state_dir, telemetry_path=telemetry_path,
         source_kind=source_kind, project_id=project_id,
         include_watched_exec=include_watched_exec,
-        dispatch_slice_map=dispatch_slice_map, hooks=_analytics_hooks())
+        dispatch_slice_map=dispatch_slice_map, task_id=task_id,
+        hooks=_analytics_hooks())
 
 def _enrich_records_with_cost(
     records: Sequence[Mapping], *, pricing_table: Mapping | None,
@@ -289,7 +296,8 @@ def _enrich_records_with_cost(
 
 def build_execution_cost_report(
     project_root: str | Path, *, since_ts: int | None = None,
-    slice_id: str | None = None, source_kind: str = "all", window_days: int = 7,
+    slice_id: str | None = None, task_id: str | None = None,
+    source_kind: str = "all", window_days: int = 7,
     now_ts: int | float | None = None, global_config_path: Path | None = None,
     project_config_path: Path | None = None, state_dir: str | Path | None = None,
     telemetry_path: str | Path | None = None, strict_public_prior: bool = True,
@@ -299,7 +307,7 @@ def build_execution_cost_report(
 ) -> dict:
     """Thin call-time injection wrapper around analytics_cost_report."""
     return _asc.build_execution_cost_report_impl(
-        project_root, since_ts=since_ts, slice_id=slice_id,
+        project_root, since_ts=since_ts, slice_id=slice_id, task_id=task_id,
         source_kind=source_kind, window_days=window_days, now_ts=now_ts,
         global_config_path=global_config_path,
         project_config_path=project_config_path, state_dir=state_dir,

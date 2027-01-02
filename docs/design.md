@@ -10,10 +10,13 @@ owner: synodx-maintainers
 
 ## 1. 决策摘要
 
-SynodX 是面向实际项目的轻量多 Agent 协作工具：以**薄确定性内核（Scheduler + Monitor + Store）+ 可插拔运行与治理边界**承接多源异族协作、受治文档生命周期及后续插件化与经验闭环演进（P4/P5 规划）。当前代码树涵盖六层 **804** 个 `synodx/*.py` 模块与 **32** 个统一 CLI 子命令。
+SynodX 是面向实际项目的轻量多 Agent 协作工具：以**薄确定性内核（Scheduler + Monitor + Store）+ 可插拔运行与治理边界**承接多源异族协作、受治文档生命周期及后续插件化与经验闭环演进（P4/P5 规划）。当前代码树涵盖六层 **805** 个 `synodx/*.py` 模块与 **32** 个统一 CLI 子命令。
 
 - **统一任务工作台（目标态，演进中）**：自有工作台、受托 Desktop、CLI 与 API 经统一任务控制接口接入唯一派发权威 Scheduler。整套工作台仍分批实施。已落地的是纯评审席自举试点（`dual_s1_or_mixed`），不得写成全部实现。
 - **审监分工**：内容评审使用 `REVIEW-*`，按 L0–L3 分级；重大方案用 `dual_s1_or_mixed`。执行过程监督走确定性规则（零模型）→ S3 轻量 → S2 深度，不占内容评审票。S3/S2 自动分级按批次接入验收。
+- **任务身份**：`task_id` 独立于 Turn 与原生会话。同一项目内一项需求只建一个任务聚合。对话里出现方案字样不等于新开双审。明确的实施确认才绑定方案版本，并触发后台交接。
+- **阶段分席**：每一阶段从当前启用的全量池重新选席。正式票按审查对象排除作者和合同要求排除的家族。方案作者不因只读输入自动成为每个下游包的作者。
+- **审批与预授权**：评审通过和用户授权是两件独立事实，都满足才移交实施。预授权必须事先写明范围、期限、次数、费用上限和动作。扩大权限、增加费用或改验收范围要重新授权，且只影响尚未开始的尝试。对外发布和不可逆操作另需明确授权。确定性校验不能被界面上的自动开关代替。
 - **全局红线**：① 单一写入者（仅 coordinator 发布工具状态，模型只提提案或受派工作）；② 零品牌硬编码（执行、评审、监督与 0 权重顾问按客观能力快照、源池门禁与异族约束动态选路）；③ 诚实能力与成本（未知标 `unknown`、缺能力 fail-closed、禁止静默换模型或放宽权限）；④ 通用运行状态与业务领域完成严格分离；⑤ 历史冻结原件不可变，有效未闭合阻断与 `hold` 项永不因超时或清理消失。
 - **子合同全量路由（22 份受管子合同，唯一正文权威）**：
   - **配置、统计与扩展**：[分层配置与源池策略](design/configuration.md) · [派发统计、四态成本与 Tracing](design/analytics-and-trace.md) · [插件边界与知识闭环](design/plugins-and-knowledge.md)
@@ -72,7 +75,7 @@ attempt 状态、进程退出与领域交付严格分离，经两阶段启动对
 
 ### 7.3 资源与预算
 
-按源池、工作树、集成锁与设备四维声明容量（按 `backend_pool_id` 独立 AIMD 并发），共享源池多模型共用配额与权重；硬执行显式预算且不可计量标 `unknown`；详参 [调度器总纲](design/scheduler/index.md)、[选路与成本](design/scheduler/selection-and-cost.md)、[级联免费优先](design/scheduler/cascade-free-first-routing.md) 与 [审监能力路由](design/scheduler/audit-capability-routing.md)。
+按源池、工作树、集成锁与设备四维声明容量（按 `backend_pool_id` 独立 AIMD 并发），共享源池多模型共用配额与权重；硬执行显式预算且不可计量标 `unknown`。同一就绪集合要联合比较可行组合，避免低档任务占住唯一高档席。配额、写锁或等待用户决定不得记成漏派。详参 [调度器总纲](design/scheduler/index.md)、[选路与成本](design/scheduler/selection-and-cost.md)、[级联免费优先](design/scheduler/cascade-free-first-routing.md) 与 [审监能力路由](design/scheduler/audit-capability-routing.md)。
 
 ### 7.4 评审和接收
 

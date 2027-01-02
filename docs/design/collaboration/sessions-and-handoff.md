@@ -10,6 +10,7 @@
 - **握手状态机（`implemented`，完整子合同见 [desktop-trellis-handshake.md](desktop-trellis-handshake.md)）**：`offered → acknowledged ↔ input_required → delivered → accepted | changes_requested | rejected`（可写握手须先 `delivered` 再经独立异族回执三方快照核验进入 `accepted`）；到期优先转 `expired`，`ack`/`delivered` 均不视作通过，强制 `idempotency_key` 幂等、`expected_revision` CAS 与返工原件保留。
 - **暂停与启动边界串行仲裁**：暂停仅禁止新派发，在途 attempt 继续至安全点，依次投影「暂停请求中 → 已暂停派发，仍有 N 项执行 → 已静止」。项目暂停优先于 run 继续请求；已认领未启动 claim 在启动边界复核暂停态；无法证明旧 writer 已停止时阻断续作，禁止 `git reset`/`clean`。
 - **可解释断续开发**：仅引用既有运行库、协议事件与项目证据投影，不另建断点库；原生会话恢复必须是 adapter 已验证能力，否则显式标为「新会话接续」并绑定旧交付/恢复包。
+- **任务号与接管回执**：`task_id` 独立于 Turn 和原生会话。明确的实施确认绑定方案版本，并触发后台交接。没有认领回执时，宿主不得代写。客户端必须已经登记能力并返回认领回执，界面才显示已接管。更换执行端先撤销旧租约，并确认停止或隔离。迟到结果只留证。MCP 与 CLI 版本不一致时暂停。某一个客户端失联，不阻塞其他独立分支。跨端租约换代整链仍是 `planned`。
 
 ## 2. 会话线程账本、跨会话消息与长程轮换（§11.1 & §7.8）
 

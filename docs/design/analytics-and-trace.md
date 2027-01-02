@@ -17,7 +17,15 @@
 - **`task_summary`（`unit="dispatch_group"`）**：以每组最新尝试判定状态，已完成只含成功/失败，取消/等待/执行中/未知分列；移动端可信终态优先。
 - **`slice_task_summary`（`unit="slice_task"`, `status_scope="execution_telemetry"`）**：按 `slice_id` 或 Trace 无冲突 `dispatch_slice_map` 归属（冲突/无归属计入 `unattributed_dispatch_count`）；剔除审监/顾问席（含无 verdict 的 `ADVISORY-*`）仅入 `audit_calls` 与成本/Token；同 WP 多次重派取完成时间最新态，按 `failed > in_progress > pending > all_cancelled > all_succeeded > unknown` 归约。
 - **可选遥测标量扩展（`record_dispatch_telemetry`）**：支持 `review_scope`、`cost_balance_mode`（缺省从 `scheduling_decision` / `cost_tolerance_band.mode` 投影）、`reasoning_effort`、`prefix_cache_sha256`、`quota_origin` 与布尔 `overflow_promoted`（缺省不落盘，保留 `quota_exhausted=False`）。
-- **CLI 只读 Pareto/影子回放**：`analytics --pareto`/`--shadow-replay`/`--now-ts`（`--format text|md|markdown|json`）经 `dispatch_analytics.py` 委托 L2 `pareto_harness_tax.py`，输出三维 Pareto 前沿与严格配对 walk-forward 反事实模拟（空集 `baseline_cost_usd`/`simulated_cost_usd` 返 `null` 不伪造 `0.0`）；与 `--report` 互斥（退出码 `2`）。
+- **CLI 只读 Pareto/影子回放**：`analytics --pareto`/`--shadow-replay`/`--now-ts` 经 `pareto_harness_tax.py` 输出三维前沿与前缀反事实。空集成本返 `null`，不伪造 `0.0`。与 `--report` 互斥（退出码 `2`）。
+
+### 1.1 按 `task_id` 聚合全调用成本（`implemented`）
+
+`dispatch-telemetry-record/1` 增加可选 `task_id`、`stage_id`、`tier`。六条出口写同一记录：`dispatch` 执行、`working-tree` / `audit` 审监、`plan-review` 的 R1/R2（补齐 `extract_runtime_token_usage` 与冻结定价估算）、`dispatch_supervision` 的 S3/S2 `MONITOR`、`plan-draft`、`mobile_turn`。
+
+`by_task` 只按 `attribution_source` 归类。`explicit` 只收具名 `task_id`。`unattributed` 收没有任务号的调用。禁止把 `plan_id` 或 `slice_id` 写进 `task_id`。去重键是 `(source_kind, dispatch_id, attempt_index)`，并报告 `duplicate_dropped_count`、`task_id_coverage_ratio` 与 `pricing_catalog_digest`。
+
+CLI 是 `synodx analytics [--report] [--task-id <id>]`。`viewer` 去掉 `by_task` 原始明细，只留计数和覆盖率。项目倍率 `0.0` 不是供应商零收费。费用 `unknown` 不按免费计。
 
 ## 2. 四态成本、定价目录与 Token 提取对账
 
@@ -31,7 +39,7 @@
 
 ## 3. 并行多 WP DAG Trace 历史归集、全量导出与脱敏边界
 
-- **DAG 历史归集（`trace_lane_registry.py`）**：单次扫描隔离局部缓存（双读重试不共享，隔离归属与终态预算），无外部父校验、DFS 判环、双向计划摘要校验与跨 manifest 冲突裁定；终态优先 `result.json`，其次取经全量提交祖先、本地 `refs/heads/main` 实证及 64KB 截断校验的 `result.md`（标 `result_md_declared`）。
+- **DAG 历史归集（`trace_lane_registry.py`）**：单次扫描使用隔离缓存，校验父链、判环和跨 manifest 冲突。终态优先 `result.json`，其次采用经提交祖先与 64KB 截断校验的 `result.md`（`result_md_declared`）。
 - **时间基准与审监身份回链**：新记录用毫秒基准（移动端经 `attempt_policy_snapshot.attempt_started_ts_ms` 保真），旧记录按角色归一化（旧 EXEC 作结束时刻）；审监/`audit-wave` 统一回链 `dispatch_id`/`attempt_index`/`wave_id`/`logical_audit_id` 与 `supersedes` 边，监督 `BLOCK` 投影治理节点 `blocked` 而物理执行维持 `ok`。
 - **统一边数预算与 `/api/v1/trace/export` 合同**：`MAX_EXPORT_SPANS=10000`、`MAX_EXPORT_FLOWS=20000`、`MAX_EXPORT_BYTES=20 MiB`（导出 JSON 字节），插件收集与推导层共享预算早停。项目级未传 `limit`/`cursor` 默认全量（超限返 `413 trace_scope_too_large`）；显式分页返该页 200 并标 `truncated`；`scope=task` 传 `limit`/`cursor` 仍返 400。
 - **无时间戳 Span 保真合同（`viewer` 与 `owner` 一致）**：任务图 `viewer` 时间线（`mode="timeline"`）与 `scope=task` 导出（`mode="export"`）保持无时间戳 Span 为 `ts_ms=None, duration_ms=None`，导出计入 `task_scope.counts.untimed` 且不伪造 `ts=0` 事件；真实 `ts_ms=0` 与 `duration_ms=0` 原样保留。
@@ -42,10 +50,10 @@
 
 - **唯一授权出口**：`GET /api/v1/trace/tasks?format=unified`（`synodx-trace-tasks-unified/2`）与 `/api/v1/trace/timeline?format=unified` 或 `?schema=v2`（`synodx-trace-unified/2`）由 `trace_unified_dto.py`（L2）投影、`api_trace_unified_routes.py`（L6）接入；默认 `order=latest`（校验 `latest`/`asc`/`chronological` 并映射 `asc`），非法参数返 `400 invalid_trace_query`，支持 `task_key`+`run_version`，GET 零写 `.runtime/`。
 - **统一身份与修订对齐**：`api_trace_unified_routes.py` 与 `dashboard_session_routes.py` 共用 actor 身份（`actor_id` + `role`）解析，确保统一任务、时间线与 `scope=task` 导出的 `visibility_epoch`/`projection_revision` 一致；任务项/时间线顶层透出非空 `projection_revision`（缺失 `None`）。
-- **安全分页透传**：`pagination` 为映射时透出 `{limit, offset, total, next_cursor, has_more, drifted, drift_reason}`；`has_more` 优先布尔字段否则 `bool(next_cursor)`，`viewer` 下 `drift_reason` 仅接受封闭枚举 `{invalid_cursor, project_id_changed, filter_digest_changed, projection_revision_changed, source_revisions_changed}`，否则 `None`；无 `pagination` 时顶层 `None`。
-- **语义标题归一化**：每个 Task/Span 计算非空 `semantic_title`（`<= 72` 字），按 `display_title → wp_title → task_title → slice_title → task_summary → label` 取首个有效文本并去除 Markdown 粗体/`<br>`/编号噪音，失败回退切片/角色模板；禁裸内部编码作主标签，原始编码入 `raw_ids`。
-- **原生统一时间线**：`stage_tracks`/`spans`/`flows`/`cross_page_flows`/`pagination` 与结构化 `empty_state` 同响应；`viewer` 以 L2 进程内随机密钥按 `(project_id, namespace, raw_id)` 派生白名单哈希（`ep-v`/`task-v`/`flow-v`/`raw-v`/`stg-v`/`lane-v`），Span/Flow 两端（含未解析端点）同映射闭合连边，响应零原始 ID/路径/模型名/密钥泄漏。
-- **阶段层级分组（真实 `dag.nodes`）**：按 `stages` → `dag.nodes`（`span_ids` 关联 `group_id`/`group_label`）→ Span/Track `stage_id` → 角色/`source_kind` 映射 → 无阶段回退 `执行时间线`（`stage_id=None`）；跨阶段 `track_id` 分阶段建泳道并保持 Span `stage_id`/`lane_id` 一致；孤儿 Span 合成中文泳道，画布零丢 Span。
+- **安全分页透传**：`pagination` 透出 `limit`、`offset`、`total`、`next_cursor`、`has_more`、`drifted`、`drift_reason`。`viewer` 的 `drift_reason` 只接受封闭枚举，否则为 `None`。
+- **语义标题归一化**：每个 Task/Span 有非空 `semantic_title`（`<= 72` 字），按展示标题、工作包、任务、切片、摘要、标签依次取值并去掉标记噪音。禁止用裸内部编码作主标签。
+- **原生统一时间线**：`stage_tracks`/`spans`/`flows`/`cross_page_flows`/`pagination` 与 `empty_state` 同响应。`viewer` 只输出白名单哈希，Span 与 Flow 两端使用同一映射，响应不含原始 ID、路径、模型名或密钥。
+- **阶段层级分组（真实 `dag.nodes`）**：按阶段、DAG 节点、Span 的 `stage_id`、角色映射回退。无阶段时用 `执行时间线`。孤儿 Span 仍保留在画布上。
 - **阶段/泳道标签与回退标题**：`viewer=True` 下非规范 `stage_id`/`lane_id` 映射为 `stg-v:`/`lane-v:`，标签仅取规范中文白名单（未知回退 `执行时间线`/`执行泳道`），`role_label` 仅取受控中文白名单；`owner` 标签优先本地化 `display_label`；无时间戳 `project_stage` 回退标题仅 `owner` 区分阶段名称，`viewer` 保持通用脱敏标题。
 - **`cross_page_flows` 与端点解析**：项目级非空透传；空且 `dag` 含 `nodes`/`edges` 按 `dag.nodes[].span_ids` 推导：Chrome Trace 导出仅 `state == "satisfied"` 边（余入 `unexported_edges`），UI DTO 含 `pending`/`unknown` `depends_on` 边带 `state`。端点须全节点单 Span（多/无 Span 为 `None`，不以 `node_id` 充 `span_id`）：
   - 当前页单 Span 若 `ts_ms` 非有限非负（含 `ts_ms=None`）返回 `None` 并标触及当前页，恒标 `unresolved_endpoint: true` 且翻页不重解析（合法 `ts_ms=0`/`duration_ms=0` 保留）；

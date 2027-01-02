@@ -201,6 +201,9 @@ def _emit_telemetry(context, seat, *, state, token_usage, cost_estimate,
     estimate_source = (cost_estimate or {}).get('cost_source')
     cost_source = seat.get('cost_source') or (
         estimate_source if estimate_source not in (None, 'unknown') else None)
+    args = context.get('args')
+    task_id = getattr(args, 'task_id', None)
+    eff = context.get('effective') if isinstance(context.get('effective'), Mapping) else {}
     try:
         record_dispatch_telemetry(
             context['root'], pool=seat['pool'], model=seat['model'], role='PLAN',
@@ -211,12 +214,14 @@ def _emit_telemetry(context, seat, *, state, token_usage, cost_estimate,
             initial_role='PLAN', escalated=False, dispatch_id=dispatch_id,
             attempt_index=1, now_ts=context['now_ts'],
             project_id=context['project_id'],
-            anchor_id=getattr(context.get('args'), 'anchor_id', None),
+            anchor_id=getattr(args, 'anchor_id', None),
             origin_family=seat.get('family'), token_usage=token_usage,
             cost_estimate=cost_estimate, cost_source=cost_source,
             policy_digest=context['policy_digest'], source_kind='cli_dispatch',
-            slice_id=getattr(context.get('args'), 'slice_id', None),
-            task_terminal=True, cancelled=cancelled)
+            slice_id=getattr(args, 'slice_id', None),
+            task_terminal=True, cancelled=cancelled,
+            cost_balance_mode=eff.get('cost_balance_mode'),
+            task_id=task_id, stage_id='plan_draft', tier=seat.get('tier'))
     except (OSError, ValueError):
         pass
 

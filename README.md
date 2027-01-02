@@ -22,7 +22,7 @@
 </p>
 
 <p>
-  <sub>主线 <code>v0.1.0</code> 基于 Python 3.11+ 标准库（<b>零第三方运行依赖</b>），涵盖六层 804 个模块与 32 个统一 CLI 子命令。详见 <a href="docs/roadmap.md">实施路线</a> 与 <a href="CHANGELOG.md">CHANGELOG.md</a>。</sub>
+  <sub>主线 <code>v0.1.0</code> 基于 Python 3.11+ 标准库（<b>零第三方运行依赖</b>），涵盖六层 805 个模块与 32 个统一 CLI 子命令。详见 <a href="docs/roadmap.md">实施路线</a> 与 <a href="CHANGELOG.md">CHANGELOG.md</a>。</sub>
 </p>
 
 <p>
@@ -176,7 +176,7 @@ cp examples/turn-executors.example.json ~/.synodx/turn-executors.json
 
 ### 2. 关键的审查席位与模型池设置（`<repo>/.git/synodx/project-config.json`）
 
-为什么这项设置是工作的前提？因为 SynodX 要求**写代码的作者与正式评审席位来自不同厂商的模型家族**。新版内容评审（`s1_review_mode="dual_s1_or_mixed"`）由纯 `REVIEW` 席承担，L1/L2 小包与合包默认单名异族 `tier_s2`，执行过程监督（规则 → S3 → S2）另行核对派发而不占内容票：
+SynodX 要求**作者与正式评审来自不同模型家族**。内容评审使用 `s1_review_mode="dual_s1_or_mixed"` 的纯 `REVIEW` 席。L1/L2 默认单名异族 `tier_s2`。执行监督（规则 → S3 → S2）另计，不占内容票。严格最低成本不是默认值：
 
 | 关键配置项 | 默认值 | 用途与常见调整建议 |
 |---|---|---|
@@ -193,15 +193,18 @@ cp examples/turn-executors.example.json ~/.synodx/turn-executors.json
 # 0. 若尚未导入目标仓库，先执行一次只读导入（将项目配置落入 <repo>/.git/synodx/）
 synodx onboard /path/to/repo --mode observe
 
-# 1. 预览席位变化（适合本机装了 3 家大模型：保持 2R1S 常规基线，异族不足时自动切换 1R1S + 顾问策略）
+# 1. 预览严格最低成本与纯评审席（dual_s1_or_mixed；不使用 advisory_plus_1r1s）
 synodx config preview --project /path/to/repo --scope project --impact \
-  --patch-json '{"audit_quorum_shortage_strategy":"advisory_plus_1r1s"}'
+  --patch-json '{"s1_review_mode":"dual_s1_or_mixed","cost_balance_mode":"free_first_weighted","cost_tolerance_ratio":0.0,"cost_tolerance_abs":0.0,"advisory_paid_cost_cap_ratio":0.0}'
 
-# 2. 确认无误后写入 <repo>/.git/synodx/project-config.json（并发场景可改用预览返回的 --expected-sha256）
+# 2. 确认无误后写入 <repo>/.git/synodx/project-config.json（并发可改用预览返回的 --expected-sha256）
 synodx config set --project /path/to/repo --scope project --no-cas \
-  --patch-json '{"audit_quorum_shortage_strategy":"advisory_plus_1r1s"}'
+  --patch-json '{"s1_review_mode":"dual_s1_or_mixed","cost_balance_mode":"free_first_weighted","cost_tolerance_ratio":0.0,"cost_tolerance_abs":0.0,"advisory_paid_cost_cap_ratio":0.0}'
 
-# 3. 随时在项目配置中停用或重新开启某个欠费/维护中的模型池
+# 3. 按任务查看消耗（只统计具名 task_id；未知费用保持 unknown）
+synodx analytics --report --task-id <id> --project-root /path/to/repo
+
+# 4. 随时在项目配置中停用或重新开启某个欠费/维护中的模型池
 synodx config set --project /path/to/repo --scope project --no-cas \
   --patch-json '{"pool_gates":{"grok-pool":{"enabled":false}}}'
 ```
@@ -210,7 +213,7 @@ synodx config set --project /path/to/repo --scope project --no-cas \
 
 ## 导入项目的两种方式
 
-无论免安装还是安装后运行，`onboard --mode observe` 默认都以**严格只读**模式把配置与运行记录放进目标仓库的 `<repo>/.git/synodx/`，**不会往你的业务代码目录塞任何多余文件，也不污染 Git 提交历史**；后续需要派 AI 去临时隔离工作树改代码时，推荐用 `config set` 原地将 `mode` 切为 `"active"`，所有既有池开关与审查配置都原样保留在 `.git/synodx/` 内（注意：`onboard --force` 会重建初始配置，切换模式时勿用 `--force` 覆盖）。
+`onboard --mode observe` 默认只读，配置与运行记录放进 `<repo>/.git/synodx/`，不往业务目录加文件，也不进 Git 提交。要派临时工作树改代码时，用 `config set` 把 `mode` 改为 `"active"`（勿用 `onboard --force`，它会重建配置）。
 
 <table>
 <tr>
@@ -280,7 +283,7 @@ synodx mcp --project /path/to/repo
    ```bash
    synodx project-status --project-root /path/to/repo --sync --format markdown
    ```
-   看输出里的三行：`Ready exec pools`（可写代码的池）、`Ready readonly audit pools`（可只读审代码的池）和 `Cross-family audit ready: True`（若为 `False`，检查只读池是否写了 `declared_readonly: true`，或按上一节开启 `advisory_plus_1r1s`）。
+   看 `Ready exec pools`、`Ready readonly audit pools` 与 `Cross-family audit ready: True`。为 `False` 时检查只读池的 `declared_readonly: true`，并确认项目使用上一节的 `dual_s1_or_mixed`。
 
 2. **验证业务项目换别家大模型审代码 &amp; 临时隔离工作树写代码**：
    ```bash
@@ -346,9 +349,11 @@ synodx mcp --project /path/to/repo
 
 结合社区成熟工程实践（Git Worktree 写隔离、跨模型交叉 Code Review、Docs-as-Code 静态代码与文档对账），下表如实区分**当前直接可用的能力**与**排在后续阶段的规划**（详见 [实施路线](docs/roadmap.md)）：
 
-| 能力方向 | 当前 `v0.1.0` 已落地实现 | Roadmap 待落地规划（P4 / P5，当前未启用） |
+| 能力方向 | 当前已落地实现 | 待落地规划（未作为整套启用） |
 |---|---|---|
 | **团队与角色配置** | `~/.synodx/` + `.git/synodx/project-config.json` 分层 JSON 配置、模型池开关与跨厂商审查席位规则 | 声明式 `team.yaml` 团队角色模板、后台常驻定时触发器与第三方插件开发包（P4） |
+| **统一任务工作台与分阶段调度** | 纯评审席 `dual_s1_or_mixed` 自举试点 | 四区、S3/S2 全自动分级、预授权自动推进、跨端租约换代（`planned`） |
+| **`task_id` 粒度全调用成本** | `analytics --report --task-id` 按任务汇总（`implemented`） | 成本区与任务页同一事件游标同屏（`planned`） |
 | **角色协同与交接** | 多 Desktop MCP 显式握手信箱（`.git/synodx/handshakes/ledger.json`）、Trellis 只读图纸进度投影、方案盲审（`plan-review`）、工作区异族审查与长会话接力（`session`） | 终态会话与握手超保留窗口自动折入历史归档视图（P4） |
 | **花费统计与经验积累** | 每次调用的耗时/Token/花费台账、欠费冷却与自动重探、`analytics` 离线策略对比回放 | 项目内 `knowledge/` 经验库自动沉淀检索、固定评测集对照验证与自动晋级闭环（P5） |
 | **架构与文档防腐烂** | `docs audit` / `verify` 自动检查六层依赖、死链、失效源码路径/行号、子包/CLI/MCP 漏写与架构图真实性 | 跨多周期的长程模块完整度半自动复盘草案（P4） |

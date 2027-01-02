@@ -103,20 +103,56 @@ def _format_verdicts_md(report: Mapping) -> list[str]:
     return lines
 
 
+def _format_tasks_md(report: Mapping) -> list[str]:
+    by_task = report.get("by_task")
+    if not isinstance(by_task, Mapping):
+        return []
+    lines = [
+        "## 按任务消耗明细 (task_id 粒度)",
+        "",
+        f"- 具名任务数: {by_task.get('task_count', 0)} | 显式归属调用: {by_task.get('explicit_task_id_count', 0)}"
+        f" | 未归属调用: {by_task.get('unattributed_call_count', 0)}"
+        f" | task_id 覆盖率: {_md_cell(by_task.get('task_id_coverage_ratio'))}"
+        f" | 去重丢弃: {by_task.get('duplicate_dropped_count', 0)}",
+        "",
+    ]
+    rows = []
+    for row in by_task.get("tasks") or []:
+        tid = row.get("task_id") if row.get("attribution_source") == "explicit" else "unattributed"
+        tok = (row.get("tokens") or {}).get("total_tokens")
+        rows.append((
+            tid, row.get("attribution_source"), row.get("total_calls"),
+            f"{row.get('exec_calls', 0)}/{row.get('plan_calls', 0)}/{row.get('audit_calls', 0)}/{row.get('supervision_calls', 0)}",
+            row.get("free_calls"), row.get("paid_calls"), tok,
+            row.get("known_credit_units"), row.get("known_cost_usd"),
+            row.get("total_duration_ms"),
+        ))
+    _md_table(
+        lines,
+        ("任务 (task_id)", "归属", "总调用", "执/方/审/监", "免费", "付费", "Token", "信用合计", "已知成本(USD)", "总耗时(ms)"),
+        rows,
+    )
+    return lines
+
+
 def format_execution_cost_report_markdown(report: Mapping) -> str:
     """Render the execution-cost report as readable Chinese Markdown tables."""
     source = report if isinstance(report, Mapping) else {}
+    cfg = source.get("config") if isinstance(source.get("config"), Mapping) else {}
     lines = [
         "# 执行成本报告",
         "",
         f"- 生成时间: {source.get('generated_at')}",
         f"- 起始时间: {source.get('since_ts')}",
+        f"- 任务: {source.get('task_id') or '全部'}",
         f"- 切片: {source.get('slice_id') or '全部'}",
         f"- 窗口天数: {source.get('window_days')}",
+        f"- 定价目录: {cfg.get('pricing_catalog_status') or 'unknown'} ({cfg.get('pricing_catalog_digest') or '—'})",
         "",
     ]
     for section in (
         _format_cost_summary_md(source),
+        _format_tasks_md(source),
         _format_strata_md(source),
         _format_seats_md(source),
         _format_verdicts_md(source),

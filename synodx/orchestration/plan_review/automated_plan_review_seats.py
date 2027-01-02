@@ -44,6 +44,7 @@ from synodx.runtime.evidence.capability_evidence_tiers import (
     CURRENT_TIER_TAXONOMY_VERSION, normalize_capability_tier, resolve_item_taxonomy_version,
 )
 from synodx.runtime.paths import resolve_project_runtime_dir
+from synodx.storage.analytics.analytics_task_cost import extract_outcome_usage_and_cost
 from synodx.storage.analytics.dispatch_analytics import record_dispatch_telemetry
 from synodx.storage.ledgers.store_project_capability_matrix import (
     ProjectCapabilityMatrixError, load_project_active_cooldowns, load_project_capability_matrix,
@@ -334,7 +335,7 @@ def execute_readonly_plan_seat(
     evidence_policy: Mapping, policy_digest: str, project_id: str, plan_id: str,
     round_label: str, now_ts: int, executor_runner=None,
     audit_policy: Mapping | None = None, review_scope: str | None = None,
-    prefix_cache_sha256: str | None = None,
+    prefix_cache_sha256: str | None = None, task_id: str | None = None,
 ) -> dict:
     """Invoke one read-only external reviewer CLI seat and record dispatch telemetry."""
     raw_entry = match_executor_profile(executors, seat["pool"], seat["model"], mode="ask")
@@ -345,27 +346,23 @@ def execute_readonly_plan_seat(
     )
     runner = run_declarative_executor if executor_runner is None else executor_runner
     dispatch_id = f"plan-{round_label.lower()}-{uuid.uuid4().hex[:10]}"
+    started_at_ms = int(time.time() * 1000)
     try:
-        outcome = runner(
-            runnable, prompt, Path(project_root),
-            evidence_policy=dict(evidence_policy), evidence_now_ts=now_ts,
-        )
+        outcome = runner(runnable, prompt, Path(project_root), evidence_policy=dict(evidence_policy), evidence_now_ts=now_ts)
     except TimeoutError:
         outcome = {"error_code": "timeout", "exit_code": None}
-    reply = str((outcome or {}).get("reply_text") or "")
-    patterns = semantic_failure_patterns(runnable)
-    semantic = evaluate_semantic_state(outcome or {}, patterns)
-    exit_code = (outcome or {}).get("exit_code")
-    error_code = (outcome or {}).get("error_code")
-    observed = str((outcome or {}).get("observed_model_id") or "").strip() or None
+    finished_at_ms = int(time.time() * 1000)
+    outcome_map = outcome if isinstance(outcome, Mapping) else {}
+    reply = str(outcome_map.get("reply_text") or "")
+    semantic = evaluate_semantic_state(outcome_map, semantic_failure_patterns(runnable))
+    exit_code, error_code = outcome_map.get("exit_code"), outcome_map.get("error_code")
+    observed = str(outcome_map.get("observed_model_id") or "").strip() or None
     if observed is not None and observed != seat["model"]:
-        semantic = "observed_model_mismatch"
-        error_code = error_code or f"observed_model_mismatch:{observed}"
+        semantic, error_code = "observed_model_mismatch", error_code or f"observed_model_mismatch:{observed}"
     elif not reply.strip() and semantic == "ok":
-        semantic = "semantic_error"
-        error_code = error_code or "empty_reply"
-    timed_out = bool((outcome or {}).get("killed_tree") or (outcome or {}).get("stall_reason")
-                     or (outcome or {}).get("timed_out") or "timeout" in str(error_code).lower())
+        semantic, error_code = "semantic_error", error_code or "empty_reply"
+    timed_out = bool(outcome_map.get("killed_tree") or outcome_map.get("stall_reason")
+                     or outcome_map.get("timed_out") or "timeout" in str(error_code).lower())
     ok = not timed_out and exit_code == 0 and semantic == "ok" and bool(reply.strip())
     quota_origin = seat.get("quota_origin") if isinstance(seat.get("quota_origin"), str) else None
     sched_decision: dict = {}
@@ -373,18 +370,23 @@ def execute_readonly_plan_seat(
         sched_decision["quota_exhausted"] = seat["quota_exhausted"]
     if quota_origin:
         sched_decision["quota_origin"] = quota_origin
+    token_usage, cost_estimate = extract_outcome_usage_and_cost(
+        Path(project_root), pool=seat["pool"], model=seat["model"], outcome=outcome_map)
     try:
         record_dispatch_telemetry(
             Path(project_root), pool=seat["pool"], model=seat["model"], role=seat["seat"],
             ok=ok, semantic_state=semantic, error_code=error_code, timed_out=timed_out,
-            duration_ms=(outcome or {}).get("duration_ms"), credit_multiplier=seat.get("credit_multiplier"),
+            duration_ms=outcome_map.get("duration_ms"), credit_multiplier=seat.get("credit_multiplier"),
             initial_role=seat["seat"], escalated=False, dispatch_id=dispatch_id, attempt_index=1,
             now_ts=now_ts, project_id=project_id, anchor_id=plan_id, origin_family=seat["origin_family"],
             policy_digest=policy_digest, source_kind="cli_dispatch", plan_id=plan_id, task_terminal=True,
+            token_usage=token_usage, cost_estimate=cost_estimate,
+            cost_source=(cost_estimate or {}).get("cost_source"),
             scheduling_decision=sched_decision or None, review_scope=review_scope,
             reasoning_effort=eff_effort, prefix_cache_sha256=prefix_cache_sha256,
-            quota_origin=quota_origin,
-        )
+            quota_origin=quota_origin, started_at_ms=started_at_ms, finished_at_ms=finished_at_ms,
+            task_id=task_id, stage_id=f"plan_review_{round_label.lower()}",
+            tier=seat.get("capability_tier"))
     except (OSError, ValueError):
         pass
     if timed_out:

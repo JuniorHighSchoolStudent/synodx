@@ -11,6 +11,7 @@ from synodx.runtime.evidence.capability_evidence_ledger import (
     renew_evidence_on_invocation,
 )
 from synodx.runtime.evidence.capability_evidence_policy import passive_renewal_enabled
+from synodx.storage.analytics.analytics_task_cost import extract_review_task_context
 from synodx.storage.analytics.dispatch_analytics import (
     load_dispatch_telemetry,
     record_dispatch_telemetry,
@@ -123,6 +124,7 @@ def _record_attempt_post(args, root, exec_seat, exec_block, *, current_role, pla
     telemetry_ok = bool(semantic_ok and not mismatch and not verify_failed)
     telemetry_error = ('verification_failed' if verify_capability_failure
                        else exec_block.get('error_code'))
+    task_id, stage_id = extract_review_task_context(args)
     try:
         record_dispatch_telemetry(
             root, pool=exec_seat['pool'], model=exec_seat['model'], role=current_role,
@@ -148,7 +150,8 @@ def _record_attempt_post(args, root, exec_seat, exec_block, *, current_role, pla
             slice_title=(semantic_titles or {}).get("slice_title"),
             started_at_ms=attempt_started_at_ms,
             finished_at_ms=attempt_finished_at_ms,
-            cost_balance_mode=_attempt_cost_balance_mode(args))
+            cost_balance_mode=_attempt_cost_balance_mode(args),
+            task_id=task_id, stage_id=stage_id, tier=exec_seat.get('tier'))
     except (OSError, ValueError):
         pass
     _maybe_record_quota(

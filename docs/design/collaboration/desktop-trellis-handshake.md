@@ -67,7 +67,7 @@ offered ──(ack: 校验目标角色 + 锁定互斥 write_set)──▶ acknow
 - **桌面会话硬寿命防腐与防冲突续接（`desktop-session-relay-packet/1` & `desktop-session-preflight/1`）**：握手账本维护会话单调计数并接入 `session_rotation_policy`：只读协调窗豁免 `stage_boundary`，可写窗交付后或超阈值时新 `ack`/`offer` 拒 `desktop_session_rotation_required`（放行 `deliver`/`release_writer`/`coop_session_rotate`）。
   - `coop_session_rotate` 核验 `rotation_auth_token` 与停写证明，按单向锁序将旧会话置 `superseded`，分配后继会话、单次 `handoff_grant_token` 与 `hs-rot-*` 后继单（保留未决澄清与污染家族），输出含 `launch_contract`（未归档、`RUN_STATE_IDLE`、共享工作树禁自动跑首轮 prompt）的 `<= 4096B` 无 `<think>` 接力包。
   - 拉起新对话前，`desktop_session_preflight.py` 执行四维预检：活动可写会话与 `native_session_id` 唯一性、握手占锁与调度租约、`active-attempts/` `(owner_pid, create_time_ns)` 存活进程及宿主活动对话；存在并发调用或写锁时 `safe_to_auto_execute_prompt=False`，注册锁内阻断 `native_session_id_already_active` 与 `archived_sessions` 复活。
-  - 见[本地确认后的 Feature 执行参考](workflow-and-plan-review.md#4-本地确认后的-feature-执行参考feature-execution1)与[sessions-and-handoff.md](sessions-and-handoff.md)：主动确认后启动独立后台进程（`--foreground` 前台，无需 Desktop 在线），非交接包、非原生会话（原生恢复须适配器支持）；断开后读 `<runtime_dir>/feature-runs/<canonical_digest(plan_id)>/progress.json`，暂停后按权威文档 `resume` 续跑，进程停止未证明须保留 `hold`，不得声称自动重启。
+  - 续跑见 [Feature 执行参考](workflow-and-plan-review.md#4-本地确认后的-feature-执行参考feature-execution1) 与 [sessions-and-handoff.md](sessions-and-handoff.md)。任务号独立于 Turn 和原生会话。实施确认绑定方案版本并触发后台交接。无认领回执不得代写。已登记能力并返回认领回执后才显示已接管。换端先撤旧租约并确认停止或隔离。MCP 不匹配时核对同版本 CLI，否则暂停。失联不阻塞独立分支。跨端租约换代为 `planned`。未证明停止则保留 `hold`。
 
 ## 4. 标准 `stdio` MCP 协同工具契约
 

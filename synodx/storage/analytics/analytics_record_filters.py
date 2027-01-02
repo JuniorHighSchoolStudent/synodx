@@ -201,9 +201,14 @@ def resolve_telemetry_project_id(
     return name or None
 
 
-def _record_matches_filter(record: Mapping, source_kind: str, slice_id: str | None) -> bool:
+def _record_matches_filter(
+    record: Mapping, source_kind: str, slice_id: str | None,
+    task_id: str | None = None,
+) -> bool:
     if source_kind != "all" and _record_source_kind(record) != source_kind:
         return False
     if slice_id is not None and record.get("slice_id") != slice_id:
+        return False
+    if task_id is not None and record.get("task_id") != task_id:
         return False
     return True

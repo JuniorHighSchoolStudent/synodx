@@ -60,6 +60,7 @@ def _analytics_report(args):
     slice_map = _analytics_slice_map(args)
     report = build_execution_cost_report(
         args.project_root, since_ts=args.since_ts, slice_id=args.slice_id,
+        task_id=getattr(args, 'task_id', None),
         window_days=args.days, project_id=_analytics_project_id(args),
         dispatch_slice_map=slice_map)
     if args.as_json or args.format == 'json':
@@ -218,7 +219,8 @@ def _analytics(args):
     slice_map = _analytics_slice_map(args)
     payload = summarize_dispatch_analytics(
         args.project_root, window_days=args.days, since_ts=args.since_ts,
-        slice_id=args.slice_id, project_id=_analytics_project_id(args),
+        slice_id=args.slice_id, task_id=getattr(args, 'task_id', None),
+        project_id=_analytics_project_id(args),
         dispatch_slice_map=slice_map)
     cooldowns = {}
     try:

@@ -23,7 +23,7 @@
 - **SSE 游标与无游标遥测事件区分**：带非空 `cursor_id` 的增量信封按其去重并推进续订游标；无游标的 `telemetry_updated` 不复用浏览器按 WHATWG SSE 继承的 `lastEventId` 判重或推进游标，按 `(project_id, revision)` 触发快照刷新；`resync_required` 清空旧游标并全量重同步，断连显 `stale`。
 - **统一 Chrome Tracing / Perfetto 画布（`流程与评审` 视图）**：单一画布统一可折叠阶段/泳道树（复合键 `(stage_id, lane_id)`，缺省 `__default__`）、带人类可读 `semantic_title` 的水平 Span 切片与页内 Bezier 因果流箭头，无外挂 DAG 卡片；缺失/非法 `ts_ms` 的 Span 收入无时间戳条带，不生成虚假连线或 `NaN`；任务/Span 主标题均为语义摘要，内部编码仅作次级元数据。
 - **紧凑空闲折叠时间轴**：总跨度 > 15 分钟且含长空闲时默认紧凑模式，将长空闲折叠为固定断轴（标真实空闲时长）并放大活跃 Span 宽度；工具条一键切回严格线性时间轴；刻度防重叠且不遮挡阶段表头；因果箭头按 `state` 区分：`satisfied`（或缺失）实线，`pending`/`unknown` 虚线。
-- **时间线交互与拖拽缩放（F-5/F-6）**：紧凑模式外圈时间留白 `0ms`；左泳道树 `132px` 可折叠，仅折叠时画布内联标阶段名；默认隐藏无定时 Span 空泳道并可切换；支持抓手光标、`100%` 适应态（或 `Shift+拖拽`）框选放大、放大态按分段轴 1:1 拖拽平移、可拖缩略导航条、`Shift+滚轮`/触控板平移、双击聚焦 4× 及工具条缩放比与左右平移；任务面板支持「查看最新任务」与折叠。
+- **时间线交互与拖拽缩放（F-5/F-6）**：紧凑模式外圈留白 `0ms`。左泳道 `132px` 可折叠。支持适应、框选放大和拖拽平移。任务面板可查看最新任务。
 - **多页连续加载与合并**：任务与时间线按 `pagination.next_cursor` 分页去重追加；合并要求同 `project_id`/`task_key`/`run_version` 与一致 `projection_revision`（漂移丢弃旧响应或提示刷新）。跨页边仅在端点无冲突、两端已载入且 `ts_ms` 有限非负（保留 `0`）时提升为页内 Flow；否则留 `cross_page_flows` 标 `unresolved_endpoint: true`。
 - **按需底部 Span Inspector 抽屉（`SpanInspectorDrawer`）**：未选中收起；选中展示状态徽标、语义标题/副标题、起止时间、阶段/泳道、一键跳转任务闭环、任务语义摘要（切片/WP/裁决/错误码）、上下游分组因果流、含淘汰原因的调度归因、模型/家族、结构化 Token 明细与四态成本及技术元数据。仅 `redacted === true` 标「只读脱敏」，空值显「暂无/未知」；池/档位优先 `scheduling_evidence.selected` 回退 `model_attribution`，枚举中文化。
 - **版本绑定认证导出**：Chrome Trace JSON 导出分项目级/任务级；`scope=task` 严格绑定已成功加载且匹配选中任务的时间线非空 `projection_revision`，携带会话鉴权头并兼容代理前缀；修订缺失或后端 `409`（`trace_projection_drift`）时提示刷新重试，严禁静默回退项目级导出；项目级超预算返回 `413`。
@@ -41,7 +41,7 @@
   - 全局独占字段（如 `pool_concurrency_limits`、`allowed_import_roots`、`allowed_remote_hosts`）按 `target_scope="global"` 绑定 `global_sha256` 独立提交，与 `project_sha256` 分离；409 提示重新载入，切换项目清空未保存草稿。
 - **只读脱敏、安全渲染与统一分析出口**：`viewer` 禁用写入并跳过仅 Owner 的设备清单接口；扫码二维码以 `data:image/svg+xml` 呈现，严禁注入原始 HTML/SVG；监控视图消费 `/api/v1/analytics?format=unified`（零调用废弃别名）；运维写动作（GC 计划/执行、文档审计、Nginx 配置）走 `POST` 且零外部 CDN。
 - **全站三层选中态与中文枚举**：四个控制台视图统一三层选中态：主侧栏主色指示条 + 柔和底色 + 加粗，二级导航/主页签柔和底色 + 细描边，筛选芯片轻量描边。调度模式、GC 健康、预设、探测失败、阶段/计划状态等协议枚举中文化（原码入 tooltip），大数千分位，移除裸 API/JSON 路径，既有测试钩子兼容。
-- **工作台与待处理数单一事实来源（`工作台` 视图）**：`Sidebar` 导航徽标、`工作台` KPI 与 `任务与会话` 共用同一待处理计数（人工求助 + 待审批回合 + 工作树隔离），`viewer` 快照一致；现行提供活跃任务卡片、近期交付摘要、调度暂停/恢复 CAS 意图与快捷回合派发（`observe` 禁 `work` 写入）；目标任务页（`planned`）按四区（阶段路线、工作包图、审批与审监设置、收件箱与成本）共用统一事件游标演进。
+- **工作台与待处理数单一事实来源（`工作台` 视图）**：导航徽标、工作台 KPI 与任务页共用同一待处理计数，`viewer` 快照一致。现行是活跃任务卡片、交付摘要、暂停/恢复和快捷回合（`observe` 禁 `work` 写入）。目标任务页（`planned`）顶部固定任务号、项目、版本、预算余量、待决定和上次事件时间。四区（阶段路线、工作包图、审批与审监设置、收件箱与成本）共用同一事件游标。写命令校验身份、项目权限、期望版本和幂等键。同键同载返回已记录结果，同键异载拒绝。事件缺口先补快照再续读。倍率为零只表示本项目计量口径，不表示供应商零收费。详见 [state-and-safety.md](state-and-safety.md)。
 - **任务与会话双页签治理（`任务与会话` 视图）**：收敛为「待办与审批」「会话与回合」两页签，纯中文，移除重复配对/隧道表单及假按钮；覆盖 `approval_digest` 回合审批与排队取消、整数 `expected_revision` 与 409 横幅的求助处置及草稿经验沉淀、6 字段工作树隔离解除、活跃授权吊销、快速需求录入、会话分桶与右侧详情抽屉（`continue`/`rotate`/`recover-rotation`）。
 - **未脱敏只读接口默认闭门守卫（Fail-Closed Role Gate）**：当前 `activeProjectId` 的 `/api/v1/snapshot` 返回并核验 `redacted !== true && viewer !== true` 前保持闭门；首屏/快照失败/项目切换/`viewer` 下零请求 `/api/v1/inbox`、`/api/v1/voice/intakes` 与 `/api/v1/voice/capabilities`，切换项目立即清空工作台、待办与会话状态。
 

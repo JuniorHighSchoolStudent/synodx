@@ -54,6 +54,7 @@ def redact_analytics_for_viewer(payload: dict) -> dict:
     overall = overall if isinstance(overall, dict) else {}
     cooldowns = data.get("active_cooldowns")
     cooldown_count = len(cooldowns) if isinstance(cooldowns, list) else 0
+    by_task = data.get("by_task") if isinstance(data.get("by_task"), dict) else {}
     return {
         "schema": copy.deepcopy(data.get("schema")),
         "window_days": copy.deepcopy(data.get("window_days")),
@@ -67,6 +68,9 @@ def redact_analytics_for_viewer(payload: dict) -> dict:
         },
         "by_pool": [],
         "by_model": [],
+        "by_task": [],
+        "task_count": _safe_int(by_task.get("task_count")),
+        "task_id_coverage_ratio": _safe_viewer_metric(by_task.get("task_id_coverage_ratio")),
         "by_role": _redact_group_rows_for_viewer(data.get("by_role"), "role"),
         "by_complexity": _redact_group_rows_for_viewer(
             data.get("by_complexity"), "complexity"),
@@ -145,6 +149,7 @@ def redact_cost_report_for_viewer(report: dict | None, *, cost_counts=None,
     failures = failures if isinstance(failures, dict) else {}
     by_seat = data.get("by_seat")
     by_seat = by_seat if isinstance(by_seat, list) else []
+    by_task = data.get("by_task") if isinstance(data.get("by_task"), dict) else {}
     config = data.get("config")
     config = config if isinstance(config, dict) else {}
     enabled = config.get("enabled_pools")
@@ -171,6 +176,9 @@ def redact_cost_report_for_viewer(report: dict | None, *, cost_counts=None,
         },
         "by_seat": [],
         "seat_count": len(by_seat),
+        "by_task": [],
+        "task_count": _safe_int(by_task.get("task_count")),
+        "task_id_coverage_ratio": _safe_viewer_metric(by_task.get("task_id_coverage_ratio")),
         "config": {
             "public_prior_loaded": loaded,
             "public_prior_status": status,

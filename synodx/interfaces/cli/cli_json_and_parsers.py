@@ -101,6 +101,7 @@ def _register_analytics(commands):
     command.add_argument('--now-ts', type=int, default=None)
     command.add_argument('--since-ts', type=int, default=None)
     command.add_argument('--slice-id', default=None)
+    command.add_argument('--task-id', default=None)
     command.add_argument('--format', choices=('text', 'md', 'markdown', 'json'),
                          default=None)
     command.add_argument('--bootstrap-summary', action='store_true')

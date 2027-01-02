@@ -88,16 +88,12 @@ def _resolve_tier_seat(root, effective, policy, *, tier: str, now_ts: int, globa
         evidence_policy = resolve_evidence_policy(effective)
         requirements = {"MONITOR": resolve_audit_capability_requirement(
             "MONITOR", audit_purpose="general", audit_policy=effective.get("audit_capability_policy"))}
-        selection_policy = {
+        sel_policy = {
             **build_selection_policy_from_effective_config(dict(effective)),
-            "cost_balance_mode": "cost_first",
-            "explicit_cost_balance_mode": True,
-            "ranking_preference": "cost_first",
-            "prefer_higher_capability": False,
-        }
+            "cost_balance_mode": "cost_first", "explicit_cost_balance_mode": True,
+            "ranking_preference": "cost_first", "prefer_higher_capability": False}
         selection = select_seats(
-            root, models=tier_models,
-            selection_policy=selection_policy,
+            root, models=tier_models, selection_policy=sel_policy,
             executors=executors, exec_roles=(), audit_roles=("MONITOR",), author_families=(),
             now_ts=now_ts, refresh_stale=False, evidence_policy=evidence_policy,
             active_cooldowns=load_project_active_cooldowns(root, now_ts=now_ts),
@@ -138,7 +134,8 @@ def _resolve_tier_seat(root, effective, policy, *, tier: str, now_ts: int, globa
         return None
     runnable = {**runnable, "mode": "ask", "resolved_model": selected["model"], "model_id": selected["model"]}
     return {"runnable": runnable, "pool": selected["pool"], "model": selected["model"],
-            "tier": tier, "evidence_policy": evidence_policy}
+            "tier": tier, "credit_multiplier": float(raw_cost),
+            "cost_balance_mode": sel_policy.get("cost_balance_mode"), "evidence_policy": evidence_policy}
 
 def _render_supervision_prompt(payload) -> str:
     safe = {}
@@ -166,15 +163,20 @@ def _parse_supervision_reply(reply) -> dict | None:
     action = doc.get("action") if isinstance(doc, dict) and set(doc) == {"action"} else None
     return {"action": action} if isinstance(action, str) and action in _ACTIONS else None
 
-def _build_invoke(root, adapters: Mapping):
-
+def _build_invoke(root, adapters: Mapping, *, wave_id=None, project_id=None, task_id=None):
     def invoke(tier: str, sanitized):
         seat = adapters.get(tier) if isinstance(adapters, Mapping) else None
         if not isinstance(seat, Mapping):
             return None
+        started_ms = int(time.time() * 1000)
         outcome = run_declarative_executor(
             seat["runnable"], _render_supervision_prompt(sanitized), root,
             evidence_policy=seat.get("evidence_policy"))
+        from synodx.storage.analytics.analytics_task_cost import record_supervision_call_telemetry
+        record_supervision_call_telemetry(
+            root, seat=seat, tier=tier, outcome=outcome, started_ms=started_ms,
+            finished_ms=int(time.time() * 1000), wave_id=wave_id,
+            project_id=project_id, task_id=task_id)
         if (not isinstance(outcome, Mapping) or outcome.get("error_code")
                 or outcome.get("timed_out") or outcome.get("killed_tree")):
             return None
@@ -187,10 +189,11 @@ def _build_invoke(root, adapters: Mapping):
     return invoke
 class WaveDispatchSupervision:
 
-    def __init__(self, root, effective, work_packages, *, approval=None, global_config_path=None, now_ts=None):
+    def __init__(self, root, effective, work_packages, *, approval=None, global_config_path=None, now_ts=None, task_id=None):
         self.root = Path(root).resolve()
         self.effective = dict(effective) if isinstance(effective, Mapping) else {}
         self.policy = rules.resolve_supervision_policy(self.effective)
+        self.task_id = task_id if isinstance(task_id, str) and task_id.strip() else None
         self.expected = [
             {"wp_id": str(wp.get("wp_id")),
              "write_set": sorted(str(p) for p in (wp.get("declared_write_set") or ()))}
@@ -312,7 +315,7 @@ class WaveDispatchSupervision:
                     break
                 adapters[tier] = seat
             if adapters:
-                self._invoke = _build_invoke(self.root, adapters)
+                self._invoke = _build_invoke(self.root, adapters, wave_id=self.wave_id, project_id=self.effective.get("project_id"), task_id=self.task_id)
             else:
                 self._adapter_failed = True
         return self._invoke
@@ -351,9 +354,8 @@ def _reconciliation_reasons(found: Mapping) -> list[str]:
     return [code for key, code in pairs if found.get(key)]
 
 def build_wave_supervision_session(root, effective, spec, *, global_config_path=None, now_ts=None):
-    return WaveDispatchSupervision(root, effective, spec.get("work_packages") or (),
-                                   approval=spec.get("plan_anchor_digest") or spec.get("plan_id"),
-                                   global_config_path=global_config_path, now_ts=now_ts)
+    tid = spec.get("task_id") if isinstance(spec, Mapping) else None
+    return WaveDispatchSupervision(root, effective, spec.get("work_packages") or (), approval=spec.get("plan_anchor_digest") or spec.get("plan_id"), global_config_path=global_config_path, now_ts=now_ts, task_id=tid)
 
 def _make_runner(wp_spec: dict, *, root, args, dispatch_fn, lease_box, meta_lock,
                  dispatch_meta, admissible_check, build_args, supervision=None):

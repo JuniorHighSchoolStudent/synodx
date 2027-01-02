@@ -27,6 +27,7 @@ def load_dispatch_telemetry(
     telemetry_path: str | Path | None = None,
     since_ts: int | None = None,
     slice_id: str | None = None,
+    task_id: str | None = None,
     source_kind: str = "all",
     include_watched_exec: bool = False,
     exclude_source_kinds: Sequence[str] | None = None,
@@ -60,7 +61,7 @@ def load_dispatch_telemetry(
                 continue
             if cutoff is not None and int(item.get("ts", 0)) < cutoff:
                 continue
-            if not _record_matches_filter(item, source_kind, slice_id):
+            if not _record_matches_filter(item, source_kind, slice_id, task_id=task_id):
                 continue
             if not _source_kind_allowed(_record_source_kind(item), source_kind,
                                          include_watched_exec, excluded_kinds):

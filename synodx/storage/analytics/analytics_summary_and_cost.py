@@ -12,6 +12,7 @@ from synodx.storage.analytics.analytics_cost_markdown import _build_recommendati
 from synodx.storage.analytics.analytics_record_filters import DISPATCH_ANALYTICS_SCHEMA, _UNSET, _AnalyticsHooks, _record_matches_filter, _validate_source_filter
 from synodx.storage.analytics.analytics_slice_summary import _build_slice_task_summary_impl, _memoized_activity_check, _resolve_record_slice_id
 from synodx.storage.analytics.analytics_task_classifier import _classify_task_group_impl, _known_free_share, _record_is_audit, _summarize_watched_exec_runs, _task_audit_counts, _task_duration_total, _task_group_key, _task_sort_key
+from synodx.storage.analytics.analytics_task_cost import build_task_cost_summary
 from synodx.storage.analytics.analytics_telemetry_read import _telemetry_cutoff
 
 
@@ -92,14 +93,15 @@ def _filter_records_by_slice(
 
 def _summarize_watched_scan_impl(
     project_root, *, window_days, now_ts, state_dir, telemetry_path,
-    since_ts, slice_id, project_id, dispatch_slice_map=None,
+    since_ts, slice_id, project_id, dispatch_slice_map=None, task_id=None,
     hooks: _AnalyticsHooks,
 ) -> dict:
+    extra = {"task_id": task_id} if task_id is not None else {}
     records, _corrupt = hooks.load_dispatch_telemetry(
         project_root, window_days=window_days, now_ts=now_ts,
         state_dir=state_dir, telemetry_path=telemetry_path, since_ts=since_ts,
         slice_id=None, source_kind="watched_exec",
-        include_watched_exec=True, project_id=project_id,
+        include_watched_exec=True, project_id=project_id, **extra,
     )
     records = _filter_records_by_slice(records, slice_id, dispatch_slice_map)
     return _summarize_watched_exec_runs(records)
@@ -141,6 +143,7 @@ def summarize_dispatch_analytics_impl(
     telemetry_path: str | Path | None = None,
     since_ts: int | None = None,
     slice_id: str | None = None,
+    task_id: str | None = None,
     source_kind: str = "all",
     project_id: str | None = None,
     activity_check=None,
@@ -159,19 +162,20 @@ def summarize_dispatch_analytics_impl(
     raw_now = time.time() if now_ts is None else now_ts
     stamp = int(raw_now)
     include_watched = source_kind == "watched_exec"
+    load_extra = {"task_id": task_id} if task_id is not None else {}
     records, corrupt_lines = hooks.load_dispatch_telemetry(
         project_root,
         window_days=window_days, now_ts=stamp,
         state_dir=state_dir, telemetry_path=telemetry_path,
         since_ts=since_ts, slice_id=None, source_kind=source_kind,
-        include_watched_exec=include_watched, project_id=project_id,
+        include_watched_exec=include_watched, project_id=project_id, **load_extra,
     )
     records = _filter_records_by_slice(records, slice_id, dispatch_slice_map)
     watched_exec_runs = _summarize_watched_scan_impl(
         project_root, window_days=window_days, now_ts=stamp,
         state_dir=state_dir, telemetry_path=telemetry_path, since_ts=since_ts,
         slice_id=slice_id, project_id=project_id,
-        dispatch_slice_map=dispatch_slice_map, hooks=hooks,
+        dispatch_slice_map=dispatch_slice_map, task_id=task_id, hooks=hooks,
     )
     turn_root = None if (telemetry_path is not None and state_dir is None) else project_root
     shared_activity_check = _memoized_activity_check(activity_check)
@@ -216,12 +220,15 @@ def summarize_dispatch_analytics_impl(
         "corrupt_lines": corrupt_lines, "overall": _compute_group_metrics(records),
         "by_pool": by_pool, "by_model": by_model, "by_role": by_role,
         "by_complexity": by_complexity,
+        "by_task": build_task_cost_summary(records, include_calls=False),
         "recommendations": _build_recommendations(records, by_pool, by_model),
         "task_summary": task_summary, "slice_task_summary": slice_task_summary,
         "watched_exec_runs": watched_exec_runs,
     }
     if slice_id is not None:
         summary["slice_id"] = slice_id
+    if task_id is not None:
+        summary["task_id"] = task_id
     if since_ts is not None:
         summary["since_ts"] = int(since_ts)
     return summary
@@ -234,7 +241,7 @@ def _cost_report_cutoff(since_ts, now_ts, window_days) -> int | None:
 def _report_records_impl(
     project_root, *, since_ts, slice_id, window_days, now_ts,
     state_dir, telemetry_path, source_kind="all", project_id=None,
-    include_watched_exec=False, dispatch_slice_map=None,
+    include_watched_exec=False, dispatch_slice_map=None, task_id=None,
     hooks: _AnalyticsHooks,
 ) -> tuple[list[dict], int]:
     cutoff = _cost_report_cutoff(since_ts, now_ts, window_days)
@@ -251,7 +258,7 @@ def _report_records_impl(
             continue
         if cutoff is not None and stamp < cutoff:
             continue
-        if not _record_matches_filter(record, source_kind, None):
+        if not _record_matches_filter(record, source_kind, None, task_id=task_id):
             continue
         eligible.append(record)
     return _filter_records_by_slice(eligible, slice_id, dispatch_slice_map), cutoff
@@ -283,6 +290,7 @@ def build_execution_cost_report_impl(
     project_root: str | Path, *,
     since_ts: int | None = None,
     slice_id: str | None = None,
+    task_id: str | None = None,
     source_kind: str = "all",
     window_days: int = 7,
     now_ts: int | float | None = None,
@@ -301,7 +309,7 @@ def build_execution_cost_report_impl(
     """Thin call-time injection wrapper around analytics_cost_report."""
     return _analytics_cost_report.build_execution_cost_report(
         project_root,
-        since_ts=since_ts, slice_id=slice_id, source_kind=source_kind,
+        since_ts=since_ts, slice_id=slice_id, task_id=task_id, source_kind=source_kind,
         window_days=window_days, now_ts=now_ts,
         global_config_path=global_config_path,
         project_config_path=project_config_path,

@@ -31,6 +31,7 @@
   - 完整拓扑有效成本 $C_{\text{total}} = C_{\text{formal}} + C_{\text{adv}}$ 覆盖执行席、正式审监席与顾问席，算法细则以 [selection-and-cost.md](selection-and-cost.md) 为 SSOT；
   - `free_first_weighted` 免费桶与付费桶均套用默认 `cost_tolerance_ratio = 0.05`、`cost_tolerance_abs = 0.0` 的成本容忍带；`cost_first` 仅保留精确最小完整成本；`weighted_then_cost` 在全部合规可行拓扑中先最大化欠额覆盖再最小化成本；
   - 带内按时间衰减因子 $0.5^{\Delta t / \text{half\_life}}$ 与持久化按角色域欠额 $D_p(t)$ 均衡选池，半衰期 `deficit_decay_half_life_sec` 默认 `86400s`、裁剪上限 `deficit_clamp_max` 默认 `2.0`；付费 0 票权顾问受 `advisory_paid_cost_cap_ratio`（默认 `0.20`）硬上限约束，逐席写账按实际 `eligible_competing_pools_by_seat[role]` 执行（见 [selection-and-cost.md](selection-and-cost.md)）。
+- **同名异价与仅免费时的未知费用**：不同池的同名模型分别定价。同家族的不同池不算异族。只允许免费时，费用 `unknown` 不合格，不得按 `0` 放行。`cost_balance_mode` 优先于旧 `ranking_preference`。项目倍率 `0.0` 只表示本项目计量口径。
 - **执行入口默认探测预算与幸存者锁定消除**：执行入口默认 `probe_budget_per_dispatch = 4`，`--probe-budget` 与 `--probe-all-pools` 同时给出时 fail-closed 报错；不再以 0 预算起跑，避免合格免费/低档池长期不可见形成的幸存者锁定。`_should_eager_background_probe()` 默认 `False`，仅在显式 `--probe-all-pools`、`--refresh-stale` 或显式正 `--probe-budget` 时启用后台覆盖探针；其余遵循懒探测与预算内单飞半开恢复（见 [probe-lifecycle.md](probe-lifecycle.md)）。
 - **全入口 `task_trait` 透传**：执行、工作包、波次、选席、分配、遥测、熔断与候选统计统一透传 `task_trait`（显式 CLI 优先，其次回执/Trellis 推断）；免费试跑熔断按 `task_trait` 隔离历史样本，`_candidate_trait_stats()` 将调用成功 `ok` 与确定性验收 `verification_ok` 分离统计，`verification_ok=None` 时不冒充确定性验收通过。
 - **顶层遥测一致投影**：`dispatch_analytics.py` 与 `synodx/storage/analytics/analytics_telemetry_write.py` 支持显式顶层 `task_trait` 与严格三态 `verification_ok`（`True` / `False` / `None`，非布尔显式值 fail-closed 拒绝）投影：

@@ -131,6 +131,8 @@ def _build_telemetry_record(
     review_scope: str | None = None, reasoning_effort: str | None = None,
     prefix_cache_sha256: str | None = None, quota_origin: str | None = None,
     overflow_promoted: bool | None = None, cost_balance_mode: str | None = None,
+    task_id: str | None = None, stage_id: str | None = None,
+    tier: str | None = None,
 ) -> dict:
     idx = int(attempt_index)
     if idx < 1:
@@ -167,7 +169,8 @@ def _build_telemetry_record(
          "logical_audit_id": logical_audit_id, "wave_id": wave_id,
          "review_scope": review_scope, "reasoning_effort": reasoning_effort,
          "prefix_cache_sha256": prefix_cache_sha256, "quota_origin": quota_origin,
-         "cost_balance_mode": cost_balance_mode},
+         "cost_balance_mode": cost_balance_mode,
+         "task_id": task_id, "stage_id": stage_id, "tier": tier},
         task_terminal=task_terminal, cancelled=cancelled,
         started_at_ms=started_at_ms, finished_at_ms=finished_at_ms)
     if overflow_promoted is not None:
@@ -219,6 +222,8 @@ def record_dispatch_telemetry_impl(
     review_scope: str | None = None, reasoning_effort: str | None = None,
     prefix_cache_sha256: str | None = None, quota_origin: str | None = None,
     overflow_promoted: bool | None = None, cost_balance_mode: str | None = None,
+    task_id: str | None = None, stage_id: str | None = None,
+    tier: str | None = None,
     hooks: _AnalyticsHooks,
 ) -> dict:
     """Normalize and append one dispatch telemetry record under file lock."""
@@ -240,6 +245,7 @@ def record_dispatch_telemetry_impl(
         review_scope=review_scope, reasoning_effort=reasoning_effort,
         prefix_cache_sha256=prefix_cache_sha256, quota_origin=quota_origin,
         overflow_promoted=overflow_promoted, cost_balance_mode=cost_balance_mode,
+        task_id=task_id, stage_id=stage_id, tier=tier,
     )
     _attach_semantic_titles(
         record, task_title=task_title, wp_title=wp_title, slice_title=slice_title)

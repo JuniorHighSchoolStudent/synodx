@@ -68,7 +68,8 @@
 | `deficit_clamp_max` | `2.0` | `0.1 .. 20.0` | `deficit_policy_invalid` |
 
 - 省略与显式默认值纳入同一策略摘要；非默认值进入 `effective_digest`。五键经 `cli_commands._allocate_options()` 透传，preview/apply 对标量做同一 fail-closed 校验。
-- **零容忍最低成本（推荐，非默认）**：`cost_tolerance_ratio=0.0` 与 `advisory_paid_cost_cap_ratio=0.0`。前者收到精确最低成本，后者禁付费顾问、只留免费顾问。默认仍为 `0.05` 与 `0.20`。语义见 [selection-and-cost.md](scheduler/selection-and-cost.md)。
+- **项目预设与任务/阶段覆盖**：项目配置是现行预设（`implemented`）。任务和阶段覆盖只影响尚未开始的尝试。扩大权限、增加费用或改验收范围必须重新授权。工作台按来源展示该层级仍是 `planned`。`pricing_catalog_path` 指向本地 `pricing-catalog/1`，对外展示 `pricing_catalog_digest`。目录缺失或费用 `unknown` 不按免费计。
+- **严格最低成本组合（推荐，非默认）**：`cost_balance_mode=free_first_weighted`，`cost_tolerance_ratio=0.0`，`cost_tolerance_abs=0.0`，`advisory_paid_cost_cap_ratio=0.0`，再加 `s1_review_mode=dual_s1_or_mixed`。默认容忍带仍是 `0.05` / `0.0`，顾问付费上限仍是 `0.20`。`HOLD` 时先跳过可选顾问；有免费替代就不用付费顾问。纯评审席不依赖 `advisory_plus_1r1s`。倍率 `0.0` 只表示本项目计量口径。语义见 [selection-and-cost.md](scheduler/selection-and-cost.md)。
 
 ## 5. Control Center 5 面板功能 SSOT 组织（`implemented`）
 

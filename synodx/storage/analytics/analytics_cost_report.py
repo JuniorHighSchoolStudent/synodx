@@ -12,6 +12,7 @@ from synodx.policy.config.layered_config_manager import LayeredConfigError, comp
 from synodx.storage.analytics.analytics_pricing_catalog import _load_slice_pricing_context, resolve_local_pricing_context
 from synodx.storage.analytics.analytics_report_facts import _is_audit_role, _record_credit, _report_enabled_pools
 from synodx.storage.analytics.analytics_report_strata import _report_strata
+from synodx.storage.analytics.analytics_task_cost import build_task_cost_summary
 
 _EXECUTION_COST_REPORT_SCHEMA = "execution-cost-report/1"
 from synodx.runtime.usage_vocab import (
@@ -250,20 +251,21 @@ def _require_injected_callbacks(injections: Mapping) -> None:
 def _collect_report_records(
     project_root, *, since_ts, slice_id, window_days, stamp, state_dir,
     telemetry_path, source_kind, project_id, dispatch_slice_map,
-    _report_records_fn, _summarize_watched_exec_runs_fn,
+    _report_records_fn, _summarize_watched_exec_runs_fn, task_id=None,
 ) -> tuple[list[dict], int | None, dict]:
     include_watched = source_kind == "watched_exec"
+    extra = {"task_id": task_id} if task_id is not None else {}
     records, cutoff = _report_records_fn(
         project_root, since_ts=since_ts, slice_id=slice_id, window_days=window_days,
         now_ts=stamp, state_dir=state_dir, telemetry_path=telemetry_path,
         source_kind=source_kind, project_id=project_id,
-        include_watched_exec=include_watched, dispatch_slice_map=dispatch_slice_map,
+        include_watched_exec=include_watched, dispatch_slice_map=dispatch_slice_map, **extra,
     )
     watched_records, _watched_cutoff = _report_records_fn(
         project_root, since_ts=since_ts, slice_id=slice_id, window_days=window_days,
         now_ts=stamp, state_dir=state_dir, telemetry_path=telemetry_path,
         source_kind="watched_exec", project_id=project_id,
-        include_watched_exec=True, dispatch_slice_map=dispatch_slice_map,
+        include_watched_exec=True, dispatch_slice_map=dispatch_slice_map, **extra,
     )
     return records, cutoff, _summarize_watched_exec_runs_fn(watched_records)
 
@@ -272,6 +274,7 @@ def build_execution_cost_report(
     *,
     since_ts: int | None = None,
     slice_id: str | None = None,
+    task_id: str | None = None,
     source_kind: str = "all",
     window_days: int = 7,
     now_ts: int | float | None = None,
@@ -296,14 +299,12 @@ def build_execution_cost_report(
 ) -> dict:
     """Build a stratified execution-cost and config-alignment report from telemetry."""
     _require_injected_callbacks({
-        "_report_records_fn": _report_records_fn,
-        "_build_task_summary_fn": _build_task_summary_fn,
+        "_report_records_fn": _report_records_fn, "_build_task_summary_fn": _build_task_summary_fn,
         "_enrich_records_with_cost_fn": _enrich_records_with_cost_fn,
         "_validate_source_filter_fn": _validate_source_filter_fn,
         "_summarize_watched_exec_runs_fn": _summarize_watched_exec_runs_fn,
     })
-    if source_kind is None:
-        source_kind = "all"
+    source_kind = "all" if source_kind is None else source_kind
     _validate_source_filter_fn(source_kind)
     raw_now = time.time() if now_ts is None else now_ts
     stamp = int(raw_now)
@@ -311,32 +312,31 @@ def build_execution_cost_report(
         project_root, since_ts=since_ts, slice_id=slice_id, window_days=window_days,
         stamp=stamp, state_dir=state_dir, telemetry_path=telemetry_path,
         source_kind=source_kind, project_id=project_id,
-        dispatch_slice_map=dispatch_slice_map,
-        _report_records_fn=_report_records_fn,
-        _summarize_watched_exec_runs_fn=_summarize_watched_exec_runs_fn,
+        dispatch_slice_map=dispatch_slice_map, _report_records_fn=_report_records_fn,
+        _summarize_watched_exec_runs_fn=_summarize_watched_exec_runs_fn, task_id=task_id,
     )
     turn_root = None if (telemetry_path is not None and state_dir is None) else project_root
     task_summary = _build_task_summary_fn(
-        records, watched_exec_runs,
-        project_root=turn_root, state_dir=state_dir,
+        records, watched_exec_runs, project_root=turn_root, state_dir=state_dir,
         project_id=project_id, activity_check=activity_check, now_ts=raw_now,
     )
-    effective, _view = _report_effective_config(
-        project_root, global_config_path, project_config_path
-    )
+    effective, _view = _report_effective_config(project_root, global_config_path, project_config_path)
     prior_loader = _report_public_prior_strict if strict_public_prior else _report_public_prior_safe
     prior, prior_status, prior_error = prior_loader(project_root, effective)
     resolved_pricing, catalog_status, catalog_error, resolved_allow_prior = (
         _resolve_report_pricing_inputs(
             project_root, effective=effective, pricing_table=pricing_table,
-            allow_prior_fallback=allow_prior_fallback,
-            global_config_path=global_config_path,
-            project_config_path=project_config_path,
-            _resolve_pricing_fn=_resolve_pricing_fn,
-            _load_slice_pricing_fn=_load_slice_pricing_fn,
-            _unset_sentinel=_unset_sentinel,
+            allow_prior_fallback=allow_prior_fallback, global_config_path=global_config_path,
+            project_config_path=project_config_path, _resolve_pricing_fn=_resolve_pricing_fn,
+            _load_slice_pricing_fn=_load_slice_pricing_fn, _unset_sentinel=_unset_sentinel,
         )
     )
+    catalog_digest = None
+    if catalog_status == "loaded" and pricing_table is (_UNSET if _unset_sentinel is None else _unset_sentinel):
+        catalog_digest = (_resolve_pricing_fn or resolve_local_pricing_context)(
+            project_root, effective=effective, global_config_path=global_config_path,
+            project_config_path=project_config_path,
+        ).get("pricing_catalog_digest")
     enriched, cost_breakdown = _enrich_records_with_cost_fn(
         records, pricing_table=resolved_pricing, prior=prior,
         allow_prior_fallback=resolved_allow_prior,
@@ -344,7 +344,7 @@ def build_execution_cost_report(
     verdicts = _report_verdicts_and_failures(records)
     return {
         "schema": _EXECUTION_COST_REPORT_SCHEMA, "generated_at": stamp,
-        "since_ts": cutoff, "slice_id": slice_id,
+        "since_ts": cutoff, "slice_id": slice_id, "task_id": task_id,
         "source_kind": source_kind, "window_days": window_days,
         "record_count": len(records),
         "config": {
@@ -353,6 +353,7 @@ def build_execution_cost_report(
             "public_prior_status": prior_status, "public_prior_error": prior_error,
             "pricing_catalog_status": catalog_status,
             "pricing_catalog_error": catalog_error,
+            "pricing_catalog_digest": catalog_digest,
             "enabled_pools": sorted(_report_enabled_pools(effective)),
         },
         "cost_summary": _report_cost_summary(enriched, cost_breakdown=cost_breakdown),
@@ -362,6 +363,7 @@ def build_execution_cost_report(
         "runtime_failures": verdicts["runtime_failures"],
         "audit_rejections": verdicts["audit_rejections"],
         "by_seat": _report_by_seat(enriched),
+        "by_task": build_task_cost_summary(enriched, include_calls=True),
         "task_summary": task_summary,
         "watched_exec_runs": watched_exec_runs,
     }

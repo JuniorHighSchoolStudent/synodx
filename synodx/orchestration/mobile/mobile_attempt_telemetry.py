@@ -178,7 +178,9 @@ def _record_attempt_dispatch_telemetry(bridge, turn_id: str, chosen: dict, outco
             project_id=project_id,
             token_usage=token_usage, cost_estimate=cost_estimate, source_kind="mobile_turn",
             task_terminal=bool(outcome.get("ok") or outcome.get("cancelled") is True),
-            cancelled=bool(outcome.get("cancelled") is True))
+            cancelled=bool(outcome.get("cancelled") is True),
+            task_id=attempt_meta.get("task_id"), stage_id=attempt_meta.get("stage_id"),
+            tier=attempt_meta.get("tier"))
     except Exception:
         return
 
