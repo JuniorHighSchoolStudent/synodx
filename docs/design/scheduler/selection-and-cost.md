@@ -2,7 +2,7 @@
 
 - **范围**：定义跨用户客观能力驱动的零品牌硬编码选路、公开先验冷启动、`cost_balance_mode`、完整拓扑有效成本、三模成本容忍带、按角色域时间衰减欠额均衡、分账幂等口径、项目能力权重矩阵 SSOT、Phase 1 离线只读观测（Pareto/HarnessTax/影子回放）与 Phase 2 在线闭环校准、全量候选快照重放、配置中心前置影响分析及本地 `pricing-catalog/1` 启用。
 - **维护责任 / 权威**：从属 [docs/design.md](../../design.md#7-调度与恢复合同) 与 [AGENTS.md](../../../AGENTS.md)，由调度策略层维护者更新。
-- **状态**：有效（零品牌动态选路、完整拓扑最小成本、三模容忍带、20% 付费顾问上限、逐席欠额持久化、分账统一、Phase 1 离线观测及 Phase 2 在线校准/全量候选重放/容忍带校准/配置前置影响分析/本地 `pricing-catalog/1` 启用均已实现）。
+- **状态**：有效（零品牌动态选路、完整拓扑最小成本、三模容忍带、付费顾问上限、逐席欠额、分账统一、离线观测与在线校准均已实现）。
 - **来源**：`synodx/policy/allocator/capability_discovery_allocator.py`、`synodx/policy/routing/cost_quota_policy.py`、`synodx/policy/routing/user_selection_policy.py`、`synodx/storage/ledgers/store_project_capability_matrix.py`、`synodx/policy/routing/pareto_harness_tax.py`、`synodx/policy/routing/online_calibration_policy.py`、`synodx/policy/routing/full_candidate_replay.py`、`synodx/policy/config/config_impact_analysis.py`。
 
 ## 1. 动态选路、能力矩阵与四态成本基线（`implemented`）
@@ -13,7 +13,7 @@
 - **按池频度权重与能力矩阵**：`project-capability-matrix/1`（`.git/synodx/project-capability-matrix.json`）持久化项目能力、权重、首选模型、`exec`/`audit`/`turn`/`total` 分角色累计计数、`audit_reservations` 预分配计数、有界 `applied_attempt_ids` 幂等集、按角色域欠额 `pool_deficits.exec` 与 `pool_deficits.audit`（每池 `{deficit, updated_at}`）及作用域冷却记录；
   - `audit_reservations` 逐池占位由 `audit_reservation_entries` 显式条目维护（默认 TTL `900s`，见 `_AUDIT_RESERVATION_TTL_SEC`；支持显式 `ttl_sec`，如 `1800s`）：读路径无锁按 TTL 过期过滤且不回写文件字节/mtime，legacy 整数条目按 `updated_at + ttl` 保守迁移，损坏条目 fail-closed 保留可见，不引入阻塞锁；
   - 无持久化欠额时兼容旧归一化压力 `(prior_p + c_p) / w_p`，并与公开先验（`public_prior_path`）及 `cost_balance_mode`（`cost_first` / `free_first_weighted` / `weighted_then_cost`）协同排序。
-- **偏好解析与分池定价**：工作包、阶段、任务、项目按自具体到一般解析自动、偏好或严格指定，且不突破硬约束。完整按层工作台仍分批落地（目标态）；现行显式绑定与池门禁不得被更一般层放宽。目录按 `池:模型` 优先于裸模型名，不同池同名模型分别定价。同家族不同池不算异族。`credit_multiplier == 0.0` 只表示项目计量口径，禁止据此伪造 `$0.0`、0 Token 或供应商零收费。
+- **偏好解析与分池定价**：工作包、阶段、任务、项目按自具体到一般解析自动、偏好或严格指定，且不突破硬约束。完整按层工作台仍分批落地（目标态）；现行显式绑定与池门禁不得被更一般层放宽。目录按 `池:模型` 优先于裸模型名，不同池同名模型分别定价。同家族不同池不算异族。倍率 `0.0` 的口径见本节工程防线。
 - **四态成本（`pricing-catalog/1`）**：`cost_quota_policy.py` 输出 `pricing_table`/`public_prior_pricing`、`free_tier_policy`、`total_tokens_unsplit`、`unknown`。未知费用保持 `unknown`。只允许免费时，`unknown` 不合格。`cost_balance_mode` 优先于旧 `ranking_preference`。本地目录由 `pricing_catalog_path` 指向，摘要见 `pricing_catalog_digest`。
 - **L2 兼容门面**：成本、选路与分配器仍由既有门面保持符号身份。`cost_quota_policy.py` 动态绑定五个 `cost_*.py` 子模块；`user_selection_policy.py` 拆为五个 `selection_*.py` 子模块。`audit_capability_policy` 细则见 [audit-capability-routing.md](audit-capability-routing.md)。`capability_discovery_allocator.py` 将选席子步骤委托到 `allocator_*.py`。
 - **Layer 2 纯计算 Pareto、HarnessTax 与影子回放（`implemented`）**：`synodx/policy/routing/pareto_harness_tax.py` 零 I/O、零 `time.time()`、零品牌字面量；输入/输出比按缓存读取 `0.10×` 折算有效输入 Token 后以 `mean_in_out_ratio / 10` 钳制 `[0.5, 5.0]`（仅对 `unit_estimate` 施加防双重计税），并按 `arXiv:2612.05657` 对同 `(role_kind, task_trait, model)` 且通过率差 `<= 0.10` 的跨源池组输出真实配对 `paired_harness_tax_ratio >= 1.0` 与 `cross_harness_comparisons`；
@@ -37,7 +37,9 @@
   - $C_{\text{total}}(x) = C_{\text{exec/audit}}(x) + C_{\text{advisory}}(x) = C_{\text{formal}}(x) + C_{\text{adv}}(x)$；
   - $p_{\text{exec}}$ 由 `task_trait` 历史样本与公开先验经 `_candidate_trait_stats()` 估计（缺省先验 `0.5`，分母下限 `0.05`）。
 - **付费 0 票权顾问硬上限**：付费顾问成本必须满足 $\sum_{a} q_a c_a \le \text{advisory\_paid\_cost\_cap\_ratio} \times (c_e + \sum_r c_r)$，默认 `0.20`，恰达上限允许；免费顾问（$c_a = 0$）恒合规。`advisory_paid_cost_cap_ratio=0.0` 时禁止付费顾问，只留免费顾问。超限先淘汰；必需顾问均超限且无免费替代时显式 `advisory_paid_cost_cap_exceeded`（`HOLD`）且不更新欠额。
-- **严格最低成本推荐组合（键已落地，非默认）**：保留 `free_first_weighted` 的免费 `EXEC-E3` 级联试跑与免费池主动探测，并设 `cost_tolerance_ratio=0.0`、`cost_tolerance_abs=0.0`，使 `_p1_band` 在桶内精确截断至 `c_min`。L1/L2（`routine`/`milestone`）与 S3/S2 过程监督统一走 `cost_first`。
+- **严格最低成本推荐组合（显式，非缺省）**：`s1_review_mode="dual_s1_or_mixed"`，`cost_balance_mode="free_first_weighted"`，`cost_tolerance_ratio=0.0`，`cost_tolerance_abs=0.0`，`advisory_paid_cost_cap_ratio=0.0`。项目把目标池 `credit_multiplier` 显式写成 `0.0`。
+- **同组合的审监与监督键**：`routine_package_review_policy` 用 L1/L2 单席 S2，且 `prevent_routine_s1_spillover=true`。`dispatch_supervision` 取 `rules_only` 与 `allow_paid=false`。零容忍使 `_p1_band` 截到 `c_min`。L1/L2 与 S3/S2 监督走 `cost_first`。缺省仍是 `0.05` / `0.0` 与顾问上限 `0.20`。键表见 [configuration.md](../configuration.md)。
+- **未达最低成本时的工程防线**：波次派发默认记录用量并写入 `task_id`。`dispatch_wave_manifest.py` 缺省 `no_record_usage=False`，禁止硬编码为 `True`。`allow_paid=false` 只拒绝倍率不是有限 `0.0` 的监督席，免费只读席仍可入选。免费池须保持有效只读或写入探针。因 `probe_budget_deferred`、`unprobed_or_expired` 或 `quota_evidence_missing` 跳过免费候选，不得当成已解释。`credit_multiplier=0.0` 不代表供应商零收费，也不得伪造 `$0.0` 或 0 Token。未知费用保持 `unknown`；只允许免费时 `unknown` 不合格。
 - **免费试跑硬优先**：`free_first_weighted` 下若存在合格未熔断的零成本执行拓扑（$c_e(x) = 0$），当前候选集先收缩为免费执行桶 $F_t = \{x : c_e(x) = 0\}$；付费拓扑即使欠额更高也不得抢占免费桶。若无合格免费执行拓扑，则 $F_t$ 为全部付费合规可行拓扑。
 - **三模容忍带（`cost_balance_mode` 显式主导并压过旧 `ranking_preference`）**：设 $C_{\min} = \min_{x \in F_t} C_{\text{total}}(x)$：
   - `cost_first`：$\varepsilon = 0, \varepsilon_{\text{abs}} = 0$，$B_t = \{x \in F_t : C_{\text{total}}(x) = C_{\min}\}$，严格最小完整成本优先；

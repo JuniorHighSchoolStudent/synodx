@@ -20,7 +20,7 @@
 - **跨层模型控制**：`pool_model_controls` 不列入 `PROJECT_ONLY_CONFIG_FIELDS` / `GLOBAL_ONLY_CONFIG_FIELDS`，允许 `default` 基线、`global` 默认与 `project` 覆写按第 3 节的单调收紧规则合并；P1 成本均衡调优键同样允许三层声明并按第 4 节范围校验。
 - **并发安全与防漂移**：`config preview` 干跑输出选路影响；`config set` 与 `/api/v1/config/apply` 强制核验 `expected_sha256`（CAS），经 Win32 NTFS WAL 原子写入，并发冲突拒绝覆盖（对应原验收 #22）。
 - **S1 显式准入**。在分级体系 v2 的 `model_tier_overrides` 中设置 `"@implicit_s1": "tier_s2"` 或 `"tier_s3"` 后，只有精确的 `池名:模型名` 或 `模型名` 覆盖项可以授予 S1。前者优先。探测、缓存或先验给出的 S1 按该上限处理，其他档位与未知模型保持原值。省略此键时沿用原有分级。模型档位不能替代只读能力证据。
-- **目录与矩阵核对**。`project-status` 的 `model_alignment` 对照当前项目的生效配置摘要、池内完整模型 ID、家族、档位、倍率和倍率来源。`missing` 表示矩阵缺项，`not_observed` 表示本次目录未见，`changed` 列出不一致的字段，`unresolved` 标出家族、档位、计价或执行器匹配缺口。成功返回的源池目录决定该池的当前成员，历史条目不能补回已退出的型号。自动方案评审发现旧矩阵不一致时重新同步，刷新失败时停止选席。找不到配置或先验倍率时，沿用目录中显式声明的有效倍率，或具有已知配额且未标记为派生值的有效倍率。旧配置派生的倍率不能充当目录声明。目录可见性和调度倍率均不能证明实际调用成功或实际扣费。
+- **目录与矩阵核对**。`project-status` 的 `model_alignment` 对照生效摘要、池内模型、家族、档位与倍率来源。`missing` 为缺项，`not_observed` 为本次未见，`changed` 为字段不一致，`unresolved` 为家族、档位、计价或执行器缺口。成功目录决定当前成员，历史条目不能补回已退出型号。旧矩阵不一致时重新同步，失败则停止选席。只沿用目录显式声明，或已知配额且非派生的有效倍率。可见性与调度倍率不能证明调用成功或实际扣费。
 - **版本冻结原则**：配置更新只作用于新 attempt，严禁篡改在途 attempt 的角色绑定、权限或模型身份（对应原验收 #1、#11、#17）。
 - **L2 纯物理子包拆分**：配置模式与跨层合并、字段原语、有效配置校验与治理摘要分别拆入 `synodx/policy/config/config_{schema_and_merge,field_primitives,effective_validator,governance_digest}.py`，`synodx/policy/config/layered_config_manager.py` 保留 I/O 与编排入口。
 
@@ -46,8 +46,8 @@
   - 有效拒绝集 = `exclude_models` ∪ `pool_exclude_models[p]` ∪ `pool_model_controls[p].denied_models`；
   - 有效白名单 = 非空 `pool_model_controls[p].allowed_models` 与非空历史 `pool_include_models[p]` 的交集；仅一方非空取该集合，均为空则不限；
   - 有效 `default_auto_call` = `pool_model_controls[p].default_auto_call`（未声明默认 `true`）。
-- **冲突 fail-closed**：任一声明 `pool_model_controls[p]` 的池，当 `pool_preferred_models[p]` 中的首选模型落入有效拒绝集，或落在非空有效白名单之外，或有效拒绝集与非空有效白名单交集非空，或存在指向该池且被有效拒绝/排除的 `role_model_bindings` 显式绑定时，配置加载、`config set` 与 `/api/v1/config/apply` 一律 fail-closed 拒绝落盘并报 `pool_model_controls_conflict`，严禁静默忽略或改写；反之，有效白名单与 `pool_preferred_models[p]` 均为 `["m"]` 且有效拒绝集为空时互斥一致、明确合法，不得误报冲突。
-- **`default_auto_call == false` 的显式绑定判定**：仅当 `binding_explicitly_targets_pool(binding, pool, *, explicit_pool=None)` 确认目标池时才可放行：字符串须为 `profile:<pool>:<model>`，池和模型均非空且池匹配；`Mapping` 须以非空字符串 `pool` 或 `backend_pool_id` 单独指定匹配的池；或非空 `explicit_pool` 去除首尾空白后匹配目标池（如 CLI `--pool`）。裸 `<pool>:<model>`、`model:<model>`、裸模型名、通配符、多池列表及其他类型均不能绕过限制；角色绑定不可供其他角色借用。显式绑定仍受 `denied_models` 与非空 `allowed_models` 约束。
+- **冲突 fail-closed**：声明了 `pool_model_controls[p]` 时，首选模型落入有效拒绝集或非空白名单之外、拒绝集与白名单相交、或指向该池的 `role_model_bindings` 被拒绝，则加载、`config set` 与 `/api/v1/config/apply` 一律报 `pool_model_controls_conflict`，不得静默改写。白名单与首选同为 `["m"]` 且拒绝集为空时合法，不得误报。
+- **`default_auto_call == false` 的显式绑定判定**：仅当 `binding_explicitly_targets_pool()` 确认目标池才放行。字符串须为 `profile:<pool>:<model>`；映射须用非空 `pool` 或 `backend_pool_id`；或 `explicit_pool` 去空白后匹配（如 CLI `--pool`）。裸 `<pool>:<model>`、`model:<model>`、裸模型名、通配符与多池列表不能绕过。绑定不可借给其他角色，仍受拒绝集与非空白名单约束。
 - **全链路统一接入**：以下入口统一复用同一有效控制计算与冲突诊断：
   - 分层配置校验与 `provenance`，`config preview` / `config set` / `/api/v1/config/apply` 执行同一 fail-closed 校验；
   - 探测层：被拒或关闭默认自动调用且无池绑定身份的模型为 0 探针；
@@ -69,7 +69,7 @@
 
 - 省略与显式默认值纳入同一策略摘要；非默认值进入 `effective_digest`。五键经 `cli_commands._allocate_options()` 透传，preview/apply 对标量做同一 fail-closed 校验。
 - **项目预设与任务/阶段覆盖**：项目配置是现行预设（`implemented`）。任务和阶段覆盖只影响尚未开始的尝试。扩大权限、增加费用或改验收范围必须重新授权。工作台按来源展示该层级仍是 `planned`。`pricing_catalog_path` 指向本地 `pricing-catalog/1`，对外展示 `pricing_catalog_digest`。目录缺失或费用 `unknown` 不按免费计。
-- **严格最低成本组合（推荐，非默认）**：`cost_balance_mode=free_first_weighted`，`cost_tolerance_ratio=0.0`，`cost_tolerance_abs=0.0`，`advisory_paid_cost_cap_ratio=0.0`，再加 `s1_review_mode=dual_s1_or_mixed`。默认容忍带仍是 `0.05` / `0.0`，顾问付费上限仍是 `0.20`。`HOLD` 时先跳过可选顾问；有免费替代就不用付费顾问。纯评审席不依赖 `advisory_plus_1r1s`。倍率 `0.0` 只表示本项目计量口径。语义见 [selection-and-cost.md](scheduler/selection-and-cost.md)。
+- **成本组合**：严格最低成本推荐组合与工程防线见第 5 节。缺省容忍带仍是 `0.05` / `0.0`，顾问付费上限仍是 `0.20`。`HOLD` 时先跳过可选顾问。纯评审席不依赖 `advisory_plus_1r1s`。语义见 [selection-and-cost.md](scheduler/selection-and-cost.md)。
 
 ## 5. Control Center 5 面板功能 SSOT 组织（`implemented`）
 
@@ -83,8 +83,22 @@ Dashboard Control Center 按功能唯一职责划分 5 个配置分组，消除�
 | **项目接入与互联** | 本地挂载、远程 Git 导入与移动端扫码配对 | 提供项目接入与快捷定位入口，不复制策略编辑器 |
 | **运行监控与诊断** | 只读运行指标、多维统计与受权限约束的运维动作 | **零策略配置表单**；解除冷却、GC 与自举观测保留 Owner/Viewer 权限边界与本页可见反馈 |
 
-- **审监分离**：内容评审看 `s1_review_mode`（`REVIEW` 席）；过程监督看 `plugin_configs.dispatch_supervision`（`enabled`、`mode`、`max_calls`、`max_credit_multiplier`、`allow_paid`），两套不共用席位。缺省不调用模型。`rules_only` 只做规则拦截；`s3_then_s2` 为轻量初筛加一次深度升级；`s2` 指定深度复核。调用须显式授权、有额度且为无工具只读席。缺席、价格或身份未核实、额度耗尽时不得报监督通过。详见[调度监督分工](collaboration/index.md)。
-- **内容评审**：新项目写 `s1_review_mode=dual_s1_or_mixed`；旧配置缺字段则为 `legacy`；已有显式值保持。`dual_s1` 要两名异族 S1。`dual_s1_or_mixed` 优先同样组合，缺第二名合格 S1 时改为一名 S1 加两名 S2。三席都是内容评审，不能用同源或零票顾问顶替。L1/L2 可配仅 S2 或零倍率策略；只允许免费时未知费用不合格。旧审批不能跨策略复用。详见[方案与工作区审查](collaboration/workflow-and-plan-review.md)。
+- **严格最低成本推荐组合（显式，非缺省）**：
+
+| 键 | 推荐 | 缺省 |
+|---|---|---|
+| `s1_review_mode` | `dual_s1_or_mixed` | 缺字段为 `legacy` |
+| `cost_balance_mode` | `free_first_weighted` | 不强制零容忍 |
+| `cost_tolerance_ratio` | `0.0` | `0.05` |
+| `cost_tolerance_abs` | `0.0` | `0.0` |
+| `advisory_paid_cost_cap_ratio` | `0.0` | `0.20` |
+| 零倍率池 | 项目显式写 `0.0` | 未知保持 `unknown` |
+| `routine_package_review_policy` | L1/L2 单席 S2，防溢出 `true` | 席数 `2`，防溢出 `false` |
+| `dispatch_supervision` | `rules_only`，`allow_paid=false` | 缺省不调用模型 |
+
+- **工程防线**：波次派发默认记录用量并携带 `task_id`，禁止把 `no_record_usage` 硬编码为 `True`。`allow_paid=false` 只拒付费监督，不误杀倍率恰好 `0.0` 的免费只读席。免费池须保持有效只读或写入探针，避免冷启动被跳过。`credit_multiplier=0.0` 只是本项目计量，不代表供应商零收费。
+- **审监分离**：内容评审看 `s1_review_mode` 的 `REVIEW` 席。过程监督看 `plugin_configs.dispatch_supervision`（`enabled`、`mode`、`max_calls`、`max_credit_multiplier`、`allow_paid`）。两套不共用席位。`rules_only` 只做规则拦截；`s3_then_s2` 为轻量初筛加一次深度升级；`s2` 为深度复核。调用须显式授权、有额度，且为无工具只读席。缺席、价格或身份未核实、额度耗尽时不得报监督通过。详见 [index.md](collaboration/index.md)。
+- **内容评审**：`dual_s1` 要两名异族 S1。`dual_s1_or_mixed` 优先同样组合，缺第二名合格 S1 时改为一名 S1 加两名 S2。三席都是内容评审，不能用同源或零票顾问顶替。只允许免费时 `unknown` 不合格。旧审批不能跨策略复用。详见 [workflow-and-plan-review.md](collaboration/workflow-and-plan-review.md)。
 - **共享策略保存条（`#cc-policy-toolbar`）**：仅在「调度与审监策略」或「模型源池与能力」激活时可见，两个面板共享同一策略草稿与 CAS 写回；提交含能力等级或按档倍率的配置补丁时显式携带 `"tier_taxonomy_version": 2`。
 - **审监溢出升档默认安全边界**：`audit_capability_policy.allow_unmediated_readonly_overflow` 默认 `false`（仅正向 `readonly_fs_exclusive` 证明或显式开启时允许自动溢出升档，详见 [audit-capability-routing.md](scheduler/audit-capability-routing.md)）。
 

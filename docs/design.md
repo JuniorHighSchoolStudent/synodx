@@ -12,9 +12,9 @@ owner: synodx-maintainers
 
 SynodX 是面向实际项目的轻量多 Agent 协作工具：以**薄确定性内核（Scheduler + Monitor + Store）+ 可插拔运行与治理边界**承接多源异族协作、受治文档生命周期及后续插件化与经验闭环演进（P4/P5 规划）。当前代码树涵盖六层 **805** 个 `synodx/*.py` 模块与 **32** 个统一 CLI 子命令。
 
-- **统一任务工作台（目标态，演进中）**：自有工作台、受托 Desktop、CLI 与 API 经统一任务控制接口接入唯一派发权威 Scheduler。整套工作台仍分批实施。已落地的是纯评审席自举试点（`dual_s1_or_mixed`），不得写成全部实现。
-- **审监分工**：内容评审使用 `REVIEW-*`，按 L0–L3 分级；重大方案用 `dual_s1_or_mixed`。执行过程监督走确定性规则（零模型）→ S3 轻量 → S2 深度，不占内容评审票。S3/S2 自动分级按批次接入验收。
-- **任务身份**：`task_id` 独立于 Turn 与原生会话。同一项目内一项需求只建一个任务聚合。对话里出现方案字样不等于新开双审。明确的实施确认才绑定方案版本，并触发后台交接。
+- **统一任务工作台（目标态，演进中）**：自有工作台、受托 Desktop、CLI 与 API 经统一任务控制接口接入唯一派发权威 Scheduler。整套工作台仍分批实施。已落地的是纯 `REVIEW` 席自举试点（`dual_s1_or_mixed`），不得写成全部实现。
+- **审监分工**：内容评审使用 `REVIEW-*` 纯 `REVIEW` 席，按 L0–L3 分级；重大方案走 `dual_s1_or_mixed`（2×S1 或短缺时 1×S1+2×S2），L1 小包与 L2 阶段包默认单席异族 S2。执行过程监督走确定性规则（零模型）→ S3 轻量 → S2 深度，不占内容评审票；S3/S2 自动分级诚实标 `planned`。
+- **任务身份**：`task_id` 独立于 Turn 与原生会话。同一项目内一项需求只建一个任务聚合，全调用用量与费用按 `task_id` 归并。对话里出现方案字样不等于新开双审。明确的实施确认才绑定方案版本，并触发后台交接。
 - **阶段分席**：每一阶段从当前启用的全量池重新选席。正式票按审查对象排除作者和合同要求排除的家族。方案作者不因只读输入自动成为每个下游包的作者。
 - **审批与预授权**：评审通过和用户授权是两件独立事实，都满足才移交实施。预授权必须事先写明范围、期限、次数、费用上限和动作。扩大权限、增加费用或改验收范围要重新授权，且只影响尚未开始的尝试。对外发布和不可逆操作另需明确授权。确定性校验不能被界面上的自动开关代替。
 - **全局红线**：① 单一写入者（仅 coordinator 发布工具状态，模型只提提案或受派工作）；② 零品牌硬编码（执行、评审、监督与 0 权重顾问按客观能力快照、源池门禁与异族约束动态选路）；③ 诚实能力与成本（未知标 `unknown`、缺能力 fail-closed、禁止静默换模型或放宽权限）；④ 通用运行状态与业务领域完成严格分离；⑤ 历史冻结原件不可变，有效未闭合阻断与 `hold` 项永不因超时或清理消失。
@@ -36,7 +36,7 @@ SynodX 是面向实际项目的轻量多 Agent 协作工具：以**薄确定性�
 
 ## 5. 架构与唯一写入者
 
-Web 控制台、CLI、MCP 与宿主薄插件统一经 intent API 访问本机 `coordinator`（Scheduler / Monitor / Store）；SQLite 仅存调度事务与发布 outbox，领域完成状态仍归原项目权威。外部仓库默认以只读 `observe` 接入，仅经 `owner` 授权后方可执行隔离工作树写入。架构图示见 [图 1 · 总体架构](diagrams/01-architecture-overview.svg) 与 [图 2 · 设计思想](diagrams/02-design-principles.svg)。
+Web 控制台、CLI、MCP 与宿主薄插件统一经 intent API 访问本机 `coordinator`（Scheduler / Monitor / Store）；SQLite 仅存调度事务与发布 outbox，领域完成状态仍归原项目权威。外部仓库默认以只读 `observe` 接入，仅经 `owner` 授权后方可执行隔离工作树写入。架构图示见 [图 0 · 全景](diagrams/00-readme-hero.svg)、[图 1 · 总体架构](diagrams/01-architecture-overview.svg) 与 [图 2 · 设计思想](diagrams/02-design-principles.svg)，完整索引见 [图集](diagrams/index.html)。
 
 ### 5.1 项目内的协作文件
 
@@ -75,22 +75,21 @@ attempt 状态、进程退出与领域交付严格分离，经两阶段启动对
 
 ### 7.3 资源与预算
 
-按源池、工作树、集成锁与设备四维声明容量（按 `backend_pool_id` 独立 AIMD 并发），共享源池多模型共用配额与权重；硬执行显式预算且不可计量标 `unknown`。同一就绪集合要联合比较可行组合，避免低档任务占住唯一高档席。配额、写锁或等待用户决定不得记成漏派。详参 [调度器总纲](design/scheduler/index.md)、[选路与成本](design/scheduler/selection-and-cost.md)、[级联免费优先](design/scheduler/cascade-free-first-routing.md) 与 [审监能力路由](design/scheduler/audit-capability-routing.md)。
+按源池、工作树、集成锁与设备四维声明容量（按 `backend_pool_id` 独立 AIMD 并发），共享源池多模型共用配额与权重；硬执行显式预算且不可计量标 `unknown`。同一就绪集合要联合比较可行组合，避免低档任务占住唯一高档席；全调用费用按 `task_id` 聚合，项目倍率 `0.0` 不代表供应商零收费。配额、写锁或等待用户决定不得记成漏派。详参 [调度器总纲](design/scheduler/index.md)、[选路与成本](design/scheduler/selection-and-cost.md)、[级联免费优先](design/scheduler/cascade-free-first-routing.md) 与 [审监能力路由](design/scheduler/audit-capability-routing.md)。
 
 ### 7.4 评审和接收
 
 交付绑定准确基线与验证证据。内容评审（`REVIEW-*`）与作者 `origin_family` 互不相交，并按不可变提交增量对账；输入或 HEAD 漂移使旧票失效。
 
-- **分级**：L0 为确定性验证，不占模型席。L1 常规小包默认一名异族 S2 轻审。L2 阶段合包默认一名异族 S2 深审。L3 为最终 Lookback 加异族 S1 双轮。重大方案走 `dual_s1_or_mixed`：优先两名异族 S1；仅一席合格 S1 时为一名 S1 加两名 S2，三席均为正式 `REVIEW`。
-- **历史签收席**：历史 `SUP` 签收不替代上述内容评审。S1 纯评审席只投内容票。详参 [角色分离与法定人数](design/collaboration/index.md)。
+- **分级**：L0 为确定性验证，不占模型席。L1 常规小包默认一名异族 S2 轻审。L2 阶段合包默认一名异族 S2 深审。L3 为最终 Lookback 加异族 S1 双轮。重大方案走 `dual_s1_or_mixed` 纯 `REVIEW` 席：优先两名异族 S1；仅一席合格 S1 时为一名 S1 加两名 S2，三席均为正式 `REVIEW`。
+- **票池口径**：内容评审票均为正式 `REVIEW` 票，S1 纯评审席只投内容票；历史签收不替代上述内容评审。详参 [角色分离与法定人数](design/collaboration/index.md)。
 
 ### 7.5 独立监督者
 
 执行过程监督与内容评审分席，不占 `REVIEW` 票。实现者或集成者不得代签关闭 `blocking`。
 
-- **历史 `SUP` 席**：仍只追加 `SupervisionOpinion`。它不把全部监督固定为跨家族 `tier_s1`。
-- **调度监督顺序**：每次派发与执行回执先做确定性规则检查（零模型）；疑点升 S3 轻量监督；复杂异常再升 S2 深度监督。S3 不投正式内容票。S2 在监督 Scheduler 时不投方案票。
-- **落地边界**：S3/S2 自动分级处理仍按批次接入验收（`planned`）。缺合格监督模型必须显式报未覆盖。监督模型不自行改代码或重新派发。详参 [角色分离与法定人数](design/collaboration/index.md)。
+- **调度监督顺序**：每次派发与执行回执先做确定性规则检查（零模型）；疑点升 S3 轻量监督；复杂异常再升 S2 深度监督。S3 不投正式内容票，S2 在监督 Scheduler 时不投方案票。
+- **落地边界**：确定性规则检查已落地；S3/S2 自动分级按批次接入验收（`planned`）。缺合格监督模型必须显式报未覆盖。监督模型不自行改代码或重新派发。详参 [角色分离与法定人数](design/collaboration/index.md)。
 
 ### 7.6 状态监控
 

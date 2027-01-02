@@ -251,6 +251,77 @@ class TaskIdTelemetryAnalyticsTests(unittest.TestCase):
             row_no_tid = next(r for r in all_rows if r.get("dispatch_id") == "exec-no-tid")
             self.assertNotIn("task_id", row_no_tid)
 
+    def test_wave_manifest_records_usage_and_propagates_task_id(self) -> None:
+        from synodx.interfaces.cli.cli_dispatch_parser import register_dispatch_subcommand
+        from synodx.interfaces.cli.dispatch_wave_manifest import (
+            _build_wp_dispatch_args,
+            validate_wave_dispatch_manifest,
+        )
+        from synodx.interfaces.cli.dispatch_wave_supervision import WaveDispatchSupervision
+
+        parser = argparse.ArgumentParser()
+        register_dispatch_subcommand(parser.add_subparsers(dest="command"))
+        parsed = parser.parse_args([
+            "dispatch", "--task-file", "t.md", "--task-id", "task-big-1", "--stage-id", "stage-a",
+        ])
+        self.assertEqual((parsed.task_id, parsed.stage_id), ("task-big-1", "stage-a"))
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            manifest = {
+                "schema": "wave-dispatch-manifest/1",
+                "task_id": "task-big-1",
+                "stage_id": "exec-wave",
+                "work_packages": [{
+                    "wp_id": "WP-1",
+                    "declared_write_set": ["src/a.py"],
+                    "task_markdown": "do work",
+                    "verify_cmd": "python -c pass",
+                }],
+            }
+            spec = validate_wave_dispatch_manifest(root, manifest)
+            self.assertEqual(spec["task_id"], "task-big-1")
+            self.assertEqual(spec["stage_id"], "exec-wave")
+            base_args = SimpleNamespace(
+                no_record_usage=False, task_id=spec["task_id"], stage_id=spec["stage_id"],
+            )
+            wp_args = _build_wp_dispatch_args(
+                root, base_args, spec["work_packages"][0], root, root / "t.md", None,
+            )
+            self.assertFalse(wp_args.no_record_usage)
+            self.assertEqual(wp_args.task_id, "task-big-1")
+            self.assertEqual(wp_args.stage_id, "exec-wave")
+
+            # Free S3 supervision must not be short-circuited when allow_paid=False
+            with mock.patch(
+                "synodx.interfaces.cli.dispatch_wave_supervision.resolve_head_commit",
+                return_value="a" * 40,
+            ):
+                sup = WaveDispatchSupervision(root, {
+                    "plugin_configs": {
+                        "dispatch_supervision": {
+                            "enabled": True, "mode": "s3_then_s2",
+                            "allow_paid": False, "max_calls": 1, "max_credit_multiplier": 0.3,
+                        }
+                    }
+                }, spec["work_packages"], task_id="task-big-1")
+            with mock.patch(
+                "synodx.interfaces.cli.dispatch_wave_supervision._resolve_tier_seat",
+                return_value={
+                    "runnable": {}, "pool": "codebuddy-pool", "model": "mimo",
+                    "tier": "tier_s3", "credit_multiplier": 0.0, "evidence_policy": {},
+                },
+            ) as resolve_mock:
+                inv = sup._invoke_for(
+                    {"kind": "result", "event_id": "e-1", "ready_since": 1000, "now": 1020, "deadline_sec": 10,
+                     "legitimate_wait": "none", "dispatched": True, "expected_model": "a", "actual_model": "a",
+                     "qualified_stop_proven": True, "execution_ok": True, "verified": True,
+                     "duplicate": False, "budget_exhausted": False, "free_skipped_unexplained": True},
+                    sup.policy,
+                )
+                self.assertIsNotNone(inv)
+                resolve_mock.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -30,11 +30,11 @@ WAVE_DISPATCH_MANIFEST_SCHEMA = "wave-dispatch-manifest/1"
 WAVE_DISPATCH_DRY_RUN_SCHEMA = "wave-worktree-dry-run/1"
 _MAX_WAVE_WORKERS = 16
 _MANIFEST_KEYS = frozenset({
-    "schema", "work_packages", "max_workers",
+    "schema", "work_packages", "max_workers", "task_id", "stage_id",
     "plan_approval_receipt", "plan_id", "plan_anchor_digest",
 })
 _WP_KEYS = frozenset({
-    "wp_id", "declared_write_set", "task_file", "task_markdown",
+    "wp_id", "declared_write_set", "task_file", "task_markdown", "task_id", "stage_id",
     "verify_cmd", "verifier_id", "exec_roles", "complexity", "author_family", "review_metadata",
 })
 _VALID_COMPLEXITIES = frozenset({"auto", "simple", "medium", "complex"})
@@ -135,9 +135,13 @@ def _validate_single_wp_spec(
     authors = item.get("author_family", [])
     if not isinstance(authors, list) or not all(isinstance(a, str) and a.strip() for a in authors):
         raise DispatchProfileError("invalid_wave_manifest")
+    for key in ("task_id", "stage_id"):
+        if (val := item.get(key)) is not None and (not isinstance(val, str) or not val.strip()):
+            raise DispatchProfileError("invalid_wave_manifest")
     return {
-        "wp_id": item.get("wp_id"),
-        "review_metadata": item.get("review_metadata"),
+        "wp_id": item.get("wp_id"), "review_metadata": item.get("review_metadata"),
+        "task_id": item["task_id"].strip() if isinstance(item.get("task_id"), str) else None,
+        "stage_id": item["stage_id"].strip() if isinstance(item.get("stage_id"), str) else None,
         "declared_write_set": item.get("declared_write_set"),
         "task_file": task_file,
         "task_markdown": task_markdown,
@@ -187,18 +191,17 @@ def validate_wave_dispatch_manifest(
         _resolve_confined_file(root, plan_receipt_raw, "plan_receipt_missing")
         if plan_receipt_raw is not None else None
     )
-    for key in ("plan_id", "plan_anchor_digest"):
+    for key in ("plan_id", "plan_anchor_digest", "task_id", "stage_id"):
         val = manifest.get(key)
         if val is not None and (not isinstance(val, str) or not val.strip()):
             raise DispatchProfileError("invalid_wave_manifest")
     return {
-        "schema": WAVE_DISPATCH_MANIFEST_SCHEMA,
-        "max_workers": raw_mw,
-        "work_packages": ordered_wps,
-        "union_write_set": union_ws,
-        "plan_approval_receipt": plan_receipt,
-        "plan_id": manifest.get("plan_id"),
+        "schema": WAVE_DISPATCH_MANIFEST_SCHEMA, "max_workers": raw_mw,
+        "work_packages": ordered_wps, "union_write_set": union_ws,
+        "plan_approval_receipt": plan_receipt, "plan_id": manifest.get("plan_id"),
         "plan_anchor_digest": manifest.get("plan_anchor_digest"),
+        "task_id": manifest["task_id"].strip() if isinstance(manifest.get("task_id"), str) else None,
+        "stage_id": manifest["stage_id"].strip() if isinstance(manifest.get("stage_id"), str) else None,
     }
 
 
@@ -271,7 +274,7 @@ def _build_wp_dispatch_args(root: Path, base_args, wp: Mapping, sandbox_root: Pa
         evidence_ttl_seconds=getattr(base_args, "evidence_ttl_seconds", None),
         max_credit_multiplier=getattr(base_args, "max_credit_multiplier", None),
         now_ts=getattr(base_args, "now_ts", None), output=None, receipt=None,
-        prior_pool_usage=None, no_record_usage=True,
+        prior_pool_usage=None, no_record_usage=bool(getattr(base_args, "no_record_usage", False)),
         sync_matrix=bool(getattr(base_args, "sync_matrix", False)),
         complexity=wp["complexity"], auto_escalate=getattr(base_args, "auto_escalate", None),
         work_workspace=sandbox_root, ephemeral_worktree=False,
@@ -294,8 +297,9 @@ def _build_wp_dispatch_args(root: Path, base_args, wp: Mapping, sandbox_root: Pa
         _review_scope_explicit=bool(getattr(base_args, "_review_scope_explicit", False)),
         plan_anchor_digest=getattr(base_args, "plan_anchor_digest", None),
         plan_approval_receipt=getattr(base_args, "plan_approval_receipt", None),
-        task_title=None, wp_title=None, slice_title=None,
-        _parent_scheduler_lease_id=parent_lease_id,
+        task_title=None, wp_title=None, slice_title=None, _parent_scheduler_lease_id=parent_lease_id,
+        task_id=wp.get("task_id") or getattr(base_args, "task_id", None),
+        stage_id=wp.get("stage_id") or getattr(base_args, "stage_id", None),
     )
 
 
@@ -341,7 +345,7 @@ def run_wave_manifest_dispatch(
         }, 0
     # The child must use the exact binding validated from the manifest, including receipt-only CLI calls.
     args = SimpleNamespace(**vars(args))
-    for key in ("plan_id", "plan_anchor_digest", "plan_approval_receipt"):
+    for key in ("plan_id", "plan_anchor_digest", "plan_approval_receipt", "task_id", "stage_id"):
         if not getattr(args, key, None):
             setattr(args, key, spec.get(key))
     if dispatch_fn is None:

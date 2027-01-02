@@ -33,7 +33,7 @@ def build_coop_review_working_tree_schema(schema_builder) -> dict:
             'audit_purpose': text, 'context_mode': text,
             'review_metadata': review_metadata_schema(),
             'review_scope': {'type': 'string', 'enum': ['major', 'milestone', 'routine']},
-            'wp_id': text, 'slice_id': text, 'refresh_stale': flag,
+            'wp_id': text, 'slice_id': text, 'task_id': text, 'stage_id': text, 'refresh_stale': flag,
             'require_readonly_repo': flag,
         },
         ('author_family', 'write_set'),
@@ -218,6 +218,7 @@ def _build_review_namespace(project_root: Path, global_path, project_path,
         host_attestation_ref=None,
         host_attestation_proof=None,
         wp_audit_receipt=None,
+        task_id=args.get('task_id'), stage_id=args.get('stage_id'),
         wp_id=args.get('wp_id'),
         write_set=list(write_set),
         _structured_write_set=True,
@@ -328,7 +329,7 @@ def build_coop_dispatch_wave_schema(schema_fn):
         'type': 'object',
         'properties': {
             'review_metadata': review_metadata_schema(),
-            'wp_id': text,
+            'wp_id': text, 'task_id': text, 'stage_id': text,
             'declared_write_set': strings,
             'task_file': text,
             'task_markdown': text,
@@ -348,7 +349,7 @@ def build_coop_dispatch_wave_schema(schema_fn):
         'plan_id': text,
         'plan_anchor_digest': text,
         'review_scope': {'type': 'string', 'enum': ['major', 'milestone', 'routine']},
-        'slice_id': text,
+        'slice_id': text, 'task_id': text, 'stage_id': text,
         'probe_budget': integer,
         'refresh_stale': flag,
     }, ('work_packages',))
@@ -366,7 +367,7 @@ def tool_dispatch_wave(project_root: Path, global_path, project_path, args: Mapp
     if not isinstance(raw_wps, list) or not raw_wps:
         raise ValueError('invalid_wave_manifest')
     manifest: dict = {'schema': WAVE_DISPATCH_MANIFEST_SCHEMA, 'work_packages': list(raw_wps)}
-    for key in ('max_workers', 'plan_approval_receipt', 'plan_id', 'plan_anchor_digest'):
+    for key in ('max_workers', 'plan_approval_receipt', 'plan_id', 'plan_anchor_digest', 'task_id', 'stage_id'):
         if args.get(key) is not None:
             manifest[key] = args[key]
     raw_scope = args.get('review_scope')

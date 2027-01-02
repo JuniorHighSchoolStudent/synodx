@@ -1,107 +1,60 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1282 820" width="1282" height="820" role="img" aria-label="SynodX 客观能力发现、可配源池门禁与频度权重、波次并行 WAL-DAG、无头防挂起看门狗与关键受治文档自举生命周期">
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 840" width="1200" height="840">
   <defs>
-    <pattern id="grid6" width="28" height="28" patternUnits="userSpaceOnUse">
-      <path d="M28 0H0V28" fill="none" stroke="#1B2130" stroke-width="1"/>
-    </pattern>
-    <marker id="arw6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M0,0 L10,5 L0,10 z" fill="#6B7A90"/>
-    </marker>
-    <marker id="arwT6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M0,0 L10,5 L0,10 z" fill="#35C4B5"/>
-    </marker>
-    <marker id="arwP6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M0,0 L10,5 L0,10 z" fill="#C77DD6"/>
+    <style>text { font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Segoe UI", sans-serif; }</style>
+    <marker id="arr" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M1.5 1.6 L10.5 6 L1.5 10.4 Z" fill="#546B7B"/>
     </marker>
   </defs>
+  <rect width="1200" height="840" fill="#FBFCFD"/>
+  <text x="32" y="46" font-size="28" font-weight="700" fill="#132E40">多源编排、成本账本与文档自举</text>
+  <rect x="700" y="16" width="468" height="40" rx="12" fill="#E1F5EE" stroke="#96CEBC"/>
+  <text x="716" y="42" font-size="15" font-weight="700" fill="#007864">六层架构 805 模块 · 32 个统一 CLI 子命令</text>
 
-  <rect width="1282" height="820" fill="#0F1219"/>
-  <rect width="1282" height="820" fill="url(#grid6)"/>
+  <rect x="32" y="80" width="560" height="300" rx="12" fill="#FFFFFF" stroke="#D6E1E7" stroke-width="1.5"/>
+  <rect x="32" y="80" width="8" height="300" rx="4" fill="#225B92"/>
+  <text x="56" y="118" font-size="20" font-weight="700" fill="#225B92">1. 客观能力发现</text>
+  <text x="56" y="148" font-size="16" fill="#546B7B">L1 Runtime</text>
+  <text x="56" y="190" font-size="16" fill="#132E40">探针发现，证据保留 7 天</text>
+  <text x="56" y="222" font-size="16" fill="#132E40">拦截 semantic_probe_error</text>
+  <text x="56" y="254" font-size="16" fill="#132E40">中立保留 model_source</text>
+  <text x="56" y="300" font-size="15" fill="#546B7B">探测事实不直接改路由权重</text>
+  <polyline points="592,230 616,230" fill="none" stroke="#546B7B" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arr)"/>
 
-  <text x="40" y="52" font-family="'Segoe UI','Microsoft YaHei',system-ui,sans-serif" font-size="25" font-weight="700" fill="#E8ECF3">模型能力实测 · 源池开关与省钱选路 · 隔离并行派发 · 防卡死看门狗 · 文档自动体检</text>
-  <text x="40" y="80" font-family="'Segoe UI','Microsoft YaHei',system-ui,sans-serif" font-size="13.5" fill="#98A2B3">实测探针摸清可用工具 → 按源池开关、权重与跨家族规则选席 → 锁定写文件范围防撞车 → 双计时器看门狗 → 架构与文档防漂移体检</text>
-  <text x="1240" y="52" text-anchor="end" font-family="'Segoe UI','Microsoft YaHei',system-ui,sans-serif" font-size="12.5" fill="#35C4B5">六层架构 805 模块 · 32 个统一 CLI 子命令（v0.1.0 主线，零反向依赖）</text>
-  <text x="1240" y="74" text-anchor="end" font-family="'Segoe UI','Microsoft YaHei',system-ui,sans-serif" font-size="12.5" fill="#8FE0D4">合入与发布状态唯一入口：docs/roadmap.md</text>
+  <rect x="624" y="80" width="544" height="300" rx="12" fill="#FFFFFF" stroke="#D6E1E7" stroke-width="1.5"/>
+  <rect x="624" y="80" width="8" height="300" rx="4" fill="#007864"/>
+  <text x="648" y="118" font-size="20" font-weight="700" fill="#007864">2. 最低成本选路与纯 REVIEW</text>
+  <text x="648" y="148" font-size="16" fill="#546B7B">L2 Policy</text>
+  <text x="648" y="186" font-size="16" fill="#132E40">pool_gate_policy.py</text>
+  <text x="648" y="212" font-size="16" fill="#132E40">源池启停与权重</text>
+  <text x="648" y="246" font-size="15" fill="#007864">free_first_weighted</text>
+  <text x="648" y="272" font-size="15" fill="#007864">cost_tolerance=0.0</text>
+  <text x="648" y="298" font-size="15" fill="#007864">advisory_paid_cost_cap=0.0</text>
+  <text x="648" y="332" font-size="15" fill="#225B92">dual_s1_or_mixed 纯 REVIEW</text>
+  <text x="648" y="358" font-size="15" fill="#225B92">L1 / L2 单席 S2</text>
 
-  <g font-family="'Segoe UI','Microsoft YaHei',system-ui,sans-serif">
-    <rect x="40" y="108" width="576" height="176" rx="13" fill="#151A24" stroke="#2C3542"/>
-    <rect x="40" y="108" width="576" height="4" rx="2" fill="#5B9BD5"/>
-    <text x="64" y="138" font-size="16.5" font-weight="700" fill="#5B9BD5">1. 跨用户客观能力发现（Layer 1: Factual Discovery）</text>
-    <text x="64" y="162" font-size="12.5" fill="#B6C0CE">• GUI 裁剪 PATH 与额外 shim 解析；停用门禁启用时前置跳过已停用源池探针</text>
-    <text x="64" y="185" font-size="12.5" fill="#B6C0CE">• 拦截 rc=0 但结构化 is_error=true 的假阳性（semantic_probe_error）</text>
-    <text x="64" y="208" font-size="12.5" fill="#B6C0CE">• 中立保留 model_source（official / custom），探测层零品牌硬编码或越权封禁</text>
-    <text x="64" y="231" font-size="12.5" fill="#B6C0CE">• 分层证据保留：declared / observed_catalog / verified_readonly / verified_write</text>
-    <text x="64" y="259" font-size="12" fill="#7C8798">runtime_environment_discovery.py · preflight_probe_builder.py · live_capability_scanner.py</text>
+  <rect x="32" y="400" width="560" height="230" rx="12" fill="#FFFFFF" stroke="#D6E1E7" stroke-width="1.5"/>
+  <rect x="32" y="400" width="8" height="230" rx="4" fill="#132E40"/>
+  <text x="56" y="438" font-size="20" font-weight="700" fill="#132E40">3. 波次并行 DAG 与成本账本</text>
+  <text x="56" y="466" font-size="16" fill="#546B7B">L3 / L4</text>
+  <text x="56" y="504" font-size="16" fill="#132E40">不相交写集，递增 epoch 围栏</text>
+  <text x="56" y="534" font-size="16" fill="#132E40">Win32 NTFS WAL</text>
+  <text x="56" y="564" font-size="16" fill="#132E40">执行与审监按 task_id 记账</text>
+  <text x="56" y="594" font-size="16" fill="#132E40">同一调用去重</text>
 
-    <rect x="664" y="108" width="576" height="176" rx="13" fill="#151A24" stroke="#2C3542"/>
-    <rect x="664" y="108" width="576" height="4" rx="2" fill="#C77DD6"/>
-    <text x="688" y="138" font-size="16.5" font-weight="700" fill="#C77DD6">2. 可配源池门禁、频度权重与旗舰异族仲裁（Layer 2: Policy &amp; Quorum）</text>
-    <text x="688" y="162" font-size="12.5" fill="#B6C0CE">• 停用门禁与开启双向可配（pool_gates / default_pool_enabled / enforce_pool_gates）</text>
-    <text x="688" y="185" font-size="12.5" fill="#B6C0CE">• 源池使用频度权重（pool_usage_weights + prior_pool_usage）：停用保权重、开启即恢复</text>
-    <text x="688" y="208" font-size="12.5" fill="#B6C0CE">• 强制审监能力下限（tier_s1 &gt; tier_s2 &gt; tier_s3，v2 迁移），阻断弱档进入审监席</text>
-    <text x="688" y="231" font-size="12.5" fill="#B6C0CE">• 作者、多席异族内容评审、双席异族独立监督两两互不相交；协调者 0 代码 0 投票</text>
-    <text x="688" y="259" font-size="12" fill="#7C8798">pool_gate_policy.py · user_selection_policy.py · capability_discovery_allocator.py · audit_quorum_replacer.py</text>
-  </g>
+  <rect x="624" y="400" width="544" height="230" rx="12" fill="#FFFFFF" stroke="#D6E1E7" stroke-width="1.5"/>
+  <rect x="624" y="400" width="8" height="230" rx="4" fill="#924D0B"/>
+  <text x="648" y="438" font-size="20" font-weight="700" fill="#924D0B">4. 无头防挂起看门狗</text>
+  <text x="648" y="466" font-size="16" fill="#546B7B">L5 Telemetry</text>
+  <text x="648" y="504" font-size="16" fill="#132E40">watched-exec 闭合 stdin EOF</text>
+  <text x="648" y="534" font-size="16" fill="#132E40">双计时器活跃监测</text>
+  <text x="648" y="564" font-size="16" fill="#132E40">后代进程树清理</text>
+  <text x="648" y="594" font-size="16" fill="#007864">qualified_stop_proven · 越界保护</text>
 
-  <path d="M616 196 H658" stroke="#C77DD6" stroke-width="2" fill="none" marker-end="url(#arwP6)"/>
-  <path d="M952 284 V320" stroke="#6B7A90" stroke-width="1.8" fill="none" marker-end="url(#arw6)"/>
-  <path d="M328 284 V320" stroke="#6B7A90" stroke-width="1.8" fill="none" marker-end="url(#arw6)"/>
-
-  <g font-family="'Segoe UI','Microsoft YaHei',system-ui,sans-serif">
-    <rect x="40" y="326" width="576" height="196" rx="13" fill="#151A24" stroke="#2C3542"/>
-    <rect x="40" y="326" width="576" height="4" rx="2" fill="#35C4B5"/>
-    <text x="64" y="356" font-size="16.5" font-weight="700" fill="#35C4B5">3. 波次并行业务 DAG 与崩溃事务围栏（Wave DAG &amp; NTFS WAL）</text>
-    <text x="64" y="380" font-size="12.5" fill="#B6C0CE">• 强制物理路径规范化 worktree_root + 不相交写集（DisjointWriteSetClaimManager）</text>
-    <text x="64" y="403" font-size="12.5" fill="#B6C0CE">• 按池 AIMD 并发（default_limit=4）与管理性启停（set_pool_enabled）联合门控</text>
-    <text x="64" y="426" font-size="12.5" fill="#B6C0CE">• 跨协调者与子进程持久化 epoch / scope 围栏：过期 token 晚到写入必被拒绝</text>
-    <text x="64" y="449" font-size="12.5" fill="#B6C0CE">• Win32 独占句柄 + NTFS WAL 日志 + 冷恢复单次调用校验复用（1.54x 加速）</text>
-    <text x="64" y="472" font-size="12.5" fill="#B6C0CE">• 受控返修循环：验证失败或 CHANGES_REQUESTED 自动推进新 epoch 返修与复审</text>
-    <text x="64" y="502" font-size="12" fill="#7C8798">business_dag_orchestrator.py · disjoint_writeset_claims.py · fenced_workspace_commit.py · review_prepared_cold_resume.py</text>
-
-    <rect x="664" y="326" width="576" height="196" rx="13" fill="#151A24" stroke="#2C3542"/>
-    <rect x="664" y="326" width="576" height="4" rx="2" fill="#E0A83C"/>
-    <text x="688" y="356" font-size="16.5" font-weight="700" fill="#E0A83C">4. 派发前源池门禁与无头防挂起看门狗（Watched-Exec &amp; Pool Gate）</text>
-    <text x="688" y="380" font-size="12.5" fill="#B6C0CE">• watched-exec --backend-pool 派发前硬拦截停用源池（exit 2，零子进程误拉起）</text>
-    <text x="688" y="403" font-size="12.5" fill="#B6C0CE">• 强制 stdin EOF 闭合、敏感环境剔除与独立临时目录（scratch_cwd）隔离</text>
-    <text x="688" y="426" font-size="12.5" fill="#B6C0CE">• 文件句柄 os.fstat 实时字节活跃监测：零 64KB 管道死锁，双计时器区分卡死与超时</text>
-    <text x="688" y="449" font-size="12.5" fill="#B6C0CE">• 完成工件提前回收 + 跨平台后代进程树强制清理（qualified_stop_proven）</text>
-    <text x="688" y="472" font-size="12.5" fill="#B6C0CE">• protected_paths 前后快照与软链/联接点越界篡改检测（WatchdogTamperError）</text>
-    <text x="688" y="502" font-size="12" fill="#7C8798">cli_pool_gate_commands.py · cli_commands.py · headless_isolation_policy.py · headless_subprocess_watchdog.py</text>
-  </g>
-
-  <path d="M616 424 H658" stroke="#35C4B5" stroke-width="2" fill="none" marker-end="url(#arwT6)"/>
-  <path d="M328 522 V562" stroke="#6B7A90" stroke-width="1.8" fill="none" marker-end="url(#arw6)"/>
-  <path d="M952 522 V562" stroke="#6B7A90" stroke-width="1.8" fill="none" marker-end="url(#arw6)"/>
-
-  <g font-family="'Segoe UI','Microsoft YaHei',system-ui,sans-serif">
-    <rect x="40" y="568" width="1200" height="208" rx="14" fill="#151A24" stroke="#3A4557"/>
-    <rect x="40" y="568" width="1200" height="4" rx="2" fill="#920783"/>
-    <text x="64" y="598" font-size="17" font-weight="700" fill="#E8ECF3">5. 关键受治文档全生命周期自举管理与单源派生投影（Self-Hosted Doc Lifecycle &amp; Projector）</text>
-    <rect x="860" y="579" width="356" height="26" rx="13" fill="#3A1236" stroke="#7A2A6E"/>
-    <text x="1038" y="597" text-anchor="middle" font-size="12" fill="#E5B8E8">自动发现仓内策略 · 洁净度/实时指标/代码绑定自举门禁</text>
-
-    <rect x="64" y="618" width="368" height="134" rx="10" fill="#1E2530" stroke="#2C3542"/>
-    <text x="82" y="644" font-size="14.5" font-weight="700" fill="#C77DD6">自举真值与洁净度审计（docs audit / verify）</text>
-    <text x="82" y="668" font-size="12.5" fill="#B6C0CE">• 自动发现 doc-governance-policy 与代码↔图集绑定</text>
-    <text x="82" y="690" font-size="12.5" fill="#B6C0CE">• 拦截无关范围词条、陈旧状态与模块/CLI 数实时漂移</text>
-    <text x="82" y="712" font-size="12.5" fill="#B6C0CE">• 六层 AST 零反向依赖、GFM 锚点与 SVG 结构核验</text>
-    <text x="82" y="736" font-size="11" fill="#7C8798">arch_layer_catalog.py · doc_truth_auditor.py · doc_hygiene_auditor.py · arch_doc_sync_auditor.py</text>
-
-    <path d="M432 685 H456" stroke="#C77DD6" stroke-width="1.8" fill="none" marker-end="url(#arwP6)"/>
-
-    <rect x="460" y="618" width="368" height="134" rx="10" fill="#1E2530" stroke="#2C3542"/>
-    <text x="478" y="644" font-size="14.5" font-weight="700" fill="#5B9BD5">锁安全受审修订（docs propose / apply）</text>
-    <text x="478" y="668" font-size="12.5" fill="#B6C0CE">• 核验全量 active_pins 锁冲突与基线/绑定代码漂移</text>
-    <text x="478" y="690" font-size="12.5" fill="#B6C0CE">• 默认强制显式审监档位与已启用源池门禁票据核验</text>
-    <text x="478" y="712" font-size="12.5" fill="#B6C0CE">• 异族 ≥3 审 PASS + ≥2 监 SUPPORT 后 WAL 原子写入</text>
-    <text x="478" y="736" font-size="11.5" fill="#7C8798">governed_doc_lifecycle.py · cli_docs_commands.py</text>
-
-    <path d="M828 685 H852" stroke="#35C4B5" stroke-width="1.8" fill="none" marker-end="url(#arwT6)"/>
-
-    <rect x="856" y="618" width="360" height="134" rx="10" fill="#12211F" stroke="#2E5C55"/>
-    <text x="874" y="644" font-size="14.5" font-weight="700" fill="#8FE0D4">同源状态投影（docs sync-status）</text>
-    <text x="874" y="668" font-size="12.5" fill="#B6C0CE">• docs/roadmap.md + docs/roadmap-archive.md 双表联合提取切片拓扑</text>
-    <text x="874" y="690" font-size="12.5" fill="#B6C0CE">• 双向校验 maturity_stage 与 merged / released 边界</text>
-    <text x="874" y="712" font-size="12.5" fill="#B6C0CE">• 输出哈希绑定的 JSON 与 Markdown + Mermaid 视图</text>
-    <text x="874" y="736" font-size="11.5" fill="#7FA9A2">collaboration_status_projector.py</text>
-  </g>
+  <rect x="32" y="650" width="1136" height="160" rx="12" fill="#FFFFFF" stroke="#D6E1E7" stroke-width="1.5"/>
+  <rect x="32" y="650" width="1136" height="8" rx="4" fill="#225B92"/>
+  <text x="56" y="694" font-size="20" font-weight="700" fill="#225B92">5. 关键受治文档自举与单源投影</text>
+  <text x="430" y="694" font-size="16" fill="#546B7B">L6 Governance</text>
+  <text x="56" y="734" font-size="16" fill="#132E40">doc_truth_auditor.py · doc_hygiene_auditor.py · governed_doc_lifecycle.py</text>
+  <text x="56" y="768" font-size="16" fill="#546B7B">自动检查六层零反向依赖、代码与图集同步、双表拓扑投影与受审修订</text>
 </svg>

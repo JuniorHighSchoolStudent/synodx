@@ -295,7 +295,7 @@ class WaveDispatchSupervision:
         return entries
 
     def _invoke_for(self, event, policy):
-        if not policy["enabled"] or policy["mode"] == "rules_only" or not policy["allow_paid"] or policy["max_calls"] <= 0:
+        if not policy["enabled"] or policy["mode"] == "rules_only" or policy["max_calls"] <= 0:
             return None
         try:
             verdict = rules.evaluate_dispatch(event)

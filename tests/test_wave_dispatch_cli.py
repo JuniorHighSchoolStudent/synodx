@@ -245,7 +245,7 @@ class WaveDispatchCliTests(unittest.TestCase):
             def ok_dispatch(wp_args):
                 sb = Path(wp_args.work_workspace)
                 self.assertFalse(wp_args.ephemeral_worktree)
-                self.assertTrue(wp_args.no_record_usage)
+                self.assertFalse(wp_args.no_record_usage)
                 target = "src/a.py" if wp_args.wp_id == "WP-A" else "src/b.py"
                 (sb / target).write_text(f"{wp_args.wp_id} = True\n", encoding="utf-8", newline="\n")
                 return {

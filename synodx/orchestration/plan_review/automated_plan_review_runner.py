@@ -86,7 +86,7 @@ def _exec_one_r2_seat(
     root: Path, *, seat: Mapping, quorum: Mapping, shared_prefix: str, plan_id: str,
     r1_bundle_sha256: str, own_r1: Mapping, peers: list[Mapping], artifact_dir: Path,
     project_id: str, ts: int, executor_runner, suffix: str = "",
-    prefix_cache_sha256: str | None = None,
+    prefix_cache_sha256: str | None = None, task_id: str | None = None,
 ) -> dict:
     sname = seat["seat"]
     peer_fids = [f["finding_id"] for p in peers for f in (p.get("findings") or ())]
@@ -107,7 +107,7 @@ def _exec_one_r2_seat(
         project_id=project_id, plan_id=plan_id, round_label="R2", now_ts=ts, executor_runner=executor_runner,
         audit_policy=(quorum.get("effective") or {}).get("audit_capability_policy"),
         review_scope=str(sr.get("effective_scope") or "major"),
-        prefix_cache_sha256=prefix_cache_sha256 or verified_sha,
+        prefix_cache_sha256=prefix_cache_sha256 or verified_sha, **({"task_id": task_id} if task_id else {}),
     )
     atomic_write_bytes(artifact_dir / f"R2-{sname}{suffix}-raw.md", out["reply_text"].encode("utf-8"))
     return parse_plan_r2_reply(out["reply_text"], seat=sname, peer_finding_ids=peer_fids, own_finding_ids=own_fids)
@@ -119,7 +119,7 @@ def _run_r2_replacements(
     r1_bundle_sha256: str, r1_subs: Sequence[Mapping], r1_by_seat: Mapping[str, Mapping],
     artifact_dir: Path, project_id: str, ts: int, executor_runner,
     occupied: set[str], tainted: Sequence[str], scoped: bool,
-    prefix_cache_sha256: str | None = None,
+    prefix_cache_sha256: str | None = None, task_id: str | None = None,
 ) -> list[dict]:
     added: list[dict] = []
     for seat, orig_err in failed:
@@ -152,7 +152,7 @@ def _run_r2_replacements(
                 plan_id=plan_id, r1_bundle_sha256=r1_bundle_sha256,
                 own_r1=r1_by_seat[sname], peers=peers, artifact_dir=artifact_dir,
                 project_id=project_id, ts=ts, executor_runner=executor_runner, suffix="-replace",
-                prefix_cache_sha256=prefix_cache_sha256,
+                prefix_cache_sha256=prefix_cache_sha256, task_id=task_id,
             ))
         except Exception as rep_err:
             if quorum.get("shortage_decision") is not None:
@@ -169,7 +169,7 @@ def _run_r2_wave(
     root: Path, *, quorum: Mapping, shared_prefix: str, ledger_path: Path, plan_id: str,
     plan_sha256: str, r1_bundle_sha256: str, r1_subs: Sequence[Mapping], artifact_dir: Path,
     project_id: str, ts: int, executor_runner, tainted: Sequence[str] = (),
-    scoped: bool = True, prefix_cache_sha256: str | None = None, previous=None,
+    scoped: bool = True, prefix_cache_sha256: str | None = None, previous=None, task_id: str | None = None,
 ) -> list[dict]:
     r1_by_seat = {str(item["seat"]): item for item in r1_subs}
     r2_subs = list((previous or {}).get("r2_submissions", ()))
@@ -186,7 +186,7 @@ def _run_r2_wave(
                     plan_id=plan_id, r1_bundle_sha256=r1_bundle_sha256,
                     own_r1=r1_by_seat[sname], peers=peers, artifact_dir=artifact_dir,
                     project_id=project_id, ts=ts, executor_runner=executor_runner,
-                    prefix_cache_sha256=prefix_cache_sha256,
+                    prefix_cache_sha256=prefix_cache_sha256, task_id=task_id,
                 )
             )
             return seat, parsed, None
@@ -213,7 +213,7 @@ def _run_r2_wave(
             r1_subs=r1_subs, r1_by_seat=r1_by_seat, artifact_dir=artifact_dir,
             project_id=project_id, ts=ts, executor_runner=executor_runner,
             occupied=occupied, tainted=tainted, scoped=scoped,
-            prefix_cache_sha256=prefix_cache_sha256,
+            prefix_cache_sha256=prefix_cache_sha256, task_id=task_id,
         ))
     return r2_subs
 
@@ -243,12 +243,13 @@ def _finalize_and_emit_summary(artifact_dir: Path, **kwargs) -> dict:
 
 
 def _run_rounds(root, quorum, shared_prefix, target_ledger, pid, plan_sha, artifact_dir,
-                project_id, ts, executor_runner, prefix_sha, seat_run_meta, previous, tainted, review_scope, allocate):
+                project_id, ts, executor_runner, prefix_sha, seat_run_meta, previous, tainted, review_scope, allocate,
+                task_id: str | None = None):
     r1_subs, adv_subs = _run_r1_wave(
         root, quorum=quorum, shared_prefix=shared_prefix, ledger_path=target_ledger,
         plan_id=pid, plan_sha256=plan_sha, artifact_dir=artifact_dir, project_id=project_id,
         ts=ts, executor_runner=executor_runner, prefix_cache_sha256=prefix_sha, seat_run_metadata=seat_run_meta,
-        previous=previous, tainted=tainted, execute_seat=execute_readonly_plan_seat,
+        previous=previous, tainted=tainted, execute_seat=execute_readonly_plan_seat, **({"task_id": task_id} if task_id else {}),
     )
     if len(r1_subs) != len(quorum["formal_seats"]):
         return blocked_review(pid, target_ledger, "r1_seat_replacement_unavailable")
@@ -270,7 +271,7 @@ def _run_rounds(root, quorum, shared_prefix, target_ledger, pid, plan_sha, artif
         root, quorum=quorum, shared_prefix=shared_prefix, ledger_path=target_ledger, plan_id=pid,
         plan_sha256=plan_sha, r1_bundle_sha256=sealed["r1_bundle_sha256"], r1_subs=r1_subs,
         artifact_dir=artifact_dir, project_id=project_id, ts=ts, executor_runner=executor_runner,
-        tainted=tainted, scoped=(review_scope is not None), prefix_cache_sha256=prefix_sha, previous=previous,
+        tainted=tainted, scoped=(review_scope is not None), prefix_cache_sha256=prefix_sha, previous=previous, task_id=task_id,
     ) if sealed.get("r2_triggered") else []
     if sealed.get("r2_triggered") and len(r2_subs) != len(quorum["formal_seats"]):
         return blocked_review(pid, target_ledger, "r2_missing_seats")
@@ -374,9 +375,11 @@ def run_automated_plan_cross_review(
         external_priors=priors["entries"], plan_markdown=stamped_plan, prior_convergence_context=prior_ctx,
     )
     prefix_sha, seat_run_meta = compute_shared_prefix_sha256(shared_prefix), {}
+    raw_tid = review_metadata.get("task_id") if isinstance(review_metadata, Mapping) else None
     rounds = _run_rounds(
         root, quorum, shared_prefix, target_ledger, pid, plan_sha, artifact_dir, project_id,
         ts, executor_runner, prefix_sha, seat_run_meta, previous, tainted, review_scope, allocate,
+        task_id=(raw_tid.strip() if isinstance(raw_tid, str) and raw_tid.strip() else None),
     )
     if isinstance(rounds, dict):
         return rounds

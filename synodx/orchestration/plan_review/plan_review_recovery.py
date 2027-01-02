@@ -253,6 +253,7 @@ def run_blind_wave(
     plan_sha256: str, artifact_dir: Path, project_id: str, ts: int, executor_runner,
     execute_seat=execute_readonly_plan_seat, tainted=(), previous=None,
     prefix_cache_sha256: str | None = None, seat_run_metadata: dict | None = None,
+    task_id: str | None = None,
 ) -> tuple[list[dict], list[dict]]:
     all_seats = [*quorum["formal_seats"], *quorum["advisory_seats"]]
     sr = quorum.get("scope_resolution") if isinstance(quorum.get("scope_resolution"), Mapping) else {}
@@ -272,6 +273,7 @@ def run_blind_wave(
                 project_id=project_id, plan_id=plan_id, round_label="R1", now_ts=ts,
                 executor_runner=executor_runner, audit_policy=audit_policy,
                 review_scope=eff_scope, prefix_cache_sha256=prefix_cache_sha256,
+                **({"task_id": task_id} if task_id else {}),
             )
             meta = {k: out.get(k) for k in ("reasoning_effort", "effort_resolution_reason", "quota_origin")}
             try:

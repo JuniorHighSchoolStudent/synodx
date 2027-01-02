@@ -104,6 +104,8 @@ def register_dispatch_subcommand(commands) -> None:
     command.add_argument('--host-attestation-proof', type=Path, default=None,
                          help='host attestation proof file bound by SHA-256')
     command.add_argument('--wp-audit-receipt', type=Path, default=None)
+    command.add_argument('--task-id', default=None, help='explicit task aggregate id for task-granular cost telemetry')
+    command.add_argument('--stage-id', default=None, help='optional stage id for task-granular cost telemetry')
     command.add_argument('--wp-id', default=None)
     command.add_argument('--write-set', action='append', default=None,
                          help='explicit structured write set paths (repeatable or comma-separated)')

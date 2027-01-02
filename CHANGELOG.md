@@ -13,7 +13,12 @@
 
 ### Changed
 
+- 重构全部 7 张 `docs/diagrams/*.svg` 架构图与 `docs/diagrams/index.html` 为浅色工程风格，并与 `README.md`、`docs/design.md`、`docs/roadmap.md` 及审监/成本/统计子合同同步对齐 `product.html`（统一任务控制面、L0–L3 纯 `REVIEW` 与 规则→S3→S2 过程监督分离、最低成本配置组合与 `task_id` 全调用归因）。
 - 路线图写入工作台 P0–P4 与 18 个工作包依赖，并标明已运行的 `dual_s1_or_mixed` 试点只覆盖正式评审到两包验证。README 示例改为该模式加严格最低成本预览/写入，以及 `analytics --report --task-id`。
+
+### Fixed
+
+- 修复波次派发（`dispatch_wave_manifest.py`）硬编码 `no_record_usage=True` 静默丢弃工作包执行遥测与配额记录的缺陷，补齐 `dispatch --task-id/--stage-id`、`--wave-manifest`、`coop_dispatch_wave`、`coop_review_working_tree` 与 `plan-review` R1/R2 的 `task_id` 全链路透传；同步修复 `dispatch_wave_supervision.py` 在 `allow_paid=False` 时误拦截 `0.0` 免费只读监督席的问题。
 - 同步全量受管设计文档、路线图与 README 对齐统一任务工作台与分阶段调度架构：明确 L0–L3 分级审核预设、纯评审席 dual_s1_or_mixed、执行过程监督（零模型规则→S3→S2）与零容忍最低成本配置组合边界。
 - 普通包先本地检查，阶段审核支持完整差异与摘要清单。核心退回按变化文件复核并保留原席位要求。
 
