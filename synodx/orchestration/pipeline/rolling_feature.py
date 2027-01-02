@@ -315,9 +315,12 @@ class RollingFeature:
         if self.state["status"] != "executing":
             self._save("executing", "feature_frontier_resumed")
         from synodx.orchestration.pipeline.frontier_review import review_frontier
+        from synodx.policy.plan_review.plan_shortage import COST_GUARDED_TIER_POLICIES
         policy = self.cfg.get("routine_package_review_policy") or {}
-        batch = (policy.get("enabled") is True and policy.get("milestone_enabled") is True
-                 and policy.get("prevent_routine_s1_spillover") is True)
+        guarded = (policy.get("prevent_routine_s1_spillover") is True
+                   or policy.get("l1_tier_policy") in COST_GUARDED_TIER_POLICIES
+                   or policy.get("l2_tier_policy") in COST_GUARDED_TIER_POLICIES)
+        batch = policy.get("enabled") is True and policy.get("milestone_enabled") is True and guarded
         result = run_feature_steps(
             packages, path=path, identity=canonical_digest([self.identity, row["round"], row["digest"]]),
             max_workers=self.plan["max_workers"], max_repairs=self.plan["max_repairs"],

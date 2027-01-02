@@ -14,15 +14,15 @@
 |---|---|---|
 | 内容评审 `REVIEW-*` | 重大方案优先 2×异族 S1；只剩一席合格 S1 时为 1×S1+2×S2 | 三席都是纯 `REVIEW`，不占监督票 |
 | L0 | 每次变更的确定性验证 | 不占模型席 |
-| L1 常规小包 | 产品预设：单名异族 S2 轻审 | 不重审架构 |
-| L2 阶段合包 | 产品预设：单名异族 S2 深审 | 不靠标签单独升档 |
+| L1 常规小包 | 单名异族正式审核（支持 `free_s1_first` 零倍率 S1 优先 → S2） | 不重审架构，禁付费 S1 溢出 |
+| L2 阶段合包 | 单名异族深审（支持 `free_s1_first` 零倍率 S1 优先 → S2） | 不靠标签单独升档，禁付费 S1 溢出 |
 | L3 最终快照 | Lookback + 异族 S1 双轮 | 未达标即停，提交一次裁决 |
 | 执行过程监督 | 规则检查（零模型，已落地）→ 疑点交 S3 → 复杂异常交 S2 | S3/S2 自动分级按批次验收（`planned`） |
 
 - **内容评审**：`dual_s1` 必须两名异族 S1。`dual_s1_or_mixed` 先找这一对；只有家族池不足（`insufficient_cross_family_audit_pool` 或 `insufficient_distinct_audit_families`）才改 `REVIEW-1`=S1、`REVIEW-2/3`=S2。缺任一必需席，或没有任何合格 S1，就暂停。作者家族排除。正式席 `origin_family` 两两互斥。同源顾问与调度监督都不投内容票。`REVIEW-1` 必须是 S1；原家族其他合格模型可接替，账本保留初选 `s1_family`。细节见 [workflow-and-plan-review.md](workflow-and-plan-review.md)。
-- **单席开关**：L1/L2 的产品预设是单名异族 S2，但模式缺省仍是 `min_formal_seats=2`。落到单席必须显式写 `1`，并满足下一节兼容规则。`prevent_routine_s1_spillover=true` 时，解析器只在 `routine`（L1）禁止 S2 席溢到 S1。
+- **L1/L2 单席与档位策略**：在 `dual_s1` 或 `dual_s1_or_mixed` 模式下，即使项目保持 `audit_quorum_shortage_strategy="strict_hold"`，显式设置 `min_formal_seats=1` / `milestone_min_formal_seats=1` 仍直接启用单席正式 `REVIEW`（仅 `legacy` 兼容模式在 `strict_hold` 下抬回至少 2 席）。`l1_tier_policy` 与 `l2_tier_policy` 支持 `free_s1_first`（优先零倍率异族 S1、其次 S2，阻断付费或未知费用 S1）、`s2_only`、`free_s1_only` 与 `legacy`；`l1_allow_paid=false` / `l2_allow_paid=false` 时未知费用候选一律判为不合格。
 - **执行过程监督**：顺序固定为确定性规则、S3 轻量、S2 深度。监督模型 `declared_readonly=true` 且 `tool_access="none"`，不改代码、不重派、不投内容票。监督事件不递归触发监督。只有 Scheduler 可在权限、预算和次数内纠正或暂停，默认最多自动纠正一次。未配置、未授权、无合格模型或超上限时显式未覆盖，不得显示监督已完成。`rules_only` 只跑规则。`allow_paid=false` 只拒绝倍率不是有限 `0.0` 的席，符合门槛的免费只读席仍可入选（`dispatch_wave_supervision.py`）。
-- **严格最低成本推荐组合**（显式声明，不是代码缺省）：`dual_s1_or_mixed` + `free_first_weighted` + 两条成本容忍 `0.0` + `advisory_paid_cost_cap_ratio=0.0` + 项目级 `0.0` 倍率池 + L1/L2 单席 S2 且 `prevent_routine_s1_spillover=true` + `dispatch_supervision` 取 `rules_only`、`allow_paid=false`。键义见 [selection-and-cost.md](../scheduler/selection-and-cost.md)。
+- **严格最低成本推荐组合**（显式声明，不是代码缺省）：`dual_s1_or_mixed` + 关闭伴随顾问（`advisory_seats_enabled=false`）+ `free_first_weighted` + 两条成本容忍 `0.0` + 高成本池限 `["REVIEW"]` + 项目级 `0.0` 倍率池与 `pricing-catalog/1` + L1/L2 单席 `free_s1_first` 且 `prevent_routine_s1_spillover=true` + `dispatch_supervision` 取 `rules_only`、`allow_paid=false`。键义见 [selection-and-cost.md](../scheduler/selection-and-cost.md)。
 
 ## 2. 角色可配置与独立性
 
@@ -44,7 +44,7 @@
 | `advisory_plus_1r1s` | 同源旗舰作 0 权重顾问，不降级档位 |
 | `advisory_plus_2r1s_degraded` | 只降级 `REVIEW` 到 `tier_s2`/`tier_e1`，拒绝 `tier_s3`；`SUP` 不降级 |
 | 顾问开关 | 默认开启 1 席、`voting_weight: 0`；`advisory_seats_enabled:false` 时常规与短缺顾问都拒派 |
-| 单席 L1/L2 | 非 `strict_hold`/`hold`，嵌套 `on_disagreement`，且显式席数 `1`；`always` 或 `strict_hold`/`hold` 抬回至少 2 席 |
+| 单席 L1/L2（`legacy`） | 仅 `legacy` 模式下受 `strict_hold`/`hold` 与嵌套 `on_disagreement` 限制，`strict_hold` 抬回至少 2 席；新版 `dual_s1*` 不受 `strict_hold` 抬席限制 |
 | 旧 `major` | 保持完整下限与 `REVIEW+SUP`；`SUP` 不替代新版内容评审 |
 | 付费顾问帽 | 缺省 `advisory_paid_cost_cap_ratio=0.20`；推荐组合写 `0.0` 即只用免费顾问 |
 

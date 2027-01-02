@@ -9,6 +9,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from synodx.policy.allocator.capability_discovery_allocator import ADVISORY_ROLE_RE
+from synodx.policy.plan_review.plan_shortage import SCOPED_TIER_POLICIES, resolve_scoped_tier_policy
 from synodx.policy.plan_review.review_scope_cascade_rules import (
     DEFAULT_MILESTONE_MAX_WRITE_SET_FILES,
     MAJOR_ROLE_MIN_TIERS,
@@ -50,9 +51,10 @@ def default_routine_package_review_policy() -> dict:
         "milestone_max_write_set_files": DEFAULT_MILESTONE_MAX_WRITE_SET_FILES,
         "milestone_min_formal_seats": 2,
         "allow_working_tree_metric_sync_exemption": False,
-        "routine_plan_review_mode": "formal",
-        "routine_code_review_mode": "formal",
+        "routine_plan_review_mode": "formal", "routine_code_review_mode": "formal",
         "prevent_routine_s1_spillover": False,
+        "l1_tier_policy": "legacy", "l2_tier_policy": "legacy",
+        "l1_allow_paid": True, "l2_allow_paid": True,
     }
 
 
@@ -86,22 +88,20 @@ def normalize_routine_package_review_policy(raw: object, *, taxonomy_version: in
         return base
     if not isinstance(raw, Mapping):
         raise RoutineReviewScopePolicyError("routine_package_review_policy_invalid")
-    allowed_keys = {
-        "enabled", "plan_cross_review_mode", "audit_role_min_tiers", "max_write_set_files",
-        "min_formal_seats", "milestone_enabled", "milestone_max_write_set_files",
-        "milestone_min_formal_seats", "allow_working_tree_metric_sync_exemption",
-        "routine_plan_review_mode", "routine_code_review_mode", "prevent_routine_s1_spillover",
-    }
+    allowed_keys = set(base.keys())
     if set(raw.keys()) - allowed_keys:
         raise RoutineReviewScopePolicyError("routine_package_review_policy_invalid")
     bools = {k: raw.get(k, base[k]) for k in (
-        "enabled", "milestone_enabled", "allow_working_tree_metric_sync_exemption", "prevent_routine_s1_spillover",
+        "enabled", "milestone_enabled", "allow_working_tree_metric_sync_exemption",
+        "prevent_routine_s1_spillover", "l1_allow_paid", "l2_allow_paid",
     )}
     if any(type(v) is not bool for v in bools.values()):
         raise RoutineReviewScopePolicyError("routine_package_review_policy_invalid")
     mode = raw.get("plan_cross_review_mode", base["plan_cross_review_mode"])
     plan_mode = raw.get("routine_plan_review_mode", base["routine_plan_review_mode"])
     code_mode = raw.get("routine_code_review_mode", base["routine_code_review_mode"])
+    l1_tp = raw.get("l1_tier_policy", base["l1_tier_policy"])
+    l2_tp = raw.get("l2_tier_policy", base["l2_tier_policy"])
     max_files = raw.get("max_write_set_files", base["max_write_set_files"])
     milestone_max = raw.get("milestone_max_write_set_files", base["milestone_max_write_set_files"])
     min_seats = raw.get("min_formal_seats", base["min_formal_seats"])
@@ -109,13 +109,15 @@ def normalize_routine_package_review_policy(raw: object, *, taxonomy_version: in
     if (not isinstance(mode, str) or mode not in ROUTINE_ALLOWED_CROSS_MODES
             or not isinstance(plan_mode, str) or plan_mode not in ROUTINE_ALLOWED_PLAN_MODES
             or not isinstance(code_mode, str) or code_mode not in ROUTINE_ALLOWED_PLAN_MODES
+            or not isinstance(l1_tp, str) or l1_tp not in SCOPED_TIER_POLICIES
+            or not isinstance(l2_tp, str) or l2_tp not in SCOPED_TIER_POLICIES
             or type(max_files) is not int or not (1 <= max_files <= MAX_ROUTINE_WRITE_SET_LIMIT)
             or type(milestone_max) is not int or not (1 <= milestone_max <= MAX_ROUTINE_WRITE_SET_LIMIT)
             or type(min_seats) is not int or min_seats not in ROUTINE_ALLOWED_MIN_FORMAL_SEATS
             or type(milestone_min_seats) is not int or milestone_min_seats not in ROUTINE_ALLOWED_MIN_FORMAL_SEATS):
         raise RoutineReviewScopePolicyError("routine_package_review_policy_invalid")
     return {
-        **bools, "plan_cross_review_mode": mode,
+        **bools, "plan_cross_review_mode": mode, "l1_tier_policy": l1_tp, "l2_tier_policy": l2_tp,
         "audit_role_min_tiers": _normalize_role_min_tiers(raw.get("audit_role_min_tiers"), taxonomy_version=ver),
         "max_write_set_files": max_files, "min_formal_seats": min_seats,
         "milestone_max_write_set_files": milestone_max, "milestone_min_formal_seats": milestone_min_seats,
@@ -233,13 +235,15 @@ def resolve_effective_review_scope(
         return _major_result(requested_scope, escalated=True, reason="directory_write_set_requires_major", normalized_ws=norm_ws)
     eff_mode = policy["plan_cross_review_mode"]
     strategy = str(cfg.get("audit_quorum_shortage_strategy") or "strict_hold").strip()
+    hold_lock = cfg.get("s1_review_mode") not in ("dual_s1", "dual_s1_or_mixed") and strategy in ("strict_hold", "hold")
     raw_min = int(policy["min_formal_seats"] if requested_scope == "routine" else policy["milestone_min_formal_seats"])
-    min_seats = max(2, raw_min) if (eff_mode == "always" or strategy in ("strict_hold", "hold")) else raw_min
+    min_seats = max(2, raw_min) if (eff_mode == "always" or hold_lock) else raw_min
     adv_cnt = cfg.get("advisory_seat_count", 1)
     adv_ok = (cfg.get("advisory_seats_enabled") is not False and (adv_cnt is None or (type(adv_cnt) is int and adv_cnt >= 1)))
-    adv_eligible = (requested_scope == "routine" and eff_mode != "always" and strategy not in ("strict_hold", "hold") and adv_ok)
+    adv_eligible = (requested_scope == "routine" and eff_mode != "always" and not hold_lock and adv_ok)
     adv_mode = "advisory_only" if (adv_eligible and policy["routine_plan_review_mode"] == "advisory_only") else "formal"
     code_adv_mode = "advisory_only" if (adv_eligible and policy["routine_code_review_mode"] == "advisory_only") else "formal"
+    eff_tp, allow_paid = resolve_scoped_tier_policy(policy, requested_scope)
     return {
         "requested_scope": requested_scope, "effective_scope": requested_scope,
         "escalated_from_routine": False, "escalated_to_major": False, "escalation_reason": None,
@@ -248,7 +252,8 @@ def resolve_effective_review_scope(
         "min_formal_seats": min_seats, "plan_min_formal_seats": 0 if adv_mode == "advisory_only" else min_seats,
         "code_min_formal_seats": 0 if code_adv_mode == "advisory_only" else min_seats,
         "routine_plan_review_mode": adv_mode, "routine_code_review_mode": code_adv_mode,
-        "prevent_routine_s1_spillover": bool(requested_scope == "routine" and policy["prevent_routine_s1_spillover"]),
+        "effective_tier_policy": eff_tp, "allow_paid": allow_paid,
+        "prevent_routine_s1_spillover": bool(requested_scope == "routine" and eff_tp == "s2_only"),
         "review_depth": "lightweight" if requested_scope == "routine" else "deep",
         "normalized_write_set": norm_ws,
         "metric_sync_exempt_paths": sorted(ev_map), "metric_sync_evidence": ev_map,
@@ -280,30 +285,22 @@ def resolve_minimum_required_review_scope(
 
 
 def compute_review_scope_binding_digest(
-    effective_config: Mapping,
-    *,
-    governance_digest: str | None = None,
+    effective_config: Mapping, *, governance_digest: str | None = None,
     core_gate_files: Sequence[str] | set[str] | frozenset[str] | None = None,
 ) -> str:
     """Compute freeze-time scope-binding digest including protected_paths & core_gate_files."""
     if governance_digest is None:
-        from synodx.policy.config.config_governance_digest import (
-            compute_effective_governance_policy_digest,
-        )
+        from synodx.policy.config.config_governance_digest import compute_effective_governance_policy_digest
         gov = compute_effective_governance_policy_digest(effective_config)
     else:
         gov = str(governance_digest)
-    protected = sorted({
-        _norm_pattern(str(p)) for p in (effective_config.get("protected_paths") or ())
-        if isinstance(p, str) and p.strip()
-    })
-    routine = normalize_routine_package_review_policy(
-        effective_config.get("routine_package_review_policy")
-    )
-    core_union = sorted(
-        set(DEFAULT_CORE_GATE_PATHS)
-        | {_norm_pattern(str(p)) for p in (core_gate_files or ()) if isinstance(p, str) and p.strip()}
-    )
+    protected = sorted({_norm_pattern(str(p)) for p in (effective_config.get("protected_paths") or ()) if isinstance(p, str) and p.strip()})
+    routine = dict(normalize_routine_package_review_policy(effective_config.get("routine_package_review_policy")))
+    defaults = default_routine_package_review_policy()
+    for k in ("l1_tier_policy", "l2_tier_policy", "l1_allow_paid", "l2_allow_paid"):
+        if routine.get(k) == defaults[k]:
+            routine.pop(k, None)
+    core_union = sorted(set(DEFAULT_CORE_GATE_PATHS) | {_norm_pattern(str(p)) for p in (core_gate_files or ()) if isinstance(p, str) and p.strip()})
     payload = {
         "governance_digest": gov,
         "protected_paths": protected,
@@ -350,11 +347,14 @@ def min_tier_for_seat(seat: str, role_min_tiers: Mapping[str, str] | None) -> st
 
 
 def allowed_tiers_for_seat(
-    seat: str, role_min_tiers: Mapping[str, str] | None, *, prevent_s1_spillover: bool = False,
+    seat: str, role_min_tiers: Mapping[str, str] | None, *,
+    prevent_s1_spillover: bool = False, tier_policy: str | None = None,
 ) -> tuple[str, ...]:
     floor = min_tier_for_seat(seat, role_min_tiers)
     if floor == "tier_s2":
-        return ("tier_s2",) if prevent_s1_spillover else ("tier_s1", "tier_s2")
+        if tier_policy == "free_s1_only":
+            return ("tier_s1",)
+        return ("tier_s2",) if (prevent_s1_spillover or tier_policy == "s2_only") else ("tier_s1", "tier_s2")
     return ("tier_s1",)
 
 

@@ -105,14 +105,10 @@ def _governance_payload(source: Mapping) -> dict:
     if routine_policy != routine_defaults:
         compact_routine = dict(routine_policy)
         for opt_key in (
-            "min_formal_seats",
-            "milestone_enabled",
-            "milestone_max_write_set_files",
-            "milestone_min_formal_seats",
-            "allow_working_tree_metric_sync_exemption",
-            "routine_plan_review_mode",
-            "routine_code_review_mode",
-            "prevent_routine_s1_spillover",
+            "min_formal_seats", "milestone_enabled", "milestone_max_write_set_files",
+            "milestone_min_formal_seats", "allow_working_tree_metric_sync_exemption",
+            "routine_plan_review_mode", "routine_code_review_mode", "prevent_routine_s1_spillover",
+            "l1_tier_policy", "l2_tier_policy", "l1_allow_paid", "l2_allow_paid",
         ):
             if compact_routine.get(opt_key) == routine_defaults[opt_key]:
                 compact_routine.pop(opt_key, None)

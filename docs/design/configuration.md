@@ -16,13 +16,13 @@
 | `project` | `<repo>/.git/synodx/project-config.json` | 项目级治理策略、法定人数、路由、按池模型控制覆写与 `PROJECT_ONLY` 专属字段 |
 
 - **严格 `PROJECT_ONLY` 字段**：`cascade_routing_policy`、`audit_capability_policy`、`routine_package_review_policy`、`pool_include_models`、`pool_preferred_models` 等声明于 `PROJECT_ONLY_CONFIG_FIELDS` 的字段仅在项目配置生效，全局配置不得越权注入。
-- **常规小包审监策略（`routine_package_review_policy`）**：项目级声明式配置，默认 `{"enabled": true, "plan_cross_review_mode": "on_disagreement", "audit_role_min_tiers": {"REVIEW": "tier_s2", "SUP": "tier_s2"}, "max_write_set_files": 8}`；仅当显式偏离默认值时写入治理摘要（保持既有默认摘要不变），具体 6 项 fail-closed 向上升级合同见 [workflow-and-plan-review.md](collaboration/workflow-and-plan-review.md)。
+- **常规与合包审核策略（`routine_package_review_policy`）**：项目级声明式配置，支持 `enabled`、`milestone_enabled`、`min_formal_seats`、`milestone_min_formal_seats`、`prevent_routine_s1_spillover`、`max_write_set_files`、`milestone_max_write_set_files` 与 `allow_working_tree_metric_sync_exemption`；
+  - 支持按 L1/L2 独立配置 `l1_tier_policy` / `l2_tier_policy`（`"free_s1_first" | "s2_only" | "free_s1_only" | "legacy"`，默认 `"legacy"`）与 `l1_allow_paid` / `l2_allow_paid`（布尔，默认 `true`）；仅显式偏离默认值的子键写入治理摘要（零默认摘要漂移），细则见 [workflow-and-plan-review.md](collaboration/workflow-and-plan-review.md)。
 - **跨层模型控制**：`pool_model_controls` 不列入 `PROJECT_ONLY_CONFIG_FIELDS` / `GLOBAL_ONLY_CONFIG_FIELDS`，允许 `default` 基线、`global` 默认与 `project` 覆写按第 3 节的单调收紧规则合并；P1 成本均衡调优键同样允许三层声明并按第 4 节范围校验。
 - **并发安全与防漂移**：`config preview` 干跑输出选路影响；`config set` 与 `/api/v1/config/apply` 强制核验 `expected_sha256`（CAS），经 Win32 NTFS WAL 原子写入，并发冲突拒绝覆盖（对应原验收 #22）。
-- **S1 显式准入**。在分级体系 v2 的 `model_tier_overrides` 中设置 `"@implicit_s1": "tier_s2"` 或 `"tier_s3"` 后，只有精确的 `池名:模型名` 或 `模型名` 覆盖项可以授予 S1。前者优先。探测、缓存或先验给出的 S1 按该上限处理，其他档位与未知模型保持原值。省略此键时沿用原有分级。模型档位不能替代只读能力证据。
-- **目录与矩阵核对**。`project-status` 的 `model_alignment` 对照生效摘要、池内模型、家族、档位与倍率来源。`missing` 为缺项，`not_observed` 为本次未见，`changed` 为字段不一致，`unresolved` 为家族、档位、计价或执行器缺口。成功目录决定当前成员，历史条目不能补回已退出型号。旧矩阵不一致时重新同步，失败则停止选席。只沿用目录显式声明，或已知配额且非派生的有效倍率。可见性与调度倍率不能证明调用成功或实际扣费。
-- **版本冻结原则**：配置更新只作用于新 attempt，严禁篡改在途 attempt 的角色绑定、权限或模型身份（对应原验收 #1、#11、#17）。
-- **L2 纯物理子包拆分**：配置模式与跨层合并、字段原语、有效配置校验与治理摘要分别拆入 `synodx/policy/config/config_{schema_and_merge,field_primitives,effective_validator,governance_digest}.py`，`synodx/policy/config/layered_config_manager.py` 保留 I/O 与编排入口。
+- **S1 显式准入**：在 v2 `model_tier_overrides` 设置 `"@implicit_s1": "tier_s2"` 或 `"tier_s3"` 后，仅精确 `池名:模型名`（优先）或 `模型名` 覆盖项可授予 S1，探测/先验 S1 按该上限封顶；省略沿用原分级，模型档位不替代只读能力证据。
+- **目录与矩阵核对**：`project-status` 的 `model_alignment` 对照生效摘要、池内模型、家族、档位与倍率来源（`missing`、`not_observed`、`changed`、`unresolved`）；成功目录决定当前成员，旧矩阵不一致时重同步，失败则停止选席。
+- **版本冻结与子包分工**：配置更新仅作用于新 attempt，不篡改在途绑定（#1、#11、#17）。配置模式/合并、字段原语、校验与治理摘要位于 `synodx/policy/config/config_{schema_and_merge,field_primitives,effective_validator,governance_digest}.py`，`synodx/policy/config/layered_config_manager.py` 负责 I/O 与编排。
 
 ## 2. 源池门禁、权重与模型选控基线（`implemented`）
 
@@ -48,12 +48,7 @@
   - 有效 `default_auto_call` = `pool_model_controls[p].default_auto_call`（未声明默认 `true`）。
 - **冲突 fail-closed**：声明了 `pool_model_controls[p]` 时，首选模型落入有效拒绝集或非空白名单之外、拒绝集与白名单相交、或指向该池的 `role_model_bindings` 被拒绝，则加载、`config set` 与 `/api/v1/config/apply` 一律报 `pool_model_controls_conflict`，不得静默改写。白名单与首选同为 `["m"]` 且拒绝集为空时合法，不得误报。
 - **`default_auto_call == false` 的显式绑定判定**：仅当 `binding_explicitly_targets_pool()` 确认目标池才放行。字符串须为 `profile:<pool>:<model>`；映射须用非空 `pool` 或 `backend_pool_id`；或 `explicit_pool` 去空白后匹配（如 CLI `--pool`）。裸 `<pool>:<model>`、`model:<model>`、裸模型名、通配符与多池列表不能绕过。绑定不可借给其他角色，仍受拒绝集与非空白名单约束。
-- **全链路统一接入**：以下入口统一复用同一有效控制计算与冲突诊断：
-  - 分层配置校验与 `provenance`，`config preview` / `config set` / `/api/v1/config/apply` 执行同一 fail-closed 校验；
-  - 探测层：被拒或关闭默认自动调用且无池绑定身份的模型为 0 探针；
-  - 调度层：0 候选，并在 `deselection_reason` 透出 `excluded_by_pool_model_denylist` / `excluded_by_pool_model_allowlist` / `excluded_by_pool_default_auto_call_disabled`；
-  - CLI 分配与派发、移动执行器（先经 `binding_explicitly_targets_pool` 校验再传 `explicit_binding=True`）；
-  - Dashboard Control Center：summary 返回 `effective_pool_model_controls` 与字段级 `provenance`，preview/apply 支持三字段编辑与同一冲突/非法诊断。
+- **全链路统一接入**：分层配置与 `provenance`（`config preview`/`config set`/`/api/v1/config/apply`）、探测层（被拒或关自动调用且无绑定为 0 探针）、调度层（0 候选并透出 `excluded_by_pool_model_{denylist,allowlist}` / `excluded_by_pool_default_auto_call_disabled`）、CLI/移动执行器（经 `binding_explicitly_targets_pool` 校验）及 Dashboard Control Center 共用同一计算与冲突诊断。
 
 ## 4. 调度成本均衡调优键（`implemented`）
 
@@ -88,13 +83,14 @@ Dashboard Control Center 按功能唯一职责划分 5 个配置分组，消除�
 | 键 | 推荐 | 缺省 |
 |---|---|---|
 | `s1_review_mode` | `dual_s1_or_mixed` | 缺字段为 `legacy` |
-| `cost_balance_mode` | `free_first_weighted` | 不强制零容忍 |
-| `cost_tolerance_ratio` | `0.0` | `0.05` |
-| `cost_tolerance_abs` | `0.0` | `0.0` |
+| `advisory_seats_enabled` / `advisory_seat_count` | `false` / `0`（关闭伴随零票顾问） | `true` / `1` |
+| `cost_balance_mode` / `ranking_preference` | `free_first_weighted` / `cost_first` | 不强制零容忍 |
+| `cost_tolerance_ratio` / `cost_tolerance_abs` | `0.0` / `0.0` | `0.05` / `0.0` |
 | `advisory_paid_cost_cap_ratio` | `0.0` | `0.20` |
-| 零倍率池 | 项目显式写 `0.0` | 未知保持 `unknown` |
-| `routine_package_review_policy` | L1/L2 单席 S2，防溢出 `true` | 席数 `2`，防溢出 `false` |
-| `dispatch_supervision` | `rules_only`，`allow_paid=false` | 缺省不调用模型 |
+| `pricing_catalog_path` 与零倍率池 | `".git/synodx/pricing-catalog.json"` + 显式 `0.0` | 未知保持 `unknown` |
+| `pool_allowed_roles` | 高成本池限 `["REVIEW"]` | 不限角色 |
+| `routine_package_review_policy` | L1/L2 单席 `1` + `free_s1_first` + 防溢出 `true` | 席数 `2`，`legacy` |
+| `dispatch_supervision` | `rules_only`，`allow_paid=false`，`max_calls=0` | 缺省不调用模型 |
 
 - **工程防线**：波次派发默认记录用量并携带 `task_id`，禁止把 `no_record_usage` 硬编码为 `True`。`allow_paid=false` 只拒付费监督，不误杀倍率恰好 `0.0` 的免费只读席。免费池须保持有效只读或写入探针，避免冷启动被跳过。`credit_multiplier=0.0` 只是本项目计量，不代表供应商零收费。
 - **审监分离**：内容评审看 `s1_review_mode` 的 `REVIEW` 席。过程监督看 `plugin_configs.dispatch_supervision`（`enabled`、`mode`、`max_calls`、`max_credit_multiplier`、`allow_paid`）。两套不共用席位。`rules_only` 只做规则拦截；`s3_then_s2` 为轻量初筛加一次深度升级；`s2` 为深度复核。调用须显式授权、有额度，且为无工具只读席。缺席、价格或身份未核实、额度耗尽时不得报监督通过。详见 [index.md](collaboration/index.md)。

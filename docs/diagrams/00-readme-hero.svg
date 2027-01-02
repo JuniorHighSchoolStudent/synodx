@@ -1,81 +1,135 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 620" width="1200" height="620">
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="图 0 SynodX 统一任务工作台与分阶段最低成本调度全景：多端共享同一 task_id，Scheduler 唯一派发，内容审核与过程监督彻底分轨。" viewBox="0 0 1200 760" width="1200" height="760">
+  <title>图 0　SynodX 统一任务工作台与分阶段最低成本调度全景</title>
   <defs>
-    <style>text { font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Segoe UI", sans-serif; }</style>
-    <marker id="arr" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="8" markerHeight="8" orient="auto">
-      <path d="M1.5 1.6 L10.5 6 L1.5 10.4 Z" fill="#546B7B"/>
+    <style>text { font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Segoe UI", Arial, sans-serif; }</style>
+    <marker id="f0-slate" markerWidth="8" markerHeight="8" refX="6" refY="3.5" orient="auto-start-reverse" markerUnits="userSpaceOnUse">
+      <path d="M0 0L7 3.5L0 7Z" fill="#546B7B"/>
+    </marker>
+    <marker id="f0-teal" markerWidth="8" markerHeight="8" refX="6" refY="3.5" orient="auto-start-reverse" markerUnits="userSpaceOnUse">
+      <path d="M0 0L7 3.5L0 7Z" fill="#007864"/>
+    </marker>
+    <marker id="f0-blue" markerWidth="8" markerHeight="8" refX="6" refY="3.5" orient="auto-start-reverse" markerUnits="userSpaceOnUse">
+      <path d="M0 0L7 3.5L0 7Z" fill="#225B92"/>
+    </marker>
+    <marker id="f0-amber" markerWidth="8" markerHeight="8" refX="6" refY="3.5" orient="auto-start-reverse" markerUnits="userSpaceOnUse">
+      <path d="M0 0L7 3.5L0 7Z" fill="#924D0B"/>
     </marker>
   </defs>
-  <rect width="1200" height="620" fill="#FBFCFD"/>
-  <text x="32" y="48" font-size="28" font-weight="700" fill="#132E40">SynodX · 多 AI 协作工作台与分阶段调度全景</text>
-  <rect x="748" y="20" width="420" height="38" rx="19" fill="#E1F5EE" stroke="#96CEBC"/>
-  <text x="958" y="45" text-anchor="middle" font-size="15" font-weight="700" fill="#007864">Python 3.11+ 零第三方依赖 · 同源禁自审</text>
 
-  <rect x="28" y="84" width="292" height="404" rx="12" fill="#FFFFFF" stroke="#D6E1E7" stroke-width="1.5"/>
-  <rect x="28" y="84" width="292" height="8" rx="4" fill="#007864"/>
-  <text x="48" y="128" font-size="22" font-weight="700" fill="#132E40">多端统一入口</text>
-  <text x="48" y="154" font-size="15" fill="#546B7B">同一任务，多种到达方式</text>
-  <rect x="48" y="176" width="252" height="86" rx="10" fill="#F2F6F8"/>
-  <text x="64" y="208" font-size="17" font-weight="700" fill="#132E40">SynodX Web / 移动端</text>
-  <text x="64" y="236" font-size="15" fill="#546B7B">自有工作台</text>
-  <rect x="48" y="274" width="252" height="92" rx="10" fill="#F2F6F8"/>
-  <text x="64" y="306" font-size="17" font-weight="700" fill="#132E40">受托 Desktop</text>
-  <text x="64" y="332" font-size="15" fill="#546B7B">Codex · Antigravity</text>
-  <text x="64" y="354" font-size="15" fill="#546B7B">Claude Code</text>
-  <rect x="48" y="378" width="252" height="86" rx="10" fill="#F2F6F8"/>
-  <text x="64" y="410" font-size="17" font-weight="700" fill="#132E40">CLI 与 24 MCP</text>
-  <text x="64" y="438" font-size="15" fill="#546B7B">命令与工具面</text>
+  <rect x="0" y="0" width="1200" height="760" fill="#FBFCFD"/>
+  <text x="36" y="44" font-size="27" font-weight="700" fill="#132E40">SynodX  /  统一任务工作台与分阶段最低成本调度全景</text>
+  <text x="36" y="72" font-size="15" fill="#546B7B">Python 3.11+ 零第三方依赖 · 同一需求绑定单一 task_id · 内容评审（纯 REVIEW）与过程监督（只读）分轨运行</text>
+  <rect x="912" y="18" width="252" height="36" rx="18" fill="#E1F5EE" stroke="#96CEBC" stroke-width="1.5"/>
+  <text x="1038" y="42" text-anchor="middle" font-size="14" font-weight="700" fill="#007864">00  全景导览 · 同源禁自审</text>
 
-  <polyline points="320,286 344,286" fill="none" stroke="#546B7B" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arr)"/>
+  <!-- Zone A: Multi-surface Entry & Control Interface -->
+  <rect x="36" y="96" width="236" height="404" rx="12" fill="#FFFFFF" stroke="#D6E1E7" stroke-width="1.5"/>
+  <text x="52" y="128" font-size="18" font-weight="700" fill="#132E40">多端接入（共享任务）</text>
 
-  <rect x="352" y="84" width="392" height="404" rx="12" fill="#132E40"/>
-  <text x="372" y="126" font-size="22" font-weight="700" fill="#FFFFFF">SynodX Scheduler</text>
-  <text x="372" y="152" font-size="16" font-weight="700" fill="#AEF0DF">唯一派发权威</text>
-  <rect x="372" y="176" width="168" height="136" rx="10" fill="#FFFFFF"/>
-  <text x="386" y="214" font-size="18" font-weight="700" fill="#132E40">任务聚合</text>
-  <text x="386" y="244" font-size="15" fill="#546B7B">按 task_id</text>
-  <text x="386" y="268" font-size="15" fill="#546B7B">归并全调用</text>
-  <rect x="552" y="176" width="172" height="136" rx="10" fill="#FFFFFF"/>
-  <text x="566" y="208" font-size="18" font-weight="700" fill="#132E40">最低成本</text>
-  <text x="566" y="234" font-size="18" font-weight="700" fill="#132E40">选路</text>
-  <text x="566" y="266" font-size="14" fill="#007864">free_first_weighted</text>
-  <rect x="372" y="324" width="168" height="140" rx="10" fill="#FFFFFF"/>
-  <text x="386" y="362" font-size="18" font-weight="700" fill="#132E40">隔离工作树</text>
-  <text x="386" y="390" font-size="15" fill="#546B7B">并发执行</text>
-  <text x="386" y="414" font-size="15" fill="#546B7B">受控回写</text>
-  <rect x="552" y="324" width="172" height="140" rx="10" fill="#FFFFFF"/>
-  <text x="566" y="362" font-size="18" font-weight="700" fill="#132E40">零侵入台账</text>
-  <text x="566" y="392" font-size="15" fill="#546B7B">.git/synodx/</text>
-  <text x="566" y="416" font-size="15" fill="#546B7B">项目内持久记录</text>
+  <rect x="50" y="146" width="208" height="68" rx="9" fill="#F2F6F8" stroke="#D6E1E7" stroke-width="1.2"/>
+  <text x="64" y="174" font-size="15.5" font-weight="700" fill="#132E40">SynodX 自有工作台</text>
+  <text x="64" y="198" font-size="13" fill="#546B7B">Web 与移动端 · 独立运行</text>
 
-  <polyline points="744,286 768,286" fill="none" stroke="#546B7B" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arr)"/>
+  <rect x="50" y="226" width="208" height="68" rx="9" fill="#F2F6F8" stroke="#D6E1E7" stroke-width="1.2"/>
+  <text x="64" y="254" font-size="15.5" font-weight="700" fill="#132E40">受托 Desktop 客户端</text>
+  <text x="64" y="278" font-size="13" fill="#546B7B">Codex · Antigravity 等客户端</text>
 
-  <rect x="776" y="84" width="396" height="404" rx="12" fill="#FFFFFF" stroke="#D6E1E7" stroke-width="1.5"/>
-  <text x="796" y="122" font-size="22" font-weight="700" fill="#132E40">四阶段分工闭环</text>
-  <rect x="796" y="142" width="356" height="76" rx="10" fill="#E6F2FD"/>
-  <circle cx="822" cy="180" r="14" fill="#225B92"/>
-  <text x="822" y="185" text-anchor="middle" font-size="14" font-weight="700" fill="#FFFFFF">1</text>
-  <text x="846" y="172" font-size="17" font-weight="700" fill="#225B92">S1 方案讨论</text>
-  <text x="846" y="196" font-size="14" fill="#132E40">dual_s1_or_mixed · 纯 REVIEW 双轮</text>
-  <rect x="796" y="226" width="356" height="72" rx="10" fill="#E1F5EE"/>
-  <circle cx="822" cy="262" r="14" fill="#007864"/>
-  <text x="822" y="267" text-anchor="middle" font-size="14" font-weight="700" fill="#FFFFFF">2</text>
-  <text x="846" y="254" font-size="17" font-weight="700" fill="#007864">E1 / E2 / E3 隔离执行</text>
-  <text x="846" y="278" font-size="14" fill="#132E40">免费池优先试跑</text>
-  <rect x="796" y="306" width="356" height="84" rx="10" fill="#E6F2FD"/>
-  <circle cx="822" cy="348" r="14" fill="#225B92"/>
-  <text x="822" y="353" text-anchor="middle" font-size="14" font-weight="700" fill="#FFFFFF">3</text>
-  <text x="846" y="334" font-size="17" font-weight="700" fill="#225B92">L0–L3 分级成果审核</text>
-  <text x="846" y="358" font-size="14" fill="#132E40">L0 程序 · L1–L2 单席 S2</text>
-  <text x="846" y="378" font-size="14" fill="#132E40">L3 回头看</text>
-  <rect x="796" y="398" width="356" height="74" rx="10" fill="#FDF2DE"/>
-  <circle cx="822" cy="435" r="14" fill="#924D0B"/>
-  <text x="822" y="440" text-anchor="middle" font-size="14" font-weight="700" fill="#FFFFFF">4</text>
-  <text x="846" y="424" font-size="17" font-weight="700" fill="#924D0B">过程监督</text>
-  <text x="846" y="448" font-size="14" fill="#132E40">规则 → S3 → S2 只读，不占内容票</text>
+  <rect x="50" y="306" width="208" height="68" rx="9" fill="#F2F6F8" stroke="#D6E1E7" stroke-width="1.2"/>
+  <text x="64" y="334" font-size="15.5" font-weight="700" fill="#132E40">CLI 与 24 MCP 工具</text>
+  <text x="64" y="358" font-size="13" fill="#546B7B">32 子命令 · 外部自动化</text>
 
-  <rect x="28" y="508" width="1144" height="88" rx="12" fill="#FDF2DE" stroke="#924D0B" stroke-width="1.5"/>
-  <rect x="28" y="508" width="8" height="88" rx="4" fill="#924D0B"/>
-  <text x="56" y="546" font-size="17" font-weight="700" fill="#924D0B">按 task_id 统计全调用与消耗 · 倍率 0.0 仅表项目口径，未知费用诚实标 unknown</text>
-  <text x="56" y="574" font-size="17" font-weight="700" fill="#924D0B">宁停不暗换</text>
+  <path d="M154 376 V400" fill="none" stroke="#007864" stroke-width="2.2" marker-end="url(#f0-teal)"/>
+
+  <rect x="50" y="404" width="208" height="80" rx="9" fill="#E1F5EE" stroke="#96CEBC" stroke-width="1.5"/>
+  <text x="154" y="434" text-anchor="middle" font-size="15.5" font-weight="700" fill="#007864">统一任务控制接口</text>
+  <text x="154" y="458" text-anchor="middle" font-size="13" fill="#132E40">受理 · 授权 · 委托 · 续读</text>
+
+  <!-- Bidirectional Link: Entry <-> Scheduler -->
+  <path d="M276 298 H334" fill="none" stroke="#007864" stroke-width="2.2" marker-start="url(#f0-teal)" marker-end="url(#f0-teal)"/>
+  <text x="305" y="282" text-anchor="middle" font-size="13" font-weight="600" fill="#007864">命令/回执</text>
+
+  <!-- Zone B: SynodX Scheduler -->
+  <rect x="338" y="96" width="324" height="404" rx="12" fill="#132E40"/>
+  <text x="354" y="132" font-size="22" font-weight="700" fill="#FFFFFF">SynodX Scheduler</text>
+  <text x="642" y="131" text-anchor="end" font-size="14" font-weight="700" fill="#8EE5CD">唯一派发权威</text>
+
+  <rect x="354" y="152" width="288" height="72" rx="9" fill="#204459"/>
+  <text x="370" y="180" font-size="16" font-weight="700" fill="#AEF0DF">大任务生命周期聚合</text>
+  <text x="370" y="206" font-size="13.5" fill="#FFFFFF">单一 task_id 贯通方案·拆包·波次·审核</text>
+
+  <rect x="354" y="236" width="288" height="72" rx="9" fill="#204459"/>
+  <text x="370" y="264" font-size="16" font-weight="700" fill="#AEF0DF">零容差最低成本选路</text>
+  <text x="370" y="290" font-size="13.5" fill="#FFFFFF">免费池加权优先 · L1/L2 免费 S1 优先</text>
+
+  <rect x="354" y="320" width="288" height="72" rx="9" fill="#204459"/>
+  <text x="370" y="348" font-size="16" font-weight="700" fill="#AEF0DF">小包并发与隔离回写</text>
+  <text x="370" y="374" font-size="13.5" fill="#FFFFFF">互斥写集 · 临时工作树 · 租约代次围栏</text>
+
+  <rect x="354" y="404" width="288" height="76" rx="9" fill="#204459"/>
+  <text x="370" y="432" font-size="16" font-weight="700" fill="#AEF0DF">多级门禁与停滞熔断</text>
+  <text x="370" y="458" font-size="13.5" fill="#FFFFFF">纯 REVIEW 验真 · 结果未知先暂停对账</text>
+
+  <!-- Links: Scheduler -> Content Stages & Parallel Supervision -->
+  <path d="M662 144 H712" fill="none" stroke="#225B92" stroke-width="2.2" marker-end="url(#f0-blue)"/>
+  <path d="M662 258 H712" fill="none" stroke="#007864" stroke-width="2.2" marker-end="url(#f0-teal)"/>
+  <path d="M662 372 H712" fill="none" stroke="#225B92" stroke-width="2.2" marker-end="url(#f0-blue)"/>
+  <path d="M666 468 H712" fill="none" stroke="#924D0B" stroke-width="2.2" stroke-dasharray="6 5" marker-start="url(#f0-amber)" marker-end="url(#f0-amber)"/>
+
+  <!-- Zone C: Sequential Content Stages (1 -> 2 -> 3) + Parallel Supervision -->
+  <rect x="716" y="96" width="448" height="94" rx="11" fill="#E6F2FD" stroke="#9CC3E8" stroke-width="1.5"/>
+  <text x="736" y="124" font-size="17" font-weight="700" fill="#225B92">1 · S1 讨论与方案双审（纯 REVIEW）</text>
+  <text x="736" y="150" font-size="14" fill="#132E40">dual_s1_or_mixed：优先 2×异族 S1，短缺时 1×S1 + 2×异族 S2</text>
+  <text x="736" y="174" font-size="13.5" fill="#546B7B">重大方案跑满 R1 盲审 + R2 交叉评审，绑定版本与授权后移交</text>
+
+  <path d="M940 190 V210" fill="none" stroke="#225B92" stroke-width="2.2" marker-end="url(#f0-blue)"/>
+
+  <rect x="716" y="214" width="448" height="92" rx="11" fill="#E1F5EE" stroke="#96CEBC" stroke-width="1.5"/>
+  <text x="736" y="242" font-size="17" font-weight="700" fill="#007864">2 · E1 / E2 / E3 分级隔离执行</text>
+  <text x="736" y="267" font-size="14" fill="#132E40">各阶段重选资源 · 先预留预算与租约 · 临时工作树隔离写回</text>
+  <text x="736" y="290" font-size="13.5" fill="#546B7B">前置包通过必要门禁即释放后继，慢包不阻塞无依赖分支</text>
+
+  <path d="M940 306 V326" fill="none" stroke="#007864" stroke-width="2.2" marker-end="url(#f0-teal)"/>
+
+  <rect x="716" y="330" width="448" height="92" rx="11" fill="#E6F2FD" stroke="#9CC3E8" stroke-width="1.5"/>
+  <text x="736" y="358" font-size="17" font-weight="700" fill="#225B92">3 · L0–L3 分级成果审核（纯 REVIEW）</text>
+  <text x="736" y="383" font-size="14" fill="#132E40">L0 程序门禁 · L1/L2 单席异族（免费 S1 优先 → S2）</text>
+  <text x="736" y="406" font-size="13.5" fill="#546B7B">L3 最终快照一次 Lookback + S1 双轮，分离业务验收与发布</text>
+
+  <rect x="716" y="436" width="448" height="64" rx="11" fill="#FDF2DE" stroke="#E2B97F" stroke-width="1.5"/>
+  <text x="736" y="463" font-size="15.5" font-weight="700" fill="#924D0B">并行只读过程监督：确定性规则（0 调用）→ S3 → S2</text>
+  <text x="736" y="486" font-size="13.5" fill="#132E40">巡检漏派·模型偏离·无故串行·越界 · 零内容票，由 Scheduler 纠正</text>
+
+  <!-- Vertical Links to Persistent Task & Cost Ledger -->
+  <path d="M498 504 V530" fill="none" stroke="#007864" stroke-width="2.2" marker-start="url(#f0-teal)" marker-end="url(#f0-teal)"/>
+  <path d="M940 502 V530" fill="none" stroke="#546B7B" stroke-width="2.2" stroke-dasharray="6 5" marker-end="url(#f0-slate)"/>
+
+  <!-- Zone D: Persistent Task & Four-State Cost Ledger -->
+  <rect x="36" y="534" width="1128" height="142" rx="12" fill="#FFFFFF" stroke="#D6E1E7" stroke-width="1.5"/>
+
+  <rect x="54" y="552" width="526" height="106" rx="9" fill="#F2F6F8" stroke="#D6E1E7" stroke-width="1.2"/>
+  <text x="72" y="580" font-size="17" font-weight="700" fill="#132E40">双层零侵入目录与大任务聚合账本</text>
+  <text x="72" y="606" font-size="13.5" fill="#546B7B">~/.synodx/ 主机共享探测缓存（7d 时效） · 仓库 .git/synodx/ 权威台账</text>
+  <text x="72" y="632" font-size="13.5" font-weight="600" fill="#007864">聚合链路：task_id → stage_id → wp_id → call_id（跨方案修订不碎片化）</text>
+
+  <rect x="600" y="552" width="546" height="106" rx="9" fill="#FDF2DE" stroke="#E2B97F" stroke-width="1.2"/>
+  <text x="618" y="580" font-size="17" font-weight="700" fill="#924D0B">逐次调用明细与四态真实成本（analytics --report）</text>
+  <text x="618" y="606" font-size="13.5" fill="#132E40">项目计量倍率（0.0 ≠ 供应商零收费）与美元四态成本独立列示、同一调用去重</text>
+  <text x="618" y="632" font-size="12.5" font-weight="600" fill="#924D0B">free_tier_policy | pricing_table | total_tokens_unsplit | unknown</text>
+
+  <!-- Legend Strip -->
+  <rect x="36" y="692" width="1128" height="48" rx="10" fill="#F2F6F8" stroke="#D6E1E7" stroke-width="1.2"/>
+  <text x="54" y="721" font-size="14" font-weight="700" fill="#132E40">图例：</text>
+  <rect x="106" y="708" width="16" height="16" rx="4" fill="#132E40"/>
+  <text x="128" y="721" font-size="13.5" fill="#132E40">唯一派发权威</text>
+  <rect x="232" y="708" width="16" height="16" rx="4" fill="#E1F5EE" stroke="#007864" stroke-width="1.2"/>
+  <text x="254" y="721" font-size="13.5" fill="#132E40">控制接口与隔离执行</text>
+  <rect x="402" y="708" width="16" height="16" rx="4" fill="#E6F2FD" stroke="#225B92" stroke-width="1.2"/>
+  <text x="424" y="721" font-size="13.5" fill="#132E40">纯 REVIEW 内容评审</text>
+  <rect x="576" y="708" width="16" height="16" rx="4" fill="#FDF2DE" stroke="#924D0B" stroke-width="1.2"/>
+  <text x="598" y="721" font-size="13.5" fill="#132E40">只读过程监督与费用边界</text>
+  <line x1="776" y1="716" x2="812" y2="716" stroke="#007864" stroke-width="2.2"/>
+  <text x="820" y="721" font-size="13.5" fill="#546B7B">命令与阶段推进</text>
+  <line x1="936" y1="716" x2="972" y2="716" stroke="#924D0B" stroke-width="2.2" stroke-dasharray="5 4"/>
+  <text x="980" y="721" font-size="13.5" fill="#546B7B">监督与遥测回写</text>
 </svg>

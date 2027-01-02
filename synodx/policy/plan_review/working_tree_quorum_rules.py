@@ -91,8 +91,9 @@ def validate_working_tree_shortage_state(
 def is_single_reviewer_scope_eligible(effective: Mapping | None, scope_res: Mapping | None) -> bool:
     cfg = effective if isinstance(effective, Mapping) else {}
     strat = str(cfg.get("audit_quorum_shortage_strategy") or "strict_hold").strip()
+    hold_lock = cfg.get("s1_review_mode") not in ("dual_s1", "dual_s1_or_mixed") and strat in ("strict_hold", "hold")
     return bool(
-        isinstance(scope_res, Mapping) and strat not in ("strict_hold", "hold")
+        isinstance(scope_res, Mapping) and not hold_lock
         and scope_res.get("effective_scope") in ("routine", "milestone") and scope_res.get("escalated_to_major") is not True
         and scope_res.get("effective_cross_review_mode") == "on_disagreement" and scope_res.get("min_formal_seats") == 1
     )
@@ -108,11 +109,11 @@ def resolve_working_tree_formal_floors(
     strategy = str(cfg.get("audit_quorum_shortage_strategy") or "strict_hold").strip()
     if not shortage_triggered and reviewer_roles(cfg, formal_roles, scope_res):
         return len(formal_roles), 0, False
+    if shortage_triggered is False and is_single_reviewer_scope_eligible(cfg, scope_res) and len(formal_roles) == 1 and is_canonical_review_seat(formal_roles[0]):
+        return 1, 0, True
     full_rev, full_sup = max(2, int(cfg.get("quorum_min_reviewers", 2))), max(1, int(cfg.get("quorum_min_supervisors", 1)))
     if strategy in ("strict_hold", "hold"):
         return full_rev, full_sup, False
-    if shortage_triggered is False and is_single_reviewer_scope_eligible(cfg, scope_res) and len(formal_roles) == 1 and is_canonical_review_seat(formal_roles[0]):
-        return 1, 0, True
     if shortage_triggered is True and shortage_strategy == "advisory_plus_1r1s":
         return max(1, int(cfg.get("quorum_shortage_min_reviewers", 1))), max(1, int(cfg.get("quorum_shortage_min_supervisors", 1))), False
     return full_rev, full_sup, False
@@ -259,7 +260,10 @@ def validate_working_tree_seat_tiers(
         elif shortage_triggered is True and shortage_strategy == "advisory_plus_1r1s":
             if norm_t != "tier_s1":
                 return False, "review_receipt_tier_invalid"
-        elif norm_t not in allowed_tiers_for_seat(role, role_min_tiers):
+        elif norm_t not in allowed_tiers_for_seat(
+            role, role_min_tiers,
+            tier_policy=(scope_res.get("effective_tier_policy") if isinstance(scope_res, Mapping) else None),
+        ):
             return False, "review_receipt_tier_invalid"
     return (False, "review_receipt_tier_invalid") if (is_deg and not has_s1_rev) else (True, None)
 

@@ -180,15 +180,11 @@ def _run_r2_wave(
         sname = seat["seat"]
         peers = [item for item in r1_subs if item.get("seat") != sname]
         try:
-            parsed = run_seat_with_progress(
-                "R2", seat, lambda: _exec_one_r2_seat(
-                    root, seat=seat, quorum=quorum, shared_prefix=shared_prefix,
-                    plan_id=plan_id, r1_bundle_sha256=r1_bundle_sha256,
-                    own_r1=r1_by_seat[sname], peers=peers, artifact_dir=artifact_dir,
-                    project_id=project_id, ts=ts, executor_runner=executor_runner,
-                    prefix_cache_sha256=prefix_cache_sha256, task_id=task_id,
-                )
-            )
+            parsed = run_seat_with_progress("R2", seat, lambda: _exec_one_r2_seat(
+                root, seat=seat, quorum=quorum, shared_prefix=shared_prefix, plan_id=plan_id,
+                r1_bundle_sha256=r1_bundle_sha256, own_r1=r1_by_seat[sname], peers=peers,
+                artifact_dir=artifact_dir, project_id=project_id, ts=ts, executor_runner=executor_runner,
+                prefix_cache_sha256=prefix_cache_sha256, task_id=task_id))
             return seat, parsed, None
         except Exception as exc:
             return seat, None, exc
@@ -299,7 +295,7 @@ def _candidate_content(root, require_external_priors, global_config_path, projec
 @serialized_review
 def run_automated_plan_cross_review(
     project_root: Path | str, *, author_family: str | Sequence[str],
-    review_metadata: Mapping | None = None,
+    review_metadata: Mapping | None = None, task_id: str | None = None,
     plan_markdown: str | None = None, plan_file: str | Path | None = None,
     plan_id: str | None = None, base_commit: str | None = None,
     goal_digest: str | None = None, acceptance_criteria: Sequence[str] | None = None,
@@ -321,32 +317,33 @@ def run_automated_plan_cross_review(
         root, require_external_priors, global_config_path, project_config_path,
         plan_markdown, plan_file, external_priors, goal_digest, acceptance_criteria)
     pid, resolved_base = _derive_plan_id(plan_id, goal, ts), _resolve_base_commit(root, base_commit)
+    meta_tid = (review_metadata.get("task_id") if isinstance(review_metadata, Mapping) else None)
+    clean_meta_tid = meta_tid.strip() if isinstance(meta_tid, str) and meta_tid.strip() else None
+    clean_arg_tid = task_id.strip() if isinstance(task_id, str) and task_id.strip() else None
+    if clean_meta_tid and clean_arg_tid and clean_meta_tid != clean_arg_tid:
+        raise PlanCrossReviewEngineError("plan_task_id_mismatch")
+    req_tid = clean_meta_tid or clean_arg_tid
     if not resume and (adv_fast := maybe_run_routine_advisory_only_plan_review(
         root, pid=pid, raw_plan=raw_plan, plan_rel=plan_rel, priors=priors, goal=goal, criteria=criteria,
         resolved_base=resolved_base, tainted=tainted, write_set=write_set, core_gate_files=core_gate_files,
         review_scope=review_scope, cross_review_mode=cross_review_mode, audit_roles=audit_roles,
         supersedes=supersedes, ts=ts, ledger_path=ledger_path, receipt_output=receipt_output,
         global_config_path=global_config_path, project_config_path=project_config_path,
-        executor_runner=executor_runner,
+        executor_runner=executor_runner, task_id=req_tid,
     )) is not None:
         return adv_fast
     preflight_rounds, adv_bridge = (None, None) if resume else _preflight_supersedes_stall_gate(
-        root, supersedes=supersedes, ledger_path=ledger_path,
-        global_config_path=global_config_path, project_config_path=project_config_path,
-    )
-    allocate = partial(
-        allocate_plan_review_quorum, root, tainted_families=tainted, audit_roles=audit_roles, probe_budget=probe_budget,
-        refresh_stale=refresh_stale, now_ts=ts, global_config_path=global_config_path,
-        project_config_path=project_config_path, review_scope=review_scope,
-        raw_write_set=write_set, core_gate_files=core_gate_files, cross_review_mode=cross_review_mode,
-    )
+        root, supersedes=supersedes, ledger_path=ledger_path, global_config_path=global_config_path, project_config_path=project_config_path)
+    allocate = partial(allocate_plan_review_quorum, root, tainted_families=tainted, audit_roles=audit_roles, probe_budget=probe_budget,
+                       refresh_stale=refresh_stale, now_ts=ts, global_config_path=global_config_path, project_config_path=project_config_path,
+                       review_scope=review_scope, raw_write_set=write_set, core_gate_files=core_gate_files, cross_review_mode=cross_review_mode)
     quorum = allocate(resume_record=_pending_plan(root, ledger_path, pid, tainted) if resume else None)
     artifacts = _prepare_review_artifacts(root, pid, raw_plan, priors, quorum, ledger_path, receipt_output,
                                           None if adv_bridge is not None else supersedes, write_set)
     project_id, stamped_plan, stamped_bytes, plan_sha, target_ledger, target_receipt, prior_ctx, ws_clean = artifacts
     prior_ctx = prior_ctx or (adv_bridge["prior_ctx"] if adv_bridge is not None else None)
     effective_mode = str(quorum.get("effective_cross_review_mode") or "always")
-    previous = None
+    previous, frozen_rec = None, None
     if resume:
         previous, frozen_file = resume_plan(
             root, target_ledger, pid, quorum, plan_sha, resolved_base, tainted, goal, criteria,
@@ -354,7 +351,7 @@ def run_automated_plan_cross_review(
         )
         artifact_dir = frozen_file.parent
     else:
-        freeze_plan_candidate(
+        frozen_rec = freeze_plan_candidate(
             target_ledger, plan_id=pid, plan_sha256=plan_sha, base_commit=resolved_base,
             goal_digest=goal, acceptance_criteria=criteria, required_seats=[s["seat"] for s in quorum["formal_seats"]],
             tainted_families=tainted, non_goals=list(non_goals or ()), write_set=ws_clean or None,
@@ -362,7 +359,7 @@ def run_automated_plan_cross_review(
             shortage_decision=quorum.get("shortage_decision"),
             expected_policy_digest=quorum.get("policy_digest"), expected_scope_binding_digest=quorum.get("scope_binding_digest"),
             expected_max_review_stall_rounds=preflight_rounds, raw_write_set=write_set, supersedes=supersedes,
-            cross_ledger_supersedes_ok=(adv_bridge is not None), now_ts=ts, project_root=root,
+            cross_ledger_supersedes_ok=(adv_bridge is not None), task_id=req_tid, now_ts=ts, project_root=root,
             project_config_path=project_config_path, global_config_path=global_config_path,
         )
         if adv_bridge is not None:
@@ -375,11 +372,11 @@ def run_automated_plan_cross_review(
         external_priors=priors["entries"], plan_markdown=stamped_plan, prior_convergence_context=prior_ctx,
     )
     prefix_sha, seat_run_meta = compute_shared_prefix_sha256(shared_prefix), {}
-    raw_tid = review_metadata.get("task_id") if isinstance(review_metadata, Mapping) else None
+    eff_tid = req_tid or ((previous or frozen_rec or {}).get("task_id"))
     rounds = _run_rounds(
         root, quorum, shared_prefix, target_ledger, pid, plan_sha, artifact_dir, project_id,
         ts, executor_runner, prefix_sha, seat_run_meta, previous, tainted, review_scope, allocate,
-        task_id=(raw_tid.strip() if isinstance(raw_tid, str) and raw_tid.strip() else None),
+        task_id=(eff_tid.strip() if isinstance(eff_tid, str) and eff_tid.strip() else None),
     )
     if isinstance(rounds, dict):
         return rounds

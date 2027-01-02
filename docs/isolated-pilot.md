@@ -4,7 +4,7 @@
 
 ## 准备配置
 
-需要Python 3.12+、已经安装且可用的CodeBuddy与原生Kimi Code。只使用现有宿主登录，不读取或复制凭据。Claude保持暂停。配置JSON保存在仓外或`*.local.json`，包含四个键：`implement`、`review_a`、`review_b`、`supervise`。各键是固定profile对象。
+需要Python 3.11+、已经安装且可用的CodeBuddy与原生Kimi Code。只使用现有宿主登录，不读取或复制凭据。Claude保持暂停。配置JSON保存在仓外或`*.local.json`，包含四个键：`implement`、`review_a`、`review_b`、`supervise`。各键是固定profile对象。
 
 CodeBuddy对象包含：adapter=`codebuddy`、executable=Node绝对路径、entry=CodeBuddy JS入口绝对路径、executable_sha256、entry_sha256、model、tools、timeout_seconds=600、output_limit_bytes=8388608、max_turns=20。实现模型推荐`deepseek-v4-pro`，两席评审分别`glm-5.3`与`kimi-k3-2`，均独立会话。实现工具列表是Read/Glob/Grep/Write/Edit，评审是Read/Glob/Grep。
 

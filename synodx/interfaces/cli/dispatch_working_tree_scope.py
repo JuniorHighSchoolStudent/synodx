@@ -237,18 +237,22 @@ def resolve_working_tree_audit_scope(
         run_args._effective_audit_role_min_tiers = role_tiers
         scoped_sel["audit_role_min_tiers"] = role_tiers
         scoped_sel["tier_taxonomy_version"] = CURRENT_TIER_TAXONOMY_VERSION
-        if scope_res["effective_scope"] in ("routine", "milestone"):
-            scoped_sel["ranking_preference"] = "cost_first"
-            scoped_sel["cost_balance_mode"] = "cost_first"
-            scoped_eff["ranking_preference"] = "cost_first"
-            scoped_eff["cost_balance_mode"] = "cost_first"
-        policy = scoped_eff.get("routine_package_review_policy") or {}
-        run_args._prevent_routine_s1_spillover = (
-            policy.get("prevent_routine_s1_spillover") is True
-            and all(tier == "tier_s2" for tier in role_tiers.values())
-        )
+        scoped_sel["ranking_preference"] = scoped_eff["ranking_preference"] = "cost_first"
+        scoped_sel["cost_balance_mode"] = scoped_eff["cost_balance_mode"] = "cost_first"
+        eff_tp = str(scope_res.get("effective_tier_policy") or "legacy")
+        allow_paid = scope_res.get("allow_paid", True) is not False
+        all_s2 = all(tier == "tier_s2" for tier in role_tiers.values())
+        run_args._effective_review_scope = scope_res["effective_scope"]
+        run_args._scoped_tier_policy = eff_tp if all_s2 else "legacy"
+        run_args._scoped_allow_paid = allow_paid
+        run_args._prevent_routine_s1_spillover = bool(eff_tp == "s2_only" and all_s2)
+        run_args._filter_scoped_review_models = bool((eff_tp != "legacy" or not allow_paid) and all_s2)
     else:
+        run_args._effective_review_scope = "major"
+        run_args._scoped_tier_policy = "legacy"
+        run_args._scoped_allow_paid = True
         run_args._prevent_routine_s1_spillover = False
+        run_args._filter_scoped_review_models = False
         if hasattr(run_args, "_effective_audit_role_min_tiers"):
             delattr(run_args, "_effective_audit_role_min_tiers")
     scoped_view = {**config_view, "effective": scoped_eff, "selection_policy": scoped_sel}
@@ -345,50 +349,23 @@ def _propagate_scope_tiers(src_args, dst_args, *, is_advisory: bool = False) -> 
         dst_args._effective_audit_role_min_tiers = dict(tiers)
     elif hasattr(dst_args, "_effective_audit_role_min_tiers"):
         delattr(dst_args, "_effective_audit_role_min_tiers")
-    dst_args._prevent_routine_s1_spillover = (
-        False if is_advisory else bool(getattr(src_args, "_prevent_routine_s1_spillover", False))
-    )
-
-
-def _model_credit_multiplier(row: Mapping, multipliers: Mapping | None) -> float:
-    mults = multipliers if isinstance(multipliers, Mapping) else {}
-    pool = str(row.get("backend_pool_id") or row.get("pool") or "").strip()
-    model = str(row.get("model_id") or row.get("model") or "").strip()
-    for key in (f"{pool}:{model}" if pool and model else "", model, pool):
-        if key and key in mults and isinstance(mults[key], (int, float)) and not isinstance(mults[key], bool):
-            return float(mults[key])
-    raw = row.get("credit_multiplier")
-    return float(raw) if isinstance(raw, (int, float)) and not isinstance(raw, bool) else 1.0
+    dst_args._effective_review_scope = "major" if is_advisory else getattr(src_args, "_effective_review_scope", "routine")
+    dst_args._scoped_tier_policy = "legacy" if is_advisory else getattr(src_args, "_scoped_tier_policy", "legacy")
+    dst_args._scoped_allow_paid = True if is_advisory else bool(getattr(src_args, "_scoped_allow_paid", True))
+    dst_args._prevent_routine_s1_spillover = False if is_advisory else bool(getattr(src_args, "_prevent_routine_s1_spillover", False))
+    dst_args._filter_scoped_review_models = False if is_advisory else bool(getattr(src_args, "_filter_scoped_review_models", False))
 
 
 def filter_routine_s1_spillover_models(
-    models: object, selection_policy: Mapping | None, effective: Mapping | None,
+    models: object, selection_policy: Mapping | None, effective: Mapping | None, *,
+    scope: str = "routine", prior: Mapping | None = None,
 ) -> list:
-    """Honor the S2 ceiling independently of credit cost on guarded projects."""
-    if not isinstance(models, Sequence) or isinstance(models, (str, bytes)):
-        return []
-    from synodx.runtime.evidence.capability_evidence_tiers import derive_tier, resolve_item_taxonomy_version
+    """Filter candidate models according to L1/L2 tier policy and allow_paid ceiling."""
+    from synodx.policy.plan_review.plan_shortage import filter_scoped_review_models
 
-    sel = selection_policy if isinstance(selection_policy, Mapping) else {}
-    eff = effective if isinstance(effective, Mapping) else {}
-    overrides = sel.get("model_tier_overrides") or {}
-    mults = eff.get("model_credit_multipliers")
-    kept = []
-    for row in models:
-        if not isinstance(row, Mapping):
-            continue
-        pool = str(row.get("backend_pool_id") or row.get("pool") or "").strip()
-        model = str(row.get("model_id") or row.get("model") or "").strip()
-        tier = derive_tier(
-            model, model_tier_overrides=overrides, probed_tier=row.get("capability_tier") or row.get("tier"),
-            pool=pool, allow_prior=False,
-            probed_taxonomy_version=resolve_item_taxonomy_version(row, default=1),
-        )
-        guard = (eff.get("routine_package_review_policy") or {}).get("prevent_routine_s1_spillover")
-        if tier == "tier_s1" and (guard or _model_credit_multiplier(row, mults) > 0.0):
-            continue
-        kept.append(row)
-    return kept
+    return filter_scoped_review_models(
+        models, selection_policy, effective, scope=scope, prior=prior, legacy_block_paid_s1=True,
+    )
 
 
 def resolve_manifest_write_set(manifest, violations, *, flag_fn) -> tuple[list[str] | None, list[str] | None]:

@@ -76,9 +76,9 @@
   .card .q { margin: 0; color: var(--muted); font-size: 15px; }
   .card .file { margin: 8px 0 0; font-size: 14px; color: var(--muted); }
   .card .file a { color: var(--teal); }
-  .card .body { background: #fbfcfd; }
+  .card .body { background: #fbfcfd; border-bottom: 1px solid var(--line); }
   .card .body img { display: block; width: 100%; height: auto; }
-  .card .notes { padding: 8px 24px 18px; }
+  .card .notes { padding: 12px 24px 18px; }
   .card .notes ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: 15px; }
   .card .notes li { margin: 6px 0; }
   .card .notes b { color: var(--ink); }
@@ -104,29 +104,29 @@
 <header class="top">
   <div class="wrap">
     <h1>SynodX 架构图集</h1>
-    <p>浅色工程图只负责把边界、派发权威和阶段分工看清楚。文字合同仍是唯一规范来源。</p>
+    <p>一张好图胜过千字口播：把派发权威、审监双轨、并发门禁与最低成本 task_id 账本一次画透。规范正文以设计合同为准。</p>
   </div>
 </header>
 <main>
   <div class="guide">
-    <h2>怎么看</h2>
-    <p>先看全景，再看系统边界，然后沿「方案 → 执行 → 成果审核」往下读。成果审核是 L0–L3 的纯 REVIEW；过程监督是确定性规则 → S3 → S2 的只读检查，两套票不混用。最低成本选路和按 <code>task_id</code> 统计已经落地。工作台四区与 S3/S2 自动分级按批次演进，图上标了 Roadmap 的部分不要当成已全量上线。</p>
+    <h2>阅读顺序</h2>
+    <p>先看图 0 与图 1 明确入口与系统边界，再看图 2 的三权分立与审监双轨红线，随后沿图 3（拆包与并发释放）和图 4（执行监督与 MCP 握手）追完一次大任务。图 6 展示已落地的最低成本选路、<code>task_id</code> 逐次调用账本与受治文档自举，图 5 标明 Roadmap P5 远期规划边界。</p>
     <ul class="order">
-      <li><a href="#d0"><span class="n">0</span>首页全景</a></li>
+      <li><a href="#d0"><span class="n">0</span>全景导览</a></li>
       <li><a href="#d1"><span class="n">1</span>系统边界</a></li>
-      <li><a href="#d2"><span class="n">2</span>八条不变量</a></li>
-      <li><a href="#d3"><span class="n">3</span>确认到验收</a></li>
-      <li><a href="#d4"><span class="n">4</span>执行与监督</a></li>
+      <li><a href="#d2"><span class="n">2</span>三权与双轨</a></li>
+      <li><a href="#d3"><span class="n">3</span>并发与验收</a></li>
+      <li><a href="#d4"><span class="n">4</span>监督与握手</a></li>
       <li><a href="#d5"><span class="n">5</span>经验闭环规划</a></li>
-      <li><a href="#d6"><span class="n">6</span>编排与自举</a></li>
+      <li><a href="#d6"><span class="n">6</span>编排与账本自举</a></li>
     </ul>
     <div class="toc">
-      <a href="#d0"><b>想先建立全局印象</b><span>入口、Scheduler、四阶段分工</span></a>
-      <a href="#d1"><b>想看系统边界</b><span>控制接口、双层目录、六层内核</span></a>
-      <a href="#d3"><b>想看一次任务怎么走完</b><span>拆包、并发、L2/L3、暂停对账</span></a>
-      <a href="#d4"><b>想看执行和握手</b><span>E1–E3、规则监督、已落地租约</span></a>
-      <a href="#d6"><b>想看选路、DAG 与看门狗</b><span>pool-gate、task_id 账本、文档自举</span></a>
-      <a href="../design.md"><b>回到产品设计</b><span>docs/design.md</span></a>
+      <a href="#d0"><b>5 秒看懂全局</b><span>多端共享 task_id、Scheduler 唯一派发、审监分轨</span></a>
+      <a href="#d1"><b>核对系统边界</b><span>三条双向入口、双层零侵入目录、六层单向内核</span></a>
+      <a href="#d3"><b>追踪并发时序</b><span>A → C 提前释放、B 独立长跑、L2/L3 收口</span></a>
+      <a href="#d4"><b>区分监督与握手</b><span>零调用规则 → S3 → S2 阶梯、epoch 租约围栏</span></a>
+      <a href="#d6"><b>核查最低成本与自举</b><span>pool-gate、free_s1_first、task_id 逐次消耗、docs audit</span></a>
+      <a href="../design.md"><b>回到架构总纲</b><span>docs/design.md 与子合同索引</span></a>
     </div>
   </div>
 
@@ -134,15 +134,15 @@
     <div class="card">
       <div class="head">
         <span class="tag">图 0 / 首页全景</span>
-        <h2>多端入口、唯一派发权威、四阶段分工</h2>
-        <p class="q">这张图回答：任务从哪里进来，谁有权派发，方案、执行、审核、监督各管什么。</p>
+        <h2>多端接入、唯一派发权威、内容三阶与并行过程监督</h2>
+        <p class="q">回答：需求从哪里进入，谁持有派发与回写权，内容审核与过程监督如何分轨，所有调用怎样归到同一 task_id。</p>
         <p class="file">00-readme-hero.svg · <a href="./00-readme-hero.svg">打开原图</a></p>
       </div>
-      <div class="body"><img src="./00-readme-hero.svg" alt="SynodX 多 AI 协作工作台与分阶段调度全景"></div>
+      <div class="body"><img src="./00-readme-hero.svg" alt="图 0 SynodX 统一任务工作台与分阶段最低成本调度全景"></div>
       <div class="notes"><ul>
-        <li><b>Scheduler 是唯一派发权威。</b>模型只能提出方案或完成被派到的工作包。</li>
-        <li><b>审核与监督分开。</b>L0–L3 是纯 REVIEW；过程监督走规则 → S3 → S2，只读、不占内容票。</li>
-        <li><b>消耗按 task_id 聚合。</b>倍率 0.0 只表示项目口径，未知费用标 unknown。</li>
+        <li><b>Scheduler 是唯一派发权威。</b>工作台、受托 Desktop 与 CLI/MCP 提交统一命令，模型只提方案或执行受派包。</li>
+        <li><b>内容审核与过程监督不混票。</b>S1 方案双轮（<code>dual_s1_or_mixed</code>）与 L0–L3 成果把关均为纯 <code>REVIEW</code>；过程监督并行运行（确定性规则 → S3 → S2），只读且不占内容票。</li>
+        <li><b>全链路按 <code>task_id</code> 聚合逐次消耗。</b>项目倍率 <code>0.0</code> 仅表内部计量口径，与供应商美元四态成本独立列示。</li>
       </ul></div>
     </div>
   </section>
@@ -150,16 +150,16 @@
   <section id="d1">
     <div class="card">
       <div class="head">
-        <span class="tag">图 1 / 系统边界（v0.1.0）</span>
-        <h2>统一控制接口、调度内核与双层零侵入目录</h2>
-        <p class="q">这张图回答：入口有哪些，状态写在哪里，六层内核怎样单向依赖。</p>
+        <span class="tag">图 1 / 系统边界</span>
+        <h2>统一控制接口、双层零侵入存储与六层单向内核</h2>
+        <p class="q">回答：三条接入面如何双向汇入控制接口，状态落在哪里，各阶段怎样通过适配层驱动共享异族模型池。</p>
         <p class="file">01-architecture-overview.svg · <a href="./01-architecture-overview.svg">打开原图</a></p>
       </div>
-      <div class="body"><img src="./01-architecture-overview.svg" alt="SynodX 系统边界架构"></div>
+      <div class="body"><img src="./01-architecture-overview.svg" alt="图 1 SynodX 目标产品架构与系统边界"></div>
       <div class="notes"><ul>
-        <li><b>三条入口汇入同一控制接口。</b>自有工作台、受托 Desktop 与 <code>mcp</code>、以及 <code>discover</code> / <code>allocate</code> / <code>pool-gate</code> / <code>config</code> / <code>onboard</code> / <code>docs</code> / <code>watched-exec</code> / <code>verify</code>。</li>
-        <li><b>全局探测在 <code>~/.synodx/</code>，项目台账在仓库 <code>.git/synodx/</code>。</b>实线是调度调用，虚线是状态回传和监督反馈。</li>
-        <li><b>诚实边界。</b>纯评审席与 task_id 成本统计已落地；工作台四区与 S3/S2 自动分级按批次演进。</li>
+        <li><b>三条接入面双向受控。</b>自有工作台（<code>dashboard</code> / <code>pair</code> / <code>voice</code> / <code>relay</code>）、受托 Desktop 与 <code>mcp</code>、以及 CLI 自动化（<code>discover</code> / <code>allocate</code> / <code>pool-gate</code> / <code>config</code> / <code>onboard</code> / <code>docs</code> / <code>watched-exec</code> / <code>verify</code>）共用幂等键与事件游标。</li>
+        <li><b>双层零侵入存储。</b><code>~/.synodx/</code> 存放 7 天共享探测缓存，仓库 <code>.git/synodx/</code> 存放版本策略、租约与 <code>task_id</code> 逐次调用账本。</li>
+        <li><b>诚实标注演进边界。</b>纯评审席、L1/L2 最低成本选路与 <code>task_id</code> 逐次账本已落地；工作台四区与 S3/S2 自动分级按批次推进。</li>
       </ul></div>
     </div>
   </section>
@@ -168,14 +168,14 @@
     <div class="card">
       <div class="head">
         <span class="tag">图 2 / 设计不变量</span>
-        <h2>八条不变量与明确不做的事</h2>
-        <p class="q">这张图回答：这套设计靠什么站得住，首版明确不做什么。</p>
+        <h2>三权分立、审监双轨隔离与八条架构红线</h2>
+        <p class="q">回答：派发权威、进程权威、业务验收权威如何分立，为什么换窗口或拆小包不能洗白作者归属或重置预算。</p>
         <p class="file">02-design-principles.svg · <a href="./02-design-principles.svg">打开原图</a></p>
       </div>
-      <div class="body"><img src="./02-design-principles.svg" alt="SynodX 八条架构不变量"></div>
+      <div class="body"><img src="./02-design-principles.svg" alt="图 2 三权分立、审监双轨与八条架构不变量"></div>
       <div class="notes"><ul>
-        <li><b>派发、事实来源、审监票池彼此独立。</b>内容评审不与过程监督共用票。</li>
-        <li><b>exit 0 不是验收通过。</b>任务权威、进程权威、交付证据分开。</li>
+        <li><b>三类权威分开举证。</b>进程 <code>exit 0</code>、测试通过、业务接收、合入主线与对外发布分列，超时须凭停止证明对账。</li>
+        <li><b>独立性按审查对象判定。</b>排除产物责任家族；方案作者仅提供只读输入时不株连下游代码包，审查含原方案时再次排除原方案作者。</li>
       </ul></div>
     </div>
   </section>
@@ -183,16 +183,15 @@
   <section id="d3">
     <div class="card">
       <div class="head">
-        <span class="tag review">图 3 / 从方案确认到最终验收</span>
-        <h2>拆包、并发审核与只阻塞下游</h2>
-        <p class="q">这张图回答：方案通过之后，工作包怎样并行，哪一级审核能放行下游。</p>
+        <span class="tag review">图 3 / 并发与验收</span>
+        <h2>从方案确认到最终验收：A → C 提前释放与 L0–L3 漏斗</h2>
+        <p class="q">回答：独立包与依赖包如何并行，哪一级门禁通过即可放行后继，单包故障怎样只局部隔离。</p>
         <p class="file">03-request-to-dispatch.svg · <a href="./03-request-to-dispatch.svg">打开原图</a></p>
       </div>
-      <div class="body"><img src="./03-request-to-dispatch.svg" alt="从方案确认到最终验收"></div>
+      <div class="body"><img src="./03-request-to-dispatch.svg" alt="图 3 从方案确认到最终验收的并发工作包时序"></div>
       <div class="notes"><ul>
-        <li><b>L1 通过即释放依赖它的下游，</b>不把架构方案再审一遍。</li>
-        <li><b>过程监督只指出漏派、偏离、无故串行和预算越界，</b>纠正权仍在 Scheduler。</li>
-        <li><b>超限或外部结果未知先暂停对账，</b>禁止自动重派。无关分支继续执行。</li>
+        <li><b>前置过 L0 + L1 即放行下游。</b>C 仅等待 A 通过，无需等待长耗时独立包 B，也不在每个小包上重复双审架构。</li>
+        <li><b>最终收口一次完成。</b>合包进入 L2 深审，最终快照执行一次 L3 Lookback + S1 异族双轮，最后由项目适配器核验业务结果。</li>
       </ul></div>
     </div>
   </section>
@@ -200,16 +199,15 @@
   <section id="d4">
     <div class="card">
       <div class="head">
-        <span class="tag plan">图 4 / 执行、监督与已落地握手</span>
-        <h2>E1–E3、规则到 S2 的阶梯，以及 MCP 租约</h2>
-        <p class="q">这张图回答：执行档如何划分，疑点怎样升级，哪些握手状态已经落在账本里。</p>
+        <span class="tag plan">图 4 / 监督与握手</span>
+        <h2>E1–E3 执行分级、规则→S3→S2 监督阶梯与 MCP 租约围栏</h2>
+        <p class="q">回答：默认零模型调用的确定性规则监督如何兜底，疑点怎样按需升级，跨端委托怎样防止旧会话迟到覆写。</p>
         <p class="file">04-execution-and-handshake.svg · <a href="./04-execution-and-handshake.svg">打开原图</a></p>
       </div>
-      <div class="body"><img src="./04-execution-and-handshake.svg" alt="执行分级、调度过程监督与 MCP 握手"></div>
+      <div class="body"><img src="./04-execution-and-handshake.svg" alt="图 4 执行分级、调度过程监督与 MCP 显式握手租约"></div>
       <div class="notes"><ul>
-        <li><b>方案票属于 REVIEW。</b>确定性规则检查已落地且不调用模型。</li>
-        <li><b>S3 / S2 自动分级按 Roadmap 规划分批验收。</b>监督模型不改代码、不重派。</li>
-        <li><b>offered 到 accepted 的显式握手和 epoch 租约已落地。</b>跨端自动换代与通用文件 outbox 仍是 P4 规划。</li>
+        <li><b>默认 <code>rules_only</code> 零额外调用。</b>每次派发与回执先过确定性规则检查；S3/S2 只读自动升级按 Roadmap 分批接入，最多由 Scheduler 自动纠正 1 次。</li>
+        <li><b>显式握手与代次围栏已落地。</b><code>offered → acknowledged → delivered → accepted</code> 全程校验 <code>lease_epoch</code>，超时失联转 <code>cancelled / expired</code> 仅留证不写回。</li>
       </ul></div>
     </div>
   </section>
@@ -218,14 +216,14 @@
     <div class="card">
       <div class="head">
         <span class="tag plan">图 5 / Roadmap P5 远期规划</span>
-        <h2>经验知识积累与受控改进闭环</h2>
-        <p class="q">这张图回答：如果以后做经验闭环，证据要收紧到哪一层，哪些边界不能跨。</p>
+        <h2>经验知识积累、三层证据晋升与评测隔离墙</h2>
+        <p class="q">回答：远期做经验闭环时，原始观测必须跨过哪几道证据门槛才能变成可撤回的策略补丁。</p>
         <p class="file">05-knowledge-loop.svg · <a href="./05-knowledge-loop.svg">打开原图</a></p>
       </div>
-      <div class="body"><img src="./05-knowledge-loop.svg" alt="经验知识积累与受控改进闭环（Roadmap P5 远期规划）"></div>
+      <div class="body"><img src="./05-knowledge-loop.svg" alt="图 5 经验知识积累与受控改进闭环（Roadmap P5 远期规划）"></div>
       <div class="notes"><ul>
-        <li><b>八步闭环和三层证据都还是规划。</b>Observation → Lesson → Improvement，不能跳级。</li>
-        <li><b>评测与改进分离，未知成本标 unknown，不扩大权限。</b></li>
+        <li><b>三层证据不可跳级。</b><code>Observation → Lesson → Improvement</code> 逐层收紧，提案生成者与独立对照评测基准物理隔离。</li>
+        <li><b>远期规划不冒充现行能力。</b>当前版本未启用自动策略改写，所有路由与门禁策略均由受审配置显式声明。</li>
       </ul></div>
     </div>
   </section>
@@ -233,24 +231,23 @@
   <section id="d6">
     <div class="card">
       <div class="head">
-        <span class="tag">图 6 / 已落地编排与文档自举</span>
-        <h2>能力发现、纯 REVIEW 选路、DAG、看门狗、单源投影</h2>
-        <p class="q">这张图回答：免费池怎样优先、写集怎样隔离、文档怎样自己挡住过期说法。</p>
+        <span class="tag">图 6 / 编排与账本自举</span>
+        <h2>客观发现、最低成本选路、task_id 逐次账本、看门狗与文档自举</h2>
+        <p class="q">回答：怎样在保证质量的前提下把调用成本压到最低，怎样看清每次调用消耗，以及文档如何自举防腐化。</p>
         <p class="file">06-multi-agent-dag-and-watchdog.svg · <a href="./06-multi-agent-dag-and-watchdog.svg">打开原图</a></p>
       </div>
-      <div class="body"><img src="./06-multi-agent-dag-and-watchdog.svg" alt="多源编排、task_id 成本账本与文档自举"></div>
+      <div class="body"><img src="./06-multi-agent-dag-and-watchdog.svg" alt="图 6 多源编排、task_id 逐次账本与受治文档自举流水线"></div>
       <div class="notes"><ul>
-        <li><b>源池启停在 <code>pool_gate_policy.py</code>，命令入口是 <code>pool-gate</code>。</b><code>free_first_weighted</code> 配合零成本容差，纯 REVIEW 与单席 S2 不混入过程监督票。</li>
-        <li><b>波次按不相交写集和递增 epoch 推进，</b>调用和审核都记在 <code>task_id</code> 上并去重。</li>
-        <li><b><code>watched-exec</code> 闭合标准输入，</b>用双计时器和 <code>qualified_stop_proven</code> 清理挂起的后代进程。</li>
-        <li><b>文档自举看 <code>doc_truth_auditor.py</code>、<code>doc_hygiene_auditor.py</code> 与 <code>governed_doc_lifecycle.py</code>。</b>用 <code>docs audit</code> 核对实时规模：六层 807 个模块，32 个统一 CLI 子命令。</li>
+        <li><b>最低成本选路。</b><code>pool_gate_policy.py</code>（CLI <code>pool-gate</code>）配合 <code>free_first_weighted</code>、零成本容差、关闭冗余零票顾问及 L1/L2 <code>free_s1_first</code>，优先调度零倍率异族席位并阻断付费 S1 溢出。</li>
+        <li><b>大任务 <code>task_id</code> 逐次账本。</b>跨方案修订、波次拆包、成果审核与规则监督共享同一 <code>task_id</code>，<code>analytics --report</code> 输出去重后的逐次调用与四态费用明细。</li>
+        <li><b>看门狗与文档自举。</b><code>watched-exec</code> 凭 <code>qualified_stop_proven</code> 兜底无头子进程；<code>doc_truth_auditor.py</code>、<code>doc_hygiene_auditor.py</code> 与 <code>governed_doc_lifecycle.py</code> 通过 <code>docs audit</code> 核验六层 807 个模块与 32 个统一 CLI 子命令。</li>
       </ul></div>
     </div>
   </section>
 
   <footer>
-    <p>图是阅读辅助。冲突时以 <a href="../design.md">docs/design.md</a> 与 <a href="../roadmap.md">docs/roadmap.md</a> 为准。</p>
-    <p>当前代码树：六层 807 个模块，32 个统一 CLI 子命令。该数字由 <code>docs audit</code> 与 <code>pool-gate</code> 一类入口按仓库实况核验。</p>
+    <p>图集为阅读辅助，规范契约以 <a href="../design.md">docs/design.md</a> 与 <a href="../roadmap.md">docs/roadmap.md</a> 为唯一权威。</p>
+    <p>当前仓库实况：六层 807 个模块，32 个统一 CLI 子命令（由 <code>docs audit</code> 与 <code>pool-gate</code> 等治理入口按代码树实时核验）。</p>
   </footer>
 </main>
 </body>

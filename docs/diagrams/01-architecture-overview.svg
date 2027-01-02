@@ -1,125 +1,161 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1080" width="1200" height="1080">
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="图 1 SynodX 目标产品架构与系统边界：三条入口双向接入统一任务控制接口，Scheduler 唯一派发并读写双层零侵入目录，经六层单向内核驱动共享异族模型池。" viewBox="0 0 1200 1160" width="1200" height="1160">
+  <title>图 1　SynodX 目标产品架构与系统边界</title>
   <defs>
-    <style>text { font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Segoe UI", sans-serif; }</style>
-    <marker id="arr" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="8" markerHeight="8" orient="auto">
-      <path d="M1.5 1.6 L10.5 6 L1.5 10.4 Z" fill="#546B7B"/>
+    <style>text { font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Segoe UI", Arial, sans-serif; }</style>
+    <marker id="f1-slate" markerWidth="8" markerHeight="8" refX="6" refY="3.5" orient="auto-start-reverse" markerUnits="userSpaceOnUse">
+      <path d="M0 0L7 3.5L0 7Z" fill="#546B7B"/>
     </marker>
-    <marker id="arrTeal" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="8" markerHeight="8" orient="auto">
-      <path d="M1.5 1.6 L10.5 6 L1.5 10.4 Z" fill="#007864"/>
+    <marker id="f1-teal" markerWidth="8" markerHeight="8" refX="6" refY="3.5" orient="auto-start-reverse" markerUnits="userSpaceOnUse">
+      <path d="M0 0L7 3.5L0 7Z" fill="#007864"/>
     </marker>
-    <marker id="arrAmber" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="8" markerHeight="8" orient="auto">
-      <path d="M1.5 1.6 L10.5 6 L1.5 10.4 Z" fill="#924D0B"/>
+    <marker id="f1-blue" markerWidth="8" markerHeight="8" refX="6" refY="3.5" orient="auto-start-reverse" markerUnits="userSpaceOnUse">
+      <path d="M0 0L7 3.5L0 7Z" fill="#225B92"/>
     </marker>
-    <marker id="arrAmberRev" viewBox="0 0 12 12" refX="2" refY="6" markerWidth="8" markerHeight="8" orient="auto">
-      <path d="M10.5 1.6 L1.5 6 L10.5 10.4 Z" fill="#924D0B"/>
+    <marker id="f1-amber" markerWidth="8" markerHeight="8" refX="6" refY="3.5" orient="auto-start-reverse" markerUnits="userSpaceOnUse">
+      <path d="M0 0L7 3.5L0 7Z" fill="#924D0B"/>
     </marker>
   </defs>
-  <rect width="1200" height="1080" fill="#FBFCFD"/>
-  <text x="32" y="42" font-size="28" font-weight="700" fill="#132E40">系统边界：入口、调度权威与六层内核</text>
-  <text x="32" y="70" font-size="16" fill="#546B7B">v0.1.0 已落地的派发内核，与按批次演进的工作台、自动监督</text>
 
-  <rect x="450" y="88" width="300" height="40" rx="20" fill="#132E40"/>
-  <text x="600" y="114" text-anchor="middle" font-size="16" font-weight="700" fill="#FFFFFF">用户与项目负责人</text>
-  <polyline points="600,128 600,146" fill="none" stroke="#546B7B" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arr)"/>
-  <polyline points="212,146 988,146" fill="none" stroke="#546B7B" stroke-width="2.2" stroke-linejoin="round"/>
-  <polyline points="212,146 212,162" fill="none" stroke="#546B7B" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arr)"/>
-  <polyline points="600,146 600,162" fill="none" stroke="#546B7B" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arr)"/>
-  <polyline points="988,146 988,162" fill="none" stroke="#546B7B" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arr)"/>
+  <rect x="0" y="0" width="1200" height="1160" fill="#FBFCFD"/>
+  <text x="36" y="46" font-size="29" font-weight="700" fill="#132E40">SynodX  /  目标产品架构与系统边界</text>
+  <text x="1164" y="44" text-anchor="end" font-size="16" font-weight="700" fill="#007864">01   系统边界</text>
+  <text x="36" y="76" font-size="17" fill="#546B7B">任务由平台持久持有，用户可自由切换交互入口。只有 Scheduler 能派发工作包和授权回写。</text>
 
-  <rect x="32" y="168" width="360" height="150" rx="12" fill="#FFFFFF" stroke="#D6E1E7" stroke-width="1.5"/>
-  <text x="52" y="202" font-size="18" font-weight="700" fill="#132E40">SynodX 自有工作台</text>
-  <text x="52" y="232" font-size="15" fill="#007864">dashboard · pair · voice · relay</text>
-  <text x="52" y="260" font-size="15" fill="#546B7B">Web 与移动端</text>
-  <text x="52" y="288" font-size="15" fill="#546B7B">需求从这里进入控制面</text>
+  <!-- User Pill -->
+  <rect x="464" y="96" width="272" height="44" rx="22" fill="#132E40"/>
+  <text x="600" y="124" text-anchor="middle" font-size="18" font-weight="700" fill="#FFFFFF">用户与项目负责人</text>
 
-  <rect x="420" y="168" width="360" height="150" rx="12" fill="#FFFFFF" stroke="#D6E1E7" stroke-width="1.5"/>
-  <text x="440" y="202" font-size="18" font-weight="700" fill="#132E40">受托 Desktop 与 MCP</text>
-  <text x="440" y="232" font-size="15" fill="#546B7B">Codex · Antigravity · Claude Code</text>
-  <text x="440" y="260" font-size="15" fill="#225B92">mcp · 24 工具</text>
-  <text x="440" y="288" font-size="15" fill="#546B7B">显式握手，不绕过调度</text>
+  <path d="M600 140 V156 H212 V174" fill="none" stroke="#546B7B" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#f1-slate)"/>
+  <path d="M600 156 V174" fill="none" stroke="#546B7B" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#f1-slate)"/>
+  <path d="M600 156 H988 V174" fill="none" stroke="#546B7B" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#f1-slate)"/>
 
-  <rect x="808" y="168" width="360" height="150" rx="12" fill="#FFFFFF" stroke="#D6E1E7" stroke-width="1.5"/>
-  <text x="828" y="200" font-size="18" font-weight="700" fill="#132E40">CLI 与自动化</text>
-  <text x="828" y="228" font-size="15" fill="#007864">discover · allocate · pool-gate</text>
-  <text x="828" y="252" font-size="15" fill="#007864">config · onboard · docs</text>
-  <text x="828" y="276" font-size="15" fill="#007864">watched-exec · verify</text>
+  <!-- 3 Entry Cards (all bidirectionally wired to Unified Control Interface) -->
+  <rect x="36" y="178" width="352" height="122" rx="12" fill="#FFFFFF" stroke="#D6E1E7" stroke-width="1.5"/>
+  <text x="212" y="212" text-anchor="middle" font-size="21" font-weight="700" fill="#132E40">SynodX 自有工作台</text>
+  <text x="212" y="242" text-anchor="middle" font-size="15" font-weight="600" fill="#007864">dashboard · pair · voice · relay</text>
+  <text x="212" y="270" text-anchor="middle" font-size="14.5" fill="#546B7B">Web 与移动端 · 关闭窗口后台续跑</text>
+  <path d="M212 304 V334" fill="none" stroke="#007864" stroke-width="2.2" marker-start="url(#f1-teal)" marker-end="url(#f1-teal)"/>
 
-  <polyline points="600,318 600,336" fill="none" stroke="#007864" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arrTeal)"/>
+  <rect x="424" y="178" width="352" height="122" rx="12" fill="#FFFFFF" stroke="#D6E1E7" stroke-width="1.5"/>
+  <text x="600" y="212" text-anchor="middle" font-size="21" font-weight="700" fill="#132E40">受托 Desktop 与 MCP</text>
+  <text x="600" y="242" text-anchor="middle" font-size="15" font-weight="600" fill="#225B92">mcp（24 工具 · 显式握手与租约）</text>
+  <text x="600" y="270" text-anchor="middle" font-size="14.5" fill="#546B7B">Codex · Antigravity · Claude Code</text>
+  <path d="M600 304 V334" fill="none" stroke="#007864" stroke-width="2.2" marker-start="url(#f1-teal)" marker-end="url(#f1-teal)"/>
 
-  <rect x="32" y="342" width="1136" height="72" rx="12" fill="#E1F5EE" stroke="#96CEBC" stroke-width="1.5"/>
-  <text x="52" y="372" font-size="18" font-weight="700" fill="#007864">统一任务控制接口</text>
-  <text x="52" y="396" font-size="15" fill="#132E40">需求与讨论 · 确认与预授权 · 委托与收回 · 暂停与恢复 · 进度与验收</text>
+  <rect x="812" y="178" width="352" height="122" rx="12" fill="#FFFFFF" stroke="#D6E1E7" stroke-width="1.5"/>
+  <text x="988" y="210" text-anchor="middle" font-size="21" font-weight="700" fill="#132E40">CLI 与自动化接口</text>
+  <text x="988" y="240" text-anchor="middle" font-size="14.5" font-weight="600" fill="#007864">discover · allocate · pool-gate · config</text>
+  <text x="988" y="266" text-anchor="middle" font-size="14.5" font-weight="600" fill="#007864">onboard · docs · watched-exec · verify</text>
+  <path d="M988 304 V334" fill="none" stroke="#007864" stroke-width="2.2" marker-start="url(#f1-teal)" marker-end="url(#f1-teal)"/>
 
-  <polyline points="280,414 280,432" fill="none" stroke="#007864" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arrTeal)"/>
-  <polyline points="980,438 980,418" fill="none" stroke="#007864" stroke-width="2.2" stroke-linejoin="round" stroke-dasharray="6 5" marker-end="url(#arrTeal)"/>
-  <polyline points="780,563 792,563" fill="none" stroke="#007864" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arrTeal)"/>
+  <!-- Unified Task Control Interface -->
+  <rect x="36" y="338" width="1128" height="82" rx="12" fill="#E1F5EE" stroke="#96CEBC" stroke-width="1.5"/>
+  <text x="600" y="370" text-anchor="middle" font-size="22" font-weight="700" fill="#007864">统一任务控制接口</text>
+  <text x="600" y="399" text-anchor="middle" font-size="16" fill="#132E40">需求与讨论　/　确认与预授权　/　委托与收回　/　暂停与恢复　/　进度、成本与验收（幂等键 + 事件游标）</text>
 
-  <rect x="32" y="438" width="748" height="250" rx="12" fill="#132E40"/>
-  <text x="52" y="474" font-size="22" font-weight="700" fill="#FFFFFF">SynodX Scheduler</text>
-  <text x="292" y="474" font-size="16" font-weight="700" fill="#AEF0DF">唯一派发权威</text>
-  <rect x="52" y="494" width="348" height="82" rx="10" fill="#FFFFFF"/>
-  <text x="68" y="526" font-size="18" font-weight="700" fill="#132E40">任务与阶段</text>
-  <text x="68" y="552" font-size="15" fill="#546B7B">task_id · 状态 · 租约</text>
-  <rect x="412" y="494" width="348" height="82" rx="10" fill="#FFFFFF"/>
-  <text x="428" y="526" font-size="18" font-weight="700" fill="#132E40">小包流水</text>
-  <text x="428" y="552" font-size="15" fill="#546B7B">DAG · 并发 · 隔离回写</text>
-  <rect x="52" y="586" width="348" height="82" rx="10" fill="#FFFFFF"/>
-  <text x="68" y="618" font-size="18" font-weight="700" fill="#132E40">资源分配</text>
-  <text x="68" y="644" font-size="15" fill="#546B7B">最低成本 · 配额 · 费用</text>
-  <rect x="412" y="586" width="348" height="82" rx="10" fill="#FFFFFF"/>
-  <text x="428" y="618" font-size="18" font-weight="700" fill="#132E40">质量与恢复</text>
-  <text x="428" y="644" font-size="15" fill="#546B7B">L0–L3 审核 · 熔断 · 对账</text>
+  <!-- Bidirectional Command/Event & Snapshot Projection Links -->
+  <path d="M408 424 V464" fill="none" stroke="#007864" stroke-width="2.2" marker-start="url(#f1-teal)" marker-end="url(#f1-teal)"/>
+  <text x="424" y="450" font-size="15.5" font-weight="600" fill="#007864">命令受理与事件回传</text>
 
-  <rect x="796" y="438" width="372" height="250" rx="12" fill="#FFFFFF" stroke="#D6E1E7" stroke-width="1.5"/>
-  <text x="816" y="470" font-size="18" font-weight="700" fill="#132E40">持久任务记录</text>
-  <text x="816" y="494" font-size="15" fill="#546B7B">双层零侵入目录</text>
-  <rect x="816" y="510" width="332" height="70" rx="10" fill="#F2F6F8"/>
-  <text x="832" y="538" font-size="16" font-weight="700" fill="#132E40">~/.synodx/</text>
-  <text x="832" y="562" font-size="14" fill="#546B7B">全局探测与执行器</text>
-  <rect x="816" y="590" width="332" height="80" rx="10" fill="#F2F6F8"/>
-  <text x="832" y="614" font-size="16" font-weight="700" fill="#132E40">仓库 .git/synodx/</text>
-  <text x="832" y="638" font-size="14" fill="#546B7B">配置 · 能力矩阵 · 审监回执</text>
-  <text x="832" y="658" font-size="14" fill="#546B7B">task_id 遥测 · 派生投影</text>
+  <path d="M998 464 V424" fill="none" stroke="#007864" stroke-width="2.2" stroke-dasharray="6 5" marker-end="url(#f1-teal)"/>
+  <text x="1014" y="450" font-size="14.5" fill="#546B7B">快照与游标续读</text>
 
-  <polyline points="166,688 166,716" fill="none" stroke="#225B92" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arr)"/>
-  <polyline points="455,688 455,716" fill="none" stroke="#007864" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arrTeal)"/>
-  <polyline points="744,688 744,716" fill="none" stroke="#225B92" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arr)"/>
-  <polyline points="780,664 788,664 788,700 1033,700 1033,716" fill="none" stroke="#924D0B" stroke-width="2.2" stroke-linejoin="round" stroke-dasharray="7 5" marker-end="url(#arrAmber)" marker-start="url(#arrAmberRev)"/>
+  <!-- SynodX Scheduler + Persistent Task Storage -->
+  <rect x="36" y="468" width="752" height="252" rx="12" fill="#132E40"/>
+  <text x="62" y="508" font-size="26" font-weight="700" fill="#FFFFFF">SynodX Scheduler</text>
+  <text x="762" y="507" text-anchor="end" font-size="17" font-weight="700" fill="#8EE5CD">唯一派发权威</text>
 
-  <rect x="32" y="720" width="268" height="118" rx="12" fill="#E6F2FD" stroke="#225B92" stroke-width="1.5"/>
-  <text x="166" y="756" text-anchor="middle" font-size="19" font-weight="700" fill="#225B92">方案与讨论</text>
-  <text x="166" y="786" text-anchor="middle" font-size="15" fill="#132E40">S1 架构设计</text>
-  <text x="166" y="812" text-anchor="middle" font-size="14" fill="#546B7B">dual_s1_or_mixed 纯 REVIEW</text>
+  <rect x="60" y="528" width="342" height="76" rx="9" fill="#204459"/>
+  <text x="78" y="557" font-size="19" font-weight="700" fill="#AEF0DF">任务与阶段</text>
+  <text x="78" y="584" font-size="15.5" fill="#FFFFFF">task_id 聚合 · 授权移交 · 租约代次</text>
 
-  <rect x="321" y="720" width="268" height="118" rx="12" fill="#E1F5EE" stroke="#96CEBC" stroke-width="1.5"/>
-  <text x="455" y="756" text-anchor="middle" font-size="19" font-weight="700" fill="#007864">分级执行</text>
-  <text x="455" y="786" text-anchor="middle" font-size="15" fill="#132E40">E1 · E2 · E3 隔离工作树</text>
-  <text x="455" y="812" text-anchor="middle" font-size="14" fill="#546B7B">免费池优先试跑 · 受控回写</text>
+  <rect x="418" y="528" width="346" height="76" rx="9" fill="#204459"/>
+  <text x="436" y="557" font-size="19" font-weight="700" fill="#AEF0DF">小包流水</text>
+  <text x="436" y="584" font-size="15.5" fill="#FFFFFF">依赖 DAG · 互斥并发 · 隔离回写</text>
 
-  <rect x="610" y="720" width="268" height="118" rx="12" fill="#E6F2FD" stroke="#225B92" stroke-width="1.5"/>
-  <text x="744" y="756" text-anchor="middle" font-size="19" font-weight="700" fill="#225B92">成果审核与回头看</text>
-  <text x="744" y="786" text-anchor="middle" font-size="15" fill="#132E40">L0–L3 纯 REVIEW 分级把关</text>
-  <text x="744" y="812" text-anchor="middle" font-size="14" fill="#546B7B">L0 程序 · L1/L2 单席 S2 · L3 双轮</text>
+  <rect x="60" y="618" width="342" height="76" rx="9" fill="#204459"/>
+  <text x="78" y="647" font-size="19" font-weight="700" fill="#AEF0DF">资源分配</text>
+  <text x="78" y="674" font-size="15.5" fill="#FFFFFF">最低成本选路 · 联合选席 · 配额预算</text>
 
-  <rect x="899" y="720" width="269" height="118" rx="12" fill="#FDF2DE" stroke="#924D0B" stroke-width="1.5"/>
-  <text x="1033" y="756" text-anchor="middle" font-size="19" font-weight="700" fill="#924D0B">调度过程监督</text>
-  <text x="1033" y="786" text-anchor="middle" font-size="15" fill="#132E40">规则 → S3 / S2 只读检查</text>
-  <text x="1033" y="812" text-anchor="middle" font-size="14" fill="#546B7B">不占内容票 · 不改代码不重派</text>
+  <rect x="418" y="618" width="346" height="76" rx="9" fill="#204459"/>
+  <text x="436" y="647" font-size="19" font-weight="700" fill="#AEF0DF">质量与恢复</text>
+  <text x="436" y="674" font-size="15.5" fill="#FFFFFF">L0–L3 纯 REVIEW · 停滞熔断 · 三态对账</text>
 
-  <polyline points="166,838 166,862" fill="none" stroke="#007864" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arrTeal)"/>
-  <polyline points="455,838 455,862" fill="none" stroke="#007864" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arrTeal)"/>
-  <polyline points="744,838 744,862" fill="none" stroke="#007864" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arrTeal)"/>
-  <polyline points="1033,838 1033,862" fill="none" stroke="#007864" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arrTeal)"/>
+  <!-- Bidirectional Link: Scheduler <-> Persistent Records -->
+  <path d="M792 594 H828" fill="none" stroke="#007864" stroke-width="2.2" marker-start="url(#f1-teal)" marker-end="url(#f1-teal)"/>
 
-  <rect x="32" y="866" width="1136" height="78" rx="12" fill="#F2F6F8" stroke="#D6E1E7"/>
-  <text x="52" y="896" font-size="17" font-weight="700" fill="#132E40">统一 Runtime / Provider 适配层与六层单向内核</text>
-  <text x="52" y="924" font-size="15" fill="#546B7B">L1 runtime → L2 policy → L3 storage → L4 orchestration → L5 telemetry → L6 interfaces</text>
+  <rect x="832" y="468" width="332" height="252" rx="12" fill="#FFFFFF" stroke="#D6E1E7" stroke-width="1.5"/>
+  <text x="998" y="504" text-anchor="middle" font-size="21" font-weight="700" fill="#132E40">持久任务记录</text>
+  <text x="998" y="528" text-anchor="middle" font-size="14" fill="#546B7B">双层零侵入目录 · 先预留再外呼</text>
 
-  <rect x="32" y="956" width="1136" height="52" rx="12" fill="#FFFFFF" stroke="#D6E1E7"/>
-  <text x="52" y="988" font-size="16" font-weight="700" fill="#132E40">共享异族模型池</text>
-  <text x="220" y="988" font-size="15" fill="#546B7B">GPT · Gemini · Claude · CodeBuddy · DeepSeek Relay · Doubao · Grok · Kimi</text>
+  <rect x="850" y="542" width="296" height="68" rx="9" fill="#F2F6F8" stroke="#D6E1E7" stroke-width="1.2"/>
+  <text x="866" y="568" font-size="15.5" font-weight="700" fill="#132E40">~/.synodx/（主机共享层）</text>
+  <text x="866" y="593" font-size="13.5" fill="#546B7B">7d 能力实证缓存 · 全局执行器登记</text>
 
-  <rect x="32" y="1020" width="1136" height="44" rx="10" fill="#F2F6F8"/>
-  <text x="48" y="1048" font-size="14" fill="#546B7B">实线表示调度与运行时调用，虚线表示状态回传与监督反馈。纯评审席与 task_id 成本统计已落地；工作台四区与 S3/S2 自动分级按批次演进。</text>
+  <rect x="850" y="622" width="296" height="82" rx="9" fill="#F2F6F8" stroke="#D6E1E7" stroke-width="1.2"/>
+  <text x="866" y="648" font-size="15.5" font-weight="700" fill="#132E40">仓库 .git/synodx/（项目权威）</text>
+  <text x="866" y="672" font-size="13.5" fill="#546B7B">版本策略 · 审批回执 · 写集租约</text>
+  <text x="866" y="693" font-size="13.5" font-weight="600" fill="#007864">task_id 逐次调用与四态费用账本</text>
+
+  <!-- 4 Stage Lanes Connections -->
+  <path d="M168 724 V764" fill="none" stroke="#225B92" stroke-width="2.2" marker-start="url(#f1-blue)" marker-end="url(#f1-blue)"/>
+  <path d="M456 724 V764" fill="none" stroke="#007864" stroke-width="2.2" marker-start="url(#f1-teal)" marker-end="url(#f1-teal)"/>
+  <path d="M744 724 V764" fill="none" stroke="#225B92" stroke-width="2.2" marker-start="url(#f1-blue)" marker-end="url(#f1-blue)"/>
+  <path d="M792 686 H812 V744 H1032 V764" fill="none" stroke="#924D0B" stroke-width="2.2" stroke-dasharray="6 5" marker-start="url(#f1-amber)" marker-end="url(#f1-amber)"/>
+
+  <!-- 4 Stage Boxes -->
+  <rect x="36" y="768" width="264" height="110" rx="12" fill="#E6F2FD" stroke="#9CC3E8" stroke-width="1.5"/>
+  <text x="168" y="802" text-anchor="middle" font-size="20" font-weight="700" fill="#225B92">方案与讨论</text>
+  <text x="168" y="830" text-anchor="middle" font-size="15.5" fill="#132E40">S1 架构设计 · R1 / R2</text>
+  <text x="168" y="856" text-anchor="middle" font-size="13.5" fill="#546B7B">dual_s1_or_mixed 纯 REVIEW</text>
+
+  <rect x="324" y="768" width="264" height="110" rx="12" fill="#E1F5EE" stroke="#96CEBC" stroke-width="1.5"/>
+  <text x="456" y="802" text-anchor="middle" font-size="20" font-weight="700" fill="#007864">分级执行</text>
+  <text x="456" y="830" text-anchor="middle" font-size="15.5" fill="#132E40">E1 · E2 · E3 隔离工作树</text>
+  <text x="456" y="856" text-anchor="middle" font-size="13.5" fill="#546B7B">免费池优先试跑 · 原子回写</text>
+
+  <rect x="612" y="768" width="264" height="110" rx="12" fill="#E6F2FD" stroke="#9CC3E8" stroke-width="1.5"/>
+  <text x="744" y="802" text-anchor="middle" font-size="20" font-weight="700" fill="#225B92">成果审核与回头看</text>
+  <text x="744" y="830" text-anchor="middle" font-size="15.5" fill="#132E40">L0–L3 纯 REVIEW 把关</text>
+  <text x="744" y="856" text-anchor="middle" font-size="13.5" fill="#546B7B">L1/L2 免费 S1 优先 → S2</text>
+
+  <rect x="900" y="768" width="264" height="110" rx="12" fill="#FDF2DE" stroke="#E2B97F" stroke-width="1.5"/>
+  <text x="1032" y="802" text-anchor="middle" font-size="20" font-weight="700" fill="#924D0B">调度过程监督</text>
+  <text x="1032" y="830" text-anchor="middle" font-size="15.5" fill="#132E40">规则(0调用) → S3 / S2 只读</text>
+  <text x="1032" y="856" text-anchor="middle" font-size="13.5" fill="#546B7B">不占内容票 · 不改码不重派</text>
+
+  <!-- Stage Lanes <-> Runtime / Six-Layer Kernel -->
+  <path d="M168 882 V914" fill="none" stroke="#007864" stroke-width="2.2" marker-start="url(#f1-teal)" marker-end="url(#f1-teal)"/>
+  <path d="M456 882 V914" fill="none" stroke="#007864" stroke-width="2.2" marker-start="url(#f1-teal)" marker-end="url(#f1-teal)"/>
+  <path d="M744 882 V914" fill="none" stroke="#007864" stroke-width="2.2" marker-start="url(#f1-teal)" marker-end="url(#f1-teal)"/>
+  <path d="M1032 882 V914" fill="none" stroke="#007864" stroke-width="2.2" marker-start="url(#f1-teal)" marker-end="url(#f1-teal)"/>
+
+  <rect x="36" y="918" width="1128" height="78" rx="12" fill="#E8EEF3" stroke="#CCDCE6" stroke-width="1.5"/>
+  <text x="600" y="948" text-anchor="middle" font-size="20" font-weight="700" fill="#132E40">统一 Runtime / Provider 适配层与六层单向内核</text>
+  <text x="600" y="976" text-anchor="middle" font-size="15" fill="#546B7B">各阶段重新选席 · 按审查对象核验独立性 · 回读 observed_model_id · L1 runtime → L2 policy → L3 storage → L4 orchestration → L5 telemetry → L6 interfaces</text>
+
+  <!-- Bidirectional Links: Runtime Adapter <-> Shared Model Pools -->
+  <path d="M300 1000 V1026" fill="none" stroke="#546B7B" stroke-width="2.2" marker-start="url(#f1-slate)" marker-end="url(#f1-slate)"/>
+  <path d="M600 1000 V1026" fill="none" stroke="#546B7B" stroke-width="2.2" marker-start="url(#f1-slate)" marker-end="url(#f1-slate)"/>
+  <path d="M900 1000 V1026" fill="none" stroke="#546B7B" stroke-width="2.2" marker-start="url(#f1-slate)" marker-end="url(#f1-slate)"/>
+
+  <rect x="36" y="1030" width="1128" height="54" rx="12" fill="#FFFFFF" stroke="#D6E1E7" stroke-width="1.5"/>
+  <text x="600" y="1064" text-anchor="middle" font-size="17" font-weight="600" fill="#132E40">共享异族模型池　　GPT　/　Gemini　/　Claude　/　CodeBuddy　/　DeepSeek Relay　/　Doubao　/　Grok　/　Kimi</text>
+
+  <!-- Legend Strip -->
+  <rect x="36" y="1098" width="1128" height="46" rx="10" fill="#F2F6F8" stroke="#D6E1E7" stroke-width="1.2"/>
+  <text x="54" y="1126" font-size="14" font-weight="700" fill="#132E40">图例：</text>
+  <rect x="106" y="1113" width="15" height="15" rx="3" fill="#132E40"/>
+  <text x="126" y="1126" font-size="13.5" fill="#132E40">派发权威</text>
+  <rect x="196" y="1113" width="15" height="15" rx="3" fill="#E1F5EE" stroke="#007864" stroke-width="1.2"/>
+  <text x="216" y="1126" font-size="13.5" fill="#132E40">控制与执行</text>
+  <rect x="302" y="1113" width="15" height="15" rx="3" fill="#E6F2FD" stroke="#225B92" stroke-width="1.2"/>
+  <text x="322" y="1126" font-size="13.5" fill="#132E40">纯 REVIEW 评审</text>
+  <rect x="438" y="1113" width="15" height="15" rx="3" fill="#FDF2DE" stroke="#924D0B" stroke-width="1.2"/>
+  <text x="458" y="1126" font-size="13.5" fill="#132E40">只读过程监督</text>
+  <line x1="556" y1="1121" x2="588" y2="1121" stroke="#007864" stroke-width="2.2"/>
+  <text x="595" y="1126" font-size="13.5" fill="#546B7B">实线：命令与运行时调用</text>
+  <line x1="762" y1="1121" x2="794" y2="1121" stroke="#924D0B" stroke-width="2.2" stroke-dasharray="5 4"/>
+  <text x="801" y="1126" font-size="13" fill="#546B7B">虚线：快照续读与监督反馈（四区与 S3/S2 升级分批演进）</text>
 </svg>

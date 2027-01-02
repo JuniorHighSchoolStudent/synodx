@@ -170,7 +170,7 @@ def _audit_emit_telemetry(args, root, fields, family, digest, now_ts, *, ok,
         root, args, wp_id=fields.get('wp_id'), slice_id=fields.get('slice_id'),
         plan_id=plan_id, plan_anchor_digest=plan_anchor_digest)
     effective = config_view.get('effective') if isinstance(config_view, Mapping) else None
-    task_id, stage_id = extract_review_task_context(args)
+    task_id, stage_id = extract_review_task_context(args, root=root, plan_id=plan_id)
     record_dispatch_telemetry(
         root, pool=fields['pool'], model=fields['model'], role=fields['role'],
         ok=ok, semantic_state=semantic_state, error_code=error_code,

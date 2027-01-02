@@ -534,6 +534,7 @@ class WorkingTreeFourTierSingleReviewerTests(unittest.TestCase):
                 {"pool": "p-xai", "model_id": "m-xai", "origin_family": "xai", "capability_tier": "tier_s1", "tier_taxonomy_version": 2, "available": True, "quota_exhausted": False},
                 {"pool": "p-gem", "model_id": "m-gem", "origin_family": "google-gemini", "capability_tier": "tier_s1", "tier_taxonomy_version": 2, "available": True, "quota_exhausted": False},
             ]
+            (root / ".git" / "synodx" / "discovered-models.json").write_text(json.dumps({"models": models}), encoding="utf-8")
             now_ts = int(__import__("time").time())
             for e in execs:
                 record_evidence(root, pool=e["pool"], model=e["model_id"], evidence_tier="verified_readonly_invocation",

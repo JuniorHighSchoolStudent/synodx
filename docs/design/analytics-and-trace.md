@@ -19,14 +19,13 @@
 - **可选遥测标量扩展（`record_dispatch_telemetry`）**：支持 `review_scope`、`cost_balance_mode`（缺省由 `scheduling_decision`/`cost_tolerance_band.mode` 投影）、`reasoning_effort`、`prefix_cache_sha256`、`quota_origin` 与布尔 `overflow_promoted`（缺省不落盘，保留 `quota_exhausted=False`）。
 - **CLI 只读 Pareto/影子回放**：`analytics --pareto`/`--shadow-replay`/`--now-ts` 经 `pareto_harness_tax.py` 输出三维前沿与前缀反事实；空集成本返 `null` 不伪造 `0.0`，与 `--report` 互斥（退出码 `2`）。
 
-### 1.1 按 `task_id` 聚合全调用成本（`implemented`）
+### 1.1 按大任务 `task_id` 全生命周期聚合与逐次消耗明细（`implemented`）
 
-`dispatch-telemetry-record/1` 增可选 `task_id`、`stage_id`、`tier`。同一大任务全部调用归并同一 `task_id`：CLI `dispatch --task-id / --stage-id`、`--wave-manifest`（顶层/WP 级 `task_id`/`stage_id`，默认 `no_record_usage=False`，完整记录每个工作包执行与配额）、MCP `coop_dispatch_wave`/`coop_review_working_tree` 与 `plan-review`（从 `review_metadata.task_id` 自动透传 R1/R2 全部只读席位）；
-连同 `dispatch` 执行、`working-tree`/`audit` 审监、`dispatch_supervision` 的 S3/S2 `MONITOR`（`extract_runtime_token_usage` 与冻结定价估算）、`plan-draft`、`mobile_turn` 写同一记录。
+`dispatch-telemetry-record/1` 持久化可选 `task_id`、`stage_id`、`tier`。同一需求只建立单一 `task_id` 聚合，避免拆成多个碎片化小包账单：
 
-`by_task` 按 `attribution_source` 归类：显式 `task_id` 归 `explicit`，缺省归 `unattributed`，绝不用 `plan_id`/`slice_id` 冒充 `task_id`。去重键 `(source_kind, dispatch_id, attempt_index)`，报告 `duplicate_dropped_count`、`task_id_coverage_ratio` 与 `pricing_catalog_digest`。
-
-CLI 为 `synodx analytics [--report] [--task-id <id>]`。`viewer` 去 `by_task` 明细只留计数与覆盖率。倍率 `0.0` 不是供应商零收费，费用 `unknown` 不按免费计。
+- **全链路自动继承**：`plan-review run --task-id` 与 MCP `coop_review_plan(task_id=...)` 将显式 `task_id` 写入冻结方案条目与 `plan-approval-receipt/1`（含顾问快车道），跨方案修订 `supersedes` 与断点 `resume` 自动继承（传入冲突值报 `plan_task_id_mismatch`）；下游滚动规划 `--plan-draft`、`FeatureWaveBarrier`、`dispatch --task-id / --wave-manifest`、`coop_dispatch_wave`、`coop_review_working_tree`、波次过程监督（`MONITOR`）与移动端回合均落入同一 `task_id`。
+- **归属与去重规则**：`summarize_dispatch_analytics` 先结合本地 `pricing-catalog/1` 富化记录再构建 `by_task`。显式归属计入 `by_task.explicit`，缺省归入 `by_task.unattributed`，绝不用裸 `plan_id`/`slice_id` 伪造 `task_id`。去重键为 `(source_kind, dispatch_id, attempt_index)`，同步输出 `duplicate_dropped_count`、`task_id_coverage_ratio` 与 `pricing_catalog_digest`。
+- **逐次调用明细与双口径分离**：`synodx analytics --report [--task-id <id>]` 在每个 `task_id` 下输出「逐次调用与消耗明细」表（时间、来源/角色、源池/模型/档位、输入/缓存/输出/推理/总 Token、项目计量倍率、美元四态费用与语义结果），并在汇总表中将**项目计量倍率计数**（`0.0` / `>0` / 倍率未知）与**供应商美元四态成本计数**（`free_tier_policy` / `priced` / `total_tokens_unsplit` / `unknown`）严格分列；`synodx analytics` 文本输出同步展示 `By Task (task_id)`，`viewer` 角色脱敏隐藏 `by_task` 明细。
 
 ## 2. 四态成本、定价目录与 Token 提取对账
 
@@ -43,25 +42,17 @@ CLI 为 `synodx analytics [--report] [--task-id <id>]`。`viewer` 去 `by_task` 
 - **DAG 历史归集（`trace_lane_registry.py`）**：单次扫描使用隔离缓存，校验父链、判环和跨 manifest 冲突。终态优先 `result.json`，其次采用经提交祖先与 64KB 截断校验的 `result.md`（`result_md_declared`）。
 - **时间基准与审监身份回链**：新记录用毫秒基准（移动端经 `attempt_policy_snapshot.attempt_started_ts_ms` 保真），旧记录按角色归一化（旧 EXEC 作结束时刻）；审监/`audit-wave` 统一回链 `dispatch_id`/`attempt_index`/`wave_id`/`logical_audit_id` 与 `supersedes` 边，监督 `BLOCK` 投影治理节点 `blocked` 而物理执行维持 `ok`。
 - **统一边数预算与 `/api/v1/trace/export` 合同**：`MAX_EXPORT_SPANS=10000`、`MAX_EXPORT_FLOWS=20000`、`MAX_EXPORT_BYTES=20 MiB`（JSON 字节），插件收集与推导层共享预算早停。项目级未传 `limit`/`cursor` 默认全量（超限返 `413 trace_scope_too_large`）；显式分页返该页 200 并标 `truncated`；`scope=task` 传分页仍返 400。
-- **无时间戳 Span 保真（双视图一致）**：任务图 `viewer` 时间线（`mode="timeline"`）与 `scope=task` 导出（`mode="export"`）保持无时间戳 Span 为 `ts_ms=None, duration_ms=None`，导出计入 `task_scope.counts.untimed` 且不伪造 `ts=0` 事件；真实 `ts_ms=0`/`duration_ms=0` 原样保留。
-- **`project_stages` 无时间戳兼容（`/1` 与统一 DTO）**：项目阶段节点缺合法 `ts_ms` 时标 `ts_missing: true`，经归一化与 `viewer` 脱敏保留且不含 PII；在 `synodx-trace-unified/2` 中投影为 `ts_ms=None`，排除于 `time_bounds` 外并使触及该节点的 Flow 标 `unresolved_endpoint: true`；显式 `ts_ms=0` 原样保留。
-- **分页跨页边与 `viewer` 白名单**：分页保留预算内边并报裁剪前 `pagination.total_flows`（含插件/推导边）及 `cross_page_flows`。`/api/v1/analytics` 支持 `days`/`window_days`（冲突返 `400`），CLI `analytics`/`--report` 支持 `--days 0` 与 `project_id` 对齐；`viewer` 脱敏敏感字段、`cross_page_flows` 与 `scheduling_decision.reason_code` 模型后缀。
+- **无时间戳与项目阶段节点保真**：`mode="timeline"` 与 `scope=task` `mode="export"` 均保持无时间戳 Span 为 `ts_ms=None, duration_ms=None`（计入 `task_scope.counts.untimed`，真实 `0` 原样保留）；`project_stages` 缺合法 `ts_ms` 时标 `ts_missing: true`，在 `synodx-trace-unified/2` 排除于 `time_bounds` 外并将关联 Flow 标 `unresolved_endpoint: true`。
+- **分页跨页边与 `viewer` 白名单**：分页保留预算内边并报 `pagination.total_flows` 与 `cross_page_flows`。`/api/v1/analytics` 支持 `days`/`window_days`（冲突返 `400`），CLI `analytics`/`--report` 支持 `--days 0` 与 `project_id` 对齐；`viewer` 脱敏敏感字段、`cross_page_flows` 与 `scheduling_decision.reason_code` 模型后缀。
 
 ## 4. 统一 Trace / Analytics DTO 出口（Stage B 已实现）
 
 - **唯一授权出口**：`GET /api/v1/trace/tasks?format=unified`（`synodx-trace-tasks-unified/2`）与 `/api/v1/trace/timeline?format=unified` 或 `?schema=v2`（`synodx-trace-unified/2`）由 `trace_unified_dto.py`（L2）投影、`api_trace_unified_routes.py`（L6）接入；默认 `order=latest`，非法参数返 `400 invalid_trace_query`，支持 `task_key`+`run_version`，GET 零写 `.runtime/`。
-- **统一身份与修订对齐**：`api_trace_unified_routes.py` 与 `dashboard_session_routes.py` 共用 actor 身份（`actor_id` + `role`）解析，确保统一任务、时间线与 `scope=task` 导出的 `visibility_epoch`/`projection_revision` 一致；任务项/时间线顶层透出非空 `projection_revision`（缺失 `None`）。
-- **安全分页透传**：`pagination` 透出 `limit`、`offset`、`total`、`next_cursor`、`has_more`、`drifted`、`drift_reason`；`viewer` 的 `drift_reason` 仅限封闭枚举，否则 `None`。
-- **语义标题归一化**：每个 Task/Span 有非空 `semantic_title`（`<= 72` 字），按展示标题、工作包、任务、切片、摘要、标签依次取值并去标记噪音；禁止用裸内部编码作主标签。
-- **原生统一时间线**：`stage_tracks`/`spans`/`flows`/`cross_page_flows`/`pagination` 与 `empty_state` 同响应。`viewer` 只输出白名单哈希，Span 与 Flow 两端使用同一映射，响应不含原始 ID、路径、模型名或密钥。
-- **阶段层级分组（真实 `dag.nodes`）**：按阶段、DAG 节点、Span 的 `stage_id`、角色映射回退。无阶段时用 `执行时间线`。孤儿 Span 仍保留在画布上。
-- **阶段/泳道标签与回退标题**：`viewer=True` 下非规范 `stage_id`/`lane_id` 映射为 `stg-v:`/`lane-v:`，标签取规范中文白名单（未知回退 `执行时间线`/`执行泳道`），`role_label` 取受控中文白名单；`owner` 优先本地化 `display_label`；无时间戳 `project_stage` 回退标题仅 `owner` 区分阶段，`viewer` 保持通用脱敏标题。
-- **`cross_page_flows` 与端点解析**：项目级非空透传；空且 `dag` 含 `nodes`/`edges` 按 `dag.nodes[].span_ids` 推导：Chrome Trace 导出仅 `state == "satisfied"` 边（余入 `unexported_edges`），UI DTO 含 `pending`/`unknown` `depends_on` 边带 `state`。端点须全节点单 Span（多/无 Span 为 `None`，不以 `node_id` 充 `span_id`）：
-  - 当前页单 Span 若 `ts_ms` 非有限非负（含 `ts_ms=None`）返回 `None` 并标触及当前页，恒标 `unresolved_endpoint: true` 且翻页不重解析（合法 `ts_ms=0`/`duration_ms=0` 保留）；
-  - 离页单 Span 返回候选 `span_id`（`touches_page=False`），翻页载入后两端经有限非负 `ts_ms` 校验无冲突即提升为页内 Flow。仅至少一端触及当前页的边输出，未解析端点标不可跳转、不连线。
-- **Span 安全附加字段与 `viewer` 正白名单**：增补 `role_label`、`token_usage`、`model_attribution`、`evidence_refs`、`subtitle`、`task_context`。`token_usage` 仅保留 6 键，`viewer` 下 `usage_source` 限 `{runtime_reported, unknown}`；`viewer=True` 时 `model_attribution`/`evidence_refs`/`subtitle`/`task_context` 恒为 `None`，`owner` 返回裁剪归因、回执摘要与清洗后上下文。
-- **L2 唯一 `scheduling-evidence/1`（`<= 2048B`）**：由 `project_scheduling_evidence` 投影，仅当 L6 遥测按 `(source_kind, dispatch_id, attempt_index)` 核验到唯一 `scheduling_decision` 时生成；缺失决策、同 ID 异来源、同 dispatch 多 attempt 冲突或歧义一律返 `null`，禁合成回退字典冒充证据；`viewer` 剥离模型名与本地绝对路径。
-- **`synodx-analytics-unified/2`**：`GET /api/v1/analytics`（`format=unified` 或 `scope=all`）由 `unified_analytics_service.py` 读同源 Trace 事实流，支持 `scope=project|all`、匿名记录（`dispatch_id=None`）、四元组去重（稳定身份+四态成本）、排除 `watched_exec` 非模型调用；`allowed_project_ids` 预裁剪使不可见项目不入 `projects`/`by_project`/`degraded_projects` 与总计，越权返 `403 project_access_denied`。
+- **身份修订、分页与语义标题**：与 `dashboard_session_routes.py` 共用 actor 解析对齐 `visibility_epoch`/`projection_revision`；`pagination` 透出 `limit`/`offset`/`total`/`next_cursor`/`has_more`/`drifted`/`drift_reason`（`viewer` 仅限封闭枚举）；每个 Task/Span 具非空 `semantic_title`（`<= 72` 字），禁用裸内部编码作主标签。
+- **原生时间线与泳道分组**：`stage_tracks`/`spans`/`flows`/`cross_page_flows`/`pagination`/`empty_state` 同响应，按阶段、DAG 节点、`stage_id` 与角色回退（缺省 `执行时间线`，孤儿 Span 保留）；`viewer` 统一采用白名单哈希与受控中文标签，零原始 ID/路径/模型名泄漏。
+- **`cross_page_flows` 端点解析**：端点须全节点单 Span（多/无 Span 为 `None`）。当前页单 Span 若 `ts_ms` 非有限非负则恒标 `unresolved_endpoint: true`；离页单 Span 返候选 `span_id`，翻页载入且 `ts_ms` 合法无冲突时提升为页内 Flow；仅至少一端触及当前页的边输出。
+- **Span 附加字段与 `scheduling-evidence/1`（`<= 2048B`）**：增补 `role_label`、`token_usage`（6 键）、`model_attribution`、`evidence_refs`、`subtitle`、`task_context`（`viewer` 下后四项恒 `None`）。`project_scheduling_evidence` 仅在 `(source_kind, dispatch_id, attempt_index)` 唯一命中 `scheduling_decision` 时投影，缺失或冲突返 `null` 禁合成回退。
+- **`synodx-analytics-unified/2`**：`GET /api/v1/analytics`（`api_analytics_unified_routes.py` 调用 `unified_analytics_service.py`）读同源 Trace 事实流，支持 `scope=project|all`、四元组去重并排除 `watched_exec` 非模型调用；按 `allowed_project_ids` 预裁剪，越权返 `403 project_access_denied`。
 
 ## 5. 物理子包 L3 Analytics 拆解与诊断分流合同
 

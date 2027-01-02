@@ -74,8 +74,10 @@ def draft_frontier(root, request):
             raise ValueError("feature_proposal_already_attempted")
     else:
         task.write_text(prompt, encoding="utf8")
+        task_id = str(request.get("task_id") or request["plan_id"])
         command = [sys.executable, "-X", "utf8", "-B", "-m", "synodx", "dispatch",
                    "--project-root", str(root), "--plan-draft", "--task-file", str(task),
+                   "--task-id", task_id, "--stage-id", f"plan_round_{request['round']}",
                    "--output", str(output), "--receipt", str(receipt)]
         result = subprocess.run(command, cwd=Path(__file__).resolve().parents[3], capture_output=True)
         if result.returncode or not receipt.is_file():

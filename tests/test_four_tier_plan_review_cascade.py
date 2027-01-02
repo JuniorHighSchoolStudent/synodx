@@ -734,6 +734,7 @@ class AC4ConcurrencyDisableAndDowngradeTests(unittest.TestCase):
             "milestone_min_formal_seats", "allow_working_tree_metric_sync_exemption",
             "routine_plan_review_mode", "routine_code_review_mode",
             "prevent_routine_s1_spillover",
+            "l1_tier_policy", "l2_tier_policy", "l1_allow_paid", "l2_allow_paid",
         )
         for cfg in (
             default_routine_package_review_policy(),

@@ -74,19 +74,25 @@ def load_advisory_plan_ledger(ledger_file: Path) -> dict:
 
 def _freeze_advisory_plan_entry(
     ledger_file: Path, *, pid: str, anchor: Mapping, tainted: Sequence[str], supersedes: str | None, ts: int,
-) -> None:
+    task_id: str | None = None,
+) -> str | None:
     ledger_file.parent.mkdir(parents=True, exist_ok=True)
     with locked_file(ledger_file, lock_error_factory=lambda: PlanCrossReviewEngineError("plan_ledger_lock_failed")):
         cur = load_advisory_plan_ledger(ledger_file) if ledger_file.exists() else {"schema": ADVISORY_APPROVALS_LEDGER_SCHEMA, "plans": {}}
         plans = cur["plans"]
         if pid in plans:
             raise PlanCrossReviewEngineError("plan_already_exists", pid)
+        eff_tid = task_id
         if supersedes is not None:
             prior = plans.get(supersedes)
             if not isinstance(prior, dict):
                 raise PlanCrossReviewEngineError("supersedes_plan_not_found", supersedes)
             if prior.get("state") == "superseded" or prior.get("superseded_by") is not None:
                 raise PlanCrossReviewEngineError("plan_already_superseded", supersedes)
+            if isinstance(prior.get("task_id"), str) and prior["task_id"].strip():
+                if eff_tid is not None and eff_tid != prior["task_id"].strip():
+                    raise PlanCrossReviewEngineError("plan_task_id_mismatch")
+                eff_tid = prior["task_id"].strip()
             prior["state"], prior["superseded_by"], prior["superseded_at"] = "superseded", pid, ts
         plans[pid] = {
             "plan_id": pid, "state": "frozen", "anchor": dict(anchor),
@@ -96,8 +102,10 @@ def _freeze_advisory_plan_entry(
             "cross_review_mode": "on_disagreement", "required_seats": [],
             "r1_submissions": [], "r2_submissions": [], "approval_receipt_digest": None,
             "receipt_digest": None, "frozen_at": ts, "supersedes": supersedes, "superseded_by": None,
+            **({"task_id": eff_tid} if eff_tid else {}),
         }
         atomic_write_json(ledger_file, cur)
+        return eff_tid
 
 
 def _finalize_advisory_plan_entry(
@@ -163,10 +171,11 @@ def _pick_free_advisory_seat(
 
 def _build_and_persist_advisory_receipt(
     *, pid: str, anchor: Mapping, reply: str, tainted: list[str], ts: int, sr: Mapping,
-    adv_ref: Mapping, findings: Sequence[Mapping], target_receipt: Path, adv_ledger: Path,
+    adv_ref: Mapping, findings: Sequence[Mapping], target_receipt: Path, adv_ledger: Path, task_id: str | None = None,
 ) -> dict:
     body = {
         "schema": PLAN_ADVISORY_APPROVAL_RECEIPT_SCHEMA, "plan_id": pid, "plan_sha256": anchor["plan_sha256"],
+        **({"task_id": task_id} if task_id else {}),
         "base_commit": anchor["base_commit"], "anchor_digest": canonical_digest(anchor),
         "r1_bundle_sha256": hashlib.sha256(reply.encode("utf-8")).hexdigest(), "cross_review_mode": "on_disagreement",
         "plan_review_mode": "advisory_only", "tainted_families": list(tainted), "required_seats": [], "r1_seats": [],
@@ -191,7 +200,7 @@ def maybe_run_routine_advisory_only_plan_review(
     write_set: object, core_gate_files, review_scope: str, cross_review_mode: str | None,
     audit_roles: Sequence[str] | None = None, supersedes: str | None = None, ts: int,
     ledger_path, receipt_output, global_config_path: Path | None, project_config_path: Path | None,
-    executor_runner: Callable | None,
+    executor_runner: Callable | None, task_id: str | None = None,
 ) -> dict | None:
     """Short-circuit routine plans to a single free advisory seat when explicitly opted in."""
     if review_scope != "routine" or cross_review_mode == "always":
@@ -225,23 +234,14 @@ def maybe_run_routine_advisory_only_plan_review(
     norm_ws, _ = validate_raw_write_set(write_set)
     stamped, stamped_bytes, plan_sha = _stamp_frozen_plan(raw_plan, snap["policy_digest"], priors)
     anchor = {"plan_id": pid, "plan_sha256": plan_sha, "base_commit": resolved_base, "goal_digest": goal, "acceptance_criteria": list(criteria), "write_set": list(norm_ws)}
-    _freeze_advisory_plan_entry(adv_ledger, pid=pid, anchor=anchor, tainted=tainted, supersedes=supersedes, ts=ts)
+    eff_tid = _freeze_advisory_plan_entry(adv_ledger, pid=pid, anchor=anchor, tainted=tainted, supersedes=supersedes, ts=ts, task_id=task_id)
     art_dir, frozen_file, target_receipt = _publish_exclusive_frozen_plan(root, pid, stamped_bytes, plan_sha, target_receipt)
     emit_plan_review_progress(f"plan_id={pid} routine advisory_only fast-path formal=[] advisory=[ADVISORY-1={adv_seat['pool']}:{adv_seat['model']}({adv_seat['origin_family']})]")
     project_id = str(effective.get("project_id") or root.name)
-    prefix = build_plan_review_shared_prefix(
-        project_id=project_id, plan_id=pid, plan_sha256=plan_sha, base_commit=resolved_base,
-        goal_digest=goal, acceptance_criteria=criteria, write_set=norm_ws or None,
-        external_priors=priors["entries"], plan_markdown=stamped,
-    )
+    prefix = build_plan_review_shared_prefix(project_id=project_id, plan_id=pid, plan_sha256=plan_sha, base_commit=resolved_base, goal_digest=goal, acceptance_criteria=criteria, write_set=norm_ws or None, external_priors=priors["entries"], plan_markdown=stamped)
     prefix_sha = compute_shared_prefix_sha256(prefix)
     prompt = build_plan_r1_blind_prompt(prefix, seat="ADVISORY-1", is_advisory=True, review_depth="lightweight", single_reviewer=True)
-    exec_res = execute_readonly_plan_seat(
-        root, seat=adv_seat, executors=executors, prompt=prompt, evidence_policy=ev_policy,
-        policy_digest=snap["policy_digest"], project_id=project_id, plan_id=pid, round_label="R1",
-        now_ts=ts, executor_runner=executor_runner, audit_policy=effective.get("audit_capability_policy"),
-        review_scope="routine", prefix_cache_sha256=prefix_sha,
-    )
+    exec_res = execute_readonly_plan_seat(root, seat=adv_seat, executors=executors, prompt=prompt, evidence_policy=ev_policy, policy_digest=snap["policy_digest"], project_id=project_id, plan_id=pid, round_label="R1", now_ts=ts, executor_runner=executor_runner, audit_policy=effective.get("audit_capability_policy"), review_scope="routine", prefix_cache_sha256=prefix_sha, task_id=eff_tid)
     reply = str(exec_res.get("reply_text") or "") if isinstance(exec_res, Mapping) else str(exec_res or "")
     (art_dir / "R1-ADVISORY-1-raw.md").write_text(reply, encoding="utf-8")
     parsed = parse_plan_r1_reply(reply, seat="ADVISORY-1", is_advisory=True)
@@ -251,7 +251,7 @@ def maybe_run_routine_advisory_only_plan_review(
     approved = verdict in _CLEAN_ADVISORY_VERDICTS and not open_blockers
     adv_ref = {"seat": "ADVISORY-1", "origin_family": adv_seat["origin_family"], "capability_tier": adv_seat["capability_tier"], "voting_weight": 0, "advisory_only": True, "verdict": verdict, "tier_taxonomy_version": CURRENT_TIER_TAXONOMY_VERSION}
     if approved:
-        receipt = _build_and_persist_advisory_receipt(pid=pid, anchor=anchor, reply=reply, tainted=tainted, ts=ts, sr=sr, adv_ref=adv_ref, findings=findings, target_receipt=target_receipt, adv_ledger=adv_ledger)
+        receipt = _build_and_persist_advisory_receipt(pid=pid, anchor=anchor, reply=reply, tainted=tainted, ts=ts, sr=sr, adv_ref=adv_ref, findings=findings, target_receipt=target_receipt, adv_ledger=adv_ledger, task_id=eff_tid)
     else:
         _finalize_advisory_plan_entry(adv_ledger, pid, approved=False, receipt_digest=None, open_blocker_ids=open_blockers, findings=findings, ts=ts)
         receipt = None

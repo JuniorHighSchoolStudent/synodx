@@ -275,16 +275,17 @@ def _audit_seat_and_profile(root, args, config_view, fields, now_ts):
         probed_tier=catalog_profile.get('capability_tier'),
         pool=fields['pool'], allow_prior=False,
         probed_taxonomy_version=probed_version)
+    from synodx.policy.plan_review.plan_shortage import is_scoped_review_candidate_allowed, known_candidate_credit_multiplier
     from synodx.policy.plan_review.routine_review_scope_policy import allowed_tiers_for_seat
-    scope_tiers = getattr(args, '_effective_audit_role_min_tiers', None)
-    prevent_s1 = (not ADVISORY_ROLE_RE.fullmatch(fields['role'])
-                  and bool(getattr(args, '_prevent_routine_s1_spillover', False)))
-    if prevent_s1 and tier == 'tier_s1':
-        raise ValueError('routine_s1_spillover_blocked')
-    allowed_scope_tiers = (
-        allowed_tiers_for_seat(fields['role'], scope_tiers)
-        if isinstance(scope_tiers, Mapping) else ('tier_s1',)
-    )
+    scope_tiers, is_adv_role = getattr(args, '_effective_audit_role_min_tiers', None), bool(ADVISORY_ROLE_RE.fullmatch(fields['role']))
+    tier_pol = 'legacy' if is_adv_role else getattr(args, '_scoped_tier_policy', 's2_only' if getattr(args, '_prevent_routine_s1_spillover', False) else 'legacy')
+    allow_paid = True if is_adv_role else bool(getattr(args, '_scoped_allow_paid', True))
+    if not is_adv_role and (tier_pol != 'legacy' or not allow_paid):
+        from synodx.interfaces.cli.dispatch_cmd_holds import _load_public_prior
+        seat_cost = known_candidate_credit_multiplier(catalog_profile, effective.get('model_credit_multipliers'), tier=tier, prior=_load_public_prior(root, config_view))
+        if not is_scoped_review_candidate_allowed(tier, seat_cost, tier_policy=tier_pol, allow_paid=allow_paid):
+            raise ValueError('paid_review_seat_disallowed' if (not allow_paid and seat_cost != 0.0) else 'routine_s1_spillover_blocked')
+    allowed_scope_tiers = allowed_tiers_for_seat(fields['role'], scope_tiers, tier_policy=tier_pol) if isinstance(scope_tiers, Mapping) else ('tier_s1',)
     allow_degraded = (
         fields.get('_allow_degraded_review') is True
         or _degraded_review_tier_allowed(

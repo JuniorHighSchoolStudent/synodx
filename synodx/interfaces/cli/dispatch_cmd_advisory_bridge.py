@@ -244,23 +244,23 @@ def _select_audit_seat_auto(root, args, config_view, fields, seat_req,
         authors = tuple(sorted(author_ctx['formal_exclude_families']))
     scan = _scan_project(root, effective, _use_global_probe_fallbacks(root))
     scan_models = scan.get('models')
-    if not is_adv and getattr(args, '_prevent_routine_s1_spillover', False):
+    prior = args._audit_public_prior if hasattr(args, '_audit_public_prior') else _load_public_prior(root, config_view)
+    if not is_adv and (getattr(args, '_filter_scoped_review_models', False) or getattr(args, '_prevent_routine_s1_spillover', False)):
         from synodx.interfaces.cli.dispatch_working_tree_scope import filter_routine_s1_spillover_models
-        scan_models = filter_routine_s1_spillover_models(scan_models, selection_policy, effective)
+        scan_models = filter_routine_s1_spillover_models(
+            scan_models, selection_policy, effective, scope=getattr(args, '_effective_review_scope', 'routine'), prior=prior)
     executors = _load_executors(args, root, _use_global_executor_fallbacks(root))
     from synodx.interfaces.cli.dispatch_cmd_audit_staging import retry_selection_view
     selection_policy, executors = retry_selection_view(args, config_view, executors)
     evidence_policy, _ = with_dispatch_evidence_defaults(
-        resolve_evidence_policy(effective),
-        cli_ttl_seconds=getattr(args, 'evidence_ttl_seconds', None))
+        resolve_evidence_policy(effective), cli_ttl_seconds=getattr(args, 'evidence_ttl_seconds', None))
     prior_pool, prior_audit, _ = _prior_pool_usage(args, root)
     quota = _resolve_quota(args, root)[0]
     adv_kw = dict(_advisory_policy_kwargs(effective))
     req_for_select = dict(seat_req)
     if is_adv:
         adv_kw['advisory_seats_enabled'] = True
-        adv_kw['advisory_seat_count'] = max(
-            int(adv_kw.get('advisory_seat_count') or 1), _advisory_role_index(role))
+        adv_kw['advisory_seat_count'] = max(int(adv_kw.get('advisory_seat_count') or 1), _advisory_role_index(role))
         req_for_select['_explicit_advisory_target'] = True
     sel = select_seats(
         root, models=scan_models, selection_policy=selection_policy,
@@ -281,8 +281,7 @@ def _select_audit_seat_auto(root, args, config_view, fields, seat_req,
         eager_background_probe=_should_eager_background_probe(args, effective),
         probe_budget=_resolve_probe_budget(args, effective),
         probe_budget_state=getattr(args, '_probe_budget_state', None),
-        public_prior=(args._audit_public_prior if hasattr(args, '_audit_public_prior')
-                      else _load_public_prior(root, config_view)),
+        public_prior=prior,
         explicit_now_ts=getattr(args, 'now_ts', None) is not None,
         restrict_pools=frozenset({locked_pool}) if locked_pool else None,
         exclude_profiles=frozenset(exclude_profiles),

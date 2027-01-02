@@ -31,10 +31,11 @@ def _format_cost_summary_md(report: Mapping) -> list[str]:
         ("总调用数", summary.get("total_calls")),
         ("执行席调用", summary.get("exec_calls")),
         ("审计席调用", summary.get("audit_calls")),
-        ("免费调用", summary.get("free_calls")),
-        ("付费调用", summary.get("paid_calls")),
-        ("成本未知调用", summary.get("unknown_cost_calls")),
-        ("免费调用占比", summary.get("free_call_ratio")),
+        ("零倍率调用 (0.0 项目计量)", summary.get("free_calls")),
+        ("正倍率调用 (>0 项目计量)", summary.get("paid_calls")),
+        ("倍率未知调用 (项目计量)", summary.get("unknown_cost_calls")),
+        ("零倍率调用占比", summary.get("free_call_ratio")),
+        ("相对倍率合计 (known_credit_units)", summary.get("known_credit_units")),
         ("token 覆盖率", summary.get("token_coverage_ratio")),
         ("成本覆盖率", summary.get("cost_coverage_ratio")),
         ("已知成本合计 (USD)", summary.get("total_cost_usd")),
@@ -42,8 +43,7 @@ def _format_cost_summary_md(report: Mapping) -> list[str]:
         ("已定价调用 (priced_count)", summary.get("priced_count")),
         ("免费策略调用 (free_tier_count)", summary.get("free_tier_count")),
         ("未拆分 Token 调用 (total_tokens_unsplit_count)", summary.get("total_tokens_unsplit_count")),
-        ("成本未知调用 (unknown_count)", summary.get("unknown_count")),
-        ("相对倍率合计 (known_credit_units)", summary.get("known_credit_units")),
+        ("实际费用未知调用 (unknown_count)", summary.get("unknown_count")),
     ))
     tokens = summary.get("tokens") or {}
     _md_table(lines, ("Token 指标", "合计"), tuple(tokens.items()))
@@ -103,6 +103,23 @@ def _format_verdicts_md(report: Mapping) -> list[str]:
     return lines
 
 
+def _call_md_row(tid: str, call: Mapping) -> tuple:
+    stage_wp = "/".join(x for x in (call.get("stage_id"), call.get("wp_id")) if x) or "—"
+    role_tier = f"{call.get('role') or '—'} ({call.get('tier') or '—'})"
+    profile = f"{call.get('pool') or '—'}:{call.get('model') or '—'}"
+    verdict = call.get("audit_verdict") or call.get("error_code") or call.get("semantic_state")
+    outcome = ("OK" if call.get("ok") is True else ("FAIL" if call.get("ok") is False else "—"))
+    if verdict and verdict != "ok":
+        outcome = f"{outcome}:{verdict}"
+    tok_parts = (_md_cell(call.get("input_tokens")), _md_cell(call.get("output_tokens")), _md_cell(call.get("total_tokens")))
+    tok_cell = "/".join(tok_parts) if any(p != "—" for p in tok_parts) else "—"
+    fee = f"{_md_cell(call.get('cost_usd'))} ({call.get('cost_source') or 'unknown'})"
+    return (
+        call.get("call_id") or "—", tid, stage_wp, role_tier, profile,
+        outcome, call.get("duration_ms"), tok_cell, call.get("credit_multiplier"), fee,
+    )
+
+
 def _format_tasks_md(report: Mapping) -> list[str]:
     by_task = report.get("by_task")
     if not isinstance(by_task, Mapping):
@@ -116,21 +133,38 @@ def _format_tasks_md(report: Mapping) -> list[str]:
         f" | 去重丢弃: {by_task.get('duplicate_dropped_count', 0)}",
         "",
     ]
-    rows = []
+    rows, call_rows, omitted_unattr = [], [], 0
+    focused = bool(report.get("task_id"))
     for row in by_task.get("tasks") or []:
-        tid = row.get("task_id") if row.get("attribution_source") == "explicit" else "unattributed"
+        explicit = row.get("attribution_source") == "explicit"
+        tid = str(row.get("task_id")) if explicit else "unattributed"
         tok = (row.get("tokens") or {}).get("total_tokens")
         rows.append((
             tid, row.get("attribution_source"), row.get("total_calls"),
             f"{row.get('exec_calls', 0)}/{row.get('plan_calls', 0)}/{row.get('audit_calls', 0)}/{row.get('supervision_calls', 0)}",
             row.get("free_calls"), row.get("paid_calls"), tok,
-            row.get("known_credit_units"), row.get("known_cost_usd"),
-            row.get("total_duration_ms"),
+            row.get("known_credit_units"), row.get("known_cost_usd"), row.get("total_duration_ms"),
         ))
+        calls = list(row.get("calls") or ())
+        if not calls:
+            continue
+        cap = len(calls) if (focused or explicit) else 30
+        shown = calls[-cap:] if len(calls) > cap else calls
+        if not focused and not explicit and len(calls) > cap:
+            omitted_unattr += len(calls) - cap
+        call_rows.extend(_call_md_row(tid, c) for c in shown if isinstance(c, Mapping))
     _md_table(
         lines,
-        ("任务 (task_id)", "归属", "总调用", "执/方/审/监", "免费", "付费", "Token", "信用合计", "已知成本(USD)", "总耗时(ms)"),
+        ("任务 (task_id)", "归属", "总调用", "执/方/审/监", "零倍率", "正倍率", "Token", "倍率合计", "已知成本(USD)", "总耗时(ms)"),
         rows,
+    )
+    lines.extend(("### 逐次调用与消耗明细", ""))
+    if omitted_unattr:
+        lines.extend((f"- 注: 未归属历史调用仅展示最近 30 条（其余 {omitted_unattr} 条已折叠；指定 `--task-id` 可查看任务全量调用）。", ""))
+    _md_table(
+        lines,
+        ("调用标识", "任务 (task_id)", "阶段/包", "角色(档位)", "源池:模型", "状态/结论", "耗时(ms)", "入/出/总Token", "项目倍率", "费用(USD/口径)"),
+        call_rows,
     )
     return lines
 
@@ -309,6 +343,23 @@ def format_analytics_text(summary: dict) -> str:
             lines.append(
                 f"  - {row['profile_id']}: attempts={row['attempts']} "
                 f"success={row['success_rate']:.1%} timeout={row['timeout_rate']:.1%}"
+            )
+    by_task = summary.get("by_task") if isinstance(summary.get("by_task"), Mapping) else {}
+    if by_task:
+        lines.append(
+            f"By Task (task_id): tasks={by_task.get('task_count', 0)} "
+            f"explicit_calls={by_task.get('explicit_task_id_count', 0)} "
+            f"unattributed_calls={by_task.get('unattributed_call_count', 0)}"
+        )
+        for trow in (by_task.get("tasks") or ())[:10]:
+            label = trow.get("task_id") if trow.get("attribution_source") == "explicit" else "unattributed"
+            tok = (trow.get("tokens") or {}).get("total_tokens")
+            lines.append(
+                f"  - {label}: calls={trow.get('total_calls', 0)} "
+                f"(E/P/A/S={trow.get('exec_calls', 0)}/{trow.get('plan_calls', 0)}/"
+                f"{trow.get('audit_calls', 0)}/{trow.get('supervision_calls', 0)}) "
+                f"zero_mult={trow.get('free_calls', 0)} pos_mult={trow.get('paid_calls', 0)} "
+                f"tokens={tok} credits={trow.get('known_credit_units')} usd={trow.get('known_cost_usd')}"
             )
     recs = summary.get("recommendations") or {}
     cooldowns = recs.get("cooldown_candidates") or []

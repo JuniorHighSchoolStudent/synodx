@@ -244,8 +244,9 @@ class FeatureWaveBarrier:
             task += self._load(wp, "feedback")["text"]
         package = dict(wp_id=wp["wp_id"], declared_write_set=wp["declared_write_set"],
                        verifier_id=wp["verifier_id"], task_markdown=task, author_family=authors,
-                       review_metadata=meta)
+                       review_metadata=meta, task_id=meta["task_id"], stage_id=meta["stage_id"])
         args = dict(plan_id=self.plan["plan_id"], plan_anchor_digest=self.plan["plan_sha256"],
+                    task_id=meta["task_id"], stage_id=meta["stage_id"],
                     slice_id=meta["stage_id"], work_packages=[package], max_workers=1)
         receipt = self.dispatch(args)
         self._save(wp, f"execution-{revision}", receipt)

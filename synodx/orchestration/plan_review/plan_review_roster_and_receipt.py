@@ -33,7 +33,7 @@ from synodx.orchestration.plan_review.plan_review_primitives import (
 def _build_frozen_plan_record(
     key: str, anchor: dict, tainted: list[str], seats: list[str],
     resolved_mode: str, supersedes_id: str | None, ts: int, scope_res: dict | None,
-    effective_max_review_stall_rounds: int = 3,
+    effective_max_review_stall_rounds: int = 3, task_id: str | None = None,
 ) -> dict:
     plan = {
         "plan_id": key, "state": "frozen", "anchor": anchor,
@@ -44,6 +44,8 @@ def _build_frozen_plan_record(
         "supersedes": supersedes_id, "superseded_by": None,
         "effective_max_review_stall_rounds": int(effective_max_review_stall_rounds),
     }
+    if task_id:
+        plan["task_id"] = task_id
     if scope_res is not None:
         plan.update({
             "review_scope": scope_res["effective_scope"], "requested_review_scope": scope_res["requested_scope"],
@@ -124,6 +126,8 @@ def _build_approval_receipt(key: str, plan: dict, conv: dict, ts: int) -> dict:
         "disputed_findings": list(conv["disputed_findings"]),
         "finalized_at": ts,
     }
+    if plan.get("task_id"):
+        body["task_id"] = plan["task_id"]
     if scoped:
         body["review_scope"] = plan["review_scope"]
         body["requested_review_scope"] = plan.get("requested_review_scope", plan["review_scope"])

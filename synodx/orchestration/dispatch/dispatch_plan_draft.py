@@ -201,8 +201,10 @@ def _emit_telemetry(context, seat, *, state, token_usage, cost_estimate,
     estimate_source = (cost_estimate or {}).get('cost_source')
     cost_source = seat.get('cost_source') or (
         estimate_source if estimate_source not in (None, 'unknown') else None)
+    from synodx.storage.analytics.analytics_task_cost import extract_review_task_context
     args = context.get('args')
-    task_id = getattr(args, 'task_id', None)
+    task_id, stage_id = extract_review_task_context(
+        args, root=context.get('root'), plan_id=getattr(args, 'plan_id', None))
     eff = context.get('effective') if isinstance(context.get('effective'), Mapping) else {}
     try:
         record_dispatch_telemetry(
@@ -221,7 +223,7 @@ def _emit_telemetry(context, seat, *, state, token_usage, cost_estimate,
             slice_id=getattr(args, 'slice_id', None),
             task_terminal=True, cancelled=cancelled,
             cost_balance_mode=eff.get('cost_balance_mode'),
-            task_id=task_id, stage_id='plan_draft', tier=seat.get('tier'))
+            task_id=task_id, stage_id=stage_id or 'plan_draft', tier=seat.get('tier'))
     except (OSError, ValueError):
         pass
 

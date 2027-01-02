@@ -1,60 +1,108 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 840" width="1200" height="840">
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="图 6 多源编排、最低成本选路、task_id 逐次成本账本与受治文档自举门禁：五阶段从 L1 客观能力发现串联至 L2 最低成本纯 REVIEW 选路、L3/L4 互斥工作树与 task_id 台账、L5 无头看门狗及 L6 文档自举审计。" viewBox="0 0 1200 880" width="1200" height="880">
+  <title>图 6　已落地多源编排、task_id 逐次账本与受治文档自举流水线</title>
   <defs>
-    <style>text { font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Segoe UI", sans-serif; }</style>
-    <marker id="arr" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="8" markerHeight="8" orient="auto">
-      <path d="M1.5 1.6 L10.5 6 L1.5 10.4 Z" fill="#546B7B"/>
+    <style>text { font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Segoe UI", Arial, sans-serif; }</style>
+    <marker id="f6-slate" markerWidth="8" markerHeight="8" refX="6" refY="3.5" orient="auto-start-reverse" markerUnits="userSpaceOnUse">
+      <path d="M0 0L7 3.5L0 7Z" fill="#546B7B"/>
+    </marker>
+    <marker id="f6-teal" markerWidth="8" markerHeight="8" refX="6" refY="3.5" orient="auto-start-reverse" markerUnits="userSpaceOnUse">
+      <path d="M0 0L7 3.5L0 7Z" fill="#007864"/>
+    </marker>
+    <marker id="f6-blue" markerWidth="8" markerHeight="8" refX="6" refY="3.5" orient="auto-start-reverse" markerUnits="userSpaceOnUse">
+      <path d="M0 0L7 3.5L0 7Z" fill="#225B92"/>
+    </marker>
+    <marker id="f6-amber" markerWidth="8" markerHeight="8" refX="6" refY="3.5" orient="auto-start-reverse" markerUnits="userSpaceOnUse">
+      <path d="M0 0L7 3.5L0 7Z" fill="#924D0B"/>
     </marker>
   </defs>
-  <rect width="1200" height="840" fill="#FBFCFD"/>
-  <text x="32" y="46" font-size="28" font-weight="700" fill="#132E40">多源编排、成本账本与文档自举</text>
-  <rect x="700" y="16" width="468" height="40" rx="12" fill="#E1F5EE" stroke="#96CEBC"/>
-  <text x="716" y="42" font-size="15" font-weight="700" fill="#007864">六层架构 807 模块 · 32 个统一 CLI 子命令</text>
 
-  <rect x="32" y="80" width="560" height="300" rx="12" fill="#FFFFFF" stroke="#D6E1E7" stroke-width="1.5"/>
-  <rect x="32" y="80" width="8" height="300" rx="4" fill="#225B92"/>
-  <text x="56" y="118" font-size="20" font-weight="700" fill="#225B92">1. 客观能力发现</text>
-  <text x="56" y="148" font-size="16" fill="#546B7B">L1 Runtime</text>
-  <text x="56" y="190" font-size="16" fill="#132E40">探针发现，证据保留 7 天</text>
-  <text x="56" y="222" font-size="16" fill="#132E40">拦截 semantic_probe_error</text>
-  <text x="56" y="254" font-size="16" fill="#132E40">中立保留 model_source</text>
-  <text x="56" y="300" font-size="15" fill="#546B7B">探测事实不直接改路由权重</text>
-  <polyline points="592,230 616,230" fill="none" stroke="#546B7B" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arr)"/>
+  <rect x="0" y="0" width="1200" height="880" fill="#FBFCFD"/>
+  <text x="36" y="46" font-size="28" font-weight="700" fill="#132E40">多源编排、最低成本账本与文档自举门禁</text>
+  <rect x="704" y="18" width="460" height="38" rx="19" fill="#E1F5EE" stroke="#96CEBC" stroke-width="1.5"/>
+  <text x="934" y="43" text-anchor="middle" font-size="15" font-weight="700" fill="#007864">六层架构 807 模块 · 32 个统一 CLI 子命令</text>
+  <text x="36" y="76" font-size="16" fill="#546B7B">从 L1 客观探测到 L6 文档自举的完整工程链路：探针、选路、隔离执行、进程停止证明与文档门禁环环相扣。</text>
 
-  <rect x="624" y="80" width="544" height="300" rx="12" fill="#FFFFFF" stroke="#D6E1E7" stroke-width="1.5"/>
-  <rect x="624" y="80" width="8" height="300" rx="4" fill="#007864"/>
-  <text x="648" y="118" font-size="20" font-weight="700" fill="#007864">2. 最低成本选路与纯 REVIEW</text>
-  <text x="648" y="148" font-size="16" fill="#546B7B">L2 Policy</text>
-  <text x="648" y="186" font-size="16" fill="#132E40">pool_gate_policy.py</text>
-  <text x="648" y="212" font-size="16" fill="#132E40">源池启停与权重</text>
-  <text x="648" y="246" font-size="15" fill="#007864">free_first_weighted</text>
-  <text x="648" y="272" font-size="15" fill="#007864">cost_tolerance=0.0</text>
-  <text x="648" y="298" font-size="15" fill="#007864">advisory_paid_cost_cap=0.0</text>
-  <text x="648" y="332" font-size="15" fill="#225B92">dual_s1_or_mixed 纯 REVIEW</text>
-  <text x="648" y="358" font-size="15" fill="#225B92">L1 / L2 单席 S2</text>
+  <!-- Stage 1: L1 Runtime Discovery -->
+  <rect x="36" y="100" width="524" height="236" rx="12" fill="#FFFFFF" stroke="#D6E1E7" stroke-width="1.5"/>
+  <rect x="36" y="100" width="8" height="236" rx="4" fill="#225B92"/>
+  <text x="60" y="136" font-size="20" font-weight="700" fill="#225B92">1 · 客观能力发现与实证隔离（L1 Runtime）</text>
+  <text x="60" y="168" font-size="15" fill="#132E40">· 真实探针证据缓存 7 天，主动拦截 semantic_probe_error</text>
+  <text x="60" y="198" font-size="15" fill="#132E40">· 中立保留 model_source 与回读的 observed_model_id</text>
+  <text x="60" y="228" font-size="15" fill="#132E40">· 测试临时工作区与 ~/.synodx/ 共享实证矩阵严格隔离</text>
+  <text x="60" y="262" font-size="14" fill="#546B7B">· 客观探测事实只供策略层只读消费，不隐式篡改路由权重</text>
+  <rect x="60" y="284" width="260" height="32" rx="6" fill="#E6F2FD"/>
+  <text x="74" y="305" font-size="13.5" font-weight="600" fill="#225B92">输出：时效内可用池与家族能力矩阵</text>
 
-  <rect x="32" y="400" width="560" height="230" rx="12" fill="#FFFFFF" stroke="#D6E1E7" stroke-width="1.5"/>
-  <rect x="32" y="400" width="8" height="230" rx="4" fill="#132E40"/>
-  <text x="56" y="438" font-size="20" font-weight="700" fill="#132E40">3. 波次并行 DAG 与成本账本</text>
-  <text x="56" y="466" font-size="16" fill="#546B7B">L3 / L4</text>
-  <text x="56" y="504" font-size="16" fill="#132E40">不相交写集，递增 epoch 围栏</text>
-  <text x="56" y="534" font-size="16" fill="#132E40">Win32 NTFS WAL</text>
-  <text x="56" y="564" font-size="16" fill="#132E40">执行与审监按 task_id 记账</text>
-  <text x="56" y="594" font-size="16" fill="#132E40">同一调用去重</text>
+  <!-- Arrow 1 -> 2 -->
+  <path d="M562 218 H634" fill="none" stroke="#007864" stroke-width="2.4" marker-end="url(#f6-teal)"/>
+  <text x="598" y="204" text-anchor="middle" font-size="13.5" font-weight="600" fill="#007864">实证输入</text>
 
-  <rect x="624" y="400" width="544" height="230" rx="12" fill="#FFFFFF" stroke="#D6E1E7" stroke-width="1.5"/>
-  <rect x="624" y="400" width="8" height="230" rx="4" fill="#924D0B"/>
-  <text x="648" y="438" font-size="20" font-weight="700" fill="#924D0B">4. 无头防挂起看门狗</text>
-  <text x="648" y="466" font-size="16" fill="#546B7B">L5 Telemetry</text>
-  <text x="648" y="504" font-size="16" fill="#132E40">watched-exec 闭合 stdin EOF</text>
-  <text x="648" y="534" font-size="16" fill="#132E40">双计时器活跃监测</text>
-  <text x="648" y="564" font-size="16" fill="#132E40">后代进程树清理</text>
-  <text x="648" y="594" font-size="16" fill="#007864">qualified_stop_proven · 越界保护</text>
+  <!-- Stage 2: L2 Minimum-Cost & Pure REVIEW Policy -->
+  <rect x="640" y="100" width="524" height="236" rx="12" fill="#FFFFFF" stroke="#D6E1E7" stroke-width="1.5"/>
+  <rect x="640" y="100" width="8" height="236" rx="4" fill="#007864"/>
+  <text x="664" y="136" font-size="20" font-weight="700" fill="#007864">2 · 最低成本选路与纯 REVIEW（L2 Policy）</text>
+  <text x="664" y="168" font-size="15" fill="#132E40">· pool_gate_policy.py 管控源池启停、频度权重与角色白名单</text>
+  <text x="664" y="198" font-size="15" fill="#007864">· free_first_weighted + cost_tolerance=0.0 + 关闭冗余零票顾问</text>
+  <text x="664" y="228" font-size="15" fill="#225B92">· 方案 dual_s1_or_mixed 纯 REVIEW；L1/L2 free_s1_first</text>
+  <text x="664" y="258" font-size="14" fill="#546B7B">· 优先零倍率异族 S1、其次 S2，禁付费 S1 溢出；未知费用禁冒充免费</text>
+  <rect x="664" y="284" width="320" height="32" rx="6" fill="#E1F5EE"/>
+  <text x="678" y="305" font-size="13.5" font-weight="600" fill="#007864">输出：冻结席位名单、预算上限与排除家族集</text>
 
-  <rect x="32" y="650" width="1136" height="160" rx="12" fill="#FFFFFF" stroke="#D6E1E7" stroke-width="1.5"/>
-  <rect x="32" y="650" width="1136" height="8" rx="4" fill="#225B92"/>
-  <text x="56" y="694" font-size="20" font-weight="700" fill="#225B92">5. 关键受治文档自举与单源投影</text>
-  <text x="430" y="694" font-size="16" fill="#546B7B">L6 Governance</text>
-  <text x="56" y="734" font-size="16" fill="#132E40">doc_truth_auditor.py · doc_hygiene_auditor.py · governed_doc_lifecycle.py</text>
-  <text x="56" y="768" font-size="16" fill="#546B7B">自动检查六层零反向依赖、代码与图集同步、双表拓扑投影与受审修订</text>
+  <!-- Arrow 2 -> 3 (clean corridor y=358) -->
+  <path d="M902 336 V362 H298 V388" fill="none" stroke="#007864" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#f6-teal)"/>
+  <rect x="492" y="348" width="216" height="26" rx="6" fill="#FBFCFD"/>
+  <text x="600" y="366" text-anchor="middle" font-size="13.5" font-weight="600" fill="#007864">签发席位租约与互斥写集</text>
+
+  <!-- Stage 3: L3/L4 Disjoint Wave DAG & task_id Cost Ledger -->
+  <rect x="36" y="392" width="524" height="224" rx="12" fill="#FFFFFF" stroke="#D6E1E7" stroke-width="1.5"/>
+  <rect x="36" y="392" width="8" height="224" rx="4" fill="#132E40"/>
+  <text x="60" y="428" font-size="20" font-weight="700" fill="#132E40">3 · 互斥波次 DAG 与 task_id 账本（L3 / L4）</text>
+  <text x="60" y="460" font-size="15" fill="#132E40">· 不相交写集临时工作树并发，递增 lease_epoch 与 NTFS WAL</text>
+  <text x="60" y="490" font-size="15" fill="#132E40">· 单一大任务 task_id 贯通方案修订、拆包、波次、审核与规则监督</text>
+  <text x="60" y="520" font-size="15" fill="#132E40">· pricing-catalog/1 输出逐次调用明细，同一调用跨源自动去重</text>
+  <text x="60" y="550" font-size="14" fill="#924D0B">· 项目计量倍率（0.0）与供应商美元四态成本严格分列</text>
+  <rect x="60" y="570" width="296" height="30" rx="6" fill="#F2F6F8"/>
+  <text x="74" y="590" font-size="13.5" font-weight="600" fill="#132E40">输出：条件回写提交与按 task_id 消耗报表</text>
+
+  <!-- Arrow 3 <-> 4 -->
+  <path d="M562 504 H634" fill="none" stroke="#924D0B" stroke-width="2.4" marker-start="url(#f6-amber)" marker-end="url(#f6-amber)"/>
+  <text x="598" y="490" text-anchor="middle" font-size="13.5" font-weight="600" fill="#924D0B">托管/证明</text>
+
+  <!-- Stage 4: L5 Headless Watchdog & Stop Proof -->
+  <rect x="640" y="392" width="524" height="224" rx="12" fill="#FFFFFF" stroke="#D6E1E7" stroke-width="1.5"/>
+  <rect x="640" y="392" width="8" height="224" rx="4" fill="#924D0B"/>
+  <text x="664" y="428" font-size="20" font-weight="700" fill="#924D0B">4 · 无头防挂起看门狗（L5 Telemetry）</text>
+  <text x="664" y="460" font-size="15" fill="#132E40">· watched-exec 启动即闭合 stdin EOF，阻断交互式等待挂起</text>
+  <text x="664" y="490" font-size="15" fill="#132E40">· 总时长与输出静默双计时器监测，超时强清完整后代进程树</text>
+  <text x="664" y="520" font-size="15" font-weight="600" fill="#007864">· 签发 qualified_stop_proven 停止证明后方可撤销争议写锁</text>
+  <text x="664" y="550" font-size="14" fill="#546B7B">· 未获停止证明前严禁把超时解释为未启动或盲目二次派发</text>
+  <rect x="664" y="570" width="286" height="30" rx="6" fill="#FDF2DE"/>
+  <text x="678" y="590" font-size="13.5" font-weight="600" fill="#924D0B">输出：进程树净空证明与真实退出遥测</text>
+
+  <!-- Arrows 3 & 4 -> 5 -->
+  <path d="M298 616 V652" fill="none" stroke="#225B92" stroke-width="2.2" marker-end="url(#f6-blue)"/>
+  <path d="M902 616 V652" fill="none" stroke="#225B92" stroke-width="2.2" marker-end="url(#f6-blue)"/>
+
+  <!-- Stage 5: L6 Governed Doc Lifecycle & AST Architecture Gate -->
+  <rect x="36" y="656" width="1128" height="142" rx="12" fill="#FFFFFF" stroke="#D6E1E7" stroke-width="1.5"/>
+  <rect x="36" y="656" width="1128" height="8" rx="4" fill="#225B92"/>
+  <text x="60" y="696" font-size="20" font-weight="700" fill="#225B92">5 · 关键受治文档自举与六层零反向依赖门禁（L6 Governance）</text>
+  <text x="60" y="728" font-size="15" font-weight="600" fill="#132E40">doc_truth_auditor.py　·　doc_hygiene_auditor.py　·　governed_doc_lifecycle.py</text>
+  <text x="60" y="758" font-size="14.5" fill="#546B7B">verify --changed 与 docs audit 自动校验：L1–L5 零反向导入 L6、单函数 ≤ 100 行 / 子包 ≤ 400 行棘轮、代码绑定 SHA-256、禁词与实时模块计数。</text>
+  <text x="60" y="783" font-size="14" font-weight="600" fill="#007864">出包铁律：绑定摘要与派生投影仅由官方生成器刷新，严禁手工篡改哈希掩盖契约漂移。</text>
+
+  <!-- Legend Strip -->
+  <rect x="36" y="814" width="1128" height="48" rx="10" fill="#F2F6F8" stroke="#D6E1E7" stroke-width="1.2"/>
+  <text x="54" y="843" font-size="14" font-weight="700" fill="#132E40">图例：</text>
+  <rect x="106" y="829" width="16" height="16" rx="4" fill="#225B92"/>
+  <text x="128" y="843" font-size="13.5" fill="#132E40">L1 能力发现 / L6 文档自举门禁</text>
+  <rect x="336" y="829" width="16" height="16" rx="4" fill="#007864"/>
+  <text x="358" y="843" font-size="13.5" fill="#132E40">L2 最低成本与纯 REVIEW 策略</text>
+  <rect x="568" y="829" width="16" height="16" rx="4" fill="#132E40"/>
+  <text x="590" y="843" font-size="13.5" fill="#132E40">L3/L4 波次隔离与 task_id 账本</text>
+  <rect x="802" y="829" width="16" height="16" rx="4" fill="#924D0B"/>
+  <text x="824" y="843" font-size="13.5" fill="#132E40">L5 看门狗与停止证明</text>
+  <line x1="974" y1="837" x2="1010" y2="837" stroke="#007864" stroke-width="2.4"/>
+  <text x="1018" y="843" font-size="13.5" fill="#546B7B">单向契约数据流</text>
 </svg>

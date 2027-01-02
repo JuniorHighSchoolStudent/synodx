@@ -96,10 +96,12 @@ def _preallocate_parallel_audit_plan(
             any(reqs[r]['required_tool_access'] == 'readonly_repo' for r in explicit_adv)
             if explicit_adv else adv_tpl['required_tool_access'] == 'readonly_repo'
         )
-        scan_models = (
-            filter_routine_s1_spillover_models(scan.get('models'), config_view.get('selection_policy'), effective)
-            if getattr(args, '_prevent_routine_s1_spillover', False) else scan.get('models')
-        )
+        public_prior = _load_public_prior(root, config_view)
+        do_filter = getattr(args, '_filter_scoped_review_models', False) or getattr(args, '_prevent_routine_s1_spillover', False)
+        scan_models = filter_routine_s1_spillover_models(
+            scan.get('models'), config_view.get('selection_policy'), effective,
+            scope=getattr(args, '_effective_review_scope', 'routine'), prior=public_prior,
+        ) if do_filter else scan.get('models')
         options = dict(
             models=scan_models, selection_policy=config_view.get('selection_policy') or {},
             executors=executors, exec_roles=(), audit_roles=formal_roles, author_families=tuple(authors),
@@ -110,7 +112,7 @@ def _preallocate_parallel_audit_plan(
             model_credit_multipliers=effective.get('model_credit_multipliers'),
             active_cooldowns=_load_active_cooldowns(root, now_ts), pool_coverage_probe=True,
             ondemand_probe=True, eager_background_probe=False, probe_budget=wave_budget,
-            public_prior=_load_public_prior(root, config_view), audit_role_requirements=reqs,
+            public_prior=public_prior, audit_role_requirements=reqs,
             required_tool_access='readonly_repo' if req_ro else 'any',
             advisory_required_tool_access='readonly_repo' if adv_ro else 'any',
             require_sensitive_read_isolation=req_sri, **adv_kw,

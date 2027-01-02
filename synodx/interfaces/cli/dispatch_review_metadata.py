@@ -166,14 +166,21 @@ def preflight_wave(root: Path, base_args, spec: Mapping, effective: Mapping) -> 
         plan_ns.plan_id, plan_ns.plan_anchor_digest = pid, digest
     for wp in spec["work_packages"]:
         if wp.get("review_metadata") is None and plan_ns.plan_id and plan_ns.plan_anchor_digest:
+            from synodx.storage.analytics.analytics_task_cost import resolve_plan_explicit_task_id
             original = parent_anchor(root, plan_ns.plan_id)
             if not original.get("base_commit"):
                 return {"code": "parent_plan_missing", "wp_id": wp["wp_id"]}
+            bound_tid = (
+                getattr(base_args, "task_id", None) or spec.get("task_id")
+                or resolve_plan_explicit_task_id(root, plan_ns.plan_id) or plan_ns.plan_id
+            )
             wp["review_metadata"] = dict(
-                kind="implementation", task_id=plan_ns.plan_id, wp_id=wp["wp_id"],
-                stage_id=getattr(base_args, "slice_id", None) or wp["wp_id"],
+                kind="implementation", task_id=bound_tid, wp_id=wp["wp_id"],
+                stage_id=getattr(base_args, "slice_id", None) or spec.get("stage_id") or wp["wp_id"],
                 parent_plan_id=plan_ns.plan_id, parent_plan_sha256=plan_ns.plan_anchor_digest,
                 base_commit=original["base_commit"])
+            if isinstance(spec, dict) and not spec.get("task_id"):
+                spec["task_id"] = bound_tid
         plan_ns.review_metadata = wp.get("review_metadata")
         if failure := preflight_bound_wave(root, plan_ns, effective, wp):
             return failure
@@ -192,8 +199,13 @@ def preflight_wave(root: Path, base_args, spec: Mapping, effective: Mapping) -> 
     return None
 
 def review_cost_policy(effective):
+    from synodx.policy.plan_review.plan_shortage import COST_GUARDED_TIER_POLICIES
     policy = effective.get("routine_package_review_policy") or {}
-    return policy.get("enabled") is True and policy.get("prevent_routine_s1_spillover") is True
+    return policy.get("enabled") is True and (
+        policy.get("prevent_routine_s1_spillover") is True
+        or policy.get("l1_tier_policy") in COST_GUARDED_TIER_POLICIES
+        or policy.get("l1_allow_paid") is False
+    )
 
 
 def _local_docs(paths, scope):

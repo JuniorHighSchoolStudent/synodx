@@ -1,104 +1,160 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 840" width="1200" height="840">
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="图 3 从方案确认到最终验收的并发工作包时序：A 与 B 并行启动，A 通过 L0 与 L1 后立即释放后继 C，C 在 B 仍在执行时率先完成，随后进入 L2 合包深审、L3 最终回头看与项目验收。" viewBox="0 0 1200 880" width="1200" height="880">
+  <title>图 3　从方案确认到最终验收：拆包、并发门禁释放与最终回头看</title>
   <defs>
-    <style>text { font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Segoe UI", sans-serif; }</style>
-    <marker id="arr" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="8" markerHeight="8" orient="auto">
-      <path d="M1.5 1.6 L10.5 6 L1.5 10.4 Z" fill="#546B7B"/>
+    <style>text { font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Segoe UI", Arial, sans-serif; }</style>
+    <marker id="f3-slate" markerWidth="8" markerHeight="8" refX="6" refY="3.5" orient="auto-start-reverse" markerUnits="userSpaceOnUse">
+      <path d="M0 0L7 3.5L0 7Z" fill="#546B7B"/>
     </marker>
-    <marker id="arrAmber" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="8" markerHeight="8" orient="auto">
-      <path d="M1.5 1.6 L10.5 6 L1.5 10.4 Z" fill="#924D0B"/>
+    <marker id="f3-teal" markerWidth="8" markerHeight="8" refX="6" refY="3.5" orient="auto-start-reverse" markerUnits="userSpaceOnUse">
+      <path d="M0 0L7 3.5L0 7Z" fill="#007864"/>
     </marker>
-    <marker id="arrTeal" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="8" markerHeight="8" orient="auto">
-      <path d="M1.5 1.6 L10.5 6 L1.5 10.4 Z" fill="#007864"/>
+    <marker id="f3-blue" markerWidth="8" markerHeight="8" refX="6" refY="3.5" orient="auto-start-reverse" markerUnits="userSpaceOnUse">
+      <path d="M0 0L7 3.5L0 7Z" fill="#225B92"/>
+    </marker>
+    <marker id="f3-amber" markerWidth="8" markerHeight="8" refX="6" refY="3.5" orient="auto-start-reverse" markerUnits="userSpaceOnUse">
+      <path d="M0 0L7 3.5L0 7Z" fill="#924D0B"/>
     </marker>
   </defs>
-  <rect width="1200" height="840" fill="#FBFCFD"/>
-  <text x="32" y="42" font-size="28" font-weight="700" fill="#132E40">从方案确认到最终验收</text>
-  <text x="360" y="42" font-size="16" fill="#546B7B">依赖未满足只挡住下游；无关工作包继续跑</text>
 
-  <rect x="32" y="64" width="250" height="108" rx="12" fill="#E6F2FD" stroke="#225B92" stroke-width="1.5"/>
-  <text x="48" y="100" font-size="18" font-weight="700" fill="#225B92">S1 讨论与方案</text>
-  <text x="48" y="128" font-size="15" fill="#132E40">需求 · 架构</text>
-  <text x="48" y="152" font-size="15" fill="#132E40">R1 / R2 双轮</text>
-  <polyline points="282,118 308,118" fill="none" stroke="#546B7B" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arr)"/>
-  <rect x="316" y="64" width="250" height="108" rx="12" fill="#F2F6F8" stroke="#D6E1E7" stroke-width="1.5"/>
-  <text x="332" y="100" font-size="18" font-weight="700" fill="#132E40">审批与受理</text>
-  <text x="332" y="128" font-size="15" fill="#546B7B">手动 / 预授权</text>
-  <text x="332" y="152" font-size="15" fill="#546B7B">绑定版本</text>
-  <polyline points="566,118 592,118" fill="none" stroke="#546B7B" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arr)"/>
-  <rect x="600" y="64" width="268" height="108" rx="12" fill="#132E40"/>
-  <text x="616" y="100" font-size="18" font-weight="700" fill="#FFFFFF">Scheduler 拆包</text>
-  <text x="616" y="128" font-size="15" fill="#AEF0DF">依赖 · 写集 · 能力</text>
-  <text x="616" y="152" font-size="15" fill="#AEF0DF">预算</text>
-  <polyline points="868,118 894,118" fill="none" stroke="#546B7B" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arr)"/>
-  <rect x="902" y="64" width="266" height="108" rx="12" fill="#E1F5EE" stroke="#96CEBC" stroke-width="1.5"/>
-  <text x="918" y="100" font-size="18" font-weight="700" fill="#007864">工作包就绪</text>
-  <text x="918" y="128" font-size="15" fill="#132E40">预留资源</text>
-  <text x="918" y="152" font-size="15" fill="#132E40">隔离执行</text>
+  <rect x="0" y="0" width="1200" height="880" fill="#FBFCFD"/>
+  <text x="36" y="46" font-size="29" font-weight="700" fill="#132E40">从方案确认到最终验收</text>
+  <text x="1164" y="44" text-anchor="end" font-size="16" font-weight="700" fill="#007864">03   并发流水与门禁</text>
+  <text x="36" y="76" font-size="16.5" fill="#546B7B">示例依赖 A → C，B 独立。横轴表示事件先后顺序（方块宽度非实测耗时），前置通过必要门禁即释放后继。</text>
 
-  <text x="32" y="206" font-size="16" font-weight="700" fill="#546B7B">并发执行与审核 · 示例依赖 A → C，B 独立</text>
+  <!-- Top 4-Stage Preparation Pipeline -->
+  <rect x="36" y="100" width="256" height="88" rx="12" fill="#E6F2FD" stroke="#9CC3E8" stroke-width="1.5"/>
+  <text x="164" y="136" text-anchor="middle" font-size="20" font-weight="700" fill="#225B92">S1 讨论与方案</text>
+  <text x="164" y="166" text-anchor="middle" font-size="14.5" fill="#132E40">需求收敛 · R1 / R2 纯 REVIEW</text>
 
-  <rect x="32" y="222" width="1136" height="292" rx="12" fill="#FFFFFF" stroke="#D6E1E7" stroke-width="1.5"/>
+  <path d="M294 144 H322" fill="none" stroke="#546B7B" stroke-width="2.2" marker-end="url(#f3-slate)"/>
 
-  <text x="52" y="258" font-size="16" font-weight="700" fill="#132E40">A 接口契约</text>
-  <rect x="200" y="234" width="150" height="52" rx="10" fill="#E1F5EE" stroke="#96CEBC"/>
-  <text x="275" y="266" text-anchor="middle" font-size="16" font-weight="700" fill="#007864">E2 实施</text>
-  <polyline points="350,260 376,260" fill="none" stroke="#546B7B" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arr)"/>
-  <rect x="384" y="234" width="110" height="52" rx="10" fill="#F2F6F8" stroke="#D6E1E7"/>
-  <text x="439" y="266" text-anchor="middle" font-size="16" font-weight="700" fill="#132E40">L0</text>
-  <polyline points="494,260 520,260" fill="none" stroke="#546B7B" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arr)"/>
-  <rect x="528" y="234" width="150" height="52" rx="10" fill="#E6F2FD" stroke="#225B92"/>
-  <text x="603" y="266" text-anchor="middle" font-size="16" font-weight="700" fill="#225B92">L1 快审</text>
-  <text x="696" y="256" font-size="15" fill="#007864">通过即释放 C</text>
-  <text x="696" y="278" font-size="15" fill="#546B7B">不重审架构</text>
+  <rect x="326" y="100" width="256" height="88" rx="12" fill="#F2F6F8" stroke="#D6E1E7" stroke-width="1.5"/>
+  <text x="454" y="136" text-anchor="middle" font-size="20" font-weight="700" fill="#132E40">审批与受理</text>
+  <text x="454" y="166" text-anchor="middle" font-size="14.5" fill="#546B7B">手动或预授权 · 绑定版本与 task_id</text>
 
-  <text x="52" y="338" font-size="16" font-weight="700" fill="#132E40">B 独立模块</text>
-  <rect x="200" y="310" width="230" height="64" rx="10" fill="#E1F5EE" stroke="#96CEBC"/>
-  <text x="315" y="336" text-anchor="middle" font-size="16" font-weight="700" fill="#007864">E1 实施</text>
-  <text x="315" y="358" text-anchor="middle" font-size="14" fill="#132E40">与 A / C 无写集冲突</text>
-  <polyline points="430,342 456,342" fill="none" stroke="#546B7B" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arr)"/>
-  <rect x="464" y="316" width="110" height="52" rx="10" fill="#F2F6F8" stroke="#D6E1E7"/>
-  <text x="519" y="348" text-anchor="middle" font-size="16" font-weight="700" fill="#132E40">L0</text>
-  <polyline points="574,342 600,342" fill="none" stroke="#546B7B" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arr)"/>
-  <rect x="608" y="316" width="150" height="52" rx="10" fill="#E6F2FD" stroke="#225B92"/>
-  <text x="683" y="348" text-anchor="middle" font-size="16" font-weight="700" fill="#225B92">L1 快审</text>
+  <path d="M584 144 H612" fill="none" stroke="#546B7B" stroke-width="2.2" marker-end="url(#f3-slate)"/>
 
-  <text x="52" y="430" font-size="16" font-weight="700" fill="#132E40">C 依赖 A</text>
-  <polyline points="603,286 603,298 182,298 182,432 196,432" fill="none" stroke="#007864" stroke-width="2.2" stroke-linejoin="round" stroke-dasharray="6 4" marker-end="url(#arrTeal)"/>
-  <rect x="200" y="400" width="168" height="64" rx="10" fill="#FDF2DE" stroke="#924D0B" stroke-dasharray="6 4"/>
-  <text x="284" y="426" text-anchor="middle" font-size="15" font-weight="700" fill="#924D0B">仅等待 A 通过</text>
-  <text x="284" y="448" text-anchor="middle" font-size="14" fill="#924D0B">虚线依赖门闩</text>
-  <polyline points="368,432 394,432" fill="none" stroke="#007864" stroke-width="2.2" stroke-linejoin="round" stroke-dasharray="7 5" marker-end="url(#arrTeal)"/>
-  <rect x="402" y="406" width="140" height="52" rx="10" fill="#E1F5EE" stroke="#96CEBC"/>
-  <text x="472" y="438" text-anchor="middle" font-size="16" font-weight="700" fill="#007864">E3 实施</text>
-  <polyline points="542,432 568,432" fill="none" stroke="#546B7B" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arr)"/>
-  <rect x="576" y="406" width="90" height="52" rx="10" fill="#F2F6F8" stroke="#D6E1E7"/>
-  <text x="621" y="438" text-anchor="middle" font-size="16" font-weight="700" fill="#132E40">L0</text>
-  <polyline points="666,432 692,432" fill="none" stroke="#546B7B" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arr)"/>
-  <rect x="700" y="406" width="140" height="52" rx="10" fill="#E6F2FD" stroke="#225B92"/>
-  <text x="770" y="438" text-anchor="middle" font-size="16" font-weight="700" fill="#225B92">L1 快审</text>
-  <text x="856" y="428" font-size="15" fill="#132E40">B 仍在执行</text>
-  <text x="856" y="452" font-size="15" fill="#007864">C 已完成</text>
+  <rect x="616" y="100" width="256" height="88" rx="12" fill="#132E40"/>
+  <text x="744" y="136" text-anchor="middle" font-size="20" font-weight="700" fill="#FFFFFF">Scheduler 拆包</text>
+  <text x="744" y="166" text-anchor="middle" font-size="14.5" fill="#AEF0DF">无环依赖 · 互斥写集 · 联合选席</text>
 
-  <rect x="52" y="528" width="1096" height="68" rx="10" fill="#FDF2DE" stroke="#924D0B"/>
-  <text x="72" y="556" font-size="16" font-weight="700" fill="#924D0B">确定性规则 → S3 / S2 调度过程监督</text>
-  <text x="72" y="580" font-size="15" fill="#132E40">受理后漏派 · 模型偏离 · 无故串行 · 预算越界 → 由 Scheduler 纠正</text>
+  <path d="M874 144 H902" fill="none" stroke="#546B7B" stroke-width="2.2" marker-end="url(#f3-slate)"/>
 
-  <polyline points="600,514 600,524" fill="none" stroke="#924D0B" stroke-width="2.2" stroke-linejoin="round" stroke-dasharray="7 5" marker-end="url(#arrAmber)"/>
-  <polyline points="202,596 202,636" fill="none" stroke="#546B7B" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arr)"/>
+  <rect x="906" y="100" width="258" height="88" rx="12" fill="#E1F5EE" stroke="#96CEBC" stroke-width="1.5"/>
+  <text x="1035" y="136" text-anchor="middle" font-size="20" font-weight="700" fill="#007864">工作包就绪</text>
+  <text x="1035" y="166" text-anchor="middle" font-size="14.5" fill="#132E40">先预留预算租约 · 临时工作树隔离</text>
 
-  <rect x="32" y="640" width="340" height="96" rx="12" fill="#E6F2FD" stroke="#225B92" stroke-width="1.5"/>
-  <text x="48" y="678" font-size="18" font-weight="700" fill="#225B92">L2 阶段深审</text>
-  <text x="48" y="706" font-size="15" fill="#132E40">合包接口与集成风险</text>
-  <polyline points="372,688 398,688" fill="none" stroke="#546B7B" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arr)"/>
-  <rect x="406" y="640" width="380" height="96" rx="12" fill="#E6F2FD" stroke="#225B92" stroke-width="1.5"/>
-  <text x="422" y="678" font-size="18" font-weight="700" fill="#225B92">L3 最终回头看</text>
-  <text x="422" y="706" font-size="15" fill="#132E40">最终快照 Lookback + S1 双轮</text>
-  <polyline points="786,688 812,688" fill="none" stroke="#546B7B" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arr)"/>
-  <rect x="820" y="640" width="348" height="96" rx="12" fill="#E1F5EE" stroke="#96CEBC" stroke-width="1.5"/>
-  <text x="836" y="678" font-size="18" font-weight="700" fill="#007864">项目验收</text>
-  <text x="836" y="706" font-size="15" fill="#132E40">核对交付证据与用户授权</text>
+  <path d="M1035 190 V214" fill="none" stroke="#007864" stroke-width="2.2" marker-end="url(#f3-teal)"/>
 
-  <rect x="32" y="756" width="1136" height="64" rx="12" fill="#FDF2DE" stroke="#924D0B"/>
-  <text x="52" y="794" font-size="16" font-weight="700" fill="#924D0B">仅阻塞有依赖分支；超限或外部结果未知先暂停对账，禁止自动重派。</text>
+  <!-- Middle Concurrent Swimlane Canvas -->
+  <rect x="36" y="218" width="1128" height="398" rx="12" fill="#FFFFFF" stroke="#D6E1E7" stroke-width="1.5"/>
+  <text x="58" y="252" font-size="21" font-weight="700" fill="#132E40">并发执行与逐包审核释放</text>
+  <text x="1140" y="251" text-anchor="end" font-size="15" fill="#546B7B">L1 单席异族快审（free_s1_first：零倍率 S1 优先 → S2）通过即释放下游，不重审架构</text>
+
+  <!-- Event Order Axis & Background Milestone Lines (drawn BEFORE opaque swimlane bars) -->
+  <text x="58" y="301" font-size="15.5" font-weight="700" fill="#546B7B">事件顺序</text>
+  <path d="M210 296 H1132" fill="none" stroke="#546B7B" stroke-width="2.2" marker-end="url(#f3-slate)"/>
+
+  <text x="224" y="284" text-anchor="middle" font-size="14.5" font-weight="700" fill="#546B7B">并行启动</text>
+  <line x1="224" y1="300" x2="224" y2="540" stroke="#CBD8E0" stroke-width="1.4" stroke-dasharray="4 5"/>
+
+  <text x="568" y="284" text-anchor="middle" font-size="14.5" font-weight="700" fill="#007864">A 通过 L1</text>
+  <line x1="568" y1="300" x2="568" y2="540" stroke="#96CEBC" stroke-width="1.5" stroke-dasharray="4 5"/>
+
+  <text x="876" y="284" text-anchor="middle" font-size="14.5" font-weight="700" fill="#225B92">C 通过 L1</text>
+  <line x1="876" y1="300" x2="876" y2="540" stroke="#CBD8E0" stroke-width="1.4" stroke-dasharray="4 5"/>
+
+  <text x="1100" y="284" text-anchor="middle" font-size="14.5" font-weight="700" fill="#546B7B">B 通过 L1</text>
+  <line x1="1100" y1="300" x2="1100" y2="540" stroke="#CBD8E0" stroke-width="1.4" stroke-dasharray="4 5"/>
+
+  <!-- Swimlane 1: Package A (Interface Contract) -->
+  <text x="58" y="350" font-size="20" font-weight="700" fill="#132E40">A</text>
+  <text x="88" y="350" font-size="15.5" fill="#546B7B">接口契约</text>
+
+  <rect x="224" y="318" width="172" height="50" rx="8" fill="#E1F5EE" stroke="#96CEBC" stroke-width="1.4"/>
+  <text x="310" y="349" text-anchor="middle" font-size="16" font-weight="700" fill="#007864">E2 实施</text>
+
+  <rect x="404" y="318" width="60" height="50" rx="8" fill="#F2F6F8" stroke="#D6E1E7" stroke-width="1.4"/>
+  <text x="434" y="349" text-anchor="middle" font-size="16" font-weight="700" fill="#132E40">L0</text>
+
+  <rect x="472" y="318" width="96" height="50" rx="8" fill="#E6F2FD" stroke="#225B92" stroke-width="1.4"/>
+  <text x="520" y="349" text-anchor="middle" font-size="16" font-weight="700" fill="#225B92">L1 快审</text>
+
+  <!-- Swimlane 2: Package C (Depends ONLY on A - adjacent lane, zero line crossings!) -->
+  <text x="58" y="428" font-size="20" font-weight="700" fill="#132E40">C</text>
+  <text x="88" y="428" font-size="15.5" fill="#546B7B">仅依赖 A</text>
+
+  <rect x="224" y="396" width="320" height="50" rx="8" fill="#FBFCFD" stroke="#96CEBC" stroke-width="1.4" stroke-dasharray="6 4"/>
+  <text x="384" y="427" text-anchor="middle" font-size="15" font-weight="600" fill="#007864">仅等待前置 A 通过 L0 + L1（不等待 B）</text>
+
+  <!-- Clean Forward Release Arrow: A L1 Done (568, 368) -> C E3 Start (594, 421) -->
+  <path d="M568 368 V421 H590" fill="none" stroke="#007864" stroke-width="2.4" stroke-linejoin="round" stroke-dasharray="6 4" marker-end="url(#f3-teal)"/>
+
+  <rect x="594" y="396" width="110" height="50" rx="8" fill="#E1F5EE" stroke="#96CEBC" stroke-width="1.4"/>
+  <text x="649" y="427" text-anchor="middle" font-size="16" font-weight="700" fill="#007864">E3 实施</text>
+
+  <rect x="712" y="396" width="60" height="50" rx="8" fill="#F2F6F8" stroke="#D6E1E7" stroke-width="1.4"/>
+  <text x="742" y="427" text-anchor="middle" font-size="16" font-weight="700" fill="#132E40">L0</text>
+
+  <rect x="780" y="396" width="96" height="50" rx="8" fill="#E6F2FD" stroke="#225B92" stroke-width="1.4"/>
+  <text x="828" y="427" text-anchor="middle" font-size="16" font-weight="700" fill="#225B92">L1 快审</text>
+
+  <rect x="892" y="400" width="208" height="42" rx="8" fill="#E1F5EE" stroke="#96CEBC" stroke-width="1.2"/>
+  <text x="996" y="426" text-anchor="middle" font-size="14" font-weight="700" fill="#007864">C 已完成（B 仍在 E1 执行）</text>
+
+  <!-- Swimlane 3: Package B (Independent Long Module - opaque bar masks grid lines) -->
+  <text x="58" y="506" font-size="20" font-weight="700" fill="#132E40">B</text>
+  <text x="88" y="506" font-size="15.5" fill="#546B7B">独立模块</text>
+
+  <rect x="224" y="474" width="704" height="50" rx="8" fill="#E1F5EE" stroke="#96CEBC" stroke-width="1.4"/>
+  <text x="576" y="505" text-anchor="middle" font-size="16" font-weight="700" fill="#007864">E1 实施 · 与 A、C 写集互斥，独立并发推进至完成</text>
+
+  <rect x="936" y="474" width="60" height="50" rx="8" fill="#F2F6F8" stroke="#D6E1E7" stroke-width="1.4"/>
+  <text x="966" y="505" text-anchor="middle" font-size="16" font-weight="700" fill="#132E40">L0</text>
+
+  <rect x="1004" y="474" width="96" height="50" rx="8" fill="#E6F2FD" stroke="#225B92" stroke-width="1.4"/>
+  <text x="1052" y="505" text-anchor="middle" font-size="16" font-weight="700" fill="#225B92">L1 快审</text>
+
+  <!-- Parallel Process Supervision Bar -->
+  <rect x="58" y="552" width="1084" height="46" rx="8" fill="#FDF2DE" stroke="#E2B97F" stroke-width="1.4"/>
+  <text x="600" y="581" text-anchor="middle" font-size="15.5" font-weight="700" fill="#924D0B">并行只读过程监督（确定性规则 0 调用 → S3 → S2）：巡检受理后漏派 · 锁定模型偏离 · 无故串行 · 预算越界 → 由 Scheduler 纠正</text>
+
+  <!-- Downward Convergence to L2 -> L3 -> Acceptance -->
+  <path d="M600 618 V644" fill="none" stroke="#546B7B" stroke-width="2.2" marker-end="url(#f3-slate)"/>
+
+  <rect x="36" y="648" width="352" height="84" rx="12" fill="#E6F2FD" stroke="#9CC3E8" stroke-width="1.5"/>
+  <text x="212" y="682" text-anchor="middle" font-size="20" font-weight="700" fill="#225B92">L2 阶段深审</text>
+  <text x="212" y="712" text-anchor="middle" font-size="14.5" fill="#132E40">单席异族深审 · 核对合包接口与组合风险</text>
+
+  <path d="M390 690 H420" fill="none" stroke="#546B7B" stroke-width="2.2" marker-end="url(#f3-slate)"/>
+
+  <rect x="424" y="648" width="352" height="84" rx="12" fill="#E6F2FD" stroke="#9CC3E8" stroke-width="1.5"/>
+  <text x="600" y="682" text-anchor="middle" font-size="20" font-weight="700" fill="#225B92">L3 最终回头看</text>
+  <text x="600" y="712" text-anchor="middle" font-size="14.5" fill="#132E40">最终快照一次 Lookback + S1 异族双轮</text>
+
+  <path d="M778 690 H808" fill="none" stroke="#546B7B" stroke-width="2.2" marker-end="url(#f3-slate)"/>
+
+  <rect x="812" y="648" width="352" height="84" rx="12" fill="#E1F5EE" stroke="#96CEBC" stroke-width="1.5"/>
+  <text x="988" y="682" text-anchor="middle" font-size="20" font-weight="700" fill="#007864">项目验收</text>
+  <text x="988" y="712" text-anchor="middle" font-size="14.5" fill="#132E40">核对交付证据与授权 · 验证/接收/合入分列</text>
+
+  <!-- Failure Handling Banner -->
+  <rect x="36" y="748" width="1128" height="48" rx="10" fill="#FDF2DE" stroke="#E2B97F" stroke-width="1.4"/>
+  <text x="56" y="778" font-size="15" font-weight="700" fill="#924D0B">故障与熔断隔离：</text>
+  <text x="190" y="778" font-size="15" fill="#132E40">失败仅阻塞有依赖的下游分支；修订达上限 N、停滞达 M 或外部副作用结果未知时立即暂停对账，禁止自动盲重派。</text>
+
+  <!-- Legend Strip -->
+  <rect x="36" y="810" width="1128" height="50" rx="10" fill="#F2F6F8" stroke="#D6E1E7" stroke-width="1.2"/>
+  <text x="54" y="840" font-size="14" font-weight="700" fill="#132E40">图例：</text>
+  <rect x="106" y="826" width="16" height="16" rx="4" fill="#132E40"/>
+  <text x="128" y="840" font-size="13.5" fill="#132E40">Scheduler 拆包权威</text>
+  <rect x="274" y="826" width="16" height="16" rx="4" fill="#E1F5EE" stroke="#007864" stroke-width="1.2"/>
+  <text x="296" y="840" font-size="13.5" fill="#132E40">E1–E3 隔离执行与项目验收</text>
+  <rect x="484" y="826" width="16" height="16" rx="4" fill="#F2F6F8" stroke="#546B7B" stroke-width="1.2"/>
+  <text x="506" y="840" font-size="13.5" fill="#132E40">L0 确定性验证（0 模型席位）</text>
+  <rect x="706" y="826" width="16" height="16" rx="4" fill="#E6F2FD" stroke="#225B92" stroke-width="1.2"/>
+  <text x="728" y="840" font-size="13.5" fill="#132E40">L1–L3 纯 REVIEW 审核</text>
+  <line x1="896" y1="834" x2="932" y2="834" stroke="#007864" stroke-width="2.2" stroke-dasharray="5 4"/>
+  <text x="940" y="840" font-size="13.5" fill="#546B7B">门禁通过释放后继</text>
 </svg>

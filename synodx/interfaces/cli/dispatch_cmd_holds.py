@@ -124,7 +124,7 @@ def _record_attempt_post(args, root, exec_seat, exec_block, *, current_role, pla
     telemetry_ok = bool(semantic_ok and not mismatch and not verify_failed)
     telemetry_error = ('verification_failed' if verify_capability_failure
                        else exec_block.get('error_code'))
-    task_id, stage_id = extract_review_task_context(args)
+    task_id, stage_id = extract_review_task_context(args, root=root, plan_id=plan_id)
     try:
         record_dispatch_telemetry(
             root, pool=exec_seat['pool'], model=exec_seat['model'], role=current_role,

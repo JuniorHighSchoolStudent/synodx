@@ -78,6 +78,10 @@ def _group_token_totals(group: Sequence[Mapping]) -> tuple[dict, int]:
     return totals, covered
 
 
+def _nonneg_int(value: object) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+
+
 def _sanitized_call_row(record: Mapping) -> dict:
     dispatch_id = _optional_str(record.get("dispatch_id"))
     source_kind = _record_source_kind(record)
@@ -85,25 +89,32 @@ def _sanitized_call_row(record: Mapping) -> dict:
     call_id = f"{source_kind}:{dispatch_id}:{attempt_idx}" if dispatch_id else None
     est = record.get("cost_estimate") if isinstance(record.get("cost_estimate"), Mapping) else {}
     usage = record.get("token_usage") if isinstance(record.get("token_usage"), Mapping) else {}
-    raw_tot = usage.get("total_tokens")
-    total_tokens = raw_tot if isinstance(raw_tot, int) and not isinstance(raw_tot, bool) and raw_tot >= 0 else None
+    role = _optional_str(record.get("role"))
     return {
-        "call_id": call_id,
-        "ts": record.get("ts"),
-        "started_at_ms": record.get("started_at_ms"),
-        "finished_at_ms": record.get("finished_at_ms"),
-        "stage_id": _optional_str(record.get("stage_id")),
-        "wp_id": _optional_str(record.get("wp_id")),
-        "role": _optional_str(record.get("role")),
-        "tier": _optional_str(record.get("tier")),
-        "pool": _optional_str(record.get("pool")),
-        "model": _optional_str(record.get("model")),
+        "call_id": call_id, "source_kind": source_kind, "dispatch_id": dispatch_id,
+        "attempt_index": attempt_idx, "ts": record.get("ts"),
+        "started_at_ms": record.get("started_at_ms"), "finished_at_ms": record.get("finished_at_ms"),
+        "task_id": _optional_str(record.get("task_id")),
+        "stage_id": _optional_str(record.get("stage_id")), "wp_id": _optional_str(record.get("wp_id")),
+        "plan_id": _optional_str(record.get("plan_id")), "wave_id": _optional_str(record.get("wave_id")),
+        "role": role, "category": classify_call_category(role),
+        "tier": _optional_str(record.get("tier")), "pool": _optional_str(record.get("pool")),
+        "model": _optional_str(record.get("model")), "origin_family": _optional_str(record.get("origin_family")),
         "ok": bool(record.get("ok")) if isinstance(record.get("ok"), bool) else None,
+        "semantic_state": _optional_str(record.get("semantic_state")),
+        "audit_verdict": _optional_str(record.get("audit_verdict")),
+        "error_code": _optional_str(record.get("error_code")),
+        "timed_out": bool(record.get("timed_out")), "escalated": bool(record.get("escalated")),
         "duration_ms": _finite_nonneg(record.get("duration_ms")),
+        "usage_source": _optional_str(usage.get("usage_source")) or "unknown",
+        "input_tokens": _nonneg_int(usage.get("input_tokens")),
+        "cached_input_tokens": _nonneg_int(usage.get("cached_input_tokens")),
+        "output_tokens": _nonneg_int(usage.get("output_tokens")),
+        "reasoning_tokens": _nonneg_int(usage.get("reasoning_tokens")),
+        "total_tokens": _nonneg_int(usage.get("total_tokens")),
         "credit_multiplier": _record_credit(record),
         "cost_source": _optional_str(est.get("cost_source")) or _optional_str(record.get("cost_source")) or "unknown",
         "cost_usd": _finite_nonneg(est.get("cost_usd")),
-        "total_tokens": total_tokens,
         "cost_balance_mode": _optional_str(record.get("cost_balance_mode")),
         "review_scope": _optional_str(record.get("review_scope")),
     }
@@ -210,8 +221,53 @@ def build_task_cost_summary(
     }
 
 
-def extract_review_task_context(args: object) -> tuple[str | None, str | None]:
-    """Resolve explicit (task_id, stage_id); never fall back to plan_id or slice_id."""
+def resolve_plan_explicit_task_id(project_root: object, plan_id: object) -> str | None:
+    """Look up an explicitly persisted task_id bound to plan_id; never fabricate from plan_id."""
+    pid = _optional_str(plan_id)
+    if not pid or project_root is None:
+        return None
+    import json
+    from pathlib import Path
+    from synodx.runtime.paths import resolve_project_runtime_dir
+
+    try:
+        base = Path(project_root)
+        rt = resolve_project_runtime_dir(base)
+    except (OSError, TypeError, ValueError):
+        return None
+    for name in ("plan-cross-review-ledger.json", "plan-advisory-approvals-ledger.json"):
+        for cand in (rt / name, base / ".synodx" / name):
+            try:
+                if not cand.is_file():
+                    continue
+                doc = json.loads(cand.read_text(encoding="utf-8-sig"))
+                rec = (doc.get("plans") or {}).get(pid) if isinstance(doc, Mapping) else None
+                tid = _optional_str(rec.get("task_id")) if isinstance(rec, Mapping) else None
+                if tid:
+                    return tid
+            except (OSError, ValueError):
+                continue
+    feat_dir = rt / "features"
+    try:
+        if feat_dir.is_dir():
+            for fp in sorted(feat_dir.glob("*.json")):
+                doc = json.loads(fp.read_text(encoding="utf-8-sig"))
+                if not isinstance(doc, Mapping):
+                    continue
+                plan = doc.get("plan") if isinstance(doc.get("plan"), Mapping) else {}
+                if _optional_str(plan.get("plan_id")) == pid:
+                    tid = _optional_str(doc.get("task_id"))
+                    if tid:
+                        return tid
+    except (OSError, ValueError):
+        return None
+    return None
+
+
+def extract_review_task_context(
+    args: object, *, root: object = None, plan_id: object = None,
+) -> tuple[str | None, str | None]:
+    """Resolve explicit (task_id, stage_id), inheriting persisted plan task_id without fabricating."""
     raw_meta = getattr(args, "review_metadata", None)
     meta: Mapping | None = None
     if isinstance(raw_meta, Mapping):
@@ -228,6 +284,14 @@ def extract_review_task_context(args: object) -> tuple[str | None, str | None]:
         (_optional_str(meta.get("task_id")) if meta else None)
         or _optional_str(getattr(args, "task_id", None))
     )
+    if task_id is None and root is not None:
+        cand_pid = (
+            _optional_str(plan_id)
+            or (_optional_str(meta.get("parent_plan_id")) if meta else None)
+            or _optional_str(getattr(args, "plan_id", None))
+        )
+        if cand_pid:
+            task_id = resolve_plan_explicit_task_id(root, cand_pid)
     stage_id = (
         (_optional_str(meta.get("stage_id")) if meta else None)
         or _optional_str(getattr(args, "stage_id", None))

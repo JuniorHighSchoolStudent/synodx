@@ -185,6 +185,8 @@ def allocate_review_group(select, mode, probe_budget):
 
 
 _ALLOWED_DEGRADED_TIERS = frozenset({"tier_s2", "tier_e1"})
+SCOPED_TIER_POLICIES = frozenset({"legacy", "s2_only", "free_s1_first", "free_s1_only"})
+COST_GUARDED_TIER_POLICIES = frozenset({"s2_only", "free_s1_first", "free_s1_only"})
 
 
 def _live_degraded_review_tiers(effective: Mapping | None) -> tuple[str, ...]:
@@ -195,3 +197,81 @@ def _live_degraded_review_tiers(effective: Mapping | None) -> tuple[str, ...]:
     ver = resolve_item_taxonomy_version(cfg, default=CURRENT_TIER_TAXONOMY_VERSION)
     out = tuple(t for x in raw if isinstance(x, str) and x.strip() and (t := normalize_capability_tier(x.strip(), taxonomy_version=ver)) in _ALLOWED_DEGRADED_TIERS)
     return out or ("tier_s2",)
+
+
+def resolve_scoped_tier_policy(policy: Mapping | None, effective_scope: str) -> tuple[str, bool]:
+    """Resolve (effective_tier_policy, allow_paid) for L1 routine or L2 milestone scopes."""
+    pol = policy if isinstance(policy, Mapping) else {}
+    if effective_scope == "routine":
+        raw = str(pol.get("l1_tier_policy") or "legacy").strip()
+        eff = "s2_only" if (raw == "legacy" and pol.get("prevent_routine_s1_spillover") is True) else raw
+        return (eff if eff in SCOPED_TIER_POLICIES else "legacy"), (pol.get("l1_allow_paid", True) is not False)
+    if effective_scope == "milestone":
+        raw = str(pol.get("l2_tier_policy") or "legacy").strip()
+        return (raw if raw in SCOPED_TIER_POLICIES else "legacy"), (pol.get("l2_allow_paid", True) is not False)
+    return "legacy", True
+
+
+def known_candidate_credit_multiplier(
+    row: Mapping, multipliers: Mapping | None, *, tier: str | None = None, prior: Mapping | None = None,
+) -> float | None:
+    """Resolve candidate credit multiplier; unknown fees remain None and never coerce to zero."""
+    from synodx.policy.routing.cost_routing_policy import resolve_config_credit, valid_credit_cost
+
+    pool = str(row.get("backend_pool_id") or row.get("pool") or "").strip()
+    model = str(row.get("model_id") or row.get("model") or "").strip()
+    cost, _src = resolve_config_credit(multipliers, model, tier, pool=pool or None, prior=prior)
+    if cost is not None:
+        return cost
+    raw = row.get("credit_multiplier")
+    return float(raw) if valid_credit_cost(raw) else None
+
+
+def is_scoped_review_candidate_allowed(
+    tier: str | None, cost: float | None, *, tier_policy: str, allow_paid: bool,
+    legacy_block_paid_s1: bool = False,
+) -> bool:
+    if not allow_paid and cost != 0.0:
+        return False
+    if tier_policy == "s2_only":
+        return tier != "tier_s1"
+    if tier_policy == "free_s1_first":
+        return not (tier == "tier_s1" and cost != 0.0)
+    if tier_policy == "free_s1_only":
+        return tier == "tier_s1" and cost == 0.0
+    if legacy_block_paid_s1:
+        return not (tier == "tier_s1" and (cost is None or cost > 0.0))
+    return True
+
+
+def filter_scoped_review_models(
+    models: object, selection_policy: Mapping | None, effective: Mapping | None, *,
+    scope: str = "routine", prior: Mapping | None = None, legacy_block_paid_s1: bool = False,
+) -> list:
+    """Filter candidate models according to L1/L2 tier policy and allow_paid ceiling."""
+    if not isinstance(models, (list, tuple)):
+        return []
+    from synodx.runtime.evidence.capability_evidence_tiers import derive_tier
+
+    sel = selection_policy if isinstance(selection_policy, Mapping) else {}
+    eff = effective if isinstance(effective, Mapping) else {}
+    overrides = sel.get("model_tier_overrides") or eff.get("model_tier_overrides") or {}
+    mults = eff.get("model_credit_multipliers")
+    tier_policy, allow_paid = resolve_scoped_tier_policy(eff.get("routine_package_review_policy"), scope)
+    kept = []
+    for row in models:
+        if not isinstance(row, Mapping):
+            continue
+        pool = str(row.get("backend_pool_id") or row.get("pool") or "").strip()
+        model = str(row.get("model_id") or row.get("model") or "").strip()
+        tier = derive_tier(
+            model, model_tier_overrides=overrides, probed_tier=row.get("capability_tier") or row.get("tier"),
+            pool=pool, allow_prior=False, probed_taxonomy_version=resolve_item_taxonomy_version(row, default=1),
+        )
+        cost = known_candidate_credit_multiplier(row, mults, tier=tier, prior=prior)
+        if is_scoped_review_candidate_allowed(
+            tier, cost, tier_policy=tier_policy, allow_paid=allow_paid,
+            legacy_block_paid_s1=legacy_block_paid_s1,
+        ):
+            kept.append(row)
+    return kept

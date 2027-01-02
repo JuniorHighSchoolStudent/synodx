@@ -219,13 +219,14 @@ def freeze_plan_candidate(
     shortage_decision: ShortageDecision | None = None,
     expected_max_review_stall_rounds: int | None = None, max_review_stall_rounds: int | None = None,
     raw_write_set: object = None, supersedes: str | None = None, cross_ledger_supersedes_ok: bool = False,
-    now_ts: int | None = None, project_root: Path | None = None, project_config_path: Path | None = None,
-    global_config_path: Path | None = None,
+    task_id: str | None = None, now_ts: int | None = None, project_root: Path | None = None,
+    project_config_path: Path | None = None, global_config_path: Path | None = None,
 ) -> dict:
     """Freeze a new plan candidate with an immutable semantic anchor."""
     key = _require_text(plan_id, "invalid_plan_id")
     tainted = _normalize_tainted_families(tainted_families)
     supersedes_id = None if supersedes is None else _require_text(supersedes, "invalid_supersedes")
+    clean_tid = None if task_id is None else _require_text(task_id, "invalid_task_id")
     ts = _now_ts(now_ts)
     anchor_payload = {
         "schema": SEMANTIC_ANCHOR_SCHEMA, "plan_id": key, "plan_sha256": plan_sha256,
@@ -268,12 +269,18 @@ def freeze_plan_candidate(
         def _mutate(ledger: dict) -> dict:
             if key in ledger["plans"]:
                 raise PlanCrossReviewEngineError("plan_already_exists")
+            eff_tid = clean_tid
             if supersedes_id is not None:
                 prior = ledger["plans"].get(supersedes_id)
                 if not isinstance(prior, dict):
                     if not cross_ledger_supersedes_ok:
                         raise PlanCrossReviewEngineError("supersedes_plan_not_found")
                 else:
+                    prior_tid = prior.get("task_id")
+                    if isinstance(prior_tid, str) and prior_tid.strip():
+                        if eff_tid is not None and eff_tid != prior_tid.strip():
+                            raise PlanCrossReviewEngineError("plan_task_id_mismatch")
+                        eff_tid = prior_tid.strip()
                     validate_state_transition(prior["state"], "superseded")
                     gate = evaluate_plan_stall_blocked(ledger["plans"], supersedes_id, bound_rounds=prior.get("effective_max_review_stall_rounds"), live_rounds=live_eff_rounds)
                     if gate["blocked"]:
@@ -281,7 +288,7 @@ def freeze_plan_candidate(
                     prior["state"], prior["superseded_by"], prior["superseded_at"] = "superseded", key, ts
             plan = _build_frozen_plan_record(
                 key, anchor, tainted, seats, resolved_mode, supersedes_id, ts, scope_res,
-                effective_max_review_stall_rounds=bound_stall_rounds,
+                effective_max_review_stall_rounds=bound_stall_rounds, task_id=eff_tid,
             )
             if shortage_decision is not None:
                 if not isinstance(shortage_decision, ShortageDecision):

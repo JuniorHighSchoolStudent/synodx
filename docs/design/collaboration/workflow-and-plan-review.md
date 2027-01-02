@@ -13,12 +13,13 @@
 | 级别 | 产品预设 | 代码开关 |
 |---|---|---|
 | L0 | 确定性验证，无模型席 | 每次变更都跑 |
-| L1 `routine` | 单名异族 S2 轻审 | 缺省 `min_formal_seats=2`；单席须显式 `1` |
-| L2 `milestone` | 单名异族 S2 深审 | 须 `milestone_enabled=true` 且席数显式 `1` |
+| L1 `routine` | 单名异族轻审（支持 `free_s1_first` / `s2_only` / `free_s1_only`） | 单席显式 `min_formal_seats=1`；可配 `l1_tier_policy` 与 `l1_allow_paid` |
+| L2 `milestone` | 单名异族深审（支持 `free_s1_first` / `s2_only` / `free_s1_only`） | `milestone_enabled=true` 且 `milestone_min_formal_seats=1`；可配 `l2_tier_policy` 与 `l2_allow_paid` |
 | L3 | 最终快照 Lookback + S1 双轮 | 未达标即停 |
 | 重大方案 | `dual_s1_or_mixed` 全套 R1+R2 | 入口默认 `review_scope="major"` |
 
-- **单席兼容**：非 `strict_hold`/`hold`，且嵌套 `plan_cross_review_mode="on_disagreement"`。顶层 `always` 可与嵌套 `on_disagreement` 并存，但嵌套 `always` 禁止 1 席。`strict_hold`/`hold` 与 `always` 把席数抬到至少 2。单席拒绝 `SUP-only`、未知角色和顾问角色。`prevent_routine_s1_spillover=true` 只在 `routine` 生效。
+- **单席与档位门控**：新版 `dual_s1` / `dual_s1_or_mixed` 下，即使顶层 `strict_hold` 启用，嵌套 `on_disagreement` 配合显式席数 `1` 即可运行单席纯 `REVIEW`（仅 `legacy` 模式下 `strict_hold`/`hold` 抬回至少 2 席；嵌套 `always` 仍要求多席交叉评审）。单席拒绝 `SUP-only`、未知角色和零票顾问。`free_s1_first` 在 L1/L2 均优先零倍率（`0.0`）异族 S1、其次 S2，并拦截付费或未知费用的 S1 溢出；`allow_paid=false` 时未知费用候选一律不合格。
+- **任务聚合继承（`task_id`）**：`plan-review run --task-id` 与 `coop_review_plan(task_id=...)` 将大任务 `task_id` 持久化于冻结方案记录与 `plan-approval-receipt/1`，跨 `supersedes` 与 `action=resume` 自动继承，不一致显式拒 `plan_task_id_mismatch`。
 - **旧合同兼容分支（`legacy`）**：缺字段或显式 `legacy` 时，`allocate_plan_review_quorum` 仍分配只读 `tier_s1`，并可走 `advisory_plus_1r1s` 的 0 票顾问。`major` 保持 `REVIEW+SUP`。这不是新版推荐默认。旧回执不按新档位重解释；未升级端拒收新短缺回执。
 
 多文件架构改造、协议或安全边界变更，以及 `require_plan_review:true`，编码前走：

@@ -1,112 +1,157 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1020" width="1200" height="1020">
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="图 4 执行分级、调度过程监督阶梯与已落地 MCP 显式握手状态机：上图展示 Scheduler 并行驱动 E1–E3 隔离执行与规则到 S3、S2 的只读监督；下图展示 role-handshake/1 状态流转与租约代次围栏。" viewBox="0 0 1200 1070" width="1200" height="1070">
+  <title>图 4　执行分级、调度过程监督与 MCP 显式握手租约</title>
   <defs>
-    <style>text { font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Segoe UI", sans-serif; }</style>
-    <marker id="arr" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="8" markerHeight="8" orient="auto">
-      <path d="M1.5 1.6 L10.5 6 L1.5 10.4 Z" fill="#546B7B"/>
+    <style>text { font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Segoe UI", Arial, sans-serif; }</style>
+    <marker id="f4-slate" markerWidth="8" markerHeight="8" refX="6" refY="3.5" orient="auto-start-reverse" markerUnits="userSpaceOnUse">
+      <path d="M0 0L7 3.5L0 7Z" fill="#546B7B"/>
     </marker>
-    <marker id="arrAmber" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="8" markerHeight="8" orient="auto">
-      <path d="M1.5 1.6 L10.5 6 L1.5 10.4 Z" fill="#924D0B"/>
+    <marker id="f4-teal" markerWidth="8" markerHeight="8" refX="6" refY="3.5" orient="auto-start-reverse" markerUnits="userSpaceOnUse">
+      <path d="M0 0L7 3.5L0 7Z" fill="#007864"/>
     </marker>
-    <marker id="arrNavy" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="8" markerHeight="8" orient="auto">
-      <path d="M1.5 1.6 L10.5 6 L1.5 10.4 Z" fill="#132E40"/>
+    <marker id="f4-blue" markerWidth="8" markerHeight="8" refX="6" refY="3.5" orient="auto-start-reverse" markerUnits="userSpaceOnUse">
+      <path d="M0 0L7 3.5L0 7Z" fill="#225B92"/>
+    </marker>
+    <marker id="f4-amber" markerWidth="8" markerHeight="8" refX="6" refY="3.5" orient="auto-start-reverse" markerUnits="userSpaceOnUse">
+      <path d="M0 0L7 3.5L0 7Z" fill="#924D0B"/>
     </marker>
   </defs>
-  <rect width="1200" height="1020" fill="#FBFCFD"/>
-  <text x="32" y="40" font-size="28" font-weight="700" fill="#132E40">执行分级与调度过程监督</text>
 
-  <rect x="32" y="58" width="1136" height="56" rx="12" fill="#132E40"/>
-  <text x="52" y="92" font-size="22" font-weight="700" fill="#FFFFFF">SynodX Scheduler</text>
-  <text x="320" y="92" font-size="16" fill="#8EE5CD">唯一派发 · 受权限、预算与次数约束</text>
+  <rect x="0" y="0" width="1200" height="1070" fill="#FBFCFD"/>
+  <text x="36" y="46" font-size="29" font-weight="700" fill="#132E40">执行分级、调度过程监督与显式握手租约</text>
+  <text x="1164" y="44" text-anchor="end" font-size="16" font-weight="700" fill="#007864">04   过程监督与握手</text>
+  <text x="36" y="76" font-size="16.5" fill="#546B7B">方案与成果投票由纯 REVIEW 负责；过程监督只读巡检调度偏差，不改代码、不自行重派、不占内容票。</text>
 
-  <rect x="32" y="134" width="340" height="360" rx="12" fill="#FFFFFF" stroke="#D6E1E7" stroke-width="1.5"/>
-  <text x="52" y="170" font-size="20" font-weight="700" fill="#132E40">工作包执行</text>
-  <text x="52" y="196" font-size="15" fill="#546B7B">工作树隔离 · 验证 · 受控回写</text>
-  <rect x="52" y="216" width="300" height="72" rx="10" fill="#E1F5EE" stroke="#96CEBC"/>
-  <text x="68" y="248" font-size="18" font-weight="700" fill="#007864">E1 高复杂度</text>
-  <text x="68" y="272" font-size="15" fill="#132E40">重设计与大范围改动</text>
-  <rect x="52" y="300" width="300" height="72" rx="10" fill="#E1F5EE" stroke="#96CEBC"/>
-  <text x="68" y="332" font-size="18" font-weight="700" fill="#007864">E2 常规</text>
-  <text x="68" y="356" font-size="15" fill="#132E40">默认执行档</text>
-  <rect x="52" y="384" width="300" height="72" rx="10" fill="#E1F5EE" stroke="#96CEBC"/>
-  <text x="68" y="416" font-size="18" font-weight="700" fill="#007864">E3 轻量</text>
-  <text x="68" y="440" font-size="15" fill="#132E40">小改动与已有契约内修复</text>
+  <!-- Upper Zone: Execution & Process Supervision Ladder (product.html Fig 3 clean topology) -->
+  <rect x="330" y="96" width="540" height="62" rx="12" fill="#132E40"/>
+  <text x="600" y="135" text-anchor="middle" font-size="23" font-weight="700" fill="#FFFFFF">SynodX Scheduler（唯一派发与纠正权威）</text>
 
-  <polyline points="372,250 408,250" fill="none" stroke="#924D0B" stroke-width="2.2" stroke-linejoin="round" stroke-dasharray="7 5" marker-end="url(#arrAmber)"/>
-  <text x="372" y="242" font-size="14" fill="#924D0B">事件</text>
+  <path d="M600 158 V180 H240 V204" fill="none" stroke="#007864" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#f4-teal)"/>
+  <path d="M600 180 H850 V204" fill="none" stroke="#007864" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#f4-teal)"/>
 
-  <rect x="416" y="214" width="470" height="78" rx="12" fill="#E1F5EE" stroke="#96CEBC" stroke-width="1.5"/>
-  <text x="436" y="246" font-size="18" font-weight="700" fill="#007864">确定性规则检查</text>
-  <text x="436" y="272" font-size="15" fill="#132E40">零模型调用 · 已落地</text>
+  <!-- Left: Work Package Execution -->
+  <rect x="36" y="208" width="408" height="328" rx="12" fill="#F2F6F8" stroke="#D6E1E7" stroke-width="1.5"/>
+  <text x="240" y="244" text-anchor="middle" font-size="21" font-weight="700" fill="#132E40">工作包分级执行（已落地）</text>
 
-  <polyline points="650,292 650,318" fill="none" stroke="#924D0B" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arrAmber)"/>
-  <text x="662" y="312" font-size="14" fill="#924D0B">发现疑点</text>
+  <rect x="64" y="264" width="352" height="58" rx="10" fill="#FFFFFF" stroke="#96CEBC" stroke-width="1.4"/>
+  <text x="82" y="290" font-size="16.5" font-weight="700" fill="#007864">E1　高复杂度工作包</text>
+  <text x="82" y="311" font-size="13.5" fill="#546B7B">核心架构改造与跨模块高风险契约</text>
 
-  <rect x="416" y="324" width="470" height="78" rx="12" fill="#FDF2DE" stroke="#924D0B" stroke-width="1.5"/>
-  <text x="436" y="356" font-size="18" font-weight="700" fill="#924D0B">S3 轻量监督</text>
-  <text x="436" y="382" font-size="15" fill="#132E40">核对模型 / 费用 / 漏派</text>
+  <rect x="64" y="334" width="352" height="58" rx="10" fill="#FFFFFF" stroke="#96CEBC" stroke-width="1.4"/>
+  <text x="82" y="360" font-size="16.5" font-weight="700" fill="#007864">E2　常规工作包</text>
+  <text x="82" y="381" font-size="13.5" fill="#546B7B">常规模块开发、适配器与契约实现</text>
 
-  <polyline points="650,402 650,428" fill="none" stroke="#924D0B" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arrAmber)"/>
-  <text x="662" y="422" font-size="14" fill="#924D0B">复杂异常</text>
+  <rect x="64" y="404" width="352" height="58" rx="10" fill="#FFFFFF" stroke="#96CEBC" stroke-width="1.4"/>
+  <text x="82" y="430" font-size="16.5" font-weight="700" fill="#007864">E3　轻量工作包</text>
+  <text x="82" y="451" font-size="13.5" fill="#546B7B">测试支架与明确边界内局部改动（免费池试跑）</text>
 
-  <rect x="416" y="434" width="470" height="60" rx="12" fill="#FDF2DE" stroke="#924D0B" stroke-width="1.5"/>
-  <text x="436" y="470" font-size="18" font-weight="700" fill="#924D0B">S2 深度监督</text>
+  <text x="240" y="502" text-anchor="middle" font-size="15" font-weight="600" fill="#132E40">临时工作树隔离 · L0 验证 · 租约代次条件回写</text>
 
-  <polyline points="900,464 936,464" fill="none" stroke="#546B7B" stroke-width="2.2" stroke-linejoin="round"/>
-  <polyline points="936,464 936,360" fill="none" stroke="#546B7B" stroke-width="2.2" stroke-linejoin="round"/>
-  <polyline points="936,360 960,360" fill="none" stroke="#546B7B" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arr)"/>
-  <polyline points="936,464 936,520" fill="none" stroke="#546B7B" stroke-width="2.2" stroke-linejoin="round"/>
-  <polyline points="936,520 960,520" fill="none" stroke="#546B7B" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arr)"/>
+  <!-- Event Stream: Execution -> Rule Check -->
+  <path d="M444 252 H532" fill="none" stroke="#546B7B" stroke-width="2.2" stroke-dasharray="6 5" marker-end="url(#f4-slate)"/>
+  <text x="488" y="239" text-anchor="middle" font-size="13.5" font-weight="600" fill="#546B7B">派发/回执事件</text>
 
-  <rect x="968" y="312" width="200" height="96" rx="12" fill="#132E40"/>
-  <text x="984" y="348" font-size="16" font-weight="700" fill="#FFFFFF">自动纠正</text>
-  <text x="984" y="374" font-size="14" fill="#AEF0DF">限次、限预算</text>
-  <text x="984" y="394" font-size="14" fill="#8EE5CD">回指重新分配</text>
-  <rect x="968" y="472" width="200" height="96" rx="12" fill="#FDF2DE" stroke="#924D0B" stroke-width="1.5"/>
-  <text x="984" y="508" font-size="16" font-weight="700" fill="#924D0B">暂停与裁决</text>
-  <text x="984" y="534" font-size="14" fill="#132E40">只暂停受影响分支</text>
-  <text x="984" y="554" font-size="14" fill="#132E40">不波及无关包</text>
+  <!-- Right Ladder Step 1: Deterministic Rules -->
+  <rect x="536" y="208" width="628" height="84" rx="12" fill="#E1F5EE" stroke="#96CEBC" stroke-width="1.5"/>
+  <text x="558" y="241" font-size="19" font-weight="700" fill="#007864">1 · 确定性规则检查（已落地 · rules_only 默认启用）</text>
+  <text x="558" y="270" font-size="14.5" fill="#132E40">每次派发与回执必检锁定模型、写集、租约、预算与到期漏派 · 零模型调用，规则合格即继续</text>
 
-  <polyline points="1068,312 1068,114" fill="none" stroke="#132E40" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arrNavy)"/>
+  <path d="M850 292 V320" fill="none" stroke="#007864" stroke-width="2.2" marker-end="url(#f4-teal)"/>
+  <text x="866" y="311" font-size="14" font-weight="600" fill="#007864">发现疑点</text>
 
-  <rect x="32" y="510" width="900" height="64" rx="12" fill="#F2F6F8"/>
-  <text x="48" y="538" font-size="15" fill="#132E40">方案投票由 REVIEW 负责。S3 / S2 自动分级按 Roadmap 规划分批验收。</text>
-  <text x="48" y="560" font-size="15" fill="#546B7B">监督模型不改代码、不重派。规则检查已落地，自动升级监督仍是规划。</text>
+  <!-- Right Ladder Step 2: S3 Lightweight Supervision -->
+  <rect x="536" y="324" width="628" height="78" rx="12" fill="#E6F2FD" stroke="#9CC3E8" stroke-width="1.5"/>
+  <text x="558" y="355" font-size="18.5" font-weight="700" fill="#225B92">2 · S3 轻量只读监督（Roadmap 分批接入）</text>
+  <text x="558" y="383" font-size="14.5" fill="#132E40">核对实际模型漂移、跳过免费候选理由、并发闲置与无故等待（合法等配额/写锁不误报漏派）</text>
 
-  <text x="32" y="620" font-size="22" font-weight="700" fill="#132E40">已落地：MCP 显式握手与租约围栏</text>
+  <path d="M850 402 V430" fill="none" stroke="#924D0B" stroke-width="2.2" marker-end="url(#f4-amber)"/>
+  <text x="866" y="421" font-size="14" font-weight="600" fill="#924D0B">复杂异常</text>
 
-  <rect x="32" y="692" width="160" height="64" rx="10" fill="#E6F2FD" stroke="#225B92"/>
-  <text x="112" y="730" text-anchor="middle" font-size="16" font-weight="700" fill="#225B92">offered</text>
-  <polyline points="192,724 220,724" fill="none" stroke="#546B7B" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arr)"/>
-  <rect x="228" y="692" width="190" height="64" rx="10" fill="#E6F2FD" stroke="#225B92"/>
-  <text x="323" y="730" text-anchor="middle" font-size="16" font-weight="700" fill="#225B92">acknowledged</text>
-  <polyline points="418,708 470,708" fill="none" stroke="#546B7B" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arr)"/>
-  <polyline points="470,740 418,740" fill="none" stroke="#546B7B" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arr)"/>
-  <rect x="478" y="692" width="190" height="64" rx="10" fill="#F2F6F8" stroke="#D6E1E7"/>
-  <text x="573" y="730" text-anchor="middle" font-size="16" font-weight="700" fill="#132E40">input_required</text>
-  <polyline points="668,724 696,724" fill="none" stroke="#546B7B" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arr)"/>
-  <rect x="704" y="692" width="170" height="64" rx="10" fill="#E1F5EE" stroke="#96CEBC"/>
-  <text x="789" y="730" text-anchor="middle" font-size="16" font-weight="700" fill="#007864">delivered</text>
-  <polyline points="874,724 902,724" fill="none" stroke="#546B7B" stroke-width="2.2" stroke-linejoin="round"/>
-  <polyline points="902,664 902,784" fill="none" stroke="#546B7B" stroke-width="2.2" stroke-linejoin="round"/>
-  <polyline points="902,664 928,664" fill="none" stroke="#546B7B" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arr)"/>
-  <polyline points="902,724 928,724" fill="none" stroke="#546B7B" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arr)"/>
-  <polyline points="902,784 928,784" fill="none" stroke="#546B7B" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arr)"/>
+  <!-- Right Ladder Step 3: S2 Deep Supervision -->
+  <rect x="536" y="434" width="628" height="78" rx="12" fill="#FDF2DE" stroke="#E2B97F" stroke-width="1.5"/>
+  <text x="558" y="465" font-size="18.5" font-weight="700" fill="#924D0B">3 · S2 深度只读监督（Roadmap 分批接入）</text>
+  <text x="558" y="493" font-size="14.5" fill="#132E40">复核多源冲突证据与未领任务宿主代写疑点，向 Scheduler 提交有界纠正提案或裁决请求</text>
 
-  <rect x="936" y="640" width="232" height="48" rx="10" fill="#E1F5EE" stroke="#96CEBC"/>
-  <text x="1052" y="670" text-anchor="middle" font-size="16" font-weight="700" fill="#007864">accepted</text>
-  <rect x="936" y="700" width="232" height="48" rx="10" fill="#FDF2DE" stroke="#924D0B"/>
-  <text x="1052" y="730" text-anchor="middle" font-size="16" font-weight="700" fill="#924D0B">changes_requested</text>
-  <rect x="936" y="760" width="232" height="48" rx="10" fill="#F2F6F8" stroke="#D6E1E7"/>
-  <text x="1052" y="790" text-anchor="middle" font-size="16" font-weight="700" fill="#546B7B">rejected</text>
+  <!-- Clean Split from S2 Supervision to Auto-Correction vs Pause -->
+  <path d="M850 512 V532 H684 V552" fill="none" stroke="#924D0B" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#f4-amber)"/>
+  <path d="M850 532 H1020 V552" fill="none" stroke="#924D0B" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#f4-amber)"/>
 
-  <polyline points="112,756 112,824 514,824" fill="none" stroke="#924D0B" stroke-width="2.2" stroke-linejoin="round" stroke-dasharray="7 5" marker-end="url(#arrAmber)"/>
-  <polyline points="323,756 323,824" fill="none" stroke="#924D0B" stroke-width="2.2" stroke-linejoin="round" stroke-dasharray="7 5"/>
-  <rect x="520" y="800" width="280" height="48" rx="10" fill="#FFFFFF" stroke="#924D0B" stroke-dasharray="6 4"/>
-  <text x="660" y="830" text-anchor="middle" font-size="16" font-weight="700" fill="#924D0B">cancelled / expired</text>
+  <rect x="508" y="556" width="352" height="76" rx="12" fill="#E1F5EE" stroke="#96CEBC" stroke-width="1.5"/>
+  <text x="684" y="586" text-anchor="middle" font-size="18" font-weight="700" fill="#007864">Scheduler 自动纠正（最多 1 次）</text>
+  <text x="684" y="612" text-anchor="middle" font-size="14" fill="#132E40">原授权与预算内去重执行 · 旧尝试先停或隔离</text>
 
-  <rect x="32" y="868" width="1136" height="120" rx="12" fill="#FDF2DE" stroke="#924D0B" stroke-width="1.5"/>
-  <text x="52" y="904" font-size="16" font-weight="700" fill="#924D0B">多端 Desktop MCP 握手账本（.git/synodx/handshakes/）与 epoch 租约已落地。</text>
-  <text x="52" y="934" font-size="16" fill="#132E40">跨端自动租约换代与通用文件 outbox 投影属 Roadmap P4 规划。</text>
-  <text x="52" y="964" font-size="15" fill="#546B7B">超时与失联进入 cancelled / expired，不生成 accepted，也不证明旧进程已停止。</text>
+  <rect x="876" y="556" width="288" height="76" rx="12" fill="#FDF2DE" stroke="#E2B97F" stroke-width="1.5"/>
+  <text x="1020" y="586" text-anchor="middle" font-size="18" font-weight="700" fill="#924D0B">暂停与人工裁决</text>
+  <text x="1020" y="612" text-anchor="middle" font-size="14" fill="#132E40">仅暂停受影响分支 · 禁递归监督</text>
+
+  <!-- Re-allocation loop cleanly back to Work Package Execution -->
+  <path d="M508 594 H240 V540" fill="none" stroke="#007864" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#f4-teal)"/>
+  <text x="374" y="580" text-anchor="middle" font-size="14.5" font-weight="600" fill="#007864">重新分配工作包</text>
+
+  <!-- Lower Zone: Implemented Desktop / MCP Explicit Handshake & Lease Fencing -->
+  <rect x="36" y="654" width="1128" height="334" rx="12" fill="#FFFFFF" stroke="#D6E1E7" stroke-width="1.5"/>
+  <text x="58" y="690" font-size="21" font-weight="700" fill="#132E40">受托 Desktop / MCP 显式握手与租约代次围栏（已落地账本 .git/synodx/handshakes/）</text>
+  <text x="58" y="716" font-size="14.5" fill="#546B7B">握手绑定任务、阶段、目标会话、授权角色、写集与递增 lease_epoch；跨端自动租约换代与通用文件 outbox 属 Roadmap P4。</text>
+
+  <!-- State Machine Boxes -->
+  <rect x="58" y="756" width="144" height="62" rx="10" fill="#E6F2FD" stroke="#225B92" stroke-width="1.5"/>
+  <text x="130" y="784" text-anchor="middle" font-size="16" font-weight="700" fill="#225B92">offered</text>
+  <text x="130" y="805" text-anchor="middle" font-size="13" fill="#546B7B">签发委托与代次</text>
+
+  <path d="M202 787 H234" fill="none" stroke="#546B7B" stroke-width="2.2" marker-end="url(#f4-slate)"/>
+
+  <rect x="238" y="756" width="166" height="62" rx="10" fill="#E6F2FD" stroke="#225B92" stroke-width="1.5"/>
+  <text x="321" y="784" text-anchor="middle" font-size="16" font-weight="700" fill="#225B92">acknowledged</text>
+  <text x="321" y="805" text-anchor="middle" font-size="13" fill="#546B7B">客户端认领回执</text>
+
+  <path d="M404 775 H442" fill="none" stroke="#546B7B" stroke-width="2.2" marker-end="url(#f4-slate)"/>
+  <path d="M442 801 H404" fill="none" stroke="#546B7B" stroke-width="2.2" marker-end="url(#f4-slate)"/>
+
+  <rect x="446" y="756" width="166" height="62" rx="10" fill="#F2F6F8" stroke="#D6E1E7" stroke-width="1.5"/>
+  <text x="529" y="784" text-anchor="middle" font-size="16" font-weight="700" fill="#132E40">input_required</text>
+  <text x="529" y="805" text-anchor="middle" font-size="13" fill="#546B7B">等待补充材料/交互</text>
+
+  <path d="M612 787 H644" fill="none" stroke="#546B7B" stroke-width="2.2" marker-end="url(#f4-slate)"/>
+
+  <rect x="648" y="756" width="152" height="62" rx="10" fill="#E1F5EE" stroke="#007864" stroke-width="1.5"/>
+  <text x="724" y="784" text-anchor="middle" font-size="16" font-weight="700" fill="#007864">delivered</text>
+  <text x="724" y="805" text-anchor="middle" font-size="13" fill="#132E40">提交成果与证据</text>
+
+  <!-- Branch to 3 Verdicts -->
+  <path d="M800 787 H826 V735 H850" fill="none" stroke="#007864" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#f4-teal)"/>
+  <path d="M826 787 H850" fill="none" stroke="#924D0B" stroke-width="2.2" marker-end="url(#f4-amber)"/>
+  <path d="M826 787 V839 H850" fill="none" stroke="#546B7B" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#f4-slate)"/>
+
+  <rect x="854" y="712" width="286" height="46" rx="9" fill="#E1F5EE" stroke="#007864" stroke-width="1.4"/>
+  <text x="997" y="741" text-anchor="middle" font-size="15" font-weight="700" fill="#007864">accepted（校验当前代次通过）</text>
+
+  <rect x="854" y="764" width="286" height="46" rx="9" fill="#FDF2DE" stroke="#924D0B" stroke-width="1.4"/>
+  <text x="997" y="793" text-anchor="middle" font-size="15" font-weight="700" fill="#924D0B">changes_requested（扣同包预算）</text>
+
+  <rect x="854" y="816" width="286" height="46" rx="9" fill="#F2F6F8" stroke="#D6E1E7" stroke-width="1.4"/>
+  <text x="997" y="845" text-anchor="middle" font-size="15" font-weight="700" fill="#546B7B">rejected（显式拒收并解除待决）</text>
+
+  <!-- Timeout / Lease Revocation Fencing Branch -->
+  <path d="M130 818 V910 H430" fill="none" stroke="#924D0B" stroke-width="2.2" stroke-linejoin="round" stroke-dasharray="6 5" marker-end="url(#f4-amber)"/>
+  <path d="M321 818 V910" fill="none" stroke="#924D0B" stroke-width="2.2" stroke-dasharray="6 5"/>
+
+  <rect x="434" y="882" width="706" height="56" rx="10" fill="#FDF2DE" stroke="#924D0B" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text x="454" y="908" font-size="15" font-weight="700" fill="#924D0B">cancelled / expired（超时失联与租约换代围栏）</text>
+  <text x="454" y="929" font-size="13.5" fill="#132E40">换执行端先撤销旧租约；旧代次迟到结果仅留作审计证据，不生成 accepted，也不等同旧进程已停</text>
+
+  <text x="58" y="968" font-size="14" fill="#546B7B">安全边界：交互端默认不直接持有源树写权限；单端 MCP 失联不阻塞其他无依赖工作包分支。</text>
+
+  <!-- Legend Strip -->
+  <rect x="36" y="1004" width="1128" height="48" rx="10" fill="#F2F6F8" stroke="#D6E1E7" stroke-width="1.2"/>
+  <text x="54" y="1033" font-size="14" font-weight="700" fill="#132E40">图例：</text>
+  <rect x="106" y="1019" width="16" height="16" rx="4" fill="#132E40"/>
+  <text x="128" y="1033" font-size="13.5" fill="#132E40">派发与纠正权威</text>
+  <rect x="246" y="1019" width="16" height="16" rx="4" fill="#E1F5EE" stroke="#007864" stroke-width="1.2"/>
+  <text x="268" y="1033" font-size="13.5" fill="#132E40">已落地执行/零调用规则/验收</text>
+  <rect x="476" y="1019" width="16" height="16" rx="4" fill="#E6F2FD" stroke="#225B92" stroke-width="1.2"/>
+  <text x="498" y="1033" font-size="13.5" fill="#132E40">S3 轻量监督 / 握手认领</text>
+  <rect x="666" y="1019" width="16" height="16" rx="4" fill="#FDF2DE" stroke="#924D0B" stroke-width="1.2"/>
+  <text x="688" y="1033" font-size="13.5" fill="#132E40">S2 深度监督 / 暂停与租约围栏</text>
+  <line x1="898" y1="1027" x2="932" y2="1027" stroke="#924D0B" stroke-width="2.2" stroke-dasharray="5 4"/>
+  <text x="940" y="1033" font-size="13.5" fill="#546B7B">事件触发或超时撤租</text>
 </svg>

@@ -69,6 +69,8 @@ def register_plan_review_subcommand(commands) -> None:
           (('--project', '--project-root'), {'dest': 'project_root', 'type': Path, 'default': Path('.')}),
           (('--author-family',), {'action': 'append', 'required': True}),
           (('--review-metadata',), {'type': parse_review_metadata, 'help': 'JSON work identity and approved parent binding'}),
+          (('--task-id',), {}),
+          (('--stage-id',), {}),
           (('--plan-file',), {'type': Path}),
           (('--plan-markdown',), {}),
           (('--plan-id',), {}),
@@ -137,7 +139,7 @@ def _freeze(args) -> dict:
         cross_review_mode=spec.get('cross_review_mode'),
         review_scope=req_scope,
         core_gate_files=CORE_GATE_FILES if req_scope is not None else None,
-        supersedes=spec.get('supersedes'), now_ts=args.now_ts,
+        supersedes=spec.get('supersedes'), task_id=spec.get('task_id'), now_ts=args.now_ts,
         project_root=project_root, project_config_path=project_config_path,
     )
 
@@ -237,6 +239,7 @@ def _run_automated(args) -> dict:
         args.project_root,
         author_family=args.author_family,
         review_metadata=getattr(args, "review_metadata", None),
+        task_id=getattr(args, "task_id", None),
         plan_markdown=args.plan_markdown,
         plan_file=args.plan_file,
         plan_id=args.plan_id,

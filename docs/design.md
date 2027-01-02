@@ -12,12 +12,11 @@ owner: synodx-maintainers
 
 SynodX 是面向实际项目的轻量多 Agent 协作工具：以**薄确定性内核（Scheduler + Monitor + Store）+ 可插拔运行与治理边界**承接多源异族协作、受治文档生命周期及后续插件化与经验闭环演进（P4/P5 规划）。当前代码树涵盖六层 **807** 个 `synodx/*.py` 模块与 **32** 个统一 CLI 子命令。
 
-- **统一任务工作台（目标态，演进中）**：自有工作台、受托 Desktop、CLI 与 API 经统一任务控制接口接入唯一派发权威 Scheduler。整套工作台仍分批实施。已落地的是纯 `REVIEW` 席自举试点（`dual_s1_or_mixed`），不得写成全部实现。
-- **审监分工**：内容评审使用 `REVIEW-*` 纯 `REVIEW` 席，按 L0–L3 分级；重大方案走 `dual_s1_or_mixed`（2×S1 或短缺时 1×S1+2×S2），L1 小包与 L2 阶段包默认单席异族 S2。执行过程监督走确定性规则（零模型）→ S3 轻量 → S2 深度，不占内容评审票；S3/S2 自动分级诚实标 `planned`。
-- **任务身份**：`task_id` 独立于 Turn 与原生会话。同一项目内一项需求只建一个任务聚合，全调用用量与费用按 `task_id` 归并。对话里出现方案字样不等于新开双审。明确的实施确认才绑定方案版本，并触发后台交接。
-- **阶段分席**：每一阶段从当前启用的全量池重新选席。正式票按审查对象排除作者和合同要求排除的家族。方案作者不因只读输入自动成为每个下游包的作者。
-- **审批与预授权**：评审通过和用户授权是两件独立事实，都满足才移交实施。预授权必须事先写明范围、期限、次数、费用上限和动作。扩大权限、增加费用或改验收范围要重新授权，且只影响尚未开始的尝试。对外发布和不可逆操作另需明确授权。确定性校验不能被界面上的自动开关代替。
-- **全局红线**：① 单一写入者（仅 coordinator 发布工具状态，模型只提提案或受派工作）；② 零品牌硬编码（执行、评审、监督与 0 权重顾问按客观能力快照、源池门禁与异族约束动态选路）；③ 诚实能力与成本（未知标 `unknown`、缺能力 fail-closed、禁止静默换模型或放宽权限）；④ 通用运行状态与业务领域完成严格分离；⑤ 历史冻结原件不可变，有效未闭合阻断与 `hold` 项永不因超时或清理消失。
+- **统一任务工作台与唯一派发权威**：自有工作台、受托 Desktop、CLI 与 API 经统一任务控制接口接入唯一派发权威 Scheduler（见 [图 1 · 系统边界](diagrams/01-architecture-overview.svg) 上半部双向控制流）。整套四区工作台仍分批实施；纯 `REVIEW` 席（`dual_s1_or_mixed`）、L1/L2 `free_s1_first` 最低成本选路与 `task_id` 逐次账本已落地。
+- **审监彻底分轨**：内容评审全用 `REVIEW-*` 纯 `REVIEW` 席（见 [图 2 · 三权与双轨](diagrams/02-design-principles.svg) 中层左轨）：重大方案走 `dual_s1_or_mixed`（优先 `2×异族 S1`，短缺时 `1×S1 + 2×异族 S2`，跑满 R1+R2）；L1 小包与 L2 合包支持 `free_s1_first | s2_only | free_s1_only | legacy` 及独立 `allow_paid` 门控；L3 最终快照执行一次 Lookback + S1 双轮。执行过程监督走「确定性规则（0 模型调用，已落地）→ S3 轻量 → S2 深度」只读右轨，不占内容票（S3/S2 自动升级标 `planned`）。
+- **大任务 `task_id` 持久聚合**：`task_id` 独立于单次 Turn 与原生会话。同一需求建立单一任务聚合，从 `plan-review`（含 `supersedes` 与 `resume`）、滚动 `plan-draft`、波次拆包、工作区审核到过程监督自动继承同一 `task_id`，在 `analytics --report` 中输出去重后的逐次调用与四态费用明细（绝不用裸 `plan_id` 伪造 `task_id`）。聊天出现“方案”二字不触发双审，仅明确实施确认绑定方案版本移交后台。
+- **按阶段重选与按对象独立**：各阶段从当前启用全量池重新选席，按当前审查对象的责任主体排除作者家族（方案作者仅提供只读输入时不自动算下游代码包作者；合包取责任并集，含原方案时再次排除方案作者）。
+- **审批、预授权与红线**：评审通过与用户授权均满足才移交实施；预授权须事先绑定范围、期限、次数、费用上限与动作，扩权或增费只作用于未开始的尝试；对外发布与不可逆操作须另行明确授权。全局坚守单一写入者、零品牌硬编码、四态诚实成本（项目倍率 `0.0` ≠ 供应商零收费，未知标 `unknown`，禁付费时未知费用不合格）、进程退出与业务完成分离及未闭合阻断永不自动消失。
 - **子合同全量路由（22 份受管子合同，唯一正文权威）**：
   - **配置、统计与扩展**：[分层配置与源池策略](design/configuration.md) · [派发统计、四态成本与 Tracing](design/analytics-and-trace.md) · [插件边界与知识闭环](design/plugins-and-knowledge.md)
   - **调度与恢复核心**：[调度器总纲与资源预算](design/scheduler/index.md) · [租约围栏与恢复](design/scheduler/lease-and-recovery.md) · [波次 DAG 与写集](design/scheduler/wave-dag-and-trellis.md) · [多项目调度枢纽](design/scheduler/multi-project-hub.md)
@@ -54,12 +53,12 @@ Web 控制台、CLI、MCP 与宿主薄插件统一经 intent API 访问本机 `c
 
 | 层级 | 物理子包拓扑与核心职责 | 禁止依赖 | 权威子合同 |
 |---|---|---|---|
-| 1 | `synodx/runtime/{acp,adapters,discovery,evidence,execution,launch}`：跨用户客观探测、执行器档案、ACP/只读桥接与用量提取 | 禁止反向依赖 Layer 2–6 与外层入口 | [runtime-adapters.md](runtime-adapters.md) · [probe-lifecycle.md](design/scheduler/probe-lifecycle.md) |
-| 2 | `synodx/policy/{allocator,config,lifecycle,plan_review,quorum,routing,trace}`：三层配置、源池门禁、异族分配与成本/GC/路由纯策略 | 禁止反向依赖 Layer 3–6 与外层入口 | [configuration.md](design/configuration.md) · [selection-and-cost.md](design/scheduler/selection-and-cost.md) |
-| 3 | `synodx/storage/{analytics,fencing,ledgers,store}`：SQLite/WAL 事务、跨进程租约、epoch 围栏、锁安全账本与统计 | 禁止反向依赖 Layer 4–6 与外层入口 | [lease-and-recovery.md](design/scheduler/lease-and-recovery.md) · [analytics-and-trace.md](design/analytics-and-trace.md) |
-| 4 | `synodx/orchestration/{dispatch,mobile,pipeline,plan_review,projects,scheduler,sessions}`：波次并行 DAG、多项目枢纽、隔离工作树、审批与会话交接 | 禁止反向依赖 Layer 5–6 与外层入口 | [wave-dag-and-trellis.md](design/scheduler/wave-dag-and-trellis.md) · [multi-project-hub.md](design/scheduler/multi-project-hub.md) |
-| 5 | `synodx/telemetry/{bootstrap,gc,resources,trace,watchdog}`：无头防挂起看门狗、停止证明、Trace 归集、压缩与运行态 GC | 禁止反向依赖 Layer 6 外层入口 | [evidence-and-archive.md](design/governance/evidence-and-archive.md) · [analytics-and-trace.md](design/analytics-and-trace.md) |
-| 6 | `synodx/interfaces/{api,cli,dashboard,governance,remote,views}`：文档/架构真值体检、`verify` 及 CLI/Dashboard/MCP/移动端入口 | 外部项目默认不强启 `builtin.doc_governance` | [governance/index.md](design/governance/index.md) · [console/index.md](design/console/index.md) |
+| 1 | `synodx/runtime/{acp,adapters,discovery,evidence,execution,launch}`：客观探测、执行档案、ACP 桥接与用量提取 | 禁依赖 L2–L6 | [runtime-adapters.md](runtime-adapters.md) · [probe-lifecycle.md](design/scheduler/probe-lifecycle.md) |
+| 2 | `synodx/policy/{allocator,config,lifecycle,plan_review,quorum,routing,trace}`：分层配置、池门禁、选路与成本纯策略 | 禁依赖 L3–L6 | [configuration.md](design/configuration.md) · [selection-and-cost.md](design/scheduler/selection-and-cost.md) |
+| 3 | `synodx/storage/{analytics,fencing,ledgers,store}`：SQLite/WAL 事务、跨进程租约、代次围栏、账本与统计 | 禁依赖 L4–L6 | [lease-and-recovery.md](design/scheduler/lease-and-recovery.md) · [analytics-and-trace.md](design/analytics-and-trace.md) |
+| 4 | `synodx/orchestration/{dispatch,mobile,pipeline,plan_review,projects,scheduler,sessions}`：波次 DAG、枢纽、工作树与会话交接 | 禁依赖 L5–L6 | [wave-dag-and-trellis.md](design/scheduler/wave-dag-and-trellis.md) · [multi-project-hub.md](design/scheduler/multi-project-hub.md) |
+| 5 | `synodx/telemetry/{bootstrap,gc,resources,trace,watchdog}`：无头看门狗、停止证明、Trace 归集、压缩与运行态 GC | 禁依赖 L6 | [evidence-and-archive.md](design/governance/evidence-and-archive.md) · [analytics-and-trace.md](design/analytics-and-trace.md) |
+| 6 | `synodx/interfaces/{api,cli,dashboard,governance,remote,views}`：文档/架构体检、`verify` 及 CLI/Dashboard/MCP/移动入口 | 外部仓不默认强启软插件 | [governance/index.md](design/governance/index.md) · [console/index.md](design/console/index.md) |
 
 ## 7. 调度与恢复合同
 
@@ -75,21 +74,22 @@ attempt 状态、进程退出与领域交付严格分离，经两阶段启动对
 
 ### 7.3 资源与预算
 
-按源池、工作树、集成锁与设备四维声明容量（按 `backend_pool_id` 独立 AIMD 并发），共享源池多模型共用配额与权重；硬执行显式预算且不可计量标 `unknown`。同一就绪集合要联合比较可行组合，避免低档任务占住唯一高档席；全调用费用按 `task_id` 聚合，项目倍率 `0.0` 不代表供应商零收费。配额、写锁或等待用户决定不得记成漏派。详参 [调度器总纲](design/scheduler/index.md)、[选路与成本](design/scheduler/selection-and-cost.md)、[级联免费优先](design/scheduler/cascade-free-first-routing.md) 与 [审监能力路由](design/scheduler/audit-capability-routing.md)。
+按源池、工作树、集成锁与设备四维声明容量（按 `backend_pool_id` 独立 AIMD 并发），共享源池多模型共用配额与权重；硬执行显式预算且不可计量标 `unknown`。同一就绪集合联合比较可行组合，避免低档任务占住唯一高档席；全生命周期调用与消耗按 `task_id` 聚合并输出去重逐次明细（项目倍率 `0.0` ≠ 供应商零收费，禁付费时 `unknown` 判不合格）。
+配额、写锁或等待用户决定属合法等待，不计为漏派。详参 [调度器总纲](design/scheduler/index.md)、[选路与成本](design/scheduler/selection-and-cost.md)、[级联免费优先](design/scheduler/cascade-free-first-routing.md) 与 [审监能力路由](design/scheduler/audit-capability-routing.md)。
 
 ### 7.4 评审和接收
 
-交付绑定准确基线与验证证据。内容评审（`REVIEW-*`）与作者 `origin_family` 互不相交，并按不可变提交增量对账；输入或 HEAD 漂移使旧票失效。
+交付绑定准确基线与验证证据。内容评审（`REVIEW-*`）与被审对象作者 `origin_family` 互不相交，并按不可变提交增量对账；输入或 HEAD 漂移使旧票失效（并发放行时序见 [图 3 · 并发流水与门禁](diagrams/03-request-to-dispatch.svg) 泳道 A/C/B）：
 
-- **分级**：L0 为确定性验证，不占模型席。L1 常规小包默认一名异族 S2 轻审。L2 阶段合包默认一名异族 S2 深审。L3 为最终 Lookback 加异族 S1 双轮。重大方案走 `dual_s1_or_mixed` 纯 `REVIEW` 席：优先两名异族 S1；仅一席合格 S1 时为一名 S1 加两名 S2，三席均为正式 `REVIEW`。
-- **票池口径**：内容评审票均为正式 `REVIEW` 票，S1 纯评审席只投内容票；历史签收不替代上述内容评审。详参 [角色分离与法定人数](design/collaboration/index.md)。
+- **L0–L3 分级漏斗**：L0 为确定性程序验证（0 模型席）；L1 常规小包与 L2 阶段合包支持单席异族审核（`l1_tier_policy` / `l2_tier_policy` 可配 `free_s1_first` 优先零倍率异族 S1 再选 S2、`s2_only`、`free_s1_only` 或 `legacy`，L1 通过即释放依赖它的后继包）；L3 对最终快照执行一次 Lookback 加异族 S1 双轮；重大方案走 `dual_s1_or_mixed` 纯 `REVIEW` 席（优先 `2×S1`，仅一席合格 S1 时为 `1×S1 + 2×S2`）。
+- **票池与收敛边界**：内容评审票均为正式 `REVIEW` 票，零票顾问不能充当正式单审；必需票齐全、全票通过且零未决阻断才批准，历史签收不替代本轮评审。详参 [角色分离与法定人数](design/collaboration/index.md)。
 
 ### 7.5 独立监督者
 
-执行过程监督与内容评审分席，不占 `REVIEW` 票。实现者或集成者不得代签关闭 `blocking`。
+执行过程监督与内容评审分轨运行（见 [图 4 · 过程监督与握手](diagrams/04-execution-and-handshake.svg) 上半部阶梯），不占 `REVIEW` 票，实现者或集成者不得代签关闭 `blocking`：
 
-- **调度监督顺序**：每次派发与执行回执先做确定性规则检查（零模型）；疑点升 S3 轻量监督；复杂异常再升 S2 深度监督。S3 不投正式内容票，S2 在监督 Scheduler 时不投方案票。
-- **落地边界**：确定性规则检查已落地；S3/S2 自动分级按批次接入验收（`planned`）。缺合格监督模型必须显式报未覆盖。监督模型不自行改代码或重新派发。详参 [角色分离与法定人数](design/collaboration/index.md)。
+- **只读监督阶梯**：每次派发与执行回执先跑确定性规则检查（`rules_only`，0 模型调用）；发现疑点升 S3 轻量监督；复杂冲突再升 S2 深度监督。S3 不投正式内容票，S2 监督 Scheduler 时不投方案票，监督事件禁止递归触发监督。
+- **落地与纠正边界**：确定性规则检查已落地；S3/S2 自动分级按批次接入验收（`planned`），缺合格监督模型须显式报未覆盖。监督模型只提交证据与有界提案，由 Scheduler 在原授权内最多自动纠正 1 次。详参 [角色分离与法定人数](design/collaboration/index.md)。
 
 ### 7.6 状态监控
 
@@ -139,15 +139,15 @@ Monitor 提供主机/进程、会话、进展、证据当前性、依赖阻断�
 
 ### 11.1 会话线程续接与跨会话消息合同（`AC-PROD-SESSION-THREAD-MESSAGING`）
 
-共享锁安全原子账本、不可变会话身份、唯一 `PERMISSION_RANK` 禁提权、fail-closed 原生续接证据、`<= 4096B` 跨执行器摘要、权威跨会话消息策略与受限 `start-intent`（含批量与单项 `consume-one`）完整契约见 [握手、会话续接与轮换合同](design/collaboration/sessions-and-handoff.md)。
+锁安全会话账本、`PERMISSION_RANK` 禁提权、原生续接证据、`<= 4096B` 摘要与受限 `start-intent` 详见 [握手、会话续接与轮换合同](design/collaboration/sessions-and-handoff.md)。
 
 ### 11.3 单实例多项目调度路由、可视化配置与审批闭环合同（`AC-PROD-MOBILE-SCHEDULER-ROUTING`）
 
-单实例 `UnifiedSchedulerHub`、三层配置 `scheduler_routing`、三态源池、`observe` 只读硬拦截（`declared_readonly: true`）、审批前零执行与一次渲染原始字节防 TOCTOU、单文件隔离及移动端跨项目/操作者恢复完整契约见 [多项目调度枢纽合同](design/scheduler/multi-project-hub.md) 与 [分层配置合同](design/configuration.md)。
+`UnifiedSchedulerHub`、`scheduler_routing`、`observe` 只读门禁、审批前零执行与跨项目隔离恢复详见 [多项目调度枢纽合同](design/scheduler/multi-project-hub.md) 与 [分层配置合同](design/configuration.md)。
 
 ### 11.4 跨进程租约围栏、后代进程树停止证明、多项目异构 HEAD 扇出确认、会话级有界授权、启动意图消费与项目能力权重矩阵合同（`AC-PROD-DISTRIBUTED-FANOUT-INTENTS`）
 
-跨进程 `epoch` 租约与后代停止证明见 [租约围栏与恢复合同](design/scheduler/lease-and-recovery.md)；会话级有界授权（`allow_session`）、异构 HEAD 扇出确认与结果查询及能力权重矩阵见 [多项目调度枢纽合同](design/scheduler/multi-project-hub.md)；`start-intent` 三阶段消费见 [握手、会话续接与轮换合同](design/collaboration/sessions-and-handoff.md)；派发治理自举门禁见 [受治文档与演进治理合同](design/governance/index.md)。
+`epoch` 租约与停止证明见 [租约围栏与恢复](design/scheduler/lease-and-recovery.md)；`allow_session` 与扇出确认见 [多项目调度枢纽](design/scheduler/multi-project-hub.md)；`start-intent` 消费见 [会话续接与轮换](design/collaboration/sessions-and-handoff.md)；派发治理门禁见 [受治文档与演进治理](design/governance/index.md)。
 
 ## 13. 研究来源与当前交付边界
 

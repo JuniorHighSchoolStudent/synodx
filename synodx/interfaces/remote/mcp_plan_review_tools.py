@@ -26,7 +26,7 @@ from synodx.orchestration.plan_review.automated_plan_review_runner import (
 from synodx.orchestration.plan_review.plan_review_primitives import PlanCrossReviewEngineError
 
 _REVIEW_PLAN_KEYS = frozenset({
-    "review_metadata",
+    "review_metadata", "task_id", "stage_id",
     "action", "wait_seconds",
     "project_root",
     "project_id",
@@ -62,6 +62,8 @@ def build_coop_review_plan_schema(schema_builder) -> dict:
             "wait_seconds": {"type": "integer", "minimum": 0, "maximum": 240,
                              "description": "Maximum foreground wait. Zero returns the plan_id immediately."},
             "review_metadata": review_metadata_schema(),
+            "task_id": text,
+            "stage_id": text,
             "author_family": {"type": ["string", "array"], "items": text},
             "plan_markdown": text,
             "plan_file": text,
@@ -111,6 +113,7 @@ def _execute(project_root: Path, global_path, project_path, args: Mapping) -> di
         root,
         author_family=args.get("author_family"),
         review_metadata=None if args.get("action") == "resume" else args.get("review_metadata"),
+        task_id=args.get("task_id"),
         plan_markdown=args.get("plan_markdown"),
         plan_file=args.get("plan_file"),
         plan_id=args.get("plan_id"), resume=args.get("action") == "resume",

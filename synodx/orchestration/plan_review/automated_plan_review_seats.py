@@ -7,9 +7,8 @@ import uuid
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from synodx.policy.plan_review.plan_review_grounding_and_prompts import (
-    AUTOMATED_PLAN_REVIEW_RECEIPT_SCHEMA,
-)
+from synodx.policy.plan_review.plan_review_grounding_and_prompts import AUTOMATED_PLAN_REVIEW_RECEIPT_SCHEMA
+from synodx.policy.plan_review.plan_shortage import filter_scoped_review_models
 
 from synodx.orchestration.dispatch.dispatch_executor_profile import (
     DispatchProfileError, effective_entry, evaluate_semantic_state,
@@ -146,12 +145,7 @@ def _call_plan_review_select_seats(
     quota_evidence: Mapping | None = None,
 ) -> dict:
     audit_policy = effective.get("audit_capability_policy")
-    reqs = {
-        role: resolve_audit_capability_requirement(
-            role, audit_purpose="plan_review", audit_policy=audit_policy
-        )
-        for role in formal_roles
-    }
+    reqs = {role: resolve_audit_capability_requirement(role, audit_purpose="plan_review", audit_policy=audit_policy) for role in formal_roles}
     req_ro = any(r.get("required_tool_access") == "readonly_repo" for r in reqs.values())
     adv_kw = _advisory_kwargs(effective) if include_advisory else {"advisory_seats_enabled": False}
     known_quota = (
@@ -202,6 +196,8 @@ def allocate_plan_review_quorum(
     )
     ev_policy, _ = with_dispatch_evidence_defaults(resolve_evidence_policy(effective))
     eff_scope, min_seats = str(sr.get("effective_scope") or "major"), int(sr.get("min_formal_seats") or 2)
+    if eff_scope in ("routine", "milestone") and (sr.get("effective_tier_policy", "legacy") != "legacy" or sr.get("allow_paid") is False) and scanned_models:
+        scanned_models = filter_scoped_review_models(scanned_models, snap["scoped_selection_policy"], effective, scope=eff_scope, prior=load_public_prior_for_config(root, effective))
     formal_roles = _formal_roles_for_config(effective, audit_roles, min_formal_seats=min_seats, effective_scope=eff_scope)
     budget = effective.get("probe_budget_per_dispatch", 2) if probe_budget is None else int(probe_budget)
     known_quota = load_project_known_quota(root, include_quota_origin=True)

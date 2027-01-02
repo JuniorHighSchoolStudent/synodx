@@ -153,6 +153,42 @@ class CostPolicyTests(unittest.TestCase):
         self.cfg["model_credit_multipliers"] = {"free": 0, "paid": 1}
         self.assertEqual(filter_routine_s1_spillover_models(models, {}, self.cfg), models[2:])
 
+    def test_l1_l2_tier_policies_allow_paid_and_pure_review_single_seat(self):
+        from synodx.policy.plan_review.working_tree_quorum_rules import is_single_reviewer_scope_eligible
+
+        models = [
+            dict(pool="gem-web", model_id="carbon", capability_tier="tier_s1", tier_taxonomy_version=2),
+            dict(pool="codex", model_id="gpt-6.3", capability_tier="tier_s1", tier_taxonomy_version=2),
+            dict(pool="mystery", model_id="unknown-s1", capability_tier="tier_s1", tier_taxonomy_version=2),
+            dict(pool="grok", model_id="grok-4.7", capability_tier="tier_s2", tier_taxonomy_version=2),
+            dict(pool="mystery", model_id="unknown-s2", capability_tier="tier_s2", tier_taxonomy_version=2),
+        ]
+        mults = {"gem-web:*": 0.0, "gpt-6.3": 0.8, "grok-4.7": 0.6}
+        for scope, tp_key, paid_key in (("routine", "l1_tier_policy", "l1_allow_paid"),
+                                        ("milestone", "l2_tier_policy", "l2_allow_paid")):
+            cfg_first = dict(self.cfg, model_credit_multipliers=mults, routine_package_review_policy={
+                **guarded(), tp_key: "free_s1_first", paid_key: True})
+            self.assertEqual(
+                [m["model_id"] for m in filter_routine_s1_spillover_models(models, {}, cfg_first, scope=scope)],
+                ["carbon", "grok-4.7", "unknown-s2"],
+            )
+            cfg_free_only = dict(self.cfg, model_credit_multipliers=mults, routine_package_review_policy={
+                **guarded(), tp_key: "free_s1_first", paid_key: False})
+            self.assertEqual(
+                [m["model_id"] for m in filter_routine_s1_spillover_models(models, {}, cfg_free_only, scope=scope)],
+                ["carbon"],
+            )
+            cfg_s1_only = dict(self.cfg, model_credit_multipliers=mults, routine_package_review_policy={
+                **guarded(), tp_key: "free_s1_only", paid_key: True})
+            self.assertEqual(
+                [m["model_id"] for m in filter_routine_s1_spillover_models(models, {}, cfg_s1_only, scope=scope)],
+                ["carbon"],
+            )
+            pure_cfg = dict(cfg_first, s1_review_mode="dual_s1_or_mixed", audit_quorum_shortage_strategy="strict_hold")
+            sr = resolve_effective_review_scope(pure_cfg, requested_scope=scope, raw_write_set=["a.py"])
+            self.assertEqual(sr["min_formal_seats"], 1)
+            self.assertTrue(is_single_reviewer_scope_eligible(pure_cfg, sr))
+
     def call(self, callback, prompt="test", author="writer", key="task"):
         args = SimpleNamespace(wp_id=key, slice_id="slice")
         scope = dict(effective_scope="routine")

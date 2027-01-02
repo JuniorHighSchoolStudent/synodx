@@ -135,9 +135,10 @@ def route_work(root, effective, metadata, paths, *, core_gate_files=None, reques
     desired = "milestone" if kind == "milestone" else None
     if requested_scope == "major" and kind != "final_lookback":
         return _hold("explicit_major_scope_conflict")
-    if requested_scope == "milestone" and not (
-            kind == "implementation" and (effective.get("routine_package_review_policy") or {}).get(
-                "prevent_routine_s1_spillover") is True):
+    from synodx.policy.plan_review.plan_shortage import COST_GUARDED_TIER_POLICIES
+    r_pol = effective.get("routine_package_review_policy") or {}
+    l1_guarded = r_pol.get("prevent_routine_s1_spillover") is True or r_pol.get("l1_tier_policy") in COST_GUARDED_TIER_POLICIES
+    if requested_scope == "milestone" and not (kind == "implementation" and l1_guarded):
         desired = "milestone"
     if requested_scope not in (None, "routine", "milestone", "major"):
         return _hold("invalid_review_scope")

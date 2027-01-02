@@ -25,6 +25,7 @@ class PlanShortageTests(unittest.TestCase):
         _init_git_repo(self.root)
         path = self.root / ".git/synodx/project-config.json"
         path.parent.mkdir(exist_ok=True)
+        (path.parent / "discovered-models.json").write_text('{"models": []}', encoding="utf-8")
         path.write_text(json.dumps({
             "project_id": "scope-demo", "s1_review_mode": "dual_s1_or_mixed",
             "audit_quorum_shortage_strategy": "advisory_plus_1r1s",

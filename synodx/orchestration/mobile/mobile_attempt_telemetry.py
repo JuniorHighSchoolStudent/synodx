@@ -225,14 +225,17 @@ def _capture_attempt_telemetry(bridge, turn_id: str, chosen: Mapping, outcome: M
 
 
 def _complete_attempt_meta(bridge, turn_id: str, attempt_meta: Mapping) -> dict:
-    """Forward the exact millisecond start persisted at attempt begin into attempt_meta."""
+    """Forward millisecond start and task_id/stage_id persisted on the turn into attempt_meta."""
     meta = dict(attempt_meta)
-    if _valid_number(meta.get("attempt_started_ts_ms")):
-        return meta
     try:
         turn = get_task_turn(bridge._root, turn_id,
                              state_dir=getattr(bridge, "_state_dir", None)) or {}
     except Exception:
+        turn = {}
+    for field in ("task_id", "stage_id"):
+        if not meta.get(field) and isinstance(turn.get(field), str) and turn[field].strip():
+            meta[field] = turn[field].strip()
+    if _valid_number(meta.get("attempt_started_ts_ms")) or not turn:
         return meta
     if turn.get("attempt_id") is not None and turn.get("attempt_id") != meta.get("attempt_id"):
         return meta

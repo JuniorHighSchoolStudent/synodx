@@ -5,20 +5,11 @@
 ## 当前交付
 
 - **当前主线基线（`v0.1.0` 公开发布基线）**：代码树涵盖六层 **807** 个 `synodx/*.py` 模块与 **32** 个统一 CLI 子命令。完整公开变更由 [CHANGELOG.md](../CHANGELOG.md) 维护，派生实时状态由 `python -m synodx docs hook run / sync-status` 投影至 `.git/synodx/derived-status/`。
-- **近期主线交付**：
-  - **父方案与工作包分层**。父方案固定目标与模块权限。每轮由 Scheduler 校验精确写集和授权版本，越界只请求相应范围的授权。已接通任务面板、受管波次派发前的冷却复核、提交后回执验证。宿主接力按协议回执和实际桌面交互分别验收。
-  - **四级风险分级审监、零付费小包加速与多 WP 并行波次工作树集成（Track A + Track B + FAST-1/2）**：
-    - 落地 `routine` / `milestone` / `major` + 终态 `lookback` 四级分级审监与 `stall_evaluation` 停滞熔断、`.githooks/pre-commit` 精确暂存快照增量验证（`verify --changed --staged`）、可选 0 付费额度常规小包快车道（`routine_plan_review_mode` / `routine_code_review_mode: "advisory_only"`）及 `prevent_routine_s1_spillover` 防静默溢出烧 S1 额度；
-    - 落地 Layer 4 `wave_worktree_integrator.py` 原子多 WP 并行工作树集成、CLI `dispatch --wave-manifest`、项目级受信任 `approved_verifiers` / `verifier_id` 白名单与第 24 个 `stdio` MCP 工具 `coop_dispatch_wave`（强制拒收原始 `verify_cmd` 并严格映射 MCP `isError`）。
-  - **已导入项目默认两轮异族方案双审、五大外部先验对标与多 Desktop 前端 Plan 钩子闭环**：`onboard` 默认启用 `require_plan_review: true` 与 `plan_cross_review_mode: "always"`，新增两轮自动双审引擎（`coop_review_plan`、`plan-review run`、控制台 `POST /api/v1/plan-reviews/run`），强制核验社区 + OpenAI/Google/Anthropic/DeepSeek 先验对标、跑满 R1 盲审 + R2 交叉互评并打通 `wp_delegation` 回执门禁与三端 Desktop 前端 Plan 钩子（`desktop-hook` / `host-sync`）。
-  - **零侵入运行态生命周期、会话防冲突预检与显式握手收口**：打通四维活动会话与写锁预检（`desktop-session-preflight/1`、`coop_session_preflight`、`synodx session desktop-* / handshake-*`，强制 `archived=False` + `RUN_STATE_IDLE` 与活跃 `native_session_id` 唯一绑定）、`.git/synodx/` 零侵入扫描与账本/锁 inode 保护、OS 租约与基线核验的孤儿 `synodx-ephemeral-wt-*` 回收、带永久墓碑索引的传递闭包双账本归档（`gc compact-ledgers`）及收件箱/Dashboard `multi_agent_collaboration` 实时投影。
-  - **多 Agent Desktop × Trellis × MCP 显式握手、桌面接力与文档防漂移门禁**：落地 `.git/synodx/handshakes/` 握手账本与零 Token 事件等待流（`role-handshake/1`、`handshake-event/1`）、桌面会话熔断与两阶段续接包（`desktop-session-relay-packet/1`）、只读 Trellis 进度投影、`stdio` MCP 18 工具协同面（`coop_session_{register,rotate,preflight}`、`coop_trellis_status`、`coop_handshake_{offer,inbox,transition,wait}`）与 `arch_doc_sync_auditor.py` 防漂移门禁。
-  - **欠费熔断退出、充值免指纹重发现与自举开发闭环**：补齐 HTTP `402` 及余额/信用耗尽分类、运行时写回 `quota_exhausted=True`、`quota_half_open_cooldown_sec`（默认 `3600s`）免指纹单飞半开重探与多入口单调水位解锁；并落地 `project-status [--sync]`、`dispatch --working-tree-audit`、`dispatch --ephemeral-worktree` 与 MCP 编排工具。
-  - **调度器 v2 Phase 3 与 HarnessTax（`arXiv:2612.05657`）实证先验优化**：HRRN 连续单调老化与 Hub 跨项目公平欠额补偿、业务 DAG 的 HEFT 关键路径优先波次调度、源池 Gradient2 延迟梯度拥塞退避与跨进程快照、在线校准平滑正值 UCB 与审监超时退避联动、缓存 `0.10×` 折算与同模型跨源池 `paired_harness_tax_ratio`，以及 24 MiB 请求字节逃生阀/锯齿压缩预警、验证交接头尾截断与只读审监 `stop_refusal` 故障转移。
-  - **调度器 v2 Phase 2 与产品内建切片收口自动化**：补齐 Layer 2 分层贝叶斯时间衰减/确定性 UCB 在线闭环校准（`online-calibration/1`）及可选分配器接线、全量候选快照重放与容忍带校准（`full-candidate-replay/1`、`tolerance-band-calibration/1`）、配置中心前置影响分析（`config-impact-analysis/1`）、本地 `pricing-catalog/1` 配置透传与成本补全，以及 `docs hook install --post-commit/--all` 和原子化 `docs refresh-bindings` / `docs closeout`。
-  - **Remote Control Protocol v1 最小增量与提交 CI 回归体系**：补齐 `GET /api/v1/mobile/feed`（`synodx-mobile-feed/1`）、`EventCursorBuffer` 四类关键事件白名单脱敏 `notify_summary`、`public_tunnel_manager` 私有 Tailnet HTTPS 通道 `tailscale_serve`，并升级六层子包递归增量测试与 `.github/workflows/ci.yml` 分层提交回归。
-  - **`task_id` 粒度全调用成本与严格最低成本**：`dispatch --task-id/--stage-id` 与 `--wave-manifest`（顶层/WP 级透传，默认记录每个工作包用量）及 MCP `coop_dispatch_wave`/`coop_review_working_tree`、`plan-review` 统一归并到 `task_id`；`analytics --report --task-id` 汇总，倍率 `0.0` 非供应商零收费、未知保持 `unknown`；严格最低成本配 `cost_tolerance_ratio=0.0`、`advisory_paid_cost_cap_ratio=0.0` 与显式零倍率池。
-  - **调度探测生命周期加固与 HarnessTax / Pareto Phase 1**：统一硬故障与每源隔离前置门禁、`stop_refusal` 免标 `stale`、跨进程单飞半开恢复、Layer 2 Pareto/HarnessTax/影子回放与 `analytics` CLI、默认关闭常规 `ADVISORY-1` 扇出及只读清晰度诊断。
+- **近期主线交付摘要**（详细条目以 [CHANGELOG.md](../CHANGELOG.md) 为唯一权威）：
+  - **大任务 `task_id` 逐次成本账本与 L1/L2 `free_s1_first` 最低成本策略**：单一 `task_id` 跨 `plan-review`（含 `supersedes`/`resume`）、滚动 `--plan-draft`、波次派发、工作区审核、过程监督与移动端回合自动继承；`analytics --report [--task-id]` 输出去重逐次调用与消耗明细，分列项目倍率 `0.0` 与美元四态成本；L1/L2 新增 `l1/l2_tier_policy`（`free_s1_first | s2_only | free_s1_only | legacy`）与 `l1/l2_allow_paid`，支持 `dual_s1_or_mixed` + `strict_hold` 单席零倍率异族 S1 优先选路。
+  - **父方案模块授权、滚动拆包与波次隔离集成**：父方案固定目标与模块边界，Scheduler 按验收缺口与 `package-checkpoint/1` 滚动拆包，经 `wave_worktree_integrator.py`、`dispatch --wave-manifest` 与第 24 个 MCP 工具 `coop_dispatch_wave`（强制 `approved_verifiers` 白名单）原子合入。
+  - **默认异族方案双审、显式握手与零侵入生命周期**：`onboard` 默认开启两轮方案双审与五大外部先验核验；落地 `.git/synodx/handshakes/` 显式握手与零 Token 事件等待流、桌面四维防冲突预检、欠费熔断与 `3600s` 免指纹单飞重探、单任务资源表工作树回收（`store_task_resources.py` / `worktree_reclaim.py`）及 `mcp --release` 在线发布回滚。
+  - **调度器 v2 校准、远程增量订阅与分层 CI 回归**：落地 HRRN 老化、HEFT 关键路径波次排序、Gradient2 延迟梯度退避、Pareto/HarnessTax 与在线 UCB 校准、本地 `pricing-catalog/1`、Remote Control Protocol v1 `mobile/feed` 与 `verify --changed` 递归六层子包 AST 增量门禁。
 - **后续排期主线**：
   1. **长程会话与延迟梯度联调**：Stage 2 长程自动检查点、主动会话轮换前端续传闭环，以及跨进程持久化延迟梯度并发账本默认联调与离线容忍带回写工作流；
   2. **声明式团队编排与第三方适配器 SDK（P4 规划）**：在现有分层 JSON 配置与 `.git/synodx/handshakes/ledger.json` MCP 握手底座上，演进声明式 `team.yaml` 角色拓扑、常驻定时触发守护器与标准第三方 `RuntimeAdapter / ProjectAdapter / GateAdapter` 插件 SDK；
@@ -57,9 +48,9 @@
 | 协调 / 拆包 / 受审集成 | 使用 `BusinessDagOrchestrator`、`DisjointWriteSetClaimManager`、`pool-gate` 与 `docs` 门禁 | 负责拆包、不相交写集认领、无头看门狗派发、门禁验证与受审集成；不参与评审或监督投票 |
 | 波次并行实现 / 返修 | 由 `discover` 客观分层证据结合 `pool_gates`、`allowed_model_sources` 与 `pool_usage_weights` 动态选路 | 按不相交写集并行实现、测试与返修；作者 `origin_family` 进入污染集，不得参与本候选任何评审或监督席位 |
 | 内容评审·重大方案 | 异族双轮；新项目默认 `dual_s1_or_mixed` | 纯 `REVIEW` 席：优先 2×S1；仅一席合格 S1 时为 1×S1+2×S2 |
-| 内容评审·L1/L2 | L1 一名异族 S2 轻审；L2 一名异族 S2 深审 | 可配仅 S2 或零倍率；只允许免费时未知费用不合格 |
+| 内容评审·L1/L2 | L1/L2 单席异族正式 `REVIEW`（支持 `free_s1_first` / `s2_only` / `free_s1_only`） | 优先零倍率异族 S1、其次 S2，禁付费 S1 溢出；禁付费时未知费用不合格 |
 | 内容评审·L3 | 最终快照 Lookback 加异族 S1 双轮 | 未达标即停并提交一次裁决；历史签收不代替本审 |
-| 执行过程调度监督 | 确定性规则（零模型）→ S3 轻量 → S2 深度 | 不占内容评审票；S3/S2 自动分级按批次验收（`planned`），缺席不得报已监督 |
+| 执行过程调度监督 | 确定性规则（`rules_only` 零模型，已落地）→ S3 轻量 → S2 深度 | 不占内容评审票；S3/S2 自动分级按批次验收（`planned`），缺席不得报已监督 |
 
 - **源池门禁与权重分离**：`pool_gates`、`enforce_pool_gates`、`default_pool_enabled`、`pool_usage_weights`、`allowed_model_sources` 与 `audit_role_min_tiers` 统一置于用户可配策略层，贯穿探测、分配、并发追踪、执行与仲裁收票。
 - **按池自适应并发**：各已启用 `backend_pool_id` 独立维护 AIMD 配额；停用池在全链路拦截，切换 `enabled: true` 即可零代码改动恢复。

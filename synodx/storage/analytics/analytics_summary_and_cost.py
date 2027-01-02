@@ -186,41 +186,28 @@ def summarize_dispatch_analytics_impl(
         hooks=hooks,
     )
     resolved_pricing, resolved_prior, resolved_allow_prior = _resolve_analytics_pricing_inputs_impl(
-        project_root,
-        pricing_table=pricing_table, public_prior=public_prior,
-        allow_prior_fallback=allow_prior_fallback,
-        global_config_path=global_config_path,
-        project_config_path=project_config_path,
-        hooks=hooks,
-    )
+        project_root, pricing_table=pricing_table, public_prior=public_prior,
+        allow_prior_fallback=allow_prior_fallback, global_config_path=global_config_path,
+        project_config_path=project_config_path, hooks=hooks)
     slice_task_summary = _build_slice_task_summary_impl(
-        records,
-        project_root=turn_root, state_dir=state_dir,
-        project_id=project_id, activity_check=shared_activity_check, now_ts=raw_now,
-        dispatch_slice_map=dispatch_slice_map,
+        records, project_root=turn_root, state_dir=state_dir, project_id=project_id,
+        activity_check=shared_activity_check, now_ts=raw_now, dispatch_slice_map=dispatch_slice_map,
         pricing_table=resolved_pricing, public_prior=resolved_prior,
-        allow_prior_fallback=resolved_allow_prior,
-        hooks=hooks,
-    )
-    by_pool = _group_by_key(
-        records, lambda r: (str(r.get("pool") or "unknown"),), lambda k, _g: {"pool": k[0]})
-    by_model = _group_by_key(
-        records,
-        lambda r: (str(r.get("pool") or "unknown"), str(r.get("model") or "unknown")),
-        lambda k, _g: {"pool": k[0], "model": k[1], "profile_id": f"{k[0]}/{k[1]}"})
-    by_role = _group_by_key(
-        records, lambda r: (str(r.get("role") or "unknown"),), lambda k, _g: {"role": k[0]})
-    by_complexity = _group_by_key(
-        records,
-        lambda r: (str(r.get("complexity") or "unknown"),),
-        lambda k, _g: {"complexity": k[0]})
+        allow_prior_fallback=resolved_allow_prior, hooks=hooks)
+    by_pool = _group_by_key(records, lambda r: (str(r.get("pool") or "unknown"),), lambda k, _g: {"pool": k[0]})
+    by_model = _group_by_key(records, lambda r: (str(r.get("pool") or "unknown"), str(r.get("model") or "unknown")),
+                             lambda k, _g: {"pool": k[0], "model": k[1], "profile_id": f"{k[0]}/{k[1]}"})
+    by_role = _group_by_key(records, lambda r: (str(r.get("role") or "unknown"),), lambda k, _g: {"role": k[0]})
+    by_complexity = _group_by_key(records, lambda r: (str(r.get("complexity") or "unknown"),), lambda k, _g: {"complexity": k[0]})
+    enriched_for_tasks, _ = _enrich_records_with_cost_impl(
+        records, pricing_table=resolved_pricing, prior=resolved_prior, allow_prior_fallback=resolved_allow_prior)
     summary = {
         "schema": DISPATCH_ANALYTICS_SCHEMA, "window_days": window_days,
         "generated_at": stamp, "source_kind": source_kind,
         "corrupt_lines": corrupt_lines, "overall": _compute_group_metrics(records),
         "by_pool": by_pool, "by_model": by_model, "by_role": by_role,
         "by_complexity": by_complexity,
-        "by_task": build_task_cost_summary(records, include_calls=False),
+        "by_task": build_task_cost_summary(enriched_for_tasks, include_calls=True),
         "recommendations": _build_recommendations(records, by_pool, by_model),
         "task_summary": task_summary, "slice_task_summary": slice_task_summary,
         "watched_exec_runs": watched_exec_runs,

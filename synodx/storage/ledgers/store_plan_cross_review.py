@@ -133,7 +133,7 @@ def _validate_plan_entry(key: object, value: object) -> dict:
         entry["effective_audit_role_min_tiers"] = dict(role_min_tiers)
     if "r1_bundle_sha256" in value:
         entry["r1_bundle_sha256"] = r1_bundle
-    for field in ("supersedes", "superseded_by"):
+    for field in ("supersedes", "superseded_by", "task_id"):
         link = _optional_link(value, field)
         if field in value:
             entry[field] = link
@@ -206,6 +206,8 @@ def _validate_receipt(payload: object) -> dict:
     if payload.get("schema") != PLAN_APPROVAL_RECEIPT_SCHEMA:
         raise _corrupt("plan_receipt_invalid_schema")
     _require_text(payload.get("plan_id"), "plan_receipt_invalid_plan_id")
+    if "task_id" in payload and payload.get("task_id") is not None:
+        _require_text(payload.get("task_id"), "plan_receipt_invalid_task_id")
     _require_text(payload.get("plan_sha256"), "plan_receipt_invalid_plan_sha256")
     _require_text(payload.get("base_commit"), "plan_receipt_invalid_base_commit")
     if payload.get("status") != "approved":

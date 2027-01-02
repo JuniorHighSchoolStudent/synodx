@@ -118,6 +118,9 @@ class TaskIdTelemetryAnalyticsTests(unittest.TestCase):
             self.assertEqual(report["by_task"]["task_count"], 1)
             md = format_execution_cost_report_markdown(report)
             self.assertIn("按任务消耗明细 (task_id 粒度)", md)
+            self.assertIn("逐次调用与消耗明细", md)
+            self.assertIn("零倍率调用 (0.0 项目计量)", md)
+            self.assertIn("cli_dispatch:d-r1:1", md)
             self.assertIn("task-xyz", md)
 
             redacted_sum = redact_analytics_for_viewer(summary)
@@ -128,6 +131,93 @@ class TaskIdTelemetryAnalyticsTests(unittest.TestCase):
             redacted_rep = redact_cost_report_for_viewer(report)
             self.assertEqual(redacted_rep["by_task"], [])
             self.assertEqual(redacted_rep["task_count"], 1)
+
+    def test_big_task_id_persists_across_plan_supersedes_and_downstream_dispatch(self) -> None:
+        from synodx.orchestration.plan_review.plan_cross_review_engine import (
+            PlanCrossReviewEngineError, finalize_plan_review, freeze_plan_candidate,
+            seal_r1_and_start_r2, start_blind_round1, submit_r1_review,
+        )
+        from synodx.storage.analytics.analytics_task_cost import extract_review_task_context
+        from synodx.storage.analytics.dispatch_analytics import format_analytics_text
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            rt = root / ".git" / "synodx"
+            rt.mkdir(parents=True)
+            ledger = rt / "plan-cross-review-ledger.json"
+            sha1, sha2, head = "a" * 64, "b" * 64, "c" * 40
+            freeze_plan_candidate(
+                ledger, plan_id="plan-v1", plan_sha256=sha1, base_commit=head,
+                goal_digest="goal", acceptance_criteria=["ac1"],
+                required_seats=["REVIEW-1", "SUP-1"], tainted_families=["google-gemini"],
+                cross_review_mode="on_disagreement", task_id="big-task-01", now_ts=100,
+            )
+            start_blind_round1(ledger, plan_id="plan-v1", now_ts=101)
+            submit_r1_review(ledger, plan_id="plan-v1", now_ts=102, submission={
+                "seat": "REVIEW-1", "origin_family": "openai-gpt", "actor_id": "p1:m1",
+                "capability_tier": "tier_s1", "plan_sha256": sha1,
+                "verdict": "CHANGES_REQUESTED",
+                "findings": [{"finding_id": "F-1", "severity": "Blocker", "category": "arch",
+                              "claim": "c", "evidence": "e", "suggested_fix": "s"}],
+            })
+            submit_r1_review(ledger, plan_id="plan-v1", now_ts=103, submission={
+                "seat": "SUP-1", "origin_family": "xai-grok", "actor_id": "p2:m2",
+                "capability_tier": "tier_s1", "plan_sha256": sha1,
+                "verdict": "CHANGES_REQUESTED",
+                "findings": [{"finding_id": "F-2", "severity": "Blocker", "category": "arch",
+                              "claim": "c", "evidence": "e", "suggested_fix": "s"}],
+            })
+            from synodx.orchestration.plan_review.plan_cross_review_engine import submit_r2_cross_review
+            sealed = seal_r1_and_start_r2(ledger, plan_id="plan-v1", now_ts=104)
+            for seat, fam, peer_fid in (("REVIEW-1", "openai-gpt", "F-2"), ("SUP-1", "xai-grok", "F-1")):
+                submit_r2_cross_review(ledger, plan_id="plan-v1", now_ts=104, submission={
+                    "seat": seat, "origin_family": fam, "capability_tier": "tier_s1",
+                    "plan_sha256": sha1, "r1_bundle_sha256": sealed["r1_bundle_sha256"],
+                    "verdict": "CHANGES_REQUESTED",
+                    "cross_examinations": [{"finding_ref": peer_fid, "stance": "endorse", "rationale": "agree"}],
+                    "new_findings": [],
+                })
+            finalize_plan_review(ledger, plan_id="plan-v1", now_ts=105)
+
+            # Conflicting task_id on supersedes must fail closed
+            with self.assertRaises(PlanCrossReviewEngineError) as err_ctx:
+                freeze_plan_candidate(
+                    ledger, plan_id="plan-v2-bad", plan_sha256=sha2, base_commit=head,
+                    goal_digest="goal", acceptance_criteria=["ac1"],
+                    required_seats=["REVIEW-1", "SUP-1"], tainted_families=["google-gemini"],
+                    supersedes="plan-v1", task_id="wrong-task", now_ts=106,
+                )
+            self.assertEqual(err_ctx.exception.code, "plan_task_id_mismatch")
+
+            # Omitting task_id on supersedes automatically inherits big-task-01
+            rec_v2 = freeze_plan_candidate(
+                ledger, plan_id="plan-v2", plan_sha256=sha2, base_commit=head,
+                goal_digest="goal", acceptance_criteria=["ac1"],
+                required_seats=["REVIEW-1", "SUP-1"], tainted_families=["google-gemini"],
+                cross_review_mode="on_disagreement", supersedes="plan-v1", now_ts=107,
+            )
+            self.assertEqual(rec_v2["task_id"], "big-task-01")
+            start_blind_round1(ledger, plan_id="plan-v2", now_ts=108)
+            for seat, fam in (("REVIEW-1", "openai-gpt"), ("SUP-1", "xai-grok")):
+                submit_r1_review(ledger, plan_id="plan-v2", now_ts=109, submission={
+                    "seat": seat, "origin_family": fam, "actor_id": f"p:{seat}",
+                    "capability_tier": "tier_s1", "plan_sha256": sha2, "verdict": "PASS", "findings": [],
+                })
+            seal_r1_and_start_r2(ledger, plan_id="plan-v2", now_ts=110)
+            fin = finalize_plan_review(ledger, plan_id="plan-v2", receipt_path=rt / "rec.json", now_ts=111)
+            self.assertEqual(fin["receipt"]["task_id"], "big-task-01")
+
+            # Downstream dispatch bound to plan-v2 inherits big-task-01 automatically
+            tid, sid = extract_review_task_context(SimpleNamespace(stage_id="wave-1"), root=root, plan_id="plan-v2")
+            self.assertEqual((tid, sid), ("big-task-01", "wave-1"))
+            record_dispatch_telemetry(
+                root, pool="deepseek-relay-pool", model="deepseek-relay/DeepSeek-V4.1-Flash",
+                role="EXEC-E3", ok=True, duration_ms=300, credit_multiplier=0.0,
+                dispatch_id="d-inh", attempt_index=1, now_ts=120, task_id=tid, stage_id=sid,
+            )
+            txt = format_analytics_text(summarize_dispatch_analytics(root, window_days=0))
+            self.assertIn("By Task (task_id):", txt)
+            self.assertIn("big-task-01", txt)
 
     def test_plan_review_and_supervision_emitters_record_task_id_and_usage(self) -> None:
         with tempfile.TemporaryDirectory() as td:

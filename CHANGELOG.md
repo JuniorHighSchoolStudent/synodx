@@ -8,15 +8,19 @@
 
 ### Added
 
+- L1/L2 分级审核策略扩展：`routine_package_review_policy` 新增 `l1_tier_policy` / `l2_tier_policy`（`free_s1_first | s2_only | free_s1_only | legacy`）与 `l1_allow_paid` / `l2_allow_paid`，在 `dual_s1_or_mixed`（含 `strict_hold`）下支持单席优先调度零倍率异族 S1、其次 S2 并阻断付费 S1 溢出，仅允许免费时将未知费用判为不合格。
+- 大任务 `task_id` 全生命周期继承与逐次调用消耗报表：`plan-review`（`--task-id` / `coop_review_plan`）将显式 `task_id` 持久化至冻结方案与 `plan-approval-receipt/1`，跨 `supersedes`、`resume`、滚动 `--plan-draft`、`FeatureWaveBarrier`、波次派发、工作区审核、过程监督与移动端回合自动继承（冲突报 `plan_task_id_mismatch`）；`analytics --report` 新增按 `task_id` 分组的「逐次调用与消耗明细」表并分列项目计量倍率与四态美元成本，`analytics` 文本摘要新增 `By Task (task_id)`。
 - 统计合同补充 `task_id` 粒度：`dispatch-telemetry-record/1` 可选 `task_id`、`stage_id`、`tier`；`by_task` 按 `explicit` 与 `unattributed` 聚合，去重后报告覆盖率和定价目录摘要。
 - MCP 常驻接入支持跨会话发布和回滚。新请求使用已激活的代码，旧请求保留原快照。工作进程退出后，客户端可核对账本再决定如何恢复。
 
 ### Changed
 
-- 重构全部 7 张 `docs/diagrams/*.svg` 架构图与 `docs/diagrams/index.html` 为浅色工程风格，并与 `README.md`、`docs/design.md`、`docs/roadmap.md` 及审监/成本/统计子合同同步对齐 `product.html`（统一任务控制面、L0–L3 纯 `REVIEW` 与 规则→S3→S2 过程监督分离、最低成本配置组合与 `task_id` 全调用归因）。
+- 全面重绘 7 张系统架构图（`docs/diagrams/00..06.svg`）与 `docs/diagrams/index.html` 图集（补齐 `<title>`/`role="img"`/图例、消除悬空断线与泳道时序矛盾、将八条不变量与五阶自举重构为真实连接拓扑），并精简对齐 `README.md`、`docs/design.md`、`docs/roadmap.md` 及全部审监/选路/配置/统计子合同。
 - 路线图写入工作台 P0–P4 与 18 个工作包依赖，并标明已运行的 `dual_s1_or_mixed` 试点只覆盖正式评审到两包验证。README 示例改为该模式加严格最低成本预览/写入，以及 `analytics --report --task-id`。
 
 ### Fixed
+
+- 修复单测临时目录 `discovered-models.json` 触发全局共享能力矩阵写入导致 `p-*`/`pool-0..2` 测试源池污染 `~/.synodx/capability-evidence.json` 的隔离缺陷；修复 `summarize_dispatch_analytics` 在构建 `by_task` 前未先执行本地 `pricing-catalog/1` 定价富化及 Markdown 报告汇总表重复输出「成本未知调用」行的问题。
 
 - 根治无休止审核循环与任务后 worktree/运行态滞留：收敛 Desktop Hook 停审与执行路由、保留项目显式 on_disagreement、补齐 plan_review_stall 连续未收敛熔断、修复未指定 --review-scope 缺省 major 短路；新增 L3 单任务资源状态表（store_task_resources.py）与 L5 状态表驱动回收（worktree_reclaim.py、gc register-worktree/reclaim-task/prune-worktrees）、统一临时/波次沙箱前缀与 Windows 重试删除、接入 docs closeout 非致命收尾钩子并过滤过期 session-chains 告警。
 - 修复波次派发（`dispatch_wave_manifest.py`）硬编码 `no_record_usage=True` 静默丢弃工作包执行遥测与配额记录的缺陷，补齐 `dispatch --task-id/--stage-id`、`--wave-manifest`、`coop_dispatch_wave`、`coop_review_working_tree` 与 `plan-review` R1/R2 的 `task_id` 全链路透传；同步修复 `dispatch_wave_supervision.py` 在 `allow_paid=False` 时误拦截 `0.0` 免费只读监督席的问题。

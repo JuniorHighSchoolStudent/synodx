@@ -195,13 +195,12 @@ def validate_wave_dispatch_manifest(
         val = manifest.get(key)
         if val is not None and (not isinstance(val, str) or not val.strip()):
             raise DispatchProfileError("invalid_wave_manifest")
+    meta_tids = {w["review_metadata"]["task_id"] for w in ordered_wps if isinstance(w.get("review_metadata"), Mapping) and w["review_metadata"].get("task_id")}
+    top_tid = manifest["task_id"].strip() if isinstance(manifest.get("task_id"), str) else (next(iter(meta_tids)) if len(meta_tids) == 1 else None)
     return {
-        "schema": WAVE_DISPATCH_MANIFEST_SCHEMA, "max_workers": raw_mw,
-        "work_packages": ordered_wps, "union_write_set": union_ws,
-        "plan_approval_receipt": plan_receipt, "plan_id": manifest.get("plan_id"),
-        "plan_anchor_digest": manifest.get("plan_anchor_digest"),
-        "task_id": manifest["task_id"].strip() if isinstance(manifest.get("task_id"), str) else None,
-        "stage_id": manifest["stage_id"].strip() if isinstance(manifest.get("stage_id"), str) else None,
+        "schema": WAVE_DISPATCH_MANIFEST_SCHEMA, "max_workers": raw_mw, "work_packages": ordered_wps, "union_write_set": union_ws,
+        "plan_approval_receipt": plan_receipt, "plan_id": manifest.get("plan_id"), "plan_anchor_digest": manifest.get("plan_anchor_digest"),
+        "task_id": top_tid, "stage_id": manifest["stage_id"].strip() if isinstance(manifest.get("stage_id"), str) else None,
     }
 
 
@@ -298,8 +297,8 @@ def _build_wp_dispatch_args(root: Path, base_args, wp: Mapping, sandbox_root: Pa
         plan_anchor_digest=getattr(base_args, "plan_anchor_digest", None),
         plan_approval_receipt=getattr(base_args, "plan_approval_receipt", None),
         task_title=None, wp_title=None, slice_title=None, _parent_scheduler_lease_id=parent_lease_id,
-        task_id=wp.get("task_id") or getattr(base_args, "task_id", None),
-        stage_id=wp.get("stage_id") or getattr(base_args, "stage_id", None),
+        task_id=wp.get("task_id") or (wp.get("review_metadata") or {}).get("task_id") or getattr(base_args, "task_id", None),
+        stage_id=wp.get("stage_id") or (wp.get("review_metadata") or {}).get("stage_id") or getattr(base_args, "stage_id", None),
     )
 
 
