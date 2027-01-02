@@ -41,7 +41,7 @@
   - 全局独占字段（如 `pool_concurrency_limits`、`allowed_import_roots`、`allowed_remote_hosts`）按 `target_scope="global"` 绑定 `global_sha256` 独立提交，与 `project_sha256` 分离；409 提示重新载入，切换项目清空未保存草稿。
 - **只读脱敏、安全渲染与统一分析出口**：`viewer` 禁用写入并跳过仅 Owner 的设备清单接口；扫码二维码以 `data:image/svg+xml` 呈现，严禁注入原始 HTML/SVG；监控视图消费 `/api/v1/analytics?format=unified`（零调用废弃别名）；运维写动作（GC 计划/执行、文档审计、Nginx 配置）走 `POST` 且零外部 CDN。
 - **全站三层选中态与中文枚举**：四个控制台视图统一三层选中态：主侧栏主色指示条 + 柔和底色 + 加粗，二级导航/主页签柔和底色 + 细描边，筛选芯片轻量描边。调度模式、GC 健康、预设、探测失败、阶段/计划状态等协议枚举中文化（原码入 tooltip），大数千分位，移除裸 API/JSON 路径，既有测试钩子兼容。
-- **工作台与待处理数单一事实来源（`工作台` 视图）**：`Sidebar` 导航徽标、`工作台` KPI 与 `任务与会话` 汇总共用同一待处理计数（人工求助 + 待审批回合 + 工作树隔离），`viewer` 快照下一致；工作台提供活跃任务卡片（带 `(task_key, run_version)` 跳转任务级时间线）、近期交付摘要、调度暂停/恢复 CAS 意图及快速需求/回合派发（`observe` 禁用 `work` 写入）。
+- **工作台与待处理数单一事实来源（`工作台` 视图）**：`Sidebar` 导航徽标、`工作台` KPI 与 `任务与会话` 共用同一待处理计数（人工求助 + 待审批回合 + 工作树隔离），`viewer` 快照一致；现行提供活跃任务卡片、近期交付摘要、调度暂停/恢复 CAS 意图与快捷回合派发（`observe` 禁 `work` 写入）；目标任务页（`planned`）按四区（阶段路线、工作包图、审批与审监设置、收件箱与成本）共用统一事件游标演进。
 - **任务与会话双页签治理（`任务与会话` 视图）**：收敛为「待办与审批」「会话与回合」两页签，纯中文，移除重复配对/隧道表单及假按钮；覆盖 `approval_digest` 回合审批与排队取消、整数 `expected_revision` 与 409 横幅的求助处置及草稿经验沉淀、6 字段工作树隔离解除、活跃授权吊销、快速需求录入、会话分桶与右侧详情抽屉（`continue`/`rotate`/`recover-rotation`）。
 - **未脱敏只读接口默认闭门守卫（Fail-Closed Role Gate）**：当前 `activeProjectId` 的 `/api/v1/snapshot` 返回并核验 `redacted !== true && viewer !== true` 前保持闭门；首屏/快照失败/项目切换/`viewer` 下零请求 `/api/v1/inbox`、`/api/v1/voice/intakes` 与 `/api/v1/voice/capabilities`，切换项目立即清空工作台、待办与会话状态。
 

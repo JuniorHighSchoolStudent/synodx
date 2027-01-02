@@ -23,6 +23,7 @@
   2. **声明式团队编排与第三方适配器 SDK（P4 规划）**：在现有分层 JSON 配置与 `.git/synodx/handshakes/ledger.json` MCP 握手底座上，演进声明式 `team.yaml` 角色拓扑、常驻定时触发守护器与标准第三方 `RuntimeAdapter / ProjectAdapter / GateAdapter` 插件 SDK；
   3. **经验与知识积累受控改进闭环（P5 规划）**：在现有遥测统计与离线 Pareto/影子回放基础上，落地项目内 `knowledge/` 经验条目（Observation → Lesson → Improvement）检索复用、冻结评测集对照验证与有界试用激活/回滚闭环；
   4. **远程多宿主机协同**：与独立远程仓 [synodx-remote](https://github.com/JuniorHighSchoolStudent/synodx-remote) 的多宿主机与双向审批演进。
+  5. **统一任务工作台与分阶段调度（演进中）**：自有工作台、受托 Desktop、CLI 与 API 经统一任务控制接口进入唯一 Scheduler。四区为阶段路线、工作包图、审批与审监设置、收件箱与成本。S3/S2 自动分级监督按批次接入验收。委托按阶段受控，并按审查对象动态排除原作者；未落地部分保持 `planned`。
 - 前 36 条历史切片 DAG 见 [历史切片归档](roadmap-archive.md)。
 
 ## 当前开发团队与多源动态协作约束
@@ -33,8 +34,10 @@
 |---|---|---|
 | 协调 / 拆包 / 受审集成 | 使用 `BusinessDagOrchestrator`、`DisjointWriteSetClaimManager`、`pool-gate` 与 `docs` 门禁 | 负责拆包、不相交写集认领、无头看门狗派发、门禁验证与受审集成；不参与评审或监督投票 |
 | 波次并行实现 / 返修 | 由 `discover` 客观分层证据结合 `pool_gates`、`allowed_model_sources` 与 `pool_usage_weights` 动态选路 | 按不相交写集并行实现、测试与返修；作者 `origin_family` 进入污染集，不得参与本候选任何评审或监督席位 |
-| 旗舰跨家族内容评审 | 按项目冻结配置动态分配与全部作者家族两两互不相交的已启用池旗舰 `tier_s1` 会话 | 审计架构/SOLID/SSOT、契约符合性与测试边界；强制 `tier_s1` 能力下限，禁止弱模型担任评审席 |
-| 旗舰跨家族独立监督 | 按项目冻结配置分配与作者及评审家族均互不相交的已启用池旗舰 `tier_s1` 会话 | 核对唯一写入、锁边界、漏验、提前宣称合入或发布及缺失原件；强制 `tier_s1` 能力下限，禁止弱模型担任监督席 |
+| 内容评审·重大方案 | 异族双轮；新项目默认 `dual_s1_or_mixed` | 优先 2×S1；仅一席合格 S1 时为 1×S1+2×S2，三席均为正式 `REVIEW` |
+| 内容评审·L1/L2 | L1 一名异族 S2 轻审；L2 一名异族 S2 深审 | 可配仅 S2 或零倍率；只允许免费时未知费用不合格 |
+| 内容评审·L3 | 最终快照 Lookback 加异族 S1 双轮 | 未达标即停并提交一次裁决；历史 `SUP` 签收席不代替本审 |
+| 执行过程调度监督 | 确定性规则（零模型）→ S3 轻量 → S2 深度 | 不占内容评审票；S3/S2 自动分级按批次验收，缺席不得报已监督 |
 
 - **源池门禁与权重分离**：`pool_gates`、`enforce_pool_gates`、`default_pool_enabled`、`pool_usage_weights`、`allowed_model_sources` 与 `audit_role_min_tiers` 统一置于用户可配策略层，贯穿探测、分配、并发追踪、执行与仲裁收票。
 - **按池自适应并发**：各已启用 `backend_pool_id` 独立维护 AIMD 配额；停用池在全链路拦截，切换 `enabled: true` 即可零代码改动恢复。

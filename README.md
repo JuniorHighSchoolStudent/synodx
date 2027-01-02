@@ -176,16 +176,16 @@ cp examples/turn-executors.example.json ~/.synodx/turn-executors.json
 
 ### 2. 关键的审查席位与模型池设置（`<repo>/.git/synodx/project-config.json`）
 
-为什么这项设置是工作的前提？因为 SynodX 要求**写代码的作者、做代码评审的 Reviewer、做独立复核的 Supervisor 必须来自不同厂商的模型家族**（比如你正在用 Gemini 写代码，审查席位就只能从 OpenAI GPT、Anthropic Claude、xAI Grok 等其他厂商配好只读 `ask` 模板的模型池里挑）。如果本机只装了 2～3 家工具，按默认「2 评审 + 1 监督」（加上作者共需 4 家不同厂商）就会因凑不够厂商而停下，按下表调好即可顺畅运行：
+为什么这项设置是工作的前提？因为 SynodX 要求**写代码的作者与正式评审席位来自不同厂商的模型家族**。新版内容评审（`s1_review_mode="dual_s1_or_mixed"`）由纯 `REVIEW` 席承担，L1/L2 小包与合包默认单名异族 `tier_s2`，执行过程监督（规则 → S3 → S2）另行核对派发而不占内容票：
 
 | 关键配置项 | 默认值 | 用途与常见调整建议 |
 |---|---|---|
-| `quorum_min_reviewers` / `quorum_min_supervisors` | `2` / `1` | 正式审查席位数（常规下限为 `2` 评审 + `1` 监督；厂商少于 4 家时保持默认并配合下方 `audit_quorum_shortage_strategy` 自动启用 1R1S 缺席模式） |
-| `audit_role_min_tiers` | `{"REVIEW": "tier_s1", "SUP": "tier_s1"}` | 评审与监督席要求的最低模型规格，防止拿小模型敷衍走过场 |
-| `audit_quorum_shortage_strategy` | `"strict_hold"` | 不同厂商池不够时的处理：`"strict_hold"` 直接报错；**本机装 3 家工具推荐设 `"advisory_plus_1r1s"`**（1 别家评审 + 1 别家监督 + 1 不计票顾问）；设 `"advisory_plus_2r1s_degraded"` 则允许评审按 `degraded_audit_fallback_tiers` 退回 `tier_s2`（监督不降档） |
-| `advisory_seats_enabled` | `true` | 是否允许同厂商 `tier_s1` 模型出任不计票的参考顾问（只提补充建议，不决定通过与否） |
-| `pool_gates` / `pool_usage_weights` | 全开 / 等权 | 单独开关某个模型池（`{"grok-pool": {"enabled": false}}`）或调整日常分配比例 |
-| `pool_allowed_roles` | 不限 | 限制某模型池只干特定活（例如昂贵池只设 `["REVIEW-1", "SUP-1"]` 专门审代码） |
+| `s1_review_mode` | `"dual_s1_or_mixed"` | 重大方案优先双 `tier_s1` 异族双轮，缺第二席 S1 时自动切 `1×S1 + 2×S2` 纯 `REVIEW` 席；旧仓可选 `"legacy"` |
+| `routine_package_review_policy` | L1/L2 单席 `tier_s2` | 常规小包（L1 轻审）与阶段合包（L2 深审）默认单名异族 S2 并防 S1 溢出，显著降费 |
+| `cost_balance_mode` / 容忍带 | `free_first_weighted` | 保留免费 E3 级联试跑与免费池探测；配 `cost_tolerance_ratio=0.0` 与 `advisory_paid_cost_cap_ratio=0.0` 严格最低成本 |
+| `plugin_configs.dispatch_supervision` | `rules_only` | 执行过程监督先跑零模型确定性规则，疑点可按需升 S3 轻量 / S2 深度监督，不占内容评审票 |
+| `advisory_seats_enabled` | `true` | 是否允许同厂商 `tier_s1` 出任不计票参考顾问（配 `advisory_paid_cost_cap_ratio=0.0` 仅用免费顾问） |
+| `pool_gates` / `pool_allowed_roles` | 全开 / 不限 | 单独开关模型池（`{"grok-pool":{"enabled":false}}`）或限制某池仅担特定角色（新版内容评审用 `["REVIEW"]`，旧合同含 `SUP`） |
 
 **先按下一节执行 `onboard --mode observe` 完成只读导入**（确保配置文件建在 `<repo>/.git/synodx/project-config.json`），之后即可在 `synodx dashboard` 网页控制台可视化点选，或用命令行先预览再写入（全部字段见 [分层配置](docs/design/configuration.md) 与 [角色分离](docs/design/collaboration/index.md)）：
 

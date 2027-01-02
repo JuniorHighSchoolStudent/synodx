@@ -67,9 +67,8 @@
 | `deficit_decay_half_life_sec` | `86400.0` | `60.0 .. 2592000.0` | `deficit_policy_invalid` |
 | `deficit_clamp_max` | `2.0` | `0.1 .. 20.0` | `deficit_policy_invalid` |
 
-- 省略与显式传入默认值纳入一致策略摘要；非默认值进入 `effective_digest` 与选路诊断。
-- `cli_commands._allocate_options()` 透传全部 5 键到分配器；Control Center summary 返回完整 `effective_config`，UI/路由支持 `pool_model_controls` 三字段及 `cost_tolerance_ratio`、`advisory_paid_cost_cap_ratio` 标量编辑，preview/apply 执行同一 fail-closed 范围校验与冲突诊断。
-- 各键对选路算法、容忍带与欠额写回的语义约束见 [selection-and-cost.md](scheduler/selection-and-cost.md)。
+- 省略与显式默认值纳入同一策略摘要；非默认值进入 `effective_digest`。五键经 `cli_commands._allocate_options()` 透传，preview/apply 对标量做同一 fail-closed 校验。
+- **零容忍最低成本（推荐，非默认）**：`cost_tolerance_ratio=0.0` 与 `advisory_paid_cost_cap_ratio=0.0`。前者收到精确最低成本，后者禁付费顾问、只留免费顾问。默认仍为 `0.05` 与 `0.20`。语义见 [selection-and-cost.md](scheduler/selection-and-cost.md)。
 
 ## 5. Control Center 5 面板功能 SSOT 组织（`implemented`）
 
@@ -83,8 +82,8 @@ Dashboard Control Center 按功能唯一职责划分 5 个配置分组，消除�
 | **项目接入与互联** | 本地挂载、远程 Git 导入与移动端扫码配对 | 提供项目接入与快捷定位入口，不复制策略编辑器 |
 | **运行监控与诊断** | 只读运行指标、多维统计与受权限约束的运维动作 | **零策略配置表单**；解除冷却、GC 与自举观测保留 Owner/Viewer 权限边界与本页可见反馈 |
 
-- **工作包执行监督**　项目配置 `plugin_configs.dispatch_supervision` 只接受 `enabled`、`mode`、`max_calls`、`max_credit_multiplier`、`allow_paid`。缺省兼容既有项目，未启用时只提供规则观察，不增加模型调用。启用后 `rules_only` 使用规则拦截，`s3_then_s2` 允许轻量初筛与一次深度升级，`s2` 明确指定深度复核。模型调用须显式授权且有剩余额度和符合要求的无工具只读席。缺席、价格与身份未核实或共享额度耗尽时，不得将监督报告为通过。详见[调度监督分工](collaboration/index.md)。
-- **S1 正式评审策略**　新接入项目写入 `s1_review_mode=dual_s1_or_mixed`。复用已有配置时保留项目的显式选择，旧配置缺少该字段时沿用 `legacy`。选择 `dual_s1` 时需要两名不同家族的 S1 评审员。选择 `dual_s1_or_mixed` 时优先同一组合，只有缺少第二个合格 S1 家族时才启用一名 S1 和两名 S2。三席均为内容评审，不能使用同源或零票顾问替代。设置页在「调度与审监策略」提供这三个选项。超过标准人数的自定义合同继续按原约束执行。配置变更进入治理摘要，旧审批不能跨策略复用。详见[方案与工作区审查](collaboration/workflow-and-plan-review.md)。
+- **审监分离**：内容评审看 `s1_review_mode`（`REVIEW` 席）；过程监督看 `plugin_configs.dispatch_supervision`（`enabled`、`mode`、`max_calls`、`max_credit_multiplier`、`allow_paid`），两套不共用席位。缺省不调用模型。`rules_only` 只做规则拦截；`s3_then_s2` 为轻量初筛加一次深度升级；`s2` 指定深度复核。调用须显式授权、有额度且为无工具只读席。缺席、价格或身份未核实、额度耗尽时不得报监督通过。详见[调度监督分工](collaboration/index.md)。
+- **内容评审**：新项目写 `s1_review_mode=dual_s1_or_mixed`；旧配置缺字段则为 `legacy`；已有显式值保持。`dual_s1` 要两名异族 S1。`dual_s1_or_mixed` 优先同样组合，缺第二名合格 S1 时改为一名 S1 加两名 S2。三席都是内容评审，不能用同源或零票顾问顶替。L1/L2 可配仅 S2 或零倍率策略；只允许免费时未知费用不合格。旧审批不能跨策略复用。详见[方案与工作区审查](collaboration/workflow-and-plan-review.md)。
 - **共享策略保存条（`#cc-policy-toolbar`）**：仅在「调度与审监策略」或「模型源池与能力」激活时可见，两个面板共享同一策略草稿与 CAS 写回；提交含能力等级或按档倍率的配置补丁时显式携带 `"tier_taxonomy_version": 2`。
 - **审监溢出升档默认安全边界**：`audit_capability_policy.allow_unmediated_readonly_overflow` 默认 `false`（仅正向 `readonly_fs_exclusive` 证明或显式开启时允许自动溢出升档，详见 [audit-capability-routing.md](scheduler/audit-capability-routing.md)）。
 

@@ -36,7 +36,7 @@
         "使用规则、发布门禁与许可证",
         "文档与深入阅读导航"
       ],
-      "doc_sha256": "02663ca621bf56eacd2494be7d8744cc0037f4f39af99b88c488c9980f2fa6d9",
+      "doc_sha256": "4d83618098719c420310f9b6fb485a7be0ff35ea5e5504764b00f84c9460b496",
       "bound_code_paths": [
         "synodx/interfaces/cli/cli.py",
         "synodx/interfaces/cli/cli_commands.py"
@@ -57,7 +57,7 @@
         "7.6.1 关键受治文档全生命周期管理合同",
         "13. 研究来源与当前交付边界"
       ],
-      "doc_sha256": "be8d4ea992a20300ee16334c02387938ea9cfd29bc0f2f17f2f961cb43f79ea0",
+      "doc_sha256": "75032f86e691b0f757af2bc66f721276fc3c390dafaecade6a9268ed9c08c32a",
       "bound_code_paths": [
         "synodx/interfaces/governance/arch_layer_catalog.py"
       ],
@@ -74,7 +74,7 @@
         "受管产品切片矩阵",
         "历史交付入口"
       ],
-      "doc_sha256": "c8c3c264e204a334b3640624ca0c844a79fafe3f8f1324200fd04be04f601439",
+      "doc_sha256": "2a67fc1b4945e29d972a7098209fd48a90535d5436a43d9794ddd606a10501ca",
       "bound_code_paths": [
         "synodx/interfaces/governance/collaboration_status_projector.py",
         "synodx/interfaces/governance/doc_truth_auditor.py"
@@ -184,7 +184,7 @@
       "required_headings": [
         "Unreleased"
       ],
-      "doc_sha256": "74e5c25d52209f968febbd7e8a240b9c7a931900162d560a6d46ce79cb0917b6",
+      "doc_sha256": "1e0f05edc65f47b2250c11be972465e21051c317f2d58135bad420969dd1aa35",
       "bound_code_paths": [
         "synodx/interfaces/governance/doc_hygiene_auditor.py",
         "synodx/interfaces/governance/verification.py"
@@ -210,7 +210,7 @@
       "path": "docs/design/configuration.md",
       "owner_role": "design_contract_owner",
       "required_headings": [],
-      "doc_sha256": "aaac8828722b3100c2bc9030aeb47ad4a755e14d237d817ca54d85018e00411e",
+      "doc_sha256": "f3c8cef0d67f2616f7e1b2ecffb0dae0ff18a35754a496d3e07613f3b3904f3a",
       "bound_code_paths": [
         "synodx/policy/config/layered_config_manager.py",
         "synodx/policy/config/model_selection_config_helper.py",
@@ -264,7 +264,7 @@
       "path": "docs/design/scheduler/selection-and-cost.md",
       "owner_role": "design_contract_owner",
       "required_headings": [],
-      "doc_sha256": "9b3174010577fde926d1ae9c6b5e702de162806054270f48f304393401b29310",
+      "doc_sha256": "8447a64b4e6a1607d30b52f028528385806c621f0e640418f7b999b83270d84d",
       "bound_code_paths": [
         "synodx/policy/allocator/capability_discovery_allocator.py",
         "synodx/policy/routing/cost_quota_policy.py",
@@ -328,7 +328,7 @@
       "path": "docs/design/collaboration/index.md",
       "owner_role": "design_contract_owner",
       "required_headings": [],
-      "doc_sha256": "7a59978cc5d03428064fb3363156b20456d9bcaacff700341e10746773dc5732",
+      "doc_sha256": "9f37dc8cf389aa3013dbac451e0aeaba91f7a7717347246dd005864770396275",
       "bound_code_paths": [
         "synodx/policy/quorum/audit_quorum_replacer.py",
         "synodx/policy/quorum/dispatch_quorum.py",
@@ -341,7 +341,7 @@
       "path": "docs/design/collaboration/workflow-and-plan-review.md",
       "owner_role": "design_contract_owner",
       "required_headings": [],
-      "doc_sha256": "450a414d594f7527eea31c674f94d80013eef923ff0661da470cdf8c2e6c2970",
+      "doc_sha256": "f691b4361d15dc740d3e94d0a5ccef94a06b5644bc422e2ad3f54bc20a212f4a",
       "bound_code_paths": [
         "synodx/orchestration/plan_review/plan_cross_review_engine.py",
         "synodx/policy/plan_review/plan_cross_review_policy.py",
@@ -400,7 +400,7 @@
       "path": "docs/design/console/index.md",
       "owner_role": "design_contract_owner",
       "required_headings": [],
-      "doc_sha256": "86dfa8aa931115639f79d740fa3d95d5fea26dfdf3e2e3e294e23a3b935dbf03",
+      "doc_sha256": "b742b5118273daa91dd9c54c3d15c06671e06eeb43dec9fb7806d4c632a1920e",
       "bound_code_paths": [
         "synodx/interfaces/dashboard/dashboard_fanout_intent_routes.py",
         "synodx/interfaces/dashboard/dashboard_scheduler_routes.py",
