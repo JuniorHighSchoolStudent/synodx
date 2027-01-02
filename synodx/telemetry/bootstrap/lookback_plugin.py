@@ -28,11 +28,14 @@ from synodx.policy.lifecycle.lookback_contract_policy import (
 from synodx.runtime.paths import reject_reparse_chain, resolve_project_runtime_dir
 from synodx.storage.ledgers.store_locked_json import atomic_write_json
 
-def resolve_lookback_plugin_state(effective_config: Mapping | None) -> str:
-    enabled = (effective_config or {}).get("enabled_plugins") or ()
-    if isinstance(enabled, (list, tuple, set, frozenset)) and LOOKBACK_PLUGIN_ID in enabled:
+def resolve_lookback_plugin_state(effective_config: Mapping | None, *, in_flight_attempts: int = 0) -> str:
+    cfg = effective_config if isinstance(effective_config, Mapping) else {}
+    p_cfg = (cfg.get("plugin_configs") or {}).get(LOOKBACK_PLUGIN_ID) if isinstance(cfg.get("plugin_configs"), Mapping) else None
+    explicitly_off = isinstance(p_cfg, Mapping) and p_cfg.get("enabled") is False
+    enabled = cfg.get("enabled_plugins") or ()
+    if not explicitly_off and isinstance(enabled, (list, tuple, set, frozenset)) and LOOKBACK_PLUGIN_ID in enabled:
         return "enabled"
-    return "disabled"
+    return "draining" if int(in_flight_attempts or 0) > 0 else "disabled"
 
 
 def compute_scoped_tree_sha256(project_root: Path | str, rel_paths: Sequence[str] = ()) -> str:
@@ -179,13 +182,25 @@ def _axis2_runtime_reconciliation(root: Path, effective: Mapping) -> tuple[dict,
     }, findings
 
 
-def _axis4_blackbox_drills(root: Path) -> tuple[dict, list[dict]]:
+def _axis4_blackbox_drills(
+    root: Path,
+    *,
+    effective: Mapping | None = None,
+    trace_fixtures_dir: Path | None = None,
+    in_flight_attempts: int = 0,
+) -> tuple[dict, list[dict]]:
+    from synodx.telemetry.bootstrap.lookback_trace_drills import (
+        LookbackTraceDrillError,
+        run_lookback_trace_functional_drills,
+    )
     findings: list[dict] = []
+    micro_drills = 0
     try:
         from synodx.policy.config.owner_elevation_guard import (
             OwnerElevationError,
             verify_owner_active_elevation,
         )
+        micro_drills += 1
         try:
             verify_owner_active_elevation(root, {"auth_source": "loopback_session"}, project_id="drill")
             findings.append({
@@ -195,19 +210,37 @@ def _axis4_blackbox_drills(root: Path) -> tuple[dict, list[dict]]:
         except OwnerElevationError:
             pass
         from synodx.telemetry.bootstrap.domain_role_pack_plugin import resolve_domain_role_plugin_state
+        micro_drills += 1
         if resolve_domain_role_plugin_state({"enabled_plugins": []}, in_flight_attempts=1) != "draining":
             findings.append({
                 "axis": "a4", "severity": "Major", "code": "plugin_draining_drill_failed",
                 "target": "domain_roles.pack", "detail": "expected draining with in_flight_attempts=1",
             })
-        with tempfile.TemporaryDirectory() as td:
-            _ = Path(td)
     except Exception as exc:
         findings.append({
             "axis": "a4", "severity": "Major", "code": "blackbox_drill_error",
             "target": "axis4", "detail": str(exc),
         })
-    return {"status": "drift" if findings else "pass", "drills_run": 2}, findings
+    try:
+        trace_summary, trace_findings = run_lookback_trace_functional_drills(
+            root, effective_config=effective, trace_fixtures_dir=trace_fixtures_dir,
+            in_flight_attempts=in_flight_attempts,
+        )
+        findings.extend(trace_findings)
+    except LookbackTraceDrillError:
+        raise
+    except Exception as exc:
+        trace_summary = {"trace_drills_state": "error", "fixtures_run": 0}
+        findings.append({
+            "axis": "a4", "severity": "Major", "code": "trace_functional_dry_run_error",
+            "target": "axis4.trace_drills", "detail": str(exc),
+        })
+    total_drills = micro_drills + int(trace_summary.get("fixtures_run") or 0)
+    return {
+        "status": "drift" if findings else "pass",
+        "drills_run": total_drills,
+        "trace_functional_dry_run": trace_summary,
+    }, findings
 
 
 def _axis5_dogfood_proofs(root, effective, manifest, head_commit, *, bootstrap_first_run):
@@ -261,6 +294,8 @@ def run_long_horizon_lookback(
     owner_key_path: Path | None = None,
     bootstrap_first_run: bool = False,
     audit_receipts: Sequence[str | Path] = (),
+    trace_fixtures_dir: Path | None = None,
+    in_flight_attempts: int = 0,
     write_report: bool = True,
 ) -> dict:
     """Execute read-only 5-axis lookback audit and optionally persist ``lookback-report/1``."""
@@ -293,7 +328,17 @@ def run_long_horizon_lookback(
             "domain_role_plugin_state": role_state.get("state"),
             "role_pack_active": bool(role_state.get("active")),
         }
-        a4, f4 = _axis4_blackbox_drills(root)
+        a4, f4 = _axis4_blackbox_drills(
+            root, effective=effective, trace_fixtures_dir=trace_fixtures_dir,
+            in_flight_attempts=in_flight_attempts,
+        )
+        axes["axis4_blackbox_drills"] = a4
+        all_findings.extend(f4)
+    elif trace_fixtures_dir is not None:
+        a4, f4 = _axis4_blackbox_drills(
+            root, effective=effective, trace_fixtures_dir=trace_fixtures_dir,
+            in_flight_attempts=in_flight_attempts,
+        )
         axes["axis4_blackbox_drills"] = a4
         all_findings.extend(f4)
     if audit_receipts:

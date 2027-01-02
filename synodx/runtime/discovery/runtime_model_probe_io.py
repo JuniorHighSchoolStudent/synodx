@@ -182,6 +182,8 @@ def _parse_json_entries(text, parse, *, as_map=False):
     inc_prefixes = [item for item in raw_inc if isinstance(item, str) and item] if isinstance(raw_inc, list) else []
     raw_exc = parse.get('exclude_prefixes')
     exc_prefixes = [item for item in raw_exc if isinstance(item, str) and item] if isinstance(raw_exc, list) else []
+    raw_exc_sub = parse.get('exclude_contains')
+    exc_contains = [item.casefold() for item in raw_exc_sub if isinstance(item, str) and item] if isinstance(raw_exc_sub, list) else []
     found = []
     for entry_key, item in items:
         if not isinstance(item, dict) or any(item.get(name) != value for name, value in where.items()):
@@ -191,11 +193,14 @@ def _parse_json_entries(text, parse, *, as_map=False):
         if not isinstance(model_id, str):
             continue
         cleaned = model_id.strip()
-        if cleaned.casefold() in excluded:
+        lowered = cleaned.casefold()
+        if lowered in excluded:
             continue
         if inc_prefixes and not any(cleaned.startswith(prefix) for prefix in inc_prefixes):
             continue
         if exc_prefixes and any(cleaned.startswith(prefix) for prefix in exc_prefixes):
+            continue
+        if exc_contains and any(sub in lowered for sub in exc_contains):
             continue
         found.append((model_id, label))
     return found
@@ -224,14 +229,23 @@ def _rule_value(model_id, rules, key, field, default):
     return default
 
 
+def _tier_rule_hit(haystack: str, rule: dict) -> bool:
+    exact = rule.get('exact')
+    if isinstance(exact, str) and exact:
+        return haystack == exact.casefold()
+    prefix = rule.get('prefix')
+    if isinstance(prefix, str) and prefix:
+        return haystack.startswith(prefix.casefold())
+    needle = rule.get('contains')
+    return bool(isinstance(needle, str) and needle and needle.casefold() in haystack)
+
+
 def _matched_tier(model_id, spec):
     rules = spec.get('tier_rules') if isinstance(spec, dict) else None
     spec_ver = spec.get('tier_taxonomy_version') if isinstance(spec, dict) else None
     haystack = model_id.casefold()
     for rule in rules if isinstance(rules, list) else []:
-        needle = rule.get('contains') if isinstance(rule, dict) else None
-        match = needle.casefold() if isinstance(needle, str) and needle else ''
-        if match and match in haystack:
+        if isinstance(rule, dict) and _tier_rule_hit(haystack, rule):
             raw_tier = rule.get('tier')
             if isinstance(raw_tier, str) and raw_tier:
                 rules_ver = resolve_item_taxonomy_version(rule, spec_ver, default=1)
@@ -328,6 +342,37 @@ def _default_model(spec, text):
         return value.strip() if isinstance(value, str) and value.strip() else None
     except Exception:
         return None
+
+
+def _resolve_default_model(spec, text, models):
+    raw = _default_model(spec, text)
+    if not raw:
+        return None
+    by_id = {row['model_id']: row['model_id'] for row in models if isinstance(row, dict) and isinstance(row.get('model_id'), str)}
+    if raw in by_id:
+        return raw
+    by_fold = {ident.casefold(): ident for ident in by_id}
+    if raw.casefold() in by_fold:
+        return by_fold[raw.casefold()]
+    parse = spec.get('parse') if isinstance(spec, dict) and isinstance(spec.get('parse'), dict) else {}
+    id_key = parse.get('id_key')
+    if parse.get('kind') == 'json_list' and isinstance(id_key, str) and id_key:
+        try:
+            node = _load_json_node(text, parse.get('list_key'), list) or []
+        except Exception:
+            node = []
+        for entry in node:
+            if not isinstance(entry, dict):
+                continue
+            aliases = {str(entry.get(k) or '').strip() for k in ('id', 'model_id', 'slug', 'value')}
+            mapped = entry.get(id_key)
+            if raw in aliases and isinstance(mapped, str) and mapped.strip():
+                candidate = mapped.strip()
+                if candidate in by_id:
+                    return candidate
+                if candidate.casefold() in by_fold:
+                    return by_fold[candidate.casefold()]
+    return None
 
 
 _PROBE_VAR_RE = re.compile(

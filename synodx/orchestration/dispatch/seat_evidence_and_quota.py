@@ -3,7 +3,7 @@
 import inspect
 from collections.abc import Mapping
 
-from synodx.policy.allocator.capability_discovery_allocator import execution_rank
+from synodx.policy.allocator.capability_discovery_allocator import AUDIT_RANK, execution_rank
 from synodx.runtime.evidence.capability_evidence_ledger import plan_retests, read_valid_evidence
 from synodx.runtime.evidence.capability_evidence_tiers import CURRENT_TIER_TAXONOMY_VERSION
 from synodx.policy.routing.cost_routing_policy import resolve_config_credit, valid_credit_cost
@@ -53,6 +53,7 @@ def _probe_targets(project_root, wanted, *, now_ts, refresh_stale, exec_roles,
     author_families = frozenset(author_families or ())
     allow_same_origin_audit = bool(advisory_seats_enabled)
     min_exec_rank = min((_EXEC_ROLE_RANK.get(role, 1) for role in exec_roles), default=1)
+    min_audit_floor = 1 if allow_same_origin_audit else (2 if audit_roles else 1)
     candidates = []
     for item in wanted:
         if (item['pool'], item['model'], item['evidence_tier']) in conflicts:
@@ -60,9 +61,13 @@ def _probe_targets(project_root, wanted, *, now_ts, refresh_stale, exec_roles,
         if item['kind'] == 'exec':
             if not exec_roles or execution_rank(item['tier']) < min_exec_rank:
                 continue
-        elif (item['kind'] == 'audit' and item['family'] in author_families
-              and (not allow_same_origin_audit or item.get('tier') != 'tier_s1')):
-            continue
+        elif item['kind'] == 'audit':
+            if not audit_roles and not allow_same_origin_audit:
+                continue
+            if AUDIT_RANK.get(item.get('tier'), 0) < min_audit_floor:
+                continue
+            if item['family'] in author_families and (not allow_same_origin_audit or item.get('tier') != 'tier_s1'):
+                continue
         candidates.append(item)
     if refresh_stale:
         return candidates

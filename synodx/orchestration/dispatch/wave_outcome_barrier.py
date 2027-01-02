@@ -11,6 +11,7 @@ from pathlib import Path
 from synodx.runtime.execution.process_env_policy import runtime_timeout
 from synodx.orchestration.dispatch.dispatch_executor_profile import DispatchProfileError
 from synodx.orchestration.dispatch.ephemeral_worktree import _commit_locked_write_set
+from synodx.orchestration.scheduler.stage_budget_runtime_hook import begin_runtime_stage_budget, finish_runtime_stage_budget
 from synodx.runtime.paths import resolve_project_runtime_dir, win_long_path
 from synodx.storage.ledgers.store_locked_json import locked_file
 
@@ -250,19 +251,27 @@ class FeatureWaveBarrier:
         args = dict(plan_id=self.plan["plan_id"], plan_anchor_digest=self.plan["plan_sha256"],
                     task_id=meta["task_id"], stage_id=meta["stage_id"],
                     slice_id=meta["stage_id"], work_packages=[package], max_workers=1)
+        b_tok = begin_runtime_stage_budget(
+            self.root, task_id=meta["task_id"], stage_id=meta["stage_id"],
+            reservation_key=f"exec-{wp['wp_id']}-r{revision}", is_revision=bool(revision),
+        )
         receipt = self.dispatch(args)
         self._save(wp, f"execution-{revision}", receipt)
         if (receipt.get("ok") is not True or receipt.get("applied") is not True
                 or receipt.get("head_commit") != self.head or receipt.get("exit_code") != 0):
+            finish_runtime_stage_budget(self.root, b_tok, outcome="not_started")
             return dict(status="hold", code=receipt.get("code") or "feature_dispatch_failed")
         summary, = receipt["work_packages"]
         if (summary.get("wp_id") != wp["wp_id"] or summary.get("qualified_stop_proven") is not True
                 or summary.get("ok") is not True or summary["review_route"]["review_metadata"] != meta):
+            finish_runtime_stage_budget(self.root, b_tok, outcome="not_started")
             raise ValueError("feature_dispatch_unproven")
         anchor = self._anchor(wp)
         if anchor["head_commit"] != self.head:
+            finish_runtime_stage_budget(self.root, b_tok, outcome="not_started")
             raise ValueError("feature_head_changed")
         self._save(wp, "candidate", dict(anchor=anchor, revision=revision, authors=self._authors(summary, authors)))
+        finish_runtime_stage_budget(self.root, b_tok, outcome="passed")
         return dict(status="verified", code="feature_verified")
 
     def _feedback(self, seats):

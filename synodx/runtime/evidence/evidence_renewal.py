@@ -10,9 +10,12 @@ from synodx.runtime.evidence.capability_evidence_policy import (
     strip_readonly_mediation_meta,
 )
 from synodx.runtime.evidence.capability_evidence_store import (
+    CURRENT_EVIDENCE_FINGERPRINT_VERSION,
     HOST_SHARED_TIERS,
     load_evidence_records,
     load_global_evidence_records,
+    next_record_revision,
+    revision_or_config_barrier_blocks,
     update_evidence_records,
     update_global_evidence_records,
 )
@@ -62,17 +65,21 @@ def _renewed_row(now_ts: int, expires_at: int,
     }
     if executor_fingerprint is not None:
         row['executor_fingerprint'] = executor_fingerprint
+        row['fingerprint_version'] = CURRENT_EVIDENCE_FINGERPRINT_VERSION
     return row
 
 
 def _copy_verified_readonly_meta(existing, row: dict,
-                                 executor_fingerprint: str | None) -> None:
+                                 executor_fingerprint: str | None,
+                                 legacy_v1_fingerprint: str | None = None) -> None:
     if not isinstance(existing, dict) or existing.get('status') != 'valid':
         return
     existing_fp = existing.get('executor_fingerprint')
+    valid_targets = {fp for fp in (executor_fingerprint, legacy_v1_fingerprint)
+                     if isinstance(fp, str) and fp.strip()}
     fp_matches = ((existing_fp is None and executor_fingerprint is None)
                   or (isinstance(existing_fp, str) and bool(existing_fp.strip())
-                      and existing_fp.strip() == executor_fingerprint))
+                      and existing_fp.strip() in valid_targets))
     if not fp_matches:
         return
     for key in ('verified_tool_access', 'verified_sensitive_read_isolation'):
@@ -83,6 +90,8 @@ def _copy_verified_readonly_meta(existing, row: dict,
 def _apply_renewal(records: dict, *, pool_id: str, model_id: str,
                    evidence_tier: str, now_ts: int, ttl_seconds: int,
                    barrier_ts: int, executor_fingerprint: str | None,
+                   legacy_v1_fingerprint: str | None = None,
+                   expected_record_revision: int | None = None,
                    min_expires_at=None,
                    fallback_meta_row: dict | None = None,
                    is_global: bool = False,
@@ -91,14 +100,21 @@ def _apply_renewal(records: dict, *, pool_id: str, model_id: str,
     existing = records.get(pool_id, {}).get(model_id, {}).get(evidence_tier)
     if _is_guarded_by_newer_stale(existing, barrier_ts):
         return False, copy.deepcopy(existing)
+    if revision_or_config_barrier_blocks(
+        existing, barrier_ts=barrier_ts, executor_fingerprint=executor_fingerprint,
+        expected_record_revision=None if is_global else expected_record_revision,
+    ):
+        return False, copy.deepcopy(existing)
     expires = _renewal_effective_expiry(
         existing, now_ts, ttl_seconds, executor_fingerprint, min_expires_at)
     row = _renewed_row(now_ts, expires, executor_fingerprint, barrier_ts)
-    _copy_verified_readonly_meta(existing, row, executor_fingerprint)
+    row['record_revision'] = next_record_revision(existing if isinstance(existing, dict) else None)
+    _copy_verified_readonly_meta(existing, row, executor_fingerprint, legacy_v1_fingerprint)
     missing_meta = ('verified_tool_access' not in row
                     or 'verified_sensitive_read_isolation' not in row)
     if missing_meta and isinstance(fallback_meta_row, dict):
-        _copy_verified_readonly_meta(fallback_meta_row, row, executor_fingerprint)
+        _copy_verified_readonly_meta(
+            fallback_meta_row, row, executor_fingerprint, legacy_v1_fingerprint)
     if is_global:
         row = apply_monotonic_global_probe_watermark(existing, strip_readonly_mediation_meta(row))
     else:
@@ -202,6 +218,8 @@ def _finalize_local_renewal(root: Path, *, pool_id: str, model_id: str,
 def _renew_store(update_fn, *, pool_id: str, model_id: str,
                  evidence_tier: str, now_ts: int, ttl_seconds: int,
                  barrier_ts: int, executor_fingerprint: str | None,
+                 legacy_v1_fingerprint: str | None = None,
+                 expected_record_revision: int | None = None,
                  min_expires_at=None,
                  fallback_meta_row: dict | None = None,
                  is_global: bool = False,
@@ -215,6 +233,8 @@ def _renew_store(update_fn, *, pool_id: str, model_id: str,
             evidence_tier=evidence_tier, now_ts=now_ts,
             ttl_seconds=ttl_seconds, barrier_ts=barrier_ts,
             executor_fingerprint=executor_fingerprint,
+            legacy_v1_fingerprint=legacy_v1_fingerprint,
+            expected_record_revision=expected_record_revision,
             min_expires_at=min_expires_at,
             fallback_meta_row=fallback_meta_row,
             is_global=is_global, global_pre=global_pre,
@@ -262,15 +282,19 @@ def renew_evidence_on_invocation(
         project_root, *, pool: str, model: str, evidence_tier: str,
         now_ts: int, ttl_seconds: int, invoked_at: int | None = None,
         executor_fingerprint: str | None = None,
+        legacy_v1_fingerprint: str | None = None,
+        expected_record_revision: int | None = None,
         sync_global: bool | None = None) -> dict:
     """Extend capability evidence after a verified real invocation succeeds."""
     root, pool_id, model_id, barrier_ts, fingerprint = _renewal_identity(
         project_root, pool, model, evidence_tier, now_ts, ttl_seconds,
         invoked_at, executor_fingerprint)
+    legacy_fp = _optional_fingerprint(legacy_v1_fingerprint)
     args = {
         'pool_id': pool_id, 'model_id': model_id, 'evidence_tier': evidence_tier,
         'now_ts': now_ts, 'ttl_seconds': ttl_seconds, 'barrier_ts': barrier_ts,
-        'executor_fingerprint': fingerprint,
+        'executor_fingerprint': fingerprint, 'legacy_v1_fingerprint': legacy_fp,
+        'expected_record_revision': expected_record_revision,
     }
     result = {'pool_id': pool_id, 'model_id': model_id,
               'evidence_tier': evidence_tier, 'executor_fingerprint': fingerprint}
@@ -290,8 +314,10 @@ def renew_evidence_on_invocation(
         lambda mutate: update_evidence_records(root, mutate),
         global_pre=global_pre, require_global_present=use_global, **args)
     if not renewed:
-        return _renewal_result(
-            False, row=local_row, reason='guarded_by_newer_stale', **result)
+        reason = ('guarded_by_newer_stale'
+                  if _is_guarded_by_newer_stale(local_row, barrier_ts)
+                  else 'guarded_by_revision_or_config_change')
+        return _renewal_result(False, row=local_row, reason=reason, **result)
     local_exp = local_row.get('expires_at') if isinstance(local_row, dict) else None
     global_written = False
     global_expires = None

@@ -3,7 +3,7 @@
 - **范围**：承接 `docs/design.md` 多项目统计、四态成本、`pricing-catalog/1`、Token 提取、DAG Trace 归集与 `/api/v1/analytics` DTO。
 - **维护责任 / 权威**：从属 [docs/design.md](../design.md#76-状态监控) 与 [AGENTS.md](../../AGENTS.md)，统计与可观测层维护。
 - **状态**：有效（已实现并经审监/E2E 验证）。
-- **来源**：`dispatch_analytics.py`、`trace_lane_registry.py`、`trace_unified_dto.py`、`unified_analytics_service.py`、`api_analytics_unified_routes.py`。
+- **来源**：`dispatch_analytics.py`、`trace_lane_registry.py`、`trace_unified_dto.py`、`unified_analytics_service.py`、`api_analytics_unified_routes.py`、`historical_session_invocation_classifier.py`、`historical_session_transcript_reader.py`、`historical_session_dry_run_evaluator.py`、`cli_session_dry_run.py`。
 
 ## 1. 双口径任务统计与共享出口约定
 
@@ -16,16 +16,16 @@
 
 - **`task_summary`（`unit="dispatch_group"`）**：以每组最新尝试判定，已完成只含成功/失败，取消/等待/执行中/未知分列；移动端可信终态优先。
 - **`slice_task_summary`（`unit="slice_task"`, `status_scope="execution_telemetry"`）**：按 `slice_id` 或无冲突 `dispatch_slice_map` 归属（冲突/无归属计 `unattributed_dispatch_count`）；剔除审监/顾问席（含无 verdict 的 `ADVISORY-*`）仅入 `audit_calls` 与成本/Token；同 WP 多次重派取完成时间最新态，按 `failed > in_progress > pending > all_cancelled > all_succeeded > unknown` 归约。
-- **可选遥测标量扩展（`record_dispatch_telemetry`）**：支持 `review_scope`、`cost_balance_mode`（缺省由 `scheduling_decision`/`cost_tolerance_band.mode` 投影）、`reasoning_effort`、`prefix_cache_sha256`、`quota_origin` 与布尔 `overflow_promoted`（缺省不落盘，保留 `quota_exhausted=False`）。
+- **可选遥测标量扩展（`record_dispatch_telemetry`）**：支持 `review_scope`、`cost_balance_mode`（含 `plan-review` R1/R2 只读席与 `audit_verdict` 同步落盘，缺省由 `scheduling_decision`/`cost_tolerance_band.mode` 投影）、`reasoning_effort`、`prefix_cache_sha256`、`quota_origin` 与布尔 `overflow_promoted`（缺省不落盘，保留 `quota_exhausted=False`）；只读故障转 `trace-dry-run-fixture/1` 提取与脱敏规范见 [长程“回头看”治理](governance/long-horizon-lookback.md)。
 - **CLI 只读 Pareto/影子回放**：`analytics --pareto`/`--shadow-replay`/`--now-ts` 经 `pareto_harness_tax.py` 输出三维前沿与前缀反事实；空集成本返 `null` 不伪造 `0.0`，与 `--report` 互斥（退出码 `2`）。
 
 ### 1.1 按大任务 `task_id` 全生命周期聚合与逐次消耗明细（`implemented`）
 
 `dispatch-telemetry-record/1` 持久化可选 `task_id`、`stage_id`、`tier`。同一需求只建立单一 `task_id` 聚合，避免拆成多个碎片化小包账单：
 
-- **全链路自动继承**：`plan-review run --task-id` 与 MCP `coop_review_plan(task_id=...)` 将显式 `task_id` 写入冻结方案条目与 `plan-approval-receipt/1`（含顾问快车道），跨方案修订 `supersedes` 与断点 `resume` 自动继承（传入冲突值报 `plan_task_id_mismatch`）；下游滚动规划 `--plan-draft`、`FeatureWaveBarrier`、`dispatch --task-id / --wave-manifest`、`coop_dispatch_wave`、`coop_review_working_tree`、波次过程监督（`MONITOR`）与移动端回合均落入同一 `task_id`。
-- **归属与去重规则**：`summarize_dispatch_analytics` 先结合本地 `pricing-catalog/1` 富化记录再构建 `by_task`。显式归属计入 `by_task.explicit`，缺省归入 `by_task.unattributed`，绝不用裸 `plan_id`/`slice_id` 伪造 `task_id`。去重键为 `(source_kind, dispatch_id, attempt_index)`，同步输出 `duplicate_dropped_count`、`task_id_coverage_ratio` 与 `pricing_catalog_digest`。
-- **逐次调用明细与双口径分离**：`synodx analytics --report [--task-id <id>]` 在每个 `task_id` 下输出「逐次调用与消耗明细」表（时间、来源/角色、源池/模型/档位、输入/缓存/输出/推理/总 Token、项目计量倍率、美元四态费用与语义结果），并在汇总表中将**项目计量倍率计数**（`0.0` / `>0` / 倍率未知）与**供应商美元四态成本计数**（`free_tier_policy` / `priced` / `total_tokens_unsplit` / `unknown`）严格分列；`synodx analytics` 文本输出同步展示 `By Task (task_id)`，`viewer` 角色脱敏隐藏 `by_task` 明细。
+- **全链路自动继承**：`plan-review run --task-id` 与 `coop_review_plan(task_id=...)` 将 `task_id` 写入冻结方案与 `plan-approval-receipt/1`（含顾问快车道），`supersedes`/`resume` 自动继承（冲突报 `plan_task_id_mismatch`）；下游 `--plan-draft`、`FeatureWaveBarrier`、`dispatch --task-id/--wave-manifest`、`coop_dispatch_wave`、`coop_review_working_tree`、`MONITOR` 与移动端回合共享该 `task_id`。
+- **归属与去重规则**：`summarize_dispatch_analytics` 先按本地 `pricing-catalog/1` 富化再构建 `by_task`（显式入 `by_task.explicit`，缺省入 `by_task.unattributed`，禁以裸 `plan_id`/`slice_id` 伪造 `task_id`）。按 `(source_kind, dispatch_id, attempt_index)` 去重并输出 `duplicate_dropped_count`、`task_id_coverage_ratio` 与 `pricing_catalog_digest`。
+- **逐次明细与双口径分离**：`synodx analytics --report [--task-id <id>]` 按 `task_id` 输出逐次调用消耗表，并将项目计量倍率计数（`0.0` / `>0` / 未知）与供应商美元四态成本计数（`free_tier_policy` / `priced` / `total_tokens_unsplit` / `unknown`）严格分列；`viewer` 角色脱敏隐藏 `by_task` 明细。
 
 ## 2. 四态成本、定价目录与 Token 提取对账
 
@@ -75,3 +75,9 @@
 - **方案阶段强门禁**：调用 `check_plan_approval_gate` 校验 `plan_sha256`、`base_commit`、`receipt_digest`、`open_blocker_ids == []`、`superseded_by is None`、Blind R1 与 `viewer` 隔离全部通过（`ok is True`）后拼接已批准方案根节点与已封轮 R1/R2 审监节点，产出时序相容的 `satisfied` `triggers` 边；任一失败保持 `unknown` 且无 `satisfied` 触发边。
 - **诚实依赖边与导出边界**：`depends_on` 边仅在上游已完成且 `src_finished_ts_ms <= dst_ts_ms` 时标 `satisfied`，否则按未完成/缺时间戳/逆序标 `pending`/`unknown`。`pending`/`unknown` 仅在统一 UI DTO 的 `flows`/`cross_page_flows` 带 `state`；Chrome Trace 导出仅 `state == "satisfied"` 边，余入 `unexported_edges`。并行或逆时间审监（`from_finished_ts_ms > to_ts_ms`）绝不伪造 `satisfied` `produces` 边（仅显式消费且时序相容时输出）。
 - **列表指标与评审计数**：任务列表透传 `duration_ms`（缺失回退 `observed_duration_ms`）与非负整数 `span_count`，`semantic_title` 去模板前缀；计划评审详情规范为非负整数 `r1_count`/`r2_count`/`required_seat_count`，保持 Blind R1 与 `viewer` 脱敏。
+
+## 7. 历史会话只读 Dry-Run 反事实统计合同（`historical-session-dry-run/1`）
+
+- **入口与互斥边界**：`synodx analytics --session-dry-run [--sources codex,antigravity,claude-code] [--home-dir <dir>] [--include-all-workspaces] [--days N|--since-ts TS] [--json|--format markdown]` 纯本地零模型调用、零写盘；与 `--report`/`--pareto`/`--shadow-replay`/`--full-replay`/`--calibrate` 互斥（返退出码 `2` `conflicting_analytics_modes`，非法源返 `2` `invalid_session_sources`）。
+- **只读提取与隐私红线（L1）**：`historical_session_transcript_reader.py` 与 `historical_session_invocation_classifier.py` 只读扫描 Codex/Antigravity/Claude Code JSONL，拒斥重解析点与敏感文件名，剥离 IDE 模板后仅在内存瞬时分类 Turn，输出严禁留存原始用户提示词。
+- **三维反事实对账（L5 `historical_session_dry_run_evaluator.py`）**：① 对比历史宽泛关键词与现行 Desktop Hook 路由量化 `false_positive_reduction_rate` 及 `>=3` 连审/`>=4` 总审的 `review_loop_sessions`；② 合并活跃台账与 `compacted-plan-reviews-archive.json` 统计 `supersedes` 深度、停滞阈值命中数及 `major` 按 `write_set` 自动降级可省评审席调用数；③ 对照 `dispatch-telemetry.jsonl` 历史错误码与当前 `pool_gates` 下缓存源池就绪度及 S1/S2 异族覆盖。

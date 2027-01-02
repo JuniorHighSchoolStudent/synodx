@@ -12,20 +12,13 @@ from synodx.runtime.evidence.capability_evidence_policy import (
     validate_readonly_mediation_proof,
 )
 from synodx.runtime.evidence.capability_evidence_store import (
-    HOST_SHARED_TIERS,
-    _VALID_SENSITIVE_ISOLATION,
-    _VALID_TOOL_ACCESS,
-    _expected_fingerprint_for,
-    _fingerprint_mismatched,
-    _optional_choice,
-    _optional_fingerprint,
-    _validate_record_metadata,
-    evidence_fingerprint_changed,
-    load_evidence_records,
-    load_global_evidence_records,
-    update_evidence_records,
-    update_global_evidence_records,
-    use_global_shared_store,
+    CURRENT_EVIDENCE_FINGERPRINT_VERSION, HOST_SHARED_TIERS,
+    _VALID_SENSITIVE_ISOLATION, _VALID_TOOL_ACCESS, _expected_fingerprint_for,
+    _fingerprint_mismatched, _optional_choice, _optional_fingerprint,
+    _validate_record_metadata, evidence_fingerprint_changed, load_evidence_records,
+    load_global_evidence_records, next_record_revision,
+    revision_or_config_barrier_blocks, update_evidence_records,
+    update_global_evidence_records, use_global_shared_store,
 )
 from synodx.runtime.discovery.preflight_probe_builder import EVIDENCE_TIERS
 
@@ -128,7 +121,13 @@ def _load_effective_records(project_root, include_global: bool | None) -> dict:
     return _merge_evidence_records(local_records, load_global_evidence_records())
 
 
-def _guard_record_write(existing, new_row: dict) -> dict:
+def _guard_record_write(existing, new_row: dict, *,
+                        expected_record_revision: int | None = None) -> dict:
+    if expected_record_revision is not None:
+        cur_rev = existing.get('record_revision') if isinstance(existing, dict) else 0
+        actual_rev = cur_rev if (type(cur_rev) is int and cur_rev >= 0) else 0
+        if actual_rev != expected_record_revision:
+            return dict(existing) if isinstance(existing, dict) else dict(new_row)
     if isinstance(existing, dict) and existing.get('status') == 'stale':
         existing_ts = _row_ts(existing, stale=True)
         new_status = new_row.get('status')
@@ -136,7 +135,9 @@ def _guard_record_write(existing, new_row: dict) -> dict:
             return dict(existing)
         if new_status == 'stale' and existing_ts > _row_ts(new_row, stale=True):
             return dict(existing)
-    return dict(new_row)
+    stamped = dict(new_row)
+    stamped['record_revision'] = next_record_revision(existing if isinstance(existing, dict) else None)
+    return stamped
 
 
 def _row(now_ts: int, ttl_seconds: int | None, source: str, status: str,
@@ -161,6 +162,8 @@ def record_evidence(project_root, *, pool: str, model: str, evidence_tier: str,
                     verified_adapter_version: str | None = None,
                     verified_mediation_mechanism: str | None = None,
                     verified_adapter_artifact_sha256: str | None = None,
+                    fingerprint_version: int | None = CURRENT_EVIDENCE_FINGERPRINT_VERSION,
+                    expected_record_revision: int | None = None,
                     sync_global: bool | None = None) -> dict:
     """Persist one evidence row keyed by ``(pool, model, evidence_tier)``."""
     if type(now_ts) is not int:
@@ -184,6 +187,8 @@ def record_evidence(project_root, *, pool: str, model: str, evidence_tier: str,
     row = _row(now_ts, ttl_seconds, source, status, failure_reason)
     if fingerprint is not None:
         row['executor_fingerprint'] = fingerprint
+        if fingerprint_version is not None:
+            row['fingerprint_version'] = int(fingerprint_version)
     if evidence_origin is not None:
         row['evidence_origin'] = evidence_origin
     if last_invoked_at is not None:
@@ -198,10 +203,15 @@ def record_evidence(project_root, *, pool: str, model: str, evidence_tier: str,
             row['verified_readonly_fs_mediation_recorded_at'] = row['recorded_at']
             row['verified_readonly_fs_mediation_expires_at'] = row['expires_at']
 
+    written_local: dict = {}
+
     def mutate_local(records: dict) -> dict:
         existing = records.get(pool_id, {}).get(model_id, {}).get(evidence_tier)
-        records.setdefault(pool_id, {}).setdefault(model_id, {})[evidence_tier] = \
-            _guard_record_write(existing, row)
+        guarded_local = _guard_record_write(
+            existing, row, expected_record_revision=expected_record_revision)
+        records.setdefault(pool_id, {}).setdefault(model_id, {})[evidence_tier] = guarded_local
+        written_local.clear()
+        written_local.update(guarded_local)
         return records
 
     def mutate_global(records: dict) -> dict:
@@ -213,8 +223,9 @@ def record_evidence(project_root, *, pool: str, model: str, evidence_tier: str,
 
     update_evidence_records(root, mutate_local)
     if evidence_tier in HOST_SHARED_TIERS and _should_use_global(root, sync_global):
-        update_global_evidence_records(mutate_global)
-    return dict(row)
+        if expected_record_revision is None or written_local.get('executor_fingerprint') == row.get('executor_fingerprint'):
+            update_global_evidence_records(mutate_global)
+    return dict(written_local or row)
 
 
 def _rows(records: dict):
@@ -296,9 +307,13 @@ def _retest_reason(row, now_ts: int, refresh, force: bool,
 def _apply_stale_row(existing: dict | None, *, reason: str | None,
                      now_ts: int) -> dict:
     if existing is None:
-        return _row(now_ts, None, 'fresh', 'stale', reason)
+        fresh_stale = _row(now_ts, None, 'fresh', 'stale', reason)
+        fresh_stale['record_revision'] = 1
+        return fresh_stale
     stale_row = strip_readonly_mediation_meta(existing)
-    stale_row.update(status='stale', failure_reason=reason, stale_marked_at=now_ts)
+    stale_row.update(
+        status='stale', failure_reason=reason, stale_marked_at=now_ts,
+        record_revision=next_record_revision(existing))
     if existing.get('status') == 'stale':
         picked = dict(stale_row if now_ts >= _row_ts(existing, stale=True) else existing)
         return strip_readonly_mediation_meta(picked)

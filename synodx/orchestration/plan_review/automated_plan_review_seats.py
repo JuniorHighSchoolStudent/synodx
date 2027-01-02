@@ -11,46 +11,35 @@ from synodx.policy.plan_review.plan_review_grounding_and_prompts import AUTOMATE
 from synodx.policy.plan_review.plan_shortage import filter_scoped_review_models
 
 from synodx.orchestration.dispatch.dispatch_executor_profile import (
-    DispatchProfileError, effective_entry, evaluate_semantic_state,
-    match_executor_profile, resolve_entry_for_mode, semantic_failure_patterns,
-    validate_executor_model_identity,
-)
+    DispatchProfileError, effective_entry, evaluate_semantic_state, match_executor_profile,
+    resolve_entry_for_mode, semantic_failure_patterns, validate_executor_model_identity)
 from synodx.orchestration.dispatch.dispatch_seats import select_seats
 from synodx.orchestration.mobile.mobile_task_executor import load_turn_executors, run_declarative_executor
 from synodx.orchestration.plan_review.plan_review_primitives import (
-    PlanCrossReviewEngineError, _extract_allocated_plan_seats, build_plan_review_allocation_snapshot,
-)
+    PlanCrossReviewEngineError, _extract_allocated_plan_seats, build_plan_review_allocation_snapshot)
 from synodx.orchestration.plan_review.plan_review_seat_metadata import (
-    _prepare_frozen_plan_run, build_automated_review_summary, enrich_plan_seat_metadata,
-    executor_has_effort_slot, project_executors_for_plan_effort, resolve_seat_runnable_effort,
-)
-from synodx.orchestration.projects.project_capability_matrix import fallback_runtime_paths, inspect_model_alignment, sync_project_capability_matrix
+    _prepare_frozen_plan_run, build_automated_review_summary, enrich_plan_seat_metadata, executor_has_effort_slot,
+    extract_plan_reply_audit_verdict, load_plan_review_cost_context, project_executors_for_plan_effort,
+    resolve_seat_runnable_effort)
+from synodx.orchestration.projects.project_capability_matrix import (
+    fallback_runtime_paths, inspect_model_alignment, sync_project_capability_matrix)
 from synodx.policy.allocator.capability_discovery_allocator import ADVISORY_ROLE_RE
 from synodx.policy.config.layered_config_manager import load_public_prior_for_config
-from synodx.policy.plan_review.review_scope_cascade_rules import (
-    RoutineReviewScopePolicyError,
-    validate_formal_plan_seats,
-)
+from synodx.policy.plan_review.review_scope_cascade_rules import RoutineReviewScopePolicyError, validate_formal_plan_seats
 from synodx.policy.plan_review.routine_review_scope_policy import allowed_tiers_for_seat
 from synodx.policy.quorum.dispatch_quorum import resolve_audit_seats
 from synodx.policy.routing.pool_gate_policy import evaluate_pool_gate
-from synodx.policy.routing.selection_audit_and_roles import (
-    evaluate_pool_role_allowed, resolve_audit_capability_requirement,
-)
+from synodx.policy.routing.selection_audit_and_roles import evaluate_pool_role_allowed, resolve_audit_capability_requirement
 from synodx.runtime.discovery.runtime_model_probe import probe_all_pools_cache_first
 from synodx.runtime.evidence.capability_evidence_policy import resolve_evidence_policy, with_dispatch_evidence_defaults
 from synodx.runtime.evidence.capability_evidence_tiers import (
-    CURRENT_TIER_TAXONOMY_VERSION, normalize_capability_tier, resolve_item_taxonomy_version,
-)
+    CURRENT_TIER_TAXONOMY_VERSION, normalize_capability_tier, resolve_item_taxonomy_version)
 from synodx.runtime.paths import resolve_project_runtime_dir
 from synodx.storage.analytics.analytics_task_cost import extract_outcome_usage_and_cost
 from synodx.storage.analytics.dispatch_analytics import record_dispatch_telemetry
 from synodx.storage.ledgers.store_project_capability_matrix import (
     ProjectCapabilityMatrixError, load_project_active_cooldowns, load_project_capability_matrix,
-    load_project_known_quota, resolve_project_matrix_path, record_project_model_cooldown,
-)
-
-
+    load_project_known_quota, resolve_project_matrix_path, record_project_model_cooldown)
 from synodx.orchestration.plan_review.plan_shortage_allocation import _advisory_kwargs, choose_plan_seats
 
 
@@ -152,6 +141,7 @@ def _call_plan_review_select_seats(
         quota_evidence if isinstance(quota_evidence, Mapping)
         else load_project_known_quota(root, include_quota_origin=True)
     )
+    cost_ctx = load_plan_review_cost_context(root, effective)
     return select_seats(
         root, models=scanned_models, selection_policy=selection_policy,
         executors=executors, exec_roles=(), audit_roles=tuple(formal_roles),
@@ -164,7 +154,7 @@ def _call_plan_review_select_seats(
         probe_budget=probe_budget if allow_probe else 0,
         public_prior=load_public_prior_for_config(root, effective),
         audit_role_requirements=reqs, required_tool_access="readonly_repo" if req_ro else "any",
-        **adv_kw,
+        **cost_ctx, **adv_kw,
     )
 
 
@@ -219,6 +209,10 @@ def allocate_plan_review_quorum(
     )
     formal_seats = [enrich_plan_seat_metadata(s, scanned_models=scanned_models, selection=selection) for s in raw_formal]
     advisory_seats = [enrich_plan_seat_metadata(s, scanned_models=scanned_models, selection=selection) for s in raw_advisory]
+    cb_mode = str((snap["scoped_selection_policy"] or {}).get("cost_balance_mode") or effective.get("cost_balance_mode") or "").strip() or None
+    for item in (*formal_seats, *advisory_seats):
+        if cb_mode and "cost_balance_mode" not in item:
+            item["cost_balance_mode"] = cb_mode
     return {
         "project_root": str(root), "now_ts": ts, "scoped_selection_policy": snap["scoped_selection_policy"],
         "config_view": config_view, "effective": effective, "scope_resolution": sr,
@@ -366,6 +360,13 @@ def execute_readonly_plan_seat(
         sched_decision["quota_exhausted"] = seat["quota_exhausted"]
     if quota_origin:
         sched_decision["quota_origin"] = quota_origin
+    cb_mode = seat.get("cost_balance_mode") if isinstance(seat.get("cost_balance_mode"), str) else None
+    if cb_mode:
+        sched_decision["cost_balance_mode"] = cb_mode
+    verdict = (
+        extract_plan_reply_audit_verdict(reply, seat=str(seat["seat"]), is_advisory=bool(seat.get("is_advisory")))
+        if ok else None
+    )
     token_usage, cost_estimate = extract_outcome_usage_and_cost(
         Path(project_root), pool=seat["pool"], model=seat["model"], outcome=outcome_map)
     try:
@@ -376,8 +377,8 @@ def execute_readonly_plan_seat(
             initial_role=seat["seat"], escalated=False, dispatch_id=dispatch_id, attempt_index=1,
             now_ts=now_ts, project_id=project_id, anchor_id=plan_id, origin_family=seat["origin_family"],
             policy_digest=policy_digest, source_kind="cli_dispatch", plan_id=plan_id, task_terminal=True,
-            token_usage=token_usage, cost_estimate=cost_estimate,
-            cost_source=(cost_estimate or {}).get("cost_source"),
+            token_usage=token_usage, cost_estimate=cost_estimate, audit_verdict=verdict,
+            cost_source=(cost_estimate or {}).get("cost_source"), cost_balance_mode=cb_mode,
             scheduling_decision=sched_decision or None, review_scope=review_scope,
             reasoning_effort=eff_effort, prefix_cache_sha256=prefix_cache_sha256,
             quota_origin=quota_origin, started_at_ms=started_at_ms, finished_at_ms=finished_at_ms,

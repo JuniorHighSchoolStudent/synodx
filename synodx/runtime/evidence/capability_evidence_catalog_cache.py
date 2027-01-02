@@ -70,8 +70,22 @@ def global_catalog_cache_path(home_dir=None) -> Path:
     return root / '.synodx' / 'model-probes-cache.json'
 
 
-def _use_global_cache(project_root) -> bool:
-    if resolve_git_common_dir(project_root) is None:
+def fallback_allows_global_cache(fallback_paths, home_dir=None) -> bool:
+    if not fallback_paths:
+        return True
+    root = Path(home_dir) if home_dir is not None else Path.home()
+    expected = os.path.normcase(str((root / '.synodx' / 'model-probes.json').resolve()))
+    for raw in fallback_paths:
+        if not raw:
+            continue
+        expanded = os.path.expandvars(os.path.expanduser(str(raw)))
+        if os.path.normcase(str(Path(expanded).resolve())) == expected:
+            return True
+    return False
+
+
+def _use_global_cache(project_root, *, allow_global: bool = True) -> bool:
+    if not allow_global or resolve_git_common_dir(project_root) is None:
         return False
     base = resolve_project_runtime_dir(project_root)
     return (not (base / 'model-probes.json').is_file()
@@ -202,19 +216,21 @@ def _file_entries(path: Path, specs, ttl_sec: float, current: float) -> dict:
     return {}
 
 
-def _merged_entries(project_root, specs, ttl_sec: float, current: float) -> dict:
+def _merged_entries(project_root, specs, ttl_sec: float, current: float, *,
+                    allow_global: bool = True) -> dict:
     entries = _file_entries(catalog_cache_path(project_root), specs, ttl_sec, current)
-    if _use_global_cache(project_root):
+    if _use_global_cache(project_root, allow_global=allow_global):
         for pool, entry in _file_entries(
                 global_catalog_cache_path(), specs, ttl_sec, current).items():
             entries.setdefault(pool, entry)
     return entries
 
 
-def load_sharded_catalog_cache(project_root, *, specs, ttl_sec: float, now: float | None = None):
+def load_sharded_catalog_cache(project_root, *, specs, ttl_sec: float,
+                               now: float | None = None, allow_global: bool = True):
     """Return fresh per-pool probe results, preferring local shards over global."""
     current = time.time() if now is None else now
-    entries = _merged_entries(project_root, specs, ttl_sec, current)
+    entries = _merged_entries(project_root, specs, ttl_sec, current, allow_global=allow_global)
     return {pool: entry['result'] for pool, entry in entries.items()}
 
 
@@ -232,7 +248,8 @@ def _empty_specs_cache_valid(payload, specs, ttl_sec: float, current: float) -> 
             and _valid_ts(cached_at) and current - cached_at < ttl_sec)
 
 
-def load_catalog_cache(project_root, *, specs, ttl_sec: float, now: float | None = None):
+def load_catalog_cache(project_root, *, specs, ttl_sec: float,
+                       now: float | None = None, allow_global: bool = True):
     """Return cached probe results, or ``None`` when unusable or expired."""
     current = time.time() if now is None else now
     pools = [_spec_pool(spec) for spec in specs if _spec_pool(spec)]
@@ -241,7 +258,7 @@ def load_catalog_cache(project_root, *, specs, ttl_sec: float, now: float | None
         if not _empty_specs_cache_valid(payload, specs, ttl_sec, current):
             return None
         return {}
-    entries = _merged_entries(project_root, specs, ttl_sec, current)
+    entries = _merged_entries(project_root, specs, ttl_sec, current, allow_global=allow_global)
     if any(pool not in entries for pool in pools):
         return None
     return {pool: entries[pool]['result'] for pool in pools}
@@ -304,16 +321,19 @@ def _save_shard_locked(path: Path, specs, results, current: float) -> bool:
     return True
 
 
-def save_sharded_catalog_cache(project_root, *, specs, results, now: float | None = None) -> bool:
+def save_sharded_catalog_cache(project_root, *, specs, results,
+                               now: float | None = None, allow_global: bool = True) -> bool:
     """Best-effort sharded persistence preserving timestamps of reused shards."""
     current = time.time() if now is None else now
     if not _save_shard_locked(catalog_cache_path(project_root), specs, results, current):
         return False
-    if _use_global_cache(project_root):
+    if _use_global_cache(project_root, allow_global=allow_global):
         _save_shard_locked(global_catalog_cache_path(), specs, results, current)
     return True
 
 
-def save_catalog_cache(project_root, *, specs, results, now: float | None = None) -> bool:
+def save_catalog_cache(project_root, *, specs, results,
+                       now: float | None = None, allow_global: bool = True) -> bool:
     """Compatibility wrapper writing schema v2 shards."""
-    return save_sharded_catalog_cache(project_root, specs=specs, results=results, now=now)
+    return save_sharded_catalog_cache(
+        project_root, specs=specs, results=results, now=now, allow_global=allow_global)

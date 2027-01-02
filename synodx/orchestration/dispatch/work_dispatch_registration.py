@@ -339,8 +339,9 @@ def run_approved_feature(root, plan, dispatch, audit, *, check=None, observe=Non
     cfg = load_effective_config(root)["effective"]
     if cfg.get("mode") != "active":
         raise ValueError("project_observe_only")
+    from synodx.orchestration.pipeline.rolling_feature_storage import resolve_feature_run_base
     policy = compute_effective_governance_policy_digest(cfg)
-    directory = resolve_project_runtime_dir(root) / "feature-runs" / canonical_digest(pid)
+    directory = resolve_feature_run_base(root, pid, task_id=tid)
     reject_reparse_chain(directory)
     if (directory / "rolling" / "progress.json").exists():
         raise ValueError("feature_using_rolling_execution")

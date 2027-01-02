@@ -282,6 +282,8 @@ def freeze_plan_candidate(
                         if eff_tid is not None and eff_tid != prior_tid.strip():
                             raise PlanCrossReviewEngineError("plan_task_id_mismatch")
                         eff_tid = prior_tid.strip()
+                    elif eff_tid is None:
+                        eff_tid = supersedes_id
                     validate_state_transition(prior["state"], "superseded")
                     gate = evaluate_plan_stall_blocked(ledger["plans"], supersedes_id, bound_rounds=prior.get("effective_max_review_stall_rounds"), live_rounds=live_eff_rounds)
                     if gate["blocked"]:

@@ -32,6 +32,7 @@ from synodx.policy.plan_review.routine_review_scope_policy import (
     allowed_tiers_for_seat,
     resolve_record_role_min_tiers,
 )
+from synodx.runtime.io_primitives import HEX64_LOWER_RE
 from synodx.storage.ledgers.store_locked_json import (
     atomic_write_json,
     canonical_digest,
@@ -274,6 +275,22 @@ def _validate_receipts(value: object) -> dict:
     return receipts
 
 
+def _validate_archived_plans(value: object, live_plans: dict) -> dict:
+    if not isinstance(value, dict):
+        raise _corrupt("plan_ledger_invalid_archived")
+    out = {}
+    for pid, meta in value.items():
+        if (not isinstance(pid, str) or not pid.strip() or not isinstance(meta, dict)
+                or meta.get("plan_id") != pid or meta.get("state") != "superseded"
+                or not isinstance(meta.get("archive_sha256"), str)
+                or not HEX64_LOWER_RE.fullmatch(meta["archive_sha256"])):
+            raise _corrupt("plan_ledger_invalid_archived_entry")
+        out[pid] = copy.deepcopy(meta)
+    if set(out) & set(live_plans):
+        raise _corrupt("plan_ledger_archived_overlap")
+    return out
+
+
 def validate_plan_review_ledger(payload: object) -> dict:
     """Recursively validate the ledger and return a canonical copy."""
     if not isinstance(payload, dict):
@@ -288,7 +305,10 @@ def validate_plan_review_ledger(payload: object) -> dict:
         for key, value in plans_raw.items()
     }
     receipts = _validate_receipts(payload.get("receipts"))
-    return {"schema": PLAN_LEDGER_SCHEMA, "plans": plans, "receipts": receipts}
+    result = {"schema": PLAN_LEDGER_SCHEMA, "plans": plans, "receipts": receipts}
+    if "archived_plans" in payload:
+        result["archived_plans"] = _validate_archived_plans(payload.get("archived_plans"), plans)
+    return result
 
 
 def load_plan_review_ledger(path: str | Path) -> dict:

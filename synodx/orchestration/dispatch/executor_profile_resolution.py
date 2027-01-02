@@ -193,15 +193,78 @@ def _external_policy_digests(entry: Mapping, argv_template: Sequence[str], *,
     return has_marker, digests
 
 
-def compute_executor_fingerprint(entry: Mapping | None, *,
-                                 mode: str | None = None) -> str | None:
-    """Deterministic SHA-256 over execution/render capability fields only.
+FINGERPRINT_VERSION = 2
+_ACP_EXEC_NOISE_FLAG_ARITY = {
+    '--idle-timeout': 1,
+    '--wall-timeout': 1,
+    '--capacity-retries': 1,
+    '--capacity-backoff-sec': 1,
+    '--heartbeat-stderr': 0,
+}
+_COSMETIC_CAPABILITY_BOUNDARY_KEYS = frozenset({
+    'recommended_roles', 'excluded_roles', 'role_positioning',
+})
+_KNOWN_V1_COMPAT_BOUNDARY_KEYS = frozenset(_CONTRACT_CAPABILITY_KEYS) | frozenset({
+    'tool_access', 'sensitive_read_isolation', 'host_hook_isolation',
+    'work_approval_mode', 'execution_style', 'recommended_roles',
+    'excluded_roles', 'role_positioning', 'max_input_bytes',
+    'max_input_tokens', 'attachment_delivery', 'response_format',
+    'readonly_fs_mediation',
+})
 
-    Non-capability runtime fields (timeouts, liveness, resolved env, cosmetic
-    descriptions) are excluded so changing them never invalidates evidence.
-    """
-    if not isinstance(entry, Mapping):
-        return None
+
+def _is_managed_acp_exec_argv(argv: Sequence[str]) -> bool:
+    tokens = list(argv)
+    limit = tokens.index('--') if '--' in tokens else len(tokens)
+    for idx in range(max(0, limit - 2)):
+        if (tokens[idx] == '-m'
+                and tokens[idx + 1] == 'synodx'
+                and tokens[idx + 2] == 'acp-exec'):
+            return True
+    return False
+
+
+def _strip_acp_exec_operational_flags(argv: Sequence[str]) -> list[str]:
+    tokens = [str(tok) for tok in argv]
+    if not _is_managed_acp_exec_argv(tokens):
+        return tokens
+    out: list[str] = []
+    idx = 0
+    total = len(tokens)
+    while idx < total:
+        tok = tokens[idx]
+        if tok == '--':
+            out.extend(tokens[idx:])
+            break
+        if tok in _ACP_EXEC_NOISE_FLAG_ARITY:
+            arity = _ACP_EXEC_NOISE_FLAG_ARITY[tok]
+            if arity == 0:
+                idx += 1
+                continue
+            if idx + arity < total and tokens[idx + 1] != '--':
+                idx += 1 + arity
+                continue
+        eq_flag, sep, _rest = tok.partition('=')
+        if sep and _ACP_EXEC_NOISE_FLAG_ARITY.get(eq_flag) == 1:
+            idx += 1
+            continue
+        out.append(tok)
+        idx += 1
+    return out
+
+
+def _sanitize_capability_boundary_v2(boundary):
+    if not isinstance(boundary, Mapping):
+        return _json_safe(boundary)
+    return {
+        str(k): _json_safe(v)
+        for k, v in boundary.items()
+        if str(k) not in _COSMETIC_CAPABILITY_BOUNDARY_KEYS
+    }
+
+
+def _build_fingerprint_payload(entry: Mapping, *, mode: str | None,
+                               version: int) -> dict:
     if mode is not None and (
             isinstance(entry.get('mode_overrides'), Mapping)
             or has_permission_boundary_marker(entry)):
@@ -220,7 +283,11 @@ def compute_executor_fingerprint(entry: Mapping | None, *,
     raw_env = entry.get('env')
     env = ({str(key): _json_safe(raw_env[key]) for key in sorted(raw_env, key=str)}
            if isinstance(raw_env, Mapping) else {})
-    argv_template = _string_list(entry.get('argv_template'))
+    raw_argv = _string_list(entry.get('argv_template'))
+    argv_template = (
+        _strip_acp_exec_operational_flags(raw_argv)
+        if version >= 2 else raw_argv
+    )
     payload = {
         'pool': pool,
         'model_id': model_id,
@@ -256,9 +323,73 @@ def compute_executor_fingerprint(entry: Mapping | None, *,
     boundary = entry.get('capability_boundary')
     explicit_hook = isinstance(boundary, Mapping) and 'host_hook_isolation' in boundary
     if has_ext or explicit_hook:
-        payload['capability_boundary'] = _json_safe(entry.get('capability_boundary'))
+        payload['capability_boundary'] = (
+            _sanitize_capability_boundary_v2(boundary)
+            if version >= 2 else _json_safe(boundary)
+        )
     if has_ext:
         payload['external_policy_sha256'] = ext_digests
+    return payload
+
+
+def compute_executor_fingerprint_v1(entry: Mapping | None, *,
+                                    mode: str | None = None) -> str | None:
+    """Legacy v1 SHA-256 fingerprint retained for controlled migration matching."""
+    if not isinstance(entry, Mapping):
+        return None
+    payload = _build_fingerprint_payload(entry, mode=mode, version=1)
     encoded = json.dumps(payload, sort_keys=True, separators=(',', ':'),
                          ensure_ascii=False).encode('utf-8')
     return hashlib.sha256(encoded).hexdigest()
+
+
+def compute_executor_fingerprint(entry: Mapping | None, *,
+                                 mode: str | None = None) -> str | None:
+    """Deterministic v2 SHA-256 over execution/render capability fields only.
+
+    Strips operational liveness flags on managed ``-m synodx acp-exec`` wrappers
+    and cosmetic routing hints in ``capability_boundary``, while hashing all
+    security/transport boundaries and any unknown boundary keys fail-closed.
+    """
+    if not isinstance(entry, Mapping):
+        return None
+    payload = _build_fingerprint_payload(entry, mode=mode, version=FINGERPRINT_VERSION)
+    encoded = json.dumps(payload, sort_keys=True, separators=(',', ':'),
+                         ensure_ascii=False).encode('utf-8')
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def compute_executor_fingerprint_pair(
+    entry: Mapping | None, *, mode: str | None = None,
+) -> tuple[str | None, str | None]:
+    """Return ``(v2_fingerprint, legacy_v1_fingerprint)`` for one entry."""
+    return (
+        compute_executor_fingerprint(entry, mode=mode),
+        compute_executor_fingerprint_v1(entry, mode=mode),
+    )
+
+
+def legacy_v1_fingerprint_compatible(
+    entry: Mapping | None, *, mode: str | None = None,
+) -> bool:
+    """Return True iff a persisted v1 row can safely satisfy ``entry`` without reprobe."""
+    if not isinstance(entry, Mapping):
+        return False
+    view = (
+        (resolve_entry_for_mode(entry, mode) or entry)
+        if mode is not None and (
+            isinstance(entry.get('mode_overrides'), Mapping)
+            or has_permission_boundary_marker(entry))
+        else entry
+    )
+    boundary = view.get('capability_boundary')
+    if boundary is None:
+        return True
+    if not isinstance(boundary, Mapping):
+        return False
+    unknown_keys = {str(k) for k in boundary.keys()} - _KNOWN_V1_COMPAT_BOUNDARY_KEYS
+    if unknown_keys:
+        return False
+    if boundary.get('readonly_fs_mediation') == 'readonly_fs_exclusive':
+        return False
+    return True

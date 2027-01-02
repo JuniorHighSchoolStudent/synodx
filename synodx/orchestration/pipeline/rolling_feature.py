@@ -14,6 +14,9 @@ from synodx.orchestration.dispatch.working_tree_diff import compute_working_tree
 from synodx.orchestration.plan_review import module_authorization as scope
 from synodx.orchestration.dispatch import business_dag_helpers as dag
 from synodx.orchestration.dispatch.business_dag_helpers import compile_frontier
+from synodx.orchestration.pipeline.rolling_feature_storage import (
+    load_locked_progress, resolve_feature_run_base, save_locked_progress,
+)
 from synodx.orchestration.pipeline.stage_state import run_feature_steps
 from synodx.orchestration.plan_review.review_trigger import (
     inherits_children, parent_anchor, plan_owner_task_id, route_work,
@@ -102,7 +105,7 @@ class RollingFeature:
         data = frozen.read_bytes()
         _require(hashlib.sha256(data).hexdigest() == plan["plan_sha256"], "feature_frozen_plan_drift")
         self.objective = data.decode("utf-8")
-        self.base = runtime / "feature-runs" / canonical_digest(self.pid)
+        self.base = resolve_feature_run_base(self.root, self.pid, task_id=self.tid)
         self.grant = self.anchor.get("module_grant")
         self.directory = scope.progress_directory(self.base, self.grant)
         reject_reparse_chain(self.directory)
@@ -139,30 +142,13 @@ class RollingFeature:
         return snap.get("state") == "plan_bound" and not is_project_dispatch_paused(self.root)
 
     def _save(self, status, code):
-        self.state.update(status=status, code=code)
-        atomic_write_json(self.path, self.state)
-        return self.state
+        return save_locked_progress(self.path, self.state, status, code)
 
     def _load(self):
-        if not self.path.exists():
-            return dict(schema="rolling-progress/1", identity=self.identity, plan_id=self.pid,
-                        status="observing", rounds=[], business_accepted=False)
-        state = json.loads(self.path.read_bytes())
-        _require(state["identity"] == self.identity and state["schema"] == "rolling-progress/1",
-                 "feature_state_identity_mismatch")
-        _require(state.get("plan_id") == self.pid and state.get("business_accepted") is False
-                 and type(state["rounds"]) is list and len(state["rounds"]) <= self.plan["max_rounds"],
-                 "feature_rounds_invalid")
-        _require(state["status"] in ("planning", "observing", "executing", "accepted", "paused", "hold"),
-                 "feature_state_corrupt")
-        if state["status"] == "accepted":
-            observation = validate_observation(state["observation"])
-            _require(observation["satisfied"] and all(r.get("accepted") is True for r in state["rounds"]),
-                     "feature_state_corrupt")
-        for number, row in enumerate(state["rounds"], 1):
-            _require(row["round"] == number and row["digest"] == canonical_digest(row["packages"]),
-                     "feature_frontier_drift")
-        return state
+        return load_locked_progress(
+            self.path, identity=self.identity, plan_id=self.pid,
+            max_rounds=self.plan["max_rounds"], validate_observation_fn=validate_observation,
+        )
 
     def _accepted(self):
         if self.grant:

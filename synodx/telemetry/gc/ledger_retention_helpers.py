@@ -8,7 +8,7 @@ import shutil
 from collections.abc import Mapping
 from pathlib import Path
 
-from synodx.runtime.paths import reject_reparse_chain
+from synodx.runtime.paths import is_reparse_point, reject_reparse_chain
 
 _TERMINAL_INTENT_STATES = frozenset({"consumed", "expired", "cancelled", "rejected", "failed"})
 
@@ -99,3 +99,26 @@ def cleanup_archived_relay_manifests(
                 m_file.unlink()
                 cleaned.append(f"relay-manifests/{rot_id}.json")
     return sorted(cleaned)
+
+
+def cleanup_orphan_runtime_temp_files(
+    rt_dir: Path, *, now_ts: int, min_age_sec: float = 300.0, apply: bool = True,
+) -> list[str]:
+    """Prune stale atomic-write ``*.tmp`` orphans inside the project runtime directory."""
+    if not rt_dir.is_dir():
+        return []
+    cleaned: list[str] = []
+    for cand in sorted(rt_dir.rglob("*.tmp")):
+        with contextlib.suppress(OSError, ValueError):
+            if is_reparse_point(cand) or not cand.is_file():
+                continue
+            if (float(now_ts) - float(cand.stat().st_mtime)) < float(min_age_sec):
+                continue
+            rel = cand.relative_to(rt_dir).as_posix()
+            if not apply:
+                cleaned.append(rel)
+                continue
+            reject_reparse_chain(cand)
+            cand.unlink()
+            cleaned.append(rel)
+    return cleaned

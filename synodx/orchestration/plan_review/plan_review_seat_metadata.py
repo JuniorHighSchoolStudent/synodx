@@ -10,8 +10,10 @@ from synodx.orchestration.dispatch.dispatch_executor_profile import (
     match_executor_profile,
     resolve_entry_for_mode,
 )
+from synodx.policy.allocator.allocator_shortage_policy import P1_OBJECTIVE_POLICY_KEYS
 from synodx.policy.plan_review.plan_review_grounding_and_prompts import (
     AUTOMATED_PLAN_REVIEW_RECEIPT_SCHEMA,
+    parse_plan_r1_reply,
 )
 from synodx.policy.routing.selection_audit_and_roles import (
     VALID_EFFORT_LEVELS,
@@ -312,6 +314,62 @@ def resolve_advisory_supersedes_bridge(
         "open_blocker_ids": list(prior.get("open_blocker_ids") or ()),
         "prior_findings": list(prior.get("advisory_findings") or ()),
     }}
+
+
+def load_plan_review_cost_context(root: Path, effective: Mapping) -> dict:
+    """Load historical pool usage, audit deficits, and P1 cost-tolerance controls."""
+    from synodx.storage.ledgers.store_project_capability_matrix import (
+        ProjectCapabilityMatrixError, load_project_capability_matrix,
+        load_project_pool_deficits, resolve_project_matrix_path,
+    )
+    prior_exec: dict[str, int] = {}
+    prior_audit: dict[str, int] = {}
+    deficits: dict[str, dict] = {}
+    try:
+        if resolve_project_matrix_path(root).is_file():
+            doc = load_project_capability_matrix(root) or {}
+            for pool, row in (doc.get("historical_dispatches") or {}).items():
+                if not isinstance(row, Mapping):
+                    continue
+                ex, au = row.get("exec"), row.get("audit")
+                if type(ex) is int and ex > 0:
+                    prior_exec[str(pool)] = ex
+                if type(au) is int and au > 0:
+                    prior_audit[str(pool)] = au
+            deficits = load_project_pool_deficits(root, kind="audit")
+    except (ProjectCapabilityMatrixError, OSError, ValueError):
+        pass
+    p1_kw = {k: effective[k] for k in P1_OBJECTIVE_POLICY_KEYS if k in effective}
+    return {
+        "prior_pool_usage": prior_exec or None,
+        "prior_audit_usage": prior_audit or None,
+        "prior_audit_deficits": deficits,
+        **p1_kw,
+    }
+
+
+def extract_plan_reply_audit_verdict(reply_text: str, *, seat: str, is_advisory: bool = False) -> str | None:
+    """Best-effort parse of R1/R2 reply verdict for dispatch telemetry accounting."""
+    if not isinstance(reply_text, str) or not reply_text.strip():
+        return None
+    try:
+        parsed = parse_plan_r1_reply(reply_text, seat=seat, is_advisory=is_advisory)
+        verdict = parsed.get("verdict")
+        if isinstance(verdict, str) and verdict.strip():
+            return verdict.strip()
+    except Exception:
+        pass
+    import json
+    start, end = reply_text.find("{"), reply_text.rfind("}")
+    if 0 <= start < end:
+        try:
+            obj = json.loads(reply_text[start:end + 1])
+            raw = obj.get("verdict") if isinstance(obj, Mapping) else None
+            if isinstance(raw, str) and raw.strip() in ("PASS", "CHANGES_REQUESTED", "CLEAR", "ADVISORY_NOTES"):
+                return raw.strip()
+        except Exception:
+            return None
+    return None
 
 
 def mark_advisory_plan_superseded(adv_ledger: Path, supersedes: str, *, new_pid: str, ts: int) -> None:

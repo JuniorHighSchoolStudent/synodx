@@ -10,7 +10,7 @@ owner: synodx-maintainers
 
 ## 1. 决策摘要
 
-SynodX 是面向实际项目的轻量多 Agent 协作工具：以**薄确定性内核（Scheduler + Monitor + Store）+ 可插拔运行与治理边界**承接多源异族协作、受治文档生命周期及后续插件化与经验闭环演进（P4/P5 规划）。当前代码树涵盖六层 **813** 个 `synodx/*.py` 模块与 **32** 个统一 CLI 子命令。
+SynodX 是面向实际项目的轻量多 Agent 协作工具：以**薄确定性内核（Scheduler + Monitor + Store）+ 可插拔运行与治理边界**承接多源异族协作、受治文档生命周期及后续插件化与经验闭环演进（P4/P5 规划）。当前代码树涵盖六层 **830** 个 `synodx/*.py` 模块与 **32** 个统一 CLI 子命令。
 
 - **统一任务工作台与唯一派发权威**：自有工作台、受托 Desktop、CLI 与 API 经统一任务控制接口接入唯一派发权威 Scheduler（见 [图 1 · 系统边界](diagrams/01-architecture-overview.svg) 上半部双向控制流）。整套四区工作台仍分批实施；纯 `REVIEW` 席（`dual_s1_or_mixed`）、L1/L2 `free_s1_first` 最低成本选路与 `task_id` 逐次账本已落地。
 - **审监彻底分轨**：内容评审全用 `REVIEW-*` 纯 `REVIEW` 席（见 [图 2 · 三权与双轨](diagrams/02-design-principles.svg) 中层左轨）：重大方案走 `dual_s1_or_mixed`（优先 `2×异族 S1`，短缺时 `1×S1 + 2×异族 S2`，跑满 R1+R2）；L1 小包与 L2 合包支持 `free_s1_first | s2_only | free_s1_only | legacy` 及独立 `allow_paid` 门控；L3 最终快照执行一次 Lookback + S1 双轮。执行过程监督走「确定性规则（0 模型调用，已落地）→ S3 轻量 → S2 深度」只读右轨，不占内容票（S3/S2 自动升级标 `planned`）。
@@ -22,7 +22,7 @@ SynodX 是面向实际项目的轻量多 Agent 协作工具：以**薄确定性�
   - **调度与恢复核心**：[调度器总纲与资源预算](design/scheduler/index.md) · [租约围栏与恢复](design/scheduler/lease-and-recovery.md) · [波次 DAG 与写集](design/scheduler/wave-dag-and-trellis.md) · [多项目调度枢纽](design/scheduler/multi-project-hub.md)
   - **调度选路、探测与审监**：[选路与成本均衡](design/scheduler/selection-and-cost.md) · [探测生命周期](design/scheduler/probe-lifecycle.md) · [级联免费优先](design/scheduler/cascade-free-first-routing.md) · [审监能力路由与波次](design/scheduler/audit-capability-routing.md)
   - **协作与评审域**：[角色分离与法定人数](design/collaboration/index.md) · [工作流与方案交叉评审](design/collaboration/workflow-and-plan-review.md) · [握手、会话续接与轮换](design/collaboration/sessions-and-handoff.md) · [多端 Desktop、Trellis 与 MCP 显式握手](design/collaboration/desktop-trellis-handshake.md)
-  - **治理与状态退出域**：[受治文档与演进治理](design/governance/index.md) · [增量测试与提交 CI 回归](design/governance/testing-and-ci.md) · [交流归档与四层自动退出](design/governance/evidence-and-archive.md) · [长程“回头看”完整度治理（draft）](design/governance/long-horizon-lookback.md)
+  - **治理与状态退出域**：[受治文档与演进治理](design/governance/index.md) · [增量测试与提交 CI 回归](design/governance/testing-and-ci.md) · [交流归档与四层自动退出](design/governance/evidence-and-archive.md) · [长程“回头看”完整度治理](design/governance/long-horizon-lookback.md)
   - **控制台与互联域**：[控制台入口与前后端一致](design/console/index.md) · [状态监控、简单模式与脱敏](design/console/state-and-safety.md) · [扫码配对、语音与盲中继](design/console/remote-access.md)
 
 ## 4. 用户操作与核心模型

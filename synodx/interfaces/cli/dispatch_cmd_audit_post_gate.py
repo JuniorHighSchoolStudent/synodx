@@ -3,13 +3,20 @@
 from collections.abc import Mapping
 from synodx.runtime.evidence.capability_evidence_ledger import mark_stale
 from synodx.policy.allocator.capability_discovery_allocator import ADVISORY_ROLE_RE
+from synodx.policy.quorum.readonly_drift_attribution_policy import (
+    classify_readonly_post_audit_drift,
+)
 from synodx.runtime.evidence.capability_evidence_tiers import CURRENT_TIER_TAXONOMY_VERSION
 from synodx.orchestration.dispatch.dispatch_executor_profile import (
     capture_git_workspace_snapshot,
     snapshots_content_differ,
 )
 from synodx.orchestration.dispatch.working_tree_audit import compute_working_tree_anchor
-from synodx.storage.ledgers.store_project_capability_matrix import encode_model_key
+from synodx.storage.ledgers.store_project_capability_matrix import (
+    ProjectCapabilityMatrixError,
+    encode_model_key,
+    record_project_model_cooldown,
+)
 
 from synodx.interfaces.cli.dispatch_cmd_constants import _RECEIPT_SCHEMA
 from synodx.interfaces.cli.dispatch_cmd_receipt_quota import _parse_audit_verdict
@@ -105,6 +112,43 @@ def _audit_working_tree_post_drift_gate(args, root, fields, telemetry, prompt_sh
     return receipt, 2
 
 
+def _mark_readonly_workspace_mutated(root, fields, completed_at) -> dict:
+    try:
+        res = mark_stale(
+            root, pool=fields['pool'], model=fields['model'],
+            reason='audit_workspace_mutated', now_ts=completed_at,
+            evidence_tier='verified_readonly_invocation')
+        return {
+            'invalidated': True, 'attempted': True,
+            'reason': 'audit_workspace_mutated',
+            'marked_at': res.get('marked_at', completed_at),
+            'evidence_tier': 'verified_readonly_invocation',
+        }
+    except (OSError, ValueError, TypeError) as err:
+        return {
+            'invalidated': False, 'attempted': True,
+            'reason': 'audit_workspace_mutated',
+            'marked_at': None, 'error': f'{type(err).__name__}:{err}',
+        }
+
+
+def _emit_readonly_gate_failure(
+    args, root, fields, telemetry, prompt_sha, exit_code, status: str, error_code: str,
+    *, outcome_map, profile, duration_ms, timed_out, credit_source, prompt_info,
+    materials, renewal_reason: str, invalidation, ttl_block,
+) -> tuple[dict, int]:
+    _audit_emit_telemetry(
+        args, root, fields, ok=False, semantic_state=status, error_code=error_code,
+        timed_out=timed_out, duration_ms=duration_ms, audit_verdict=None,
+        credit_source=credit_source, **telemetry)
+    receipt = _audit_readonly_gate_receipt(
+        args, fields, telemetry, prompt_sha, exit_code, status, error_code,
+        outcome_map=outcome_map, profile=profile, prompt_info=prompt_info,
+        materials=materials, renewal={'renewed': False, 'reason': renewal_reason},
+        invalidation=invalidation, ttl_block=ttl_block)
+    return receipt, 2
+
+
 def _audit_readonly_post_gate(args, root, fields, telemetry, prompt_sha,
                               outcome_map, *, profile, exit_code, duration_ms,
                               timed_out, credit_source, prompt_info, materials,
@@ -127,75 +171,61 @@ def _audit_readonly_post_gate(args, root, fields, telemetry, prompt_sha,
         and outcome_map.get('post_tool_reply_present') is False
     )
     snap_diff = snapshots_content_differ(before_snap, after_snap)
-    actual_mutation = mutated_tool or snap_diff
-    telemetry_incomplete = acp_incomplete or missing_post_reply
+    acp_verified_clean = (
+        isinstance(profile, Mapping) and profile.get('output_mode') == 'acp_envelope'
+        and not acp_incomplete and not mutated_tool and after_snap.get('is_git') is True
+    )
+    boundary = profile.get('capability_boundary') if isinstance(profile, Mapping) else None
+    dec_ta = boundary.get('tool_access') if isinstance(boundary, Mapping) else None
+    scratch_cwd = (
+        isinstance(profile, Mapping)
+        and profile.get('cwd_mode') in ('isolated_empty_temp', 'outside_repo_temp', 'temp_empty')
+    )
+    drift = classify_readonly_post_audit_drift(
+        mutated_tool=mutated_tool,
+        snap_diff=snap_diff,
+        acp_verified_clean=acp_verified_clean,
+        working_tree=bool(fields.get('working_tree') is True),
+        readonly_fs_mediation=str(fields.get('_readonly_fs_mediation') or 'unmediated_readonly'),
+        declared_tool_access=dec_ta if isinstance(dec_ta, str) else None,
+        outside_repo_scratch_cwd=scratch_cwd,
+    )
     raw_policy, _dp, _ttl, _src, _inv_at, completed_at = _audit_evidence_context(
         args, evidence_policy, dispatch_policy, ttl_seconds, ttl_source, invoked_at)
-    ttl_block = _audit_ttl_block(args, raw_policy, policy_meta)
-    if actual_mutation:
-        invalidation = None
-        try:
-            res = mark_stale(
-                root, pool=fields['pool'], model=fields['model'],
-                reason='audit_workspace_mutated', now_ts=completed_at,
-                evidence_tier='verified_readonly_invocation')
-            invalidation = {
-                'invalidated': True, 'attempted': True,
-                'reason': 'audit_workspace_mutated',
-                'marked_at': res.get('marked_at', completed_at),
-                'evidence_tier': 'verified_readonly_invocation',
-            }
-        except (OSError, ValueError, TypeError) as err:
-            invalidation = {
-                'invalidated': False, 'attempted': True,
-                'reason': 'audit_workspace_mutated',
-                'marked_at': None, 'error': f'{type(err).__name__}:{err}',
-            }
-        _audit_emit_telemetry(
-            args, root, fields, ok=False, semantic_state='readonly_violation',
-            error_code='audit_workspace_mutated', timed_out=timed_out,
-            duration_ms=duration_ms, audit_verdict=None,
-            credit_source=credit_source, **telemetry)
-        receipt = _audit_readonly_gate_receipt(
-            args, fields, telemetry, prompt_sha, exit_code,
-            'readonly_violation', 'audit_workspace_mutated',
-            outcome_map=outcome_map, profile=profile,
-            prompt_info=prompt_info, materials=materials,
-            renewal={'renewed': False, 'reason': 'readonly_violation'},
-            invalidation=invalidation, ttl_block=ttl_block)
-        return receipt, 2
+    common = dict(
+        outcome_map=outcome_map, profile=profile, duration_ms=duration_ms,
+        timed_out=timed_out, credit_source=credit_source, prompt_info=prompt_info,
+        materials=materials, ttl_block=_audit_ttl_block(args, raw_policy, policy_meta),
+    )
+    if drift['attribution'] != 'clean':
+        inv = None
+        if drift['invalidate_evidence']:
+            inv = _mark_readonly_workspace_mutated(root, fields, completed_at)
+        elif drift['record_scoped_cooldown']:
+            try:
+                record_project_model_cooldown(
+                    root, fields['pool'], fields['model'], reason='probe_failed',
+                    now_ts=completed_at, evidence_tier='verified_readonly_invocation',
+                    fingerprint=fields.get('_executor_fingerprint'),
+                )
+            except (ProjectCapabilityMatrixError, OSError, ValueError):
+                pass
+        return _emit_readonly_gate_failure(
+            args, root, fields, telemetry, prompt_sha, exit_code,
+            drift['status'], drift['error_code'],
+            renewal_reason=drift['renewal_reason'], invalidation=inv, **common)
     if after_snap.get('ok') is not True:
-        _audit_emit_telemetry(
-            args, root, fields, ok=False,
-            semantic_state='readonly_snapshot_unavailable',
-            error_code='readonly_snapshot_unavailable', timed_out=timed_out,
-            duration_ms=duration_ms, audit_verdict=None,
-            credit_source=credit_source, **telemetry)
-        receipt = _audit_readonly_gate_receipt(
-            args, fields, telemetry, prompt_sha, exit_code,
+        return _emit_readonly_gate_failure(
+            args, root, fields, telemetry, prompt_sha, exit_code,
             'readonly_snapshot_unavailable', 'readonly_snapshot_unavailable',
-            outcome_map=outcome_map, profile=profile,
-            prompt_info=prompt_info, materials=materials,
-            renewal={'renewed': False, 'reason': 'readonly_snapshot_unavailable'},
-            invalidation=None, ttl_block=ttl_block)
-        return receipt, 2
-    if telemetry_incomplete:
+            renewal_reason='readonly_snapshot_unavailable', invalidation=None, **common)
+    if acp_incomplete or missing_post_reply:
         if outcome_map.get('ok') is not True:
             return None
-        _audit_emit_telemetry(
-            args, root, fields, ok=False,
-            semantic_state='acp_telemetry_incomplete',
-            error_code='acp_telemetry_incomplete', timed_out=timed_out,
-            duration_ms=duration_ms, audit_verdict=None,
-            credit_source=credit_source, **telemetry)
-        receipt = _audit_readonly_gate_receipt(
-            args, fields, telemetry, prompt_sha, exit_code,
+        return _emit_readonly_gate_failure(
+            args, root, fields, telemetry, prompt_sha, exit_code,
             'acp_telemetry_incomplete', 'acp_telemetry_incomplete',
-            outcome_map=outcome_map, profile=profile,
-            prompt_info=prompt_info, materials=materials,
-            renewal={'renewed': False, 'reason': 'acp_telemetry_incomplete'},
-            invalidation=None, ttl_block=ttl_block)
-        return receipt, 2
+            renewal_reason='acp_telemetry_incomplete', invalidation=None, **common)
     return None
 
 

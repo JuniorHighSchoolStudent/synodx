@@ -15,33 +15,27 @@ from synodx.orchestration.mobile.mobile_task_executor_render import _git_text
 from synodx.policy.quorum.role_handshake_policy import validate_no_raw_cot_text
 from synodx.runtime.paths import resolve_project_runtime_dir
 from synodx.runtime.evidence.capability_evidence_tiers import AUDIT_RANK, CURRENT_TIER_TAXONOMY_VERSION
-from synodx.policy.plan_review.routine_review_scope_policy import (
-    allowed_tiers_for_seat, expand_seat_min_tiers, resolve_record_role_min_tiers,
-)
+from synodx.policy.plan_review.routine_review_scope_policy import allowed_tiers_for_seat, expand_seat_min_tiers, resolve_record_role_min_tiers
 from synodx.orchestration.plan_review.plan_review_gate_checker import (
-    _blocked, _check_receipt_ledger, _family_set, _record_status_blocked,
-    _validate_gate_advisory_seats, _validate_gate_formal_seats, _validate_gate_receipt,
-    _validate_ledger_hash_bindings, _validate_record_formal_tiers, check_plan_approval_gate,
+    _blocked, _check_receipt_ledger, _family_set, _record_status_blocked, _validate_gate_advisory_seats,
+    _validate_gate_formal_seats, _validate_gate_receipt, _validate_ledger_hash_bindings, _validate_record_formal_tiers, check_plan_approval_gate,
 )
 from synodx.orchestration.plan_review.plan_review_primitives import (
-    PlanCrossReviewEngineError, _canonical_roster_tier_for_write, _confine_project_output_path,
-    _formal_seat_tier_ok, _normalized_roster_tier, _now_ts, _require_plan, _require_text,
-    _resolve_project_config_path, _validate_formal_submission_tiers, _validate_r2_roster_tiers,
-    discover_project_config_for_plan_review, resolve_plan_cross_review_mode,
+    PlanCrossReviewEngineError, _canonical_roster_tier_for_write, _confine_project_output_path, _formal_seat_tier_ok,
+    _normalized_roster_tier, _now_ts, _require_plan, _require_text, _resolve_project_config_path,
+    _validate_formal_submission_tiers, _validate_r2_roster_tiers, discover_project_config_for_plan_review, resolve_plan_cross_review_mode,
 )
 from synodx.orchestration.plan_review.plan_review_roster_and_receipt import (
-    _advisory_reserved_finding_ids, _apply_r2_replacement_mutation, _build_approval_receipt,
-    _formal_finding_ids, _r1_roster_assignments, _receipt_advisory_seat_refs, _receipt_seat_refs,
-    _resolve_roster_actor_id, _roster_assignment, _validate_r2_roster_claim,
+    _advisory_reserved_finding_ids, _apply_r2_replacement_mutation, _build_approval_receipt, _formal_finding_ids,
+    _r1_roster_assignments, _receipt_advisory_seat_refs, _receipt_seat_refs, _resolve_roster_actor_id, _roster_assignment, _validate_r2_roster_claim,
 )
 from synodx.policy.plan_review.plan_cross_review_policy import (
-    evaluate_plan_convergence, normalize_advisory_submission, normalize_r2_submission,
-    round_visibility, select_cross_review_seats, validate_state_transition,
+    evaluate_plan_convergence, normalize_advisory_submission, normalize_r2_submission, round_visibility, select_cross_review_seats, validate_state_transition,
 )
 from synodx.policy.plan_review.plan_review_stall import (
-    _has_owner_stall_resume, _valid_stall_rounds, evaluate_plan_review_stall,
-    evaluate_plan_stall_blocked, format_stall_escalation_message, resolve_plan_stall_rounds,
+    _has_owner_stall_resume, _valid_stall_rounds, evaluate_plan_review_stall, evaluate_plan_stall_blocked, format_stall_escalation_message, resolve_plan_stall_rounds,
 )
+from synodx.storage.ledgers.persistent_event_cursor_stream import publish_project_cursor_event
 from synodx.storage.ledgers.store_plan_cross_review import (
     load_plan_review_ledger, mutate_plan_review_ledger, write_plan_approval_receipt,
 )
@@ -49,9 +43,7 @@ from synodx.orchestration.plan_review.plan_cross_review_engine_helpers import (
     _run_with_stall_config_context, freeze_plan_candidate, seal_r1_and_start_r2,
     start_blind_round1, submit_r1_review,
 )
-from synodx.orchestration.plan_review import (
-    plan_cross_review_engine_helpers as _plan_cross_review_engine_helpers,
-)
+from synodx.orchestration.plan_review import plan_cross_review_engine_helpers as _plan_cross_review_engine_helpers
 from synodx.runtime.facade_bridge import install_facade_bridge
 
 
@@ -215,6 +207,8 @@ def finalize_plan_review(
     )
     if result["receipt"] is not None and receipt_path is not None:
         write_plan_approval_receipt(receipt_path, result["receipt"])
+    if project_root is not None:
+        publish_project_cursor_event(project_root, "plan_review_finalized", {"plan_id": result["plan_id"], "state": result["state"]})
     return result
 
 
@@ -249,10 +243,13 @@ def supersede_plan_review(
         _, res = mutate_plan_review_ledger(ledger_path, _mutate)
         return res
 
-    return _run_with_stall_config_context(
+    res = _run_with_stall_config_context(
         ledger_path, _run_locked, project_root=project_root,
         project_config_path=project_config_path, global_config_path=global_config_path,
     )
+    if project_root is not None:
+        publish_project_cursor_event(project_root, "plan_review_superseded", {"plan_id": str(plan_id), "superseded_by": next_plan_id})
+    return res
 
 
 def resume_stalled_plan_review(
@@ -316,10 +313,13 @@ def resume_stalled_plan_review(
         _, res = mutate_plan_review_ledger(ledger_path, _mutate)
         return res
 
-    return _run_with_stall_config_context(
+    res = _run_with_stall_config_context(
         ledger_path, _run_locked, project_root=project_root,
         project_config_path=project_config_path, global_config_path=global_config_path,
     )
+    if project_root is not None:
+        publish_project_cursor_event(project_root, "plan_review_stall_resumed", {"plan_id": str(plan_id), "actor_id": clean_actor})
+    return res
 
 
 def preflight_plan_review_supersedes_stall(

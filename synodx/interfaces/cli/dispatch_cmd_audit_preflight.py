@@ -8,12 +8,9 @@ from synodx.runtime.evidence.capability_evidence_tiers import (
     normalize_capability_tier,
 )
 from synodx.orchestration.dispatch.dispatch_executor_profile import (
-    DispatchProfileError,
-    capture_git_workspace_snapshot,
-    compute_executor_fingerprint,
-    resolve_readonly_fs_mediation,
-    resolve_sensitive_read_isolation,
-    validate_readonly_tool_access,
+    DispatchProfileError, capture_git_workspace_snapshot, compute_executor_fingerprint_pair,
+    legacy_v1_fingerprint_compatible, resolve_readonly_fs_mediation,
+    resolve_sensitive_read_isolation, validate_readonly_tool_access,
 )
 from synodx.policy.config.layered_config_manager import shortage_advisory_allowed
 from synodx.storage.ledgers.store_project_capability_matrix import encode_model_key
@@ -346,10 +343,13 @@ def _enforce_audit_readonly_preflight(root: Path, args, fields: dict, profile: d
             raise DispatchProfileError('audit_sensitive_read_isolation_unverified')
     row = (valid.get((fields['pool'], fields['model'], 'verified_readonly_invocation'))
            if isinstance(valid, Mapping) else None)
-    expected_fp = compute_executor_fingerprint(profile, mode='ask')
-    actual_fp = row.get('executor_fingerprint') if isinstance(row, Mapping) else None
-    if (not isinstance(actual_fp, str) or not actual_fp.strip()
-            or not expected_fp or actual_fp.strip() != expected_fp):
+    expected_fp, v1_fp = compute_executor_fingerprint_pair(profile, mode='ask')
+    actual_fp = (row.get('executor_fingerprint').strip()
+                 if isinstance(row, Mapping) and isinstance(row.get('executor_fingerprint'), str) else '')
+    v1_ok = (not req_excl and legacy_v1_fingerprint_compatible(profile, mode='ask')
+             and isinstance(row, Mapping) and row.get('fingerprint_version') in (None, 1)
+             and bool(v1_fp) and actual_fp == v1_fp)
+    if not actual_fp or not expected_fp or (actual_fp != expected_fp and not v1_ok):
         if req_excl:
             _raise_unmediated_overflow_blocked('audit_readonly_evidence_config_changed')
         raise ValueError('audit_readonly_evidence_config_changed')
@@ -361,13 +361,12 @@ def _enforce_audit_readonly_preflight(root: Path, args, fields: dict, profile: d
         if req_excl:
             _raise_unmediated_overflow_blocked('audit_sensitive_read_isolation_unverified')
         raise ValueError('audit_sensitive_read_isolation_unverified')
-    if req_excl:
-        mediation = resolve_readonly_fs_mediation(
-            profile, evidence_row=row, expected_fingerprint=expected_fp,
-            now_ts=fields.get('_now_ts'), project_root=root,
-        )
-        if mediation != 'readonly_fs_exclusive':
-            _raise_unmediated_overflow_blocked('readonly_fs_mediation_unverified')
+    mediation = resolve_readonly_fs_mediation(
+        profile, evidence_row=row, expected_fingerprint=expected_fp,
+        now_ts=fields.get('_now_ts'), project_root=root)
+    fields['_executor_fingerprint'], fields['_readonly_fs_mediation'] = expected_fp, mediation
+    if req_excl and mediation != 'readonly_fs_exclusive':
+        _raise_unmediated_overflow_blocked('readonly_fs_mediation_unverified')
     excludes = _audit_exclude_rel_paths(args, root)
     before_snap = capture_git_workspace_snapshot(root, exclude_rel_paths=excludes)
     fields['_before_snap'] = before_snap

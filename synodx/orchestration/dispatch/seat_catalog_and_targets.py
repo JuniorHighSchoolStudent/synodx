@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from synodx.policy.allocator.capability_discovery_allocator import AUDIT_RANK, EXEC_RANK
 from synodx.runtime.evidence.capability_evidence_policy import change_driven_reprobe_enabled
 from synodx.runtime.evidence.capability_evidence_tiers import CURRENT_TIER_TAXONOMY_VERSION, derive_tier, normalize_capability_tier, resolve_item_taxonomy_version
-from synodx.orchestration.dispatch.dispatch_executor_profile import DispatchProfileError, compute_executor_fingerprint, has_permission_boundary_marker, match_executor_profile, resolve_entry_for_mode, resolve_executor_execution_style, resolve_executor_input_limits, resolve_executor_role_fit, resolve_sensitive_read_isolation, validate_executor_model_identity, validate_readonly_tool_access, validate_work_approval_mode
+from synodx.orchestration.dispatch.dispatch_executor_profile import DispatchProfileError, compute_executor_fingerprint, compute_executor_fingerprint_pair, has_permission_boundary_marker, legacy_v1_fingerprint_compatible, match_executor_profile, resolve_entry_for_mode, resolve_executor_execution_style, resolve_executor_input_limits, resolve_executor_role_fit, resolve_sensitive_read_isolation, validate_executor_model_identity, validate_readonly_tool_access, validate_work_approval_mode
 from synodx.storage.ledgers.store_project_capability_matrix import encode_model_key, lookup_active_cooldown
 from synodx.policy.routing.user_selection_policy import UNKNOWN_FAMILY_SENTINELS, resolve_effective_family
 from synodx.orchestration.dispatch.seat_selection_diagnostics import _READONLY, _WRITE
@@ -157,10 +157,9 @@ def _expected_fingerprints(wanted, executors, evidence_policy) -> tuple[dict | N
         has_boundary = has_permission_boundary_marker(entry, mode=mode)
         if not (enabled or has_boundary):
             continue
-        fp = compute_executor_fingerprint(entry, mode=mode)
+        fp, v1_fp = compute_executor_fingerprint_pair(entry, mode=mode)
         if fp:
-            tool_access = None
-            sri = None
+            tool_access, sri = None, None
             if mode == 'ask':
                 try:
                     tool_access = validate_readonly_tool_access(entry)
@@ -168,14 +167,26 @@ def _expected_fingerprints(wanted, executors, evidence_policy) -> tuple[dict | N
                 except DispatchProfileError:
                     conflict_keys.add(key)
                     continue
+            legacy_ok = legacy_v1_fingerprint_compatible(entry, mode=mode)
             if has_boundary:
-                spec = {'fingerprint': fp, 'require_present': True,
-                        'boundary_enforced': True}
+                spec = {
+                    'fingerprint': fp, 'require_present': True,
+                    'boundary_enforced': True, 'legacy_v1_fingerprint': v1_fp,
+                    'legacy_v1_allowed': legacy_ok,
+                    'declared_tool_access': tool_access,
+                    'declared_sensitive_isolation': sri,
+                }
                 if mode == 'ask' and tool_access == 'readonly_repo':
                     spec['required_tool_access'] = 'readonly_repo'
                     if sri == 'enforced':
                         spec['required_sensitive_isolation'] = 'enforced'
                 fingerprints[key] = spec
+            elif v1_fp and v1_fp != fp:
+                fingerprints[key] = {
+                    'fingerprint': fp, 'require_present': False,
+                    'boundary_enforced': False, 'legacy_v1_fingerprint': v1_fp,
+                    'legacy_v1_allowed': legacy_ok,
+                }
             else:
                 fingerprints[key] = fp
         elif enabled:

@@ -51,7 +51,7 @@
   - 诊断透出：`selection_diagnostics` 同步输出 `cost_tolerance_band`、`eligible_competing_exec_pools`、`eligible_competing_audit_pools`、`eligible_competing_pools_by_seat`、`decayed_exec_deficits`、`decayed_audit_deficits` 与 `topology_cost`。
 - **逐席写账与裁剪边界**：`HOLD` 或干跑零更新；实际启动席位 $k$ 以 `attempt_id` 幂等写账，取该次胜出选席结果中的 `eligible_competing_pools_by_seat[role]` 作为竞争集 $E_{t,k}$（改派或溢出重选不沿用旧集）：
   - 先时间衰减历史值，再施加零和增量 $\Delta_{p,k} = q_{p,k} - x_{p,k}$（$q_{p,k} = w_p / \sum_{j \in E_{t,k}} w_j$，仅实启池 $x_{p,k}=1$，$\sum \Delta_{p,k}=0$），最后截断 $D_p(t) = \operatorname{clip}(D_{\text{prev}} \cdot 0.5^{\Delta t / \text{half\_life}} + \Delta_{p,k}, -D_{\max}, +D_{\max})$（`deficit_clamp_max` 默认 `2.0`），连同 `applied_attempt_ids` 持久化于 `project-capability-matrix/1`。
-- **全入口 `task_trait` 透传与验收分离**：全入口透传 `task_trait`，`_candidate_trait_stats()` 分离调用成功 `ok` 与确定性验收 `verification_ok`（`None` 不冒充通过）。
+- **全入口 `task_trait` 透传与验收分离**：全入口透传 `task_trait`，`_candidate_trait_stats()` 分离调用成功 `ok` 与确定性验收 `verification_ok`（`None` 不冒充通过）。`plan-review` 与 `dispatch --working-tree-audit` 同步透传历史 `prior_pool_usage`、`prior_audit_usage`、`prior_audit_deficits` 及 `P1_OBJECTIVE_POLICY_KEYS`，且 P1 缺口探测在 `cost_first` 与零容差 `free_first_weighted` 下统一按零倍率（`0.0`）与最低 `credit_multiplier` 优先排序。
 
 ## 4. 离线回放校准、在线闭环校准与前置影响分析（`implemented`）
 

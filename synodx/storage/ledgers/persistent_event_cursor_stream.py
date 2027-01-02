@@ -171,31 +171,28 @@ class PersistentEventCursorStream(EventCursorBuffer):
             return super().append_event(event_type, payload, state_revision=state_revision, timestamp=timestamp)
         lock_target, meta_path, events_path = paths
         stamped = time.time() if timestamp is None else timestamp
-        try:
-            with locked_file(lock_target, lock_error_factory=lambda: RuntimeError("event_stream_lock_failed"), timeout_sec=_LOCK_TIMEOUT_SEC):
-                disk_ep, disk_seq, rows = _read_persisted_unlocked(meta_path, events_path, self.max_events)
-                with self._cond:
-                    if disk_ep is not None and (not self._explicit_epoch or self.epoch_id == disk_ep):
-                        self.epoch_id = disk_ep
-                        base_seq = max(self._latest_seq, disk_seq)
-                        merged_rows = rows if disk_seq >= self._latest_seq else list(self._events)
-                    else:
-                        base_seq = self._latest_seq
-                        merged_rows = list(self._events)
-                    next_seq = base_seq + 1
-                    envelope = _build_cursor_envelope(
-                        self.epoch_id, next_seq, event_type, payload, state_revision, stamped,
-                    )
-                    kept = (merged_rows + [envelope])[-self.max_events:]
-                    _write_persisted_unlocked(
-                        meta_path, events_path, epoch_id=self.epoch_id, latest_seq=next_seq, rows=kept,
-                    )
-                    self._latest_seq = next_seq
-                    self._events = deque(kept, maxlen=self.max_events)
-                    self._cond.notify_all()
-                    return _copy_envelope(envelope)
-        except (OSError, RuntimeError, ValueError):
-            return super().append_event(event_type, payload, state_revision=state_revision, timestamp=timestamp)
+        with locked_file(lock_target, lock_error_factory=lambda: RuntimeError("event_stream_lock_failed"), timeout_sec=_LOCK_TIMEOUT_SEC):
+            disk_ep, disk_seq, rows = _read_persisted_unlocked(meta_path, events_path, self.max_events)
+            with self._cond:
+                if disk_ep is not None and (not self._explicit_epoch or self.epoch_id == disk_ep):
+                    self.epoch_id = disk_ep
+                    base_seq = max(self._latest_seq, disk_seq)
+                    merged_rows = rows if disk_seq >= self._latest_seq else list(self._events)
+                else:
+                    base_seq = self._latest_seq
+                    merged_rows = list(self._events)
+                next_seq = base_seq + 1
+                envelope = _build_cursor_envelope(
+                    self.epoch_id, next_seq, event_type, payload, state_revision, stamped,
+                )
+                kept = (merged_rows + [envelope])[-self.max_events:]
+                _write_persisted_unlocked(
+                    meta_path, events_path, epoch_id=self.epoch_id, latest_seq=next_seq, rows=kept,
+                )
+                self._latest_seq = next_seq
+                self._events = deque(kept, maxlen=self.max_events)
+                self._cond.notify_all()
+                return _copy_envelope(envelope)
 
     def resume_from_cursor(self, last_event_id: str | None) -> dict:
         self._sync_from_disk_if_present()

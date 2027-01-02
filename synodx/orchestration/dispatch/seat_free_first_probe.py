@@ -11,14 +11,16 @@ from synodx.orchestration.dispatch.seat_selection_diagnostics import SeatProbeDe
 from synodx.orchestration.dispatch.seat_probe_simulation import _allocation_satisfies_request, _collapse_probe_classes, _is_pure_advisory_request, _sim_candidate, _simulate_allocation
 
 def _free_first_work_mode(ctx) -> bool:
-    """Free-first probe priority for package work and pure audit-only modes."""
+    """Free-first probe priority for package work and pure non-package audit modes."""
     selection = ctx.get('selection')
-    if not (isinstance(selection, Mapping)
-            and selection.get('cost_balance_mode') == 'free_first_weighted'):
+    if not isinstance(selection, Mapping):
         return False
-    if not ctx.get('package_mode'):
-        return not bool(ctx.get('exec_roles'))
-    return ctx.get('purpose') == 'work'
+    mode = selection.get('cost_balance_mode')
+    if ctx.get('package_mode'):
+        return mode == 'free_first_weighted' and ctx.get('purpose') == 'work'
+    if not bool(ctx.get('exec_roles')):
+        return mode in ('free_first_weighted', 'cost_first')
+    return False
 
 
 def _circuit_broken_free_keys(ctx, candidates, *, deps: SeatProbeDeps | None = None) -> set[tuple[str, str]]:

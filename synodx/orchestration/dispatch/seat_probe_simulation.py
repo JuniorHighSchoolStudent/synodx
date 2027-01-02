@@ -6,6 +6,8 @@ from collections.abc import Mapping
 from synodx.policy.allocator import capability_discovery_allocator as cda
 from synodx.policy.allocator.capability_discovery_allocator import AllocationHoldError
 from synodx.policy.config.model_selection_config_helper import _model_id as _binding_model_id, _profile_key as _binding_profile_key, _role_binding_matches, parse_role_binding_target
+from synodx.policy.routing.cost_quota_policy import free_first_cost_bucket
+from synodx.policy.routing.cost_routing_policy import valid_credit_cost
 from synodx.policy.routing.pool_gate_policy import evaluate_pool_gate
 from synodx.orchestration.dispatch.seat_selection_diagnostics import SEATS_MAX_CREDIT_MULTIPLIER_DEFAULT, _DEFAULT_DEGRADED_FALLBACK_TIERS, _P1_ALLOCATOR_KEYS, _advisory_roles_needed, _apply_audit_occupancy, _invoke_allocator, _normalize_degraded_fallback_tiers, _pool_pressure_key, _probe_candidate_order, _require_deps, SeatProbeDeps
 
@@ -258,17 +260,31 @@ def _priority1_candidates(ctx, valid_rows, valid_keys, eligible, *, deps: SeatPr
 
 
 def _priority1_order(ctx, eligible, missing) -> list:
-    """Gap candidates ordered by pool pressure and probe preference."""
+    """Gap candidates ordered by pure-audit cost policy, pool pressure and preference."""
     wanted_by_pool = {}
     for item in ctx['wanted_map'].values():
         wanted_by_pool.setdefault(item['pool'], []).append(item)
+    pure_audit = not ctx.get('package_mode') and not bool(ctx.get('exec_roles'))
+    sel = ctx.get('selection') if isinstance(ctx.get('selection'), Mapping) else {}
+    mode = sel.get('cost_balance_mode', 'weighted_then_cost')
+    zero_tol = (float(sel.get('cost_tolerance_ratio', 0.05) or 0.0) == 0.0
+                and float(sel.get('cost_tolerance_abs', 0.0) or 0.0) == 0.0)
 
     def preference(entry):
-        key = entry[0]
+        key, cand = entry[0], entry[1] if len(entry) > 1 and isinstance(entry[1], Mapping) else {}
         item = ctx['wanted_map'].get(key, eligible.get(key))
         if item is None:
-            return ((), ())
-        return (_pool_pressure_key(
+            return ((), (), ())
+        cost_key: tuple = ()
+        if pure_audit:
+            raw_cost = cand.get('credit_multiplier')
+            has_cost = valid_credit_cost(raw_cost)
+            if mode == 'cost_first':
+                cost_key = (0, round(float(raw_cost), 6)) if has_cost else (1, 0.0)
+            elif mode == 'free_first_weighted':
+                bucket = free_first_cost_bucket(raw_cost) if has_cost else 1
+                cost_key = (bucket, round(float(raw_cost), 6) if (zero_tol and has_cost) else 0.0)
+        return (cost_key, _pool_pressure_key(
             item['pool'], wanted_by_pool.get(item['pool'], []), ctx['selection'],
             ctx['prior_exec'], ctx['prior_audit']), _probe_candidate_order(item))
 

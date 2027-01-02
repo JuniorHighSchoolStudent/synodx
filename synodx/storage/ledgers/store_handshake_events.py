@@ -11,6 +11,7 @@ from pathlib import Path
 
 from synodx.runtime.io_primitives import atomic_write_bytes, atomic_write_compact_json
 from synodx.runtime.paths import is_reparse_point, reject_reparse_chain, resolve_project_runtime_dir
+from synodx.storage.ledgers.persistent_event_cursor_stream import publish_project_cursor_event
 from synodx.storage.ledgers.store_locked_json import locked_file
 
 HANDSHAKE_EVENT_SCHEMA = "handshake-event/1"
@@ -236,20 +237,12 @@ def _append_event_unlocked(
 
 
 def append_handshake_event(
-    project_root: Path | str,
-    *,
-    event_type: str,
-    project_id: str,
-    actor_session_id: str | None = None,
-    handshake_id: str | None = None,
-    state: str | None = None,
-    claim_occupancy: str | None = None,
-    commit_sha: str | None = None,
-    next_session_id: str | None = None,
-    timestamp: int | None = None,
-    max_events: int = DEFAULT_MAX_RETAINED_EVENTS,
-    events_path: Path | None = None,
-    timeout_sec: float | None = None,
+    project_root: Path | str, *, event_type: str, project_id: str,
+    actor_session_id: str | None = None, handshake_id: str | None = None,
+    state: str | None = None, claim_occupancy: str | None = None,
+    commit_sha: str | None = None, next_session_id: str | None = None,
+    timestamp: int | None = None, max_events: int = DEFAULT_MAX_RETAINED_EVENTS,
+    events_path: Path | None = None, timeout_sec: float | None = None,
 ) -> dict:
     """Append one monotonic ``handshake-event/1`` notification and compact atomically if needed."""
     ev_path = Path(events_path) if events_path is not None else default_handshake_events_path(project_root)
@@ -342,6 +335,8 @@ def publish_commit_event_if_missing_best_effort(
     """Bounded best-effort commit-event publisher; never fails an already-committed git/closeout mutation."""
     try:
         rec, created = append_commit_event_if_missing(project_root, timeout_sec=timeout_sec, **kwargs)
+        if created and isinstance(rec, dict):
+            publish_project_cursor_event(project_root, rec["event_type"], rec, state_revision=str(rec["seq"]))
         return rec, created, None
     except HandshakeEventLogError as exc:
         return None, False, exc.code
@@ -352,7 +347,10 @@ def publish_commit_event_if_missing_best_effort(
 def publish_handshake_event_best_effort(project_root: Path | str, **kwargs) -> dict | None:
     """Best-effort post-commit notification; never fails an already-committed mutation."""
     try:
-        return append_handshake_event(project_root, **kwargs)
+        rec = append_handshake_event(project_root, **kwargs)
+        if isinstance(rec, dict):
+            publish_project_cursor_event(project_root, rec["event_type"], rec, state_revision=str(rec["seq"]))
+        return rec
     except Exception:
         return None
 

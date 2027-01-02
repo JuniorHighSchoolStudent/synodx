@@ -100,9 +100,27 @@ def _execute(project_root: Path, global_path, project_path, args: Mapping) -> di
         raise PlanCrossReviewEngineError("invalid_refresh_stale")
     raw_mode = args.get("cross_review_mode")
     mode = raw_mode.strip() if isinstance(raw_mode, str) and raw_mode.strip() else None
-    raw_scope = args.get("review_scope")
-    review_scope = raw_scope.strip() if isinstance(raw_scope, str) and raw_scope.strip() else "major"
     root = Path(project_root).resolve()
+    raw_scope = args.get("review_scope")
+    if isinstance(raw_scope, str) and raw_scope.strip():
+        review_scope = raw_scope.strip()
+    elif args.get("review_metadata") is None:
+        from synodx.policy.config.layered_config_manager import load_effective_config
+        from synodx.policy.plan_review.routine_review_scope_policy import resolve_minimum_required_review_scope
+        eff = load_effective_config(root, global_config_path=global_path, project_config_path=project_path)["effective"]
+        ws_arg = args.get("write_set")
+        if isinstance(ws_arg, (list, tuple)) and ws_arg:
+            review_scope = resolve_minimum_required_review_scope(
+                eff, ws_arg, core_gate_files=CORE_GATE_FILES, project_root=root,
+            )["effective_scope"]
+        elif isinstance(args.get("supersedes"), str) and args["supersedes"].strip():
+            led_p = default_plan_review_ledger_path(root)
+            prior = load_plan_review_ledger(led_p)["plans"].get(args["supersedes"].strip()) if led_p.is_file() else None
+            review_scope = str((prior or {}).get("review_scope") or "major")
+        else:
+            review_scope = "major"
+    else:
+        review_scope = "major"
     rec_out = None
     if args.get("receipt_output") is not None:
         if not isinstance(args["receipt_output"], str) or not args["receipt_output"].strip():

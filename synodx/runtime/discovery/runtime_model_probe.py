@@ -9,52 +9,25 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from synodx.runtime.evidence.capability_evidence_catalog_cache import (
-    NEGATIVE_PROBE_STATUSES,
-    SCHEMA,
-    SCHEMA_V2,
-    _normalize_probe_result,
-    _normalize_shard_entry,
-    catalog_cache_path,
-    global_catalog_cache_path,
-    is_cacheable_probe_result,
-    load_catalog_cache,
-    load_sharded_catalog_cache,
-    save_catalog_cache,
-    save_sharded_catalog_cache,
-    spec_digest,
-    specs_digest,
+    NEGATIVE_PROBE_STATUSES, SCHEMA, SCHEMA_V2, _normalize_probe_result,
+    _normalize_shard_entry, catalog_cache_path, fallback_allows_global_cache,
+    global_catalog_cache_path, is_cacheable_probe_result, load_catalog_cache,
+    load_sharded_catalog_cache, save_catalog_cache, save_sharded_catalog_cache,
+    spec_digest, specs_digest,
 )
 from synodx.runtime.evidence.capability_evidence_tiers import resolve_item_taxonomy_version
 from synodx.runtime.execution.process_env_policy import (
-    check_env_policy_conflicts,
-    lookup_env_value,
-    merge_process_env,
-    resolve_command_executable,
-    validate_blocked_env_keys,
-    validate_env_mapping,
+    check_env_policy_conflicts, lookup_env_value, merge_process_env,
+    resolve_command_executable, validate_blocked_env_keys, validate_env_mapping,
 )
 from synodx.runtime.paths import resolve_project_runtime_dir
 from synodx.policy.routing.pool_gate_policy import evaluate_pool_gate
-
 from synodx.runtime.discovery.runtime_model_probe_io import (
-    DEFAULT_CATALOG_TTL_SEC,
-    _CACHE,
-    _LOCK,
-    _PROBE_VAR_RE,
-    _clamp_timeout,
-    _default_model,
-    _expand,
-    _models,
-    _parse_pairs,
-    _probe_expansion_blocked,
-    _resolve_exe,
-    _strip_ansi,
-    load_probe_specs,
+    DEFAULT_CATALOG_TTL_SEC, _CACHE, _LOCK, _PROBE_VAR_RE, _clamp_timeout,
+    _default_model, _expand, _models, _parse_pairs, _probe_expansion_blocked,
+    _resolve_default_model, _resolve_exe, _strip_ansi, load_probe_specs,
 )
-
-from synodx.runtime.discovery import (
-    runtime_model_probe_io as _runtime_model_probe_io,
-)
+from synodx.runtime.discovery import runtime_model_probe_io as _runtime_model_probe_io
 from synodx.runtime.facade_bridge import install_facade_bridge
 
 
@@ -163,7 +136,7 @@ def probe_pool(spec):
         models = _models(_parse_pairs(text, spec.get('parse') or {}, spec.get('source') or {}), spec)
         if not models:
             return _finish(pool, 'no_models', None, [], None, started)
-        return _finish(pool, 'ok', None, models, _default_model(spec, text), started)
+        return _finish(pool, 'ok', None, models, _resolve_default_model(spec, text, models), started)
     except subprocess.TimeoutExpired:
         return _finish(pool, 'timeout', 'timeout', [], None, started)
     except Exception as exc:
@@ -190,6 +163,7 @@ def _probe_context(project_root, ttl_sec=DEFAULT_CATALOG_TTL_SEC, fallback_paths
     except (TypeError, ValueError):
         ttl = float(DEFAULT_CATALOG_TTL_SEC)
     skipped = {str(p).strip() for p in (skip_pools or ()) if str(p).strip()}
+    allow_global = fallback_allows_global_cache(fallback_paths)
     raw_specs = load_probe_specs(project_root, fallback_paths=fallback_paths)
     blocked = set(skipped)
     for spec in raw_specs:
@@ -201,7 +175,7 @@ def _probe_context(project_root, ttl_sec=DEFAULT_CATALOG_TTL_SEC, fallback_paths
              if (isinstance(s.get('source'), dict)
                  and s['source'].get('kind') in ('json_file', 'text_file'))
              or str(s.get('pool') or '').strip() not in blocked]
-    return (norm_root, specs_digest(specs), tuple(sorted(blocked))), specs, ttl, blocked
+    return (norm_root, specs_digest(specs), tuple(sorted(blocked)), allow_global), specs, ttl, blocked, allow_global
 
 
 def _retry_empty_command_pools(specs, results):
@@ -254,7 +228,7 @@ def _payload_ages(payload, specs, now_epoch):
     return [now_epoch - float(cached_at)]
 
 
-def _persisted_cache_age_sec(project_root, specs, ttl_sec: float) -> float:
+def _persisted_cache_age_sec(project_root, specs, ttl_sec: float, *, allow_global: bool = True) -> float:
     now_epoch = time.time()
     runtime_dir = resolve_project_runtime_dir(project_root)
     candidates = [catalog_cache_path(project_root)]
@@ -262,7 +236,7 @@ def _persisted_cache_age_sec(project_root, specs, ttl_sec: float) -> float:
         (runtime_dir / 'model-probes.json').is_file()
         or (runtime_dir / 'discovered-models.json').is_file()
     )
-    if not has_local_specs:
+    if allow_global and not has_local_specs:
         candidates.append(global_catalog_cache_path())
     for path in candidates:
         try:
@@ -275,11 +249,12 @@ def _persisted_cache_age_sec(project_root, specs, ttl_sec: float) -> float:
     return 0.0
 
 
-def _load_stale_missing_pools(project_root, specs, missing) -> dict:
+def _load_stale_missing_pools(project_root, specs, missing, *, allow_global: bool = True) -> dict:
     missing_pools = {str(s.get('pool') or '').strip() for s in missing} - {''}
     if not missing_pools:
         return {}
-    stale_all = load_sharded_catalog_cache(project_root, specs=specs, ttl_sec=float('inf'))
+    stale_all = load_sharded_catalog_cache(
+        project_root, specs=specs, ttl_sec=float('inf'), allow_global=allow_global)
     return {pool: stale_all[pool] for pool in missing_pools if pool in stale_all}
 
 
@@ -289,19 +264,20 @@ def probe_all_pools_cache_first(
     allow_live_probe=True, allow_stale_fallback=False,
 ) -> tuple[dict, str]:
     """Resolve pool models cache-first, returning `(results, origin)`."""
-    key, specs, ttl, _skipped = _probe_context(
+    key, specs, ttl, _skipped, allow_global = _probe_context(
         project_root, ttl_sec, fallback_paths, skip_pools, effective_config)
     cached = _cached(key, ttl, force)
     if cached is not None:
         return cached, 'memory_cache'
     results = {} if force else load_sharded_catalog_cache(
-        project_root, specs=specs, ttl_sec=ttl)
+        project_root, specs=specs, ttl_sec=ttl, allow_global=True)
     reused_shards = bool(results)
     missing = [spec for spec in specs
                if str(spec.get('pool') or '').strip() not in results]
     if missing and not allow_live_probe:
         if allow_stale_fallback:
-            stale_hits = _load_stale_missing_pools(project_root, specs, missing)
+            stale_hits = _load_stale_missing_pools(
+                project_root, specs, missing, allow_global=True)
             if stale_hits:
                 return {**results, **stale_hits}, 'stale_cache'
         origin = 'partial_cache_no_live_probe' if results else 'cache_miss_no_live_probe'
@@ -311,12 +287,13 @@ def probe_all_pools_cache_first(
             probed = {item['pool']: item for item in pool.map(probe_pool, missing)}
         fresh = _retry_empty_command_pools(missing, probed)
         results = {**results, **fresh}
-        saved = save_catalog_cache(project_root, specs=specs, results=fresh)
+        saved = save_catalog_cache(project_root, specs=specs, results=fresh, allow_global=allow_global)
         age_sec = 0.0
         origin = 'live_partial_probe' if reused_shards else 'live_probe'
     else:
         saved = True
-        age_sec = _persisted_cache_age_sec(project_root, specs, ttl) if results else 0.0
+        age_sec = _persisted_cache_age_sec(
+            project_root, specs, ttl, allow_global=True) if results else 0.0
         origin = 'live_probe' if (force and not specs) else 'disk_cache'
     all_positive = all(
         is_cacheable_probe_result(results.get(str(s.get('pool') or '').strip()))
@@ -339,11 +316,12 @@ def probe_all_pools(project_root, *, force=False, ttl_sec=DEFAULT_CATALOG_TTL_SE
 
 
 def read_cached_probe_models(project_root, *, ttl_sec=300, fallback_paths=(), skip_pools=(), effective_config=None):
-    key, specs, ttl, skipped = _probe_context(
+    key, specs, ttl, skipped, _allow_global = _probe_context(
         project_root, ttl_sec, fallback_paths, skip_pools, effective_config)
     fresh_results = _cached(key, ttl, False)
     if fresh_results is None:
-        fresh_results = load_catalog_cache(project_root, specs=specs, ttl_sec=ttl)
+        fresh_results = load_catalog_cache(
+            project_root, specs=specs, ttl_sec=ttl, allow_global=True)
     if fresh_results is None:
         stale = cached_pool_models(project_root)
         return {}, {pool: rows for pool, rows in stale.items()

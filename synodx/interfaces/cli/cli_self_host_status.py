@@ -6,10 +6,15 @@ import time
 from collections.abc import Mapping
 from pathlib import Path
 
+from synodx.interfaces.cli.cli_self_host_status_render import (
+    compute_status_expected_fingerprints,
+    render_self_host_status_markdown,
+    summarize_readonly_retest_reasons,
+)
 from synodx.interfaces.cli.dispatch_cmd_package_select import _advisory_policy_kwargs, select_review_quorum
 from synodx.interfaces.dashboard.dashboard_control_center_routes import run_control_center_scan
 from synodx.orchestration.dispatch.dispatch_executor_profile import (
-    compute_executor_fingerprint, match_executor_profile,
+    compute_executor_fingerprint_pair, legacy_v1_fingerprint_compatible, match_executor_profile,
 )
 from synodx.orchestration.dispatch.dispatch_seats import build_selection_catalog, select_seats
 from synodx.orchestration.dispatch.seat_catalog_and_targets import (
@@ -127,17 +132,21 @@ def _verified_pool_candidates(pool: str, pool_models: list[dict],
             w_prof = match_executor_profile(pool_execs, pool, m_id, mode='work')
             ev_row = valid_ev.get((pool, m_id, 'verified_isolated_write'))
             ev_fp = ev_row.get('executor_fingerprint') if isinstance(ev_row, Mapping) else None
+            w_fp, w_v1 = compute_executor_fingerprint_pair(w_prof, mode='work')
+            w_fp_ok = (not ev_fp or ev_fp == w_fp or (
+                legacy_v1_fingerprint_compatible(w_prof, mode='work') and ev_fp == w_v1))
             if (w_prof is not None and _fallback_mode_profile_allowed(w_prof, 'work')
-                    and executor_command_ready(w_prof)
-                    and (not ev_fp or ev_fp == compute_executor_fingerprint(w_prof, mode='work'))):
+                    and executor_command_ready(w_prof) and w_fp_ok):
                 verified_work.append(m_id)
         if allowed_audit_ranks and AUDIT_RANK.get(tier, 0) >= min(allowed_audit_ranks) and (pool, m_id, 'verified_readonly_invocation') in valid_ev:
             a_prof = match_executor_profile(pool_execs, pool, m_id, mode='ask')
             ev_row = valid_ev.get((pool, m_id, 'verified_readonly_invocation'))
             ev_fp = ev_row.get('executor_fingerprint') if isinstance(ev_row, Mapping) else None
+            a_fp, a_v1 = compute_executor_fingerprint_pair(a_prof, mode='ask')
+            a_fp_ok = (not ev_fp or ev_fp == a_fp or (
+                legacy_v1_fingerprint_compatible(a_prof, mode='ask') and ev_fp == a_v1))
             if (a_prof is not None and _fallback_mode_profile_allowed(a_prof, 'ask')
-                    and executor_command_ready(a_prof)
-                    and (not ev_fp or ev_fp == compute_executor_fingerprint(a_prof, mode='ask'))):
+                    and executor_command_ready(a_prof) and a_fp_ok):
                 verified_audit.append(m_id)
                 verified_audit_fams.add(fam)
     return sorted(set(verified_work)), sorted(set(verified_audit)), sorted(verified_audit_fams)
@@ -218,7 +227,8 @@ def _build_pool_row(pool: str, effective: Mapping, selection_policy: Mapping,
 def _summarize_quorum_and_readiness(root: Path, pools: list[dict], config_view: Mapping,
                                     effective: Mapping, scan: Mapping, executors,
                                     known_quota: Mapping, cooldowns: Mapping,
-                                    merged_ev: Mapping, stamp: int, prior=None) -> tuple[dict, dict]:
+                                    merged_ev: Mapping, stamp: int, prior=None,
+                                    retest_reasons: Mapping | None = None) -> tuple[dict, dict]:
     audit_roles, quorum = resolve_audit_seats(config_view)
     formal_roles = tuple(r for r in audit_roles if not ADVISORY_ROLE_RE.fullmatch(r))
     min_rev = quorum.get('reviewers', effective.get('quorum_min_reviewers'))
@@ -232,6 +242,10 @@ def _summarize_quorum_and_readiness(root: Path, pools: list[dict], config_view: 
     audit_families = sorted({
         fam for p in pools if p['pool'] in ready_audit
         for fam in p.get('verified_audit_families', ())
+    })
+    probeable_families = sorted({
+        fam for p in pools if p['pool'] in probeable_audit
+        for fam in p.get('families', ())
     })
     alloc_ok = False
     if formal_roles and len(ready_audit) >= req_formal and len(audit_families) >= req_formal:
@@ -258,6 +272,8 @@ def _summarize_quorum_and_readiness(root: Path, pools: list[dict], config_view: 
             alloc_ok = sel.get('ok') is True
         except Exception:
             alloc_ok = False
+    probe_ready = bool(alloc_ok or (
+        formal_roles and len(probeable_audit) >= req_formal and len(probeable_families) >= req_formal))
     quorum_block = {
         'audit_roles': list(audit_roles), 'min_reviewers': min_rev,
         'min_supervisors': min_sup, 'shortage_strategy': shortage,
@@ -268,7 +284,10 @@ def _summarize_quorum_and_readiness(root: Path, pools: list[dict], config_view: 
         'ready_readonly_audit_pools': ready_audit,
         'probeable_readonly_audit_pools': probeable_audit,
         'ready_audit_families': audit_families,
+        'probeable_audit_families': probeable_families,
         'cross_family_audit_ready': alloc_ok,
+        'cross_family_audit_probe_ready': probe_ready,
+        'readonly_retest_reasons': dict(retest_reasons or {}),
         'expiry_unknown_evidence_count': _count_expiry_unknown(merged_ev),
         'recommended_commands': [
             'python -m synodx dispatch --working-tree-audit --task-file <task.md> --author-family <host_family> --write-set <paths>',
@@ -315,7 +334,14 @@ def build_live_self_host_status(project_root: Path, *, sync: bool = False,
                   if matrix_path.is_file() else None) or {}
     executors = load_turn_executors(root, fallback_paths=exec_fb)
     merged_ev = read_merged_evidence_rows(root)
-    valid_ev = read_valid_evidence(root, now_ts=stamp)
+    formal_roles, selection_policy = audit_candidate_filters(config_view)
+    prior = load_public_prior_for_config(root, effective)
+    models_by_pool = _scan_models_by_pool(scan)
+    execs_by_pool = _executors_by_pool(executors)
+    ev_pol, _ = with_dispatch_evidence_defaults(resolve_evidence_policy(effective))
+    expected_fps = compute_status_expected_fingerprints(
+        models_by_pool, executors, selection_policy, ev_pol, prior)
+    valid_ev = read_valid_evidence(root, now_ts=stamp, expected_fingerprints=expected_fps)
     try:
         known_quota = (load_project_known_quota(root, include_credit_metadata=True)
                        if matrix_path.is_file() else {})
@@ -328,14 +354,11 @@ def build_live_self_host_status(project_root: Path, *, sync: bool = False,
                      if matrix_path.is_file() else {})
     except (ProjectCapabilityMatrixError, OSError, ValueError):
         cooldowns = {}
-    models_by_pool = _scan_models_by_pool(scan)
-    execs_by_pool = _executors_by_pool(executors)
     weights = normalize_pool_usage_weights(effective.get('pool_usage_weights') or {})
     pool_names = sorted({
         *models_by_pool, *execs_by_pool, *weights,
         *(effective.get('pool_gates') or {}), *(matrix_doc.get('pools') or {}),
     })
-    formal_roles, selection_policy = audit_candidate_filters(config_view)
     catalog = build_selection_catalog(scan.get('models'))
     policy_desel = apply_user_selection_policy(catalog, selection_policy).get('deselected_profiles') or ()
     blocked_by_pool: dict[str, set[str]] = {}
@@ -345,18 +368,19 @@ def build_live_self_host_status(project_root: Path, *, sync: bool = False,
             bm = str(row.get('model_id') or '').strip()
             if bp and bm:
                 blocked_by_pool.setdefault(bp, set()).add(bm)
-    prior = load_public_prior_for_config(root, effective)
+    retest_totals, retest_by_pool = summarize_readonly_retest_reasons(
+        root, models_by_pool, expected_fps, ev_pol, now_ts=stamp, blocked_by_pool=blocked_by_pool)
     pools = [
-        _build_pool_row(
+        {**_build_pool_row(
             name, effective, selection_policy, formal_roles, weights,
             models_by_pool, execs_by_pool, valid_ev, known_quota, cooldowns,
             blocked_by_pool.get(name, set()), prior,
-        )
+        ), 'readonly_retest_reasons': retest_by_pool.get(name, {})}
         for name in pool_names if isinstance(name, str) and name.strip()
     ]
     quorum_block, readiness_block = _summarize_quorum_and_readiness(
         root, pools, config_view, effective, scan, executors, known_quota,
-        cooldowns, merged_ev, stamp, prior=prior)
+        cooldowns, merged_ev, stamp, prior=prior, retest_reasons=retest_totals)
     return {
         'schema': SELF_HOST_STATUS_SCHEMA,
         'status': 'ok',
@@ -371,30 +395,3 @@ def build_live_self_host_status(project_root: Path, *, sync: bool = False,
         'pools': pools,
         'self_host_readiness': readiness_block,
     }
-
-
-def render_self_host_status_markdown(payload: Mapping) -> str:
-    readiness = payload.get('self_host_readiness') or {}
-    alignment = payload.get("model_alignment") or {}
-    lines = [
-        f"# SynodX Self-Host Status: {payload.get('project_id')}",
-        '',
-        f"- Matrix models: `{payload.get('matrix_model_count')}` (synced: `{payload.get('matrix_synced')}`)",
-        f"- Model alignment: `{alignment.get('aligned')}` (policy changed: {alignment.get('config_changed')}, "
-        f"missing: {len(alignment.get('missing', []))}, not observed: {len(alignment.get('not_observed', []))}, "
-        f"changed: {len(alignment.get('changed', {}))}, unresolved: {len(alignment.get('unresolved', {}))})",
-        f"- Ready exec pools ({len(readiness.get('ready_exec_pools') or ())}): `{', '.join(readiness.get('ready_exec_pools') or ()) or 'none'}`",
-        f"- Ready readonly audit pools ({len(readiness.get('ready_readonly_audit_pools') or ())}): `{', '.join(readiness.get('ready_readonly_audit_pools') or ()) or 'none'}`",
-        f"- Ready audit families: `{', '.join(readiness.get('ready_audit_families') or ()) or 'none'}`",
-        f"- Cross-family audit ready: `{readiness.get('cross_family_audit_ready')}`",
-        '',
-        '| Pool | Enabled | Work | Readonly Audit | Families | Exhausted | Cooldowns |',
-        '|---|---|---|---|---|---|---|',
-    ]
-    for row in payload.get('pools') or ():
-        lines.append(
-            f"| `{row['pool']}` | `{row['enabled']}` | `{row['ready_for_work']}` "
-            f"| `{row['ready_for_readonly_audit']}` | `{','.join(row['families']) or '-'}` "
-            f"| `{','.join(row['quota_exhausted_models']) or '-'}` | `{row['active_cooldown_count']}` |"
-        )
-    return '\n'.join(lines) + '\n'

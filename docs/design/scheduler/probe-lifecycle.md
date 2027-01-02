@@ -3,7 +3,7 @@
 - **范围**：定义跨用户分层能力证据账本、7 天默认证据 TTL、24h 分片目录缓存、配置指纹失效、作用域冷却与指数退避/隔离区（quarantine）、单飞半开恢复探测、无效后台探针消除及持久化角色域欠额。
 - **维护责任 / 权威**：从属 [docs/design.md](../../design.md#7-调度与恢复合同) 与 [AGENTS.md](../../../AGENTS.md)，由探测与证据层维护者更新。
 - **状态**：有效（分层证据、作用域冷却退避与隔离区、单飞半开恢复、统一硬故障前置门禁与跨进程单飞软 `stale` 半开恢复、分片目录缓存、审监入口默认禁同步后台探针与欠额持久化均已实现）。
-- **来源**：`synodx/runtime/evidence/capability_evidence_{ledger,policy,catalog_cache}.py`、`synodx/storage/ledgers/store_project_capability_matrix.py`、`synodx/orchestration/dispatch/{dispatch_probe,dispatch_seats,seat_coverage_probes,seat_probe_cooldown}.py`。
+- **来源**：`synodx/runtime/evidence/capability_evidence_{ledger,policy,catalog_cache,fingerprint}.py`、`synodx/policy/quorum/readonly_drift_attribution_policy.py`、`synodx/storage/ledgers/store_project_capability_matrix.py`、`synodx/orchestration/dispatch/{dispatch_probe,dispatch_seats,seat_coverage_probes,seat_probe_cooldown}.py`、`synodx/interfaces/cli/cli_self_host_status_render.py`。
 
 ## 1. 分层能力证据与现行周期（`implemented`）
 
@@ -56,6 +56,12 @@
 - **项目本地只读中介证明归属与全局单调探针水位（`capability_evidence_policy.py` / `evidence_ledger_core.py` / `evidence_renewal.py`）**：
   - 6 项 `READONLY_MEDIATION_META_KEYS` 严格仅归属项目本地账本（不写入也不信任宿主共享全局账本）；被动续期（`real_invocation`）保持原始 `(verified_readonly_fs_mediation_recorded_at, verified_readonly_fs_mediation_expires_at)` 不展期并继承全局单调 `last_probe_recorded_at`。
   - 延迟 `mark_stale` 与探针写盘单调推进 `last_probe_recorded_at`，共享模式下全局不可读或水位高于本地证明时间戳时 fail-closed 剥离 6 项中介键同时保留常规存活态。
+- **v2 执行器指纹抗运维噪声、受控 v1 兼容续期与单调修订 CAS**：
+  - `FINGERPRINT_VERSION = 2`（`executor_profile_resolution.py` / `capability_evidence_fingerprint.py`）按精确参数元数剥离 `-m synodx acp-exec` 运维调优开关（`--idle-timeout`、`--wall-timeout`、`--capacity-retries`、`--capacity-backoff-sec`、`--heartbeat-stderr`）及 `capability_boundary` 展示建议键（`recommended_roles`、`excluded_roles`、`role_positioning`），完整保留权限/隔离/传输安全边界并对未知边界键 fail-closed 纳入哈希；
+  - 对 `declared_tool_access`、`declared_sensitive_isolation` 等安全边界未变且未过期的历史 `v1` 证据允许受控兼容命中并在真实成功调用后续期至 `v2`；文件锁内维护单调 `record_revision` CAS（`guarded_by_revision_or_config_change`），阻断同秒陈旧或跨配置降级回写。
+- **纯审监探针裁剪、最低成本优先探测与三态工作区漂移归因**：
+  - 纯审监选席（`not exec_roles`）在 `_probe_targets()` 过滤写通道与低于 `min_audit_floor` 的低档模型，P1 缺口按零倍率（`0.0`）与升序 `credit_multiplier` 优先探测；`project-status` 分层展示热缓存就绪（`Ready readonly audit pools`）、待按需首探（`Probe-ready readonly audit pools`）与重探原因汇总（`Readonly retest reasons`）；
+  - 只读审监结束后的工作树对账由 `readonly_drift_attribution_policy.py` 闭合分类为 `clean`、`proven_external_drift`、`unattributable_drift` 与 `proven_readonly_violation`：仅确证审监席越权修改时永久作废证据并置 `quarantined`；共享脏工作树上无法归因的漂移仍 fail-closed 拒收当次审监票，但仅记录有界 `probe_failed` 作用域冷却，杜绝无故清空静态能力池。
 
 ## 额度耗尽时换池
 

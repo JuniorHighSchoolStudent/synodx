@@ -290,86 +290,19 @@ def sanitize_stderr_text(stderr: str, auto_hard_tokens: Sequence[str]) -> str:
                      if not is_sanitized_noise_line(line, auto_hard_tokens))
 
 
-_VALID_TOOL_ACCESS = frozenset({'none', 'readonly_repo', 'legacy_unspecified', 'not_applicable'})
-_VALID_SENSITIVE_ISOLATION = frozenset({'enforced', 'unverified_host_user', 'not_applicable'})
-
-
-def _optional_fingerprint(value) -> str | None:
-    if value is None:
-        return None
-    if not isinstance(value, str) or not value.strip():
-        raise ValueError('executor_fingerprint_invalid')
-    return value.strip()
-
-
-def _optional_choice(value, allowed: frozenset, error_code: str) -> str | None:
-    if value is None:
-        return None
-    if not isinstance(value, str) or value.strip() not in allowed:
-        raise ValueError(error_code)
-    return value.strip()
-
-
-def _validate_record_metadata(executor_fingerprint, evidence_origin,
-                              last_invoked_at, verified_tool_access=None,
-                              verified_sensitive_read_isolation=None):
-    fingerprint = _optional_fingerprint(executor_fingerprint)
-    if evidence_origin not in (None, 'probe', 'real_invocation'):
-        raise ValueError('evidence_origin_invalid')
-    if last_invoked_at is not None and type(last_invoked_at) is not int:
-        raise ValueError('last_invoked_at_invalid')
-    tool_access = _optional_choice(
-        verified_tool_access, _VALID_TOOL_ACCESS, 'verified_tool_access_invalid')
-    isolation = _optional_choice(
-        verified_sensitive_read_isolation, _VALID_SENSITIVE_ISOLATION,
-        'verified_sensitive_read_isolation_invalid')
-    return fingerprint, tool_access, isolation
-
-
-def _fingerprint_mismatched(row, expected_fp) -> bool:
-    require_present, req_tool, req_sri = False, None, None
-    if isinstance(expected_fp, Mapping):
-        require_present = bool(expected_fp.get('require_present'))
-        req_tool = expected_fp.get('required_tool_access')
-        req_sri = expected_fp.get('required_sensitive_isolation')
-        expected_fp = expected_fp.get('fingerprint')
-    if not isinstance(row, Mapping):
-        return False
-    if isinstance(expected_fp, str) and expected_fp.strip():
-        actual = row.get('executor_fingerprint')
-        if not isinstance(actual, str) or not actual.strip():
-            if require_present:
-                return True
-        elif actual.strip() != expected_fp.strip():
-            return True
-    if isinstance(req_tool, str) and req_tool and row.get('verified_tool_access') != req_tool:
-        return True
-    if (isinstance(req_sri, str) and req_sri
-            and row.get('verified_sensitive_read_isolation') != req_sri):
-        return True
-    return False
-
-
-def _expected_fingerprint_for(expected_fingerprints, pool: str, model: str, tier: str):
-    if not isinstance(expected_fingerprints, Mapping):
-        return None
-    for key in ((pool, model, tier), (pool, model), f'{pool}:{model}', f'{pool}/{model}', model):
-        if key in expected_fingerprints:
-            return expected_fingerprints[key]
-    nested = expected_fingerprints.get(pool)
-    return nested[model] if isinstance(nested, Mapping) and model in nested else None
-
-
-def evidence_fingerprint_changed(row: Mapping | None, expected_fp) -> bool:
-    """True only when both row and expected fingerprints are non-empty and differ."""
-    if not isinstance(row, Mapping):
-        return False
-    raw_expected = (expected_fp.get('fingerprint')
-                    if isinstance(expected_fp, Mapping) else expected_fp)
-    expected = raw_expected.strip() if isinstance(raw_expected, str) else ''
-    raw_actual = row.get('executor_fingerprint')
-    actual = raw_actual.strip() if isinstance(raw_actual, str) else ''
-    return bool(expected and actual and actual != expected)
+from synodx.runtime.evidence.capability_evidence_fingerprint import (
+    CURRENT_EVIDENCE_FINGERPRINT_VERSION,
+    _VALID_SENSITIVE_ISOLATION,
+    _VALID_TOOL_ACCESS,
+    _expected_fingerprint_for,
+    _fingerprint_mismatched,
+    _optional_choice,
+    _optional_fingerprint,
+    _validate_record_metadata,
+    evidence_fingerprint_changed,
+    next_record_revision,
+    revision_or_config_barrier_blocks,
+)
 
 
 READONLY_MEDIATION_META_KEYS = (

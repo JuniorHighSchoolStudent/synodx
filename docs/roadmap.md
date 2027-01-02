@@ -4,8 +4,9 @@
 
 ## 当前交付
 
-- **当前主线基线（`v0.1.0` 公开发布基线）**：代码树涵盖六层 **813** 个 `synodx/*.py` 模块与 **32** 个统一 CLI 子命令。完整公开变更由 [CHANGELOG.md](../CHANGELOG.md) 维护，派生实时状态由 `python -m synodx docs hook run / sync-status` 投影至 `.git/synodx/derived-status/`。
+- **当前主线基线（`v0.1.0` 公开发布基线）**：代码树涵盖六层 **830** 个 `synodx/*.py` 模块与 **32** 个统一 CLI 子命令。完整公开变更由 [CHANGELOG.md](../CHANGELOG.md) 维护，派生实时状态由 `python -m synodx docs hook run / sync-status` 投影至 `.git/synodx/derived-status/`。
 - **近期主线交付摘要**（详细条目以 [CHANGELOG.md](../CHANGELOG.md) 为唯一权威）：
+  - **能力池静态稳定、最低成本探测选路与确定性 Trace 功能级 Dry-Run 守护**：落地 `v2` 执行器指纹抗运维噪声与受控 `v1` 兼容续期、单调 `record_revision` CAS、纯审监探针裁剪与最低成本优先探测、只读审监后三态工作区漂移归因与双层诚实 `project-status`；新增双模式零模型状态机回放（`no_subprocess_isolated_fs` 零子进程 + `hermetic_local_git` 密封本地 Git）、5 条零依赖内置回归基线与只读脱敏故障固化器（`lookback --freeze-trace-fixture`）。
   - **大任务 `task_id` 逐次成本账本与 L1/L2 `free_s1_first` 最低成本策略**：单一 `task_id` 跨 `plan-review`（含 `supersedes`/`resume`）、滚动 `--plan-draft`、波次派发、工作区审核、过程监督与移动端回合自动继承；`analytics --report [--task-id]` 输出去重逐次调用与消耗明细，分列项目倍率 `0.0` 与美元四态成本；L1/L2 新增 `l1/l2_tier_policy`（`free_s1_first | s2_only | free_s1_only | legacy`）与 `l1/l2_allow_paid`，支持 `dual_s1_or_mixed` + `strict_hold` 单席零倍率异族 S1 优先选路。
   - **父方案模块授权、滚动拆包与波次隔离集成**：父方案固定目标与模块边界，Scheduler 按验收缺口与 `package-checkpoint/1` 滚动拆包，经 `wave_worktree_integrator.py`、`dispatch --wave-manifest` 与第 24 个 MCP 工具 `coop_dispatch_wave`（强制 `approved_verifiers` 白名单）原子合入。
   - **默认异族方案双审、显式握手与零侵入生命周期**：`onboard` 默认开启两轮方案双审与五大外部先验核验；落地 `.git/synodx/handshakes/` 显式握手与零 Token 事件等待流、桌面四维防冲突预检、欠费熔断与 `3600s` 免指纹单飞重探、单任务资源表工作树回收（`store_task_resources.py` / `worktree_reclaim.py`）及 `mcp --release` 在线发布回滚。
@@ -70,6 +71,7 @@
 | `AC-PROD-TRACE-EXTERNAL-LABELS-AND-LAYOUT` | `slice-ac-prod-trace-external-labels-and-layout` | `full_item` | `AC-PROD-TRACE-SEMANTIC-READABILITY` | Trace 外部标签、源池标识与紧凑流体布局闭环，统一审监角色边界、语义去重与跨断点无溢出重绘 |
 | `AC-PROD-TRACE-SESSION-STATUS-TRUTH` | `slice-ac-prod-trace-session-status-truth` | `full_item` | `AC-PROD-TRACE-SEMANTIC-READABILITY` | Trace 会话状态真值端到端闭环，统一非终态 paused 与闭集状态映射并保留顶层真实状态与前端状态徽章 |
 | `AC-PROD-ROADMAP-CHANGELOG-GOVERNANCE` | `slice-ac-prod-roadmap-changelog-governance` | `full_item` | `AC-PROD-DOC-LIFECYCLE`, `AC-PROD-TRACE-EXTERNAL-LABELS-AND-LAYOUT`, `AC-PROD-TRACE-SESSION-STATUS-TRUTH` | 路线图活跃/归档双表联合 DAG、Keep a Changelog 变更日志与文档防膨胀机械门禁 |
+| `AC-PROD-TRACE-FUNCTIONAL-DRY-RUN-GUARD` | `mission-parent-lineage-clarified-0101` | `full_item` | `AC-PROD-ROADMAP-CHANGELOG-GOVERNANCE` | 能力池静态稳定、最低成本优先探测选路与双模式确定性 Trace 功能级状态机 Dry-Run 回归守护及只读脱敏故障固化器 |
 
 ## 历史交付入口
 

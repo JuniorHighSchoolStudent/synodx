@@ -24,6 +24,7 @@ from synodx.orchestration.dispatch.wave_outcome_barrier import (
 from synodx.storage.fencing.disjoint_writeset_claims import (
     ClaimConflictError, normalize_writeset, path_within_writeset, writesets_overlap,
 )
+from synodx.storage.ledgers.persistent_event_cursor_stream import publish_project_cursor_event
 from synodx.storage.ledgers.store_locked_json import locked_file
 from synodx.storage.ledgers.store_role_handshakes import (
     RoleHandshakeLedgerLockError, _ACTIVE_LOCAL_LEASES, _LOCAL_LEASE_LOCK,
@@ -275,6 +276,10 @@ def _wave_result(
         res["head_commit"] = head_commit
     if extra:
         res.update(extra)
+    publish_project_cursor_event(
+        root, "wave_integration_completed",
+        {"status": status, "code": code, "applied": applied, "wp_count": wp_count},
+    )
     return res
 
 

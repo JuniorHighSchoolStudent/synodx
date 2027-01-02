@@ -33,9 +33,11 @@ from synodx.storage.ledgers.store_session_thread_ledger import (
 )
 from synodx.telemetry.gc.ledger_retention_helpers import (
     cleanup_archived_relay_manifests,
+    cleanup_orphan_runtime_temp_files,
     cleanup_orphan_worktree_projections,
     prune_stale_intents_and_messages,
 )
+from synodx.telemetry.gc.plan_ledger_compactor import compact_superseded_plan_reviews
 
 COMPACTION_REPORT_SCHEMA = "collaboration-ledger-compaction/1"
 _SECONDS_PER_DAY = 86400.0
@@ -210,14 +212,20 @@ def _plan_readonly_compaction(
     dropped_i, dropped_m = prune_stale_intents_and_messages(
         copy.deepcopy(s_ledger), keep_s, now_ts=ts, cutoff_sec=cutoff_sec,
     )
+    c_pids, rem_p = compact_superseded_plan_reviews(
+        rt_dir, now_ts=ts, cutoff_sec=cutoff_sec, apply=False, error_cls=CollaborationCompactionError,
+    )
     return {
         "schema": COMPACTION_REPORT_SCHEMA, "dry_run": True, "retention_days": float(retention_days),
         "compacted_handshake_ids": sorted(set(hs_copy) - keep_h),
         "compacted_session_ids": sorted(set(s_ledger.get("sessions") or {}) - keep_s),
+        "compacted_plan_ids": c_pids,
         "retained_handshake_count": len(keep_h), "retained_session_count": len(keep_s),
+        "retained_plan_count": rem_p,
         "compacted_intent_count": dropped_i, "compacted_message_count": dropped_m,
         "cleaned_relay_manifests": [],
         "cleaned_orphan_worktree_projections": cleanup_orphan_worktree_projections(rt_dir, apply=False),
+        "cleaned_orphan_temp_files": cleanup_orphan_runtime_temp_files(rt_dir, now_ts=ts, apply=False),
         "archive_path": str(arch_path),
     }
 
@@ -316,13 +324,18 @@ def compact_collaboration_ledgers(
     cutoff_sec = float(retention_days) * _SECONDS_PER_DAY
 
     if not s_path.is_file() and not h_path.is_file():
+        c_pids, rem_p = compact_superseded_plan_reviews(
+            rt_dir, now_ts=ts, cutoff_sec=cutoff_sec, apply=apply, error_cls=CollaborationCompactionError,
+        )
         orphan_wt = cleanup_orphan_worktree_projections(rt_dir, apply=apply)
+        orphan_tmp = cleanup_orphan_runtime_temp_files(rt_dir, now_ts=ts, apply=apply)
         return {
             "schema": COMPACTION_REPORT_SCHEMA, "dry_run": not apply, "retention_days": float(retention_days),
-            "compacted_handshake_ids": [], "compacted_session_ids": [],
-            "retained_handshake_count": 0, "retained_session_count": 0,
+            "compacted_handshake_ids": [], "compacted_session_ids": [], "compacted_plan_ids": c_pids,
+            "retained_handshake_count": 0, "retained_session_count": 0, "retained_plan_count": rem_p,
             "compacted_intent_count": 0, "compacted_message_count": 0,
             "cleaned_relay_manifests": [], "cleaned_orphan_worktree_projections": orphan_wt,
+            "cleaned_orphan_temp_files": orphan_tmp,
             "archive_path": str(arch_path),
         }
     if not apply:
@@ -330,11 +343,16 @@ def compact_collaboration_ledgers(
     c_hids, c_sids, rem_h, rem_s, cleaned_manifests, dropped_i, dropped_m, orphan_wt = _apply_locked_compaction(
         rt_dir, s_path, h_path, arch_path, ts, cutoff_sec
     )
+    c_pids, rem_p = compact_superseded_plan_reviews(
+        rt_dir, now_ts=ts, cutoff_sec=cutoff_sec, apply=True, error_cls=CollaborationCompactionError,
+    )
+    orphan_tmp = cleanup_orphan_runtime_temp_files(rt_dir, now_ts=ts, apply=True)
     return {
         "schema": COMPACTION_REPORT_SCHEMA, "dry_run": False, "retention_days": float(retention_days),
-        "compacted_handshake_ids": c_hids, "compacted_session_ids": c_sids,
-        "retained_handshake_count": rem_h, "retained_session_count": rem_s,
+        "compacted_handshake_ids": c_hids, "compacted_session_ids": c_sids, "compacted_plan_ids": c_pids,
+        "retained_handshake_count": rem_h, "retained_session_count": rem_s, "retained_plan_count": rem_p,
         "compacted_intent_count": dropped_i, "compacted_message_count": dropped_m,
         "cleaned_relay_manifests": cleaned_manifests, "cleaned_orphan_worktree_projections": orphan_wt,
+        "cleaned_orphan_temp_files": orphan_tmp,
         "archive_path": str(arch_path),
     }

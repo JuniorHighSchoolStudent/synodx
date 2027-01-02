@@ -19,6 +19,7 @@ from synodx.orchestration.projects.project_collab_inbox_reader import (
 )
 from synodx.runtime.paths import resolve_git_common_dir, resolve_project_runtime_dir
 from synodx.storage.ledgers.persistent_event_cursor_stream import publish_project_cursor_event
+from synodx.storage.ledgers.store_locked_json import locked_file
 from synodx.telemetry.gc.runtime_gc_admission import GcAdmissionError, acquire_object_fence, release_object_fence
 
 OWNER_INBOX_SCHEMA = "owner-action-inbox/1"
@@ -28,10 +29,14 @@ PROCESSED_INTENTS_CAP = 256
 _INBOX_NAME = "inbox-state.json"
 _STATE_LOCKS_GUARD = threading.Lock()
 _STATE_LOCKS: dict[str, threading.RLock] = {}
-def _state_lock(sync_dir: Path) -> threading.RLock:
+@contextmanager
+def _state_lock(sync_dir: Path):
     key = os.path.normcase(str(Path(sync_dir).resolve()))
     with _STATE_LOCKS_GUARD:
-        return _STATE_LOCKS.setdefault(key, threading.RLock())
+        proc_lock = _STATE_LOCKS.setdefault(key, threading.RLock())
+    err_fn = lambda: OwnerIntentError("inbox_lock_timeout", status_code=503)
+    with proc_lock, locked_file(Path(sync_dir) / _INBOX_NAME, lock_error_factory=err_fn):
+        yield
 
 class OwnerIntentError(ValueError):
     def __init__(self, code: str, message: str = "", *, status_code: int = 400):

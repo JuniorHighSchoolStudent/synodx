@@ -97,6 +97,14 @@ def _register_analytics(commands):
     command.add_argument('--shadow-replay', action='store_true', dest='shadow_replay')
     command.add_argument('--full-replay', action='store_true', dest='full_replay')
     command.add_argument('--calibrate', action='store_true')
+    command.add_argument('--session-dry-run', action='store_true', dest='session_dry_run',
+                         help='read-only dry-run statistical replay over historical host sessions and project ledgers')
+    command.add_argument('--sources', default=None,
+                         help='comma-separated session sources for --session-dry-run (codex,antigravity,claude-code)')
+    command.add_argument('--home-dir', type=Path, default=None,
+                         help='optional override home directory containing historical host session logs')
+    command.add_argument('--include-all-workspaces', action='store_true',
+                         help='include historical sessions across all local workspaces instead of filtering by --project-root')
     command.add_argument('--candidates', type=Path, default=None)
     command.add_argument('--now-ts', type=int, default=None)
     command.add_argument('--since-ts', type=int, default=None)

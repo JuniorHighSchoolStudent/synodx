@@ -2,7 +2,7 @@
 
 - **范围**：定义跨多条已合入切片的业务域级端到端完整度核验与“回头看”治理体系（`builtin.long_horizon_lookback`），涵盖 `completeness-manifest/1`、`principle-quality-audit/1`、五轴核验探针（含 Axis 5 自举实证证明）、里程碑/横切变更触发规则、`lookback-report/1` 结构化回执与机械护栏沉淀飞轮。
 - **维护责任 / 权威**：从属 [docs/design.md](../../design.md) §5.3 / §7.6 / §9 与 [AGENTS.md](../../../AGENTS.md)；按薄内核软插件原则实现，不在通用内核硬编码具体业务域或模型品牌。
-- **状态**：active / 已落地首版软插件实现（`synodx/policy/lifecycle/lookback_contract_policy.py`、`synodx/telemetry/bootstrap/lookback_plugin.py`、`synodx/interfaces/cli/cli_lookback_commands.py`、`coop_lookback_audit`）。
+- **状态**：active / 已落地软插件与确定性 Trace 功能级 Dry-Run 守护（`lookback_contract_policy.py`、`trace_dry_run_fixture_contract.py`、`builtin_trace_fixtures.py`、`trace_functional_dry_run_runner.py`、`trace_fixture_freezer.py`、`lookback_trace_drills.py`、`lookback_plugin.py`、`cli_lookback_commands.py`、`coop_lookback_audit`）。
 - **来源**：2026-12-24 跨家族实读审查实证（主线 `main@a6623ab9` 40+ 切片全绿后域级回看暴露 15 项跨切片 P1 漂移）及 2025–2026 社区长程 Agent Harness 工程实践。
 
 ---
@@ -79,6 +79,9 @@
 - **Axis 1**：机械跨面契约与三原则（`thin_hard_kernel` / `pluggable_soft_plugins` / `intra_task_freedom`）快检，已接入 `docs audit` 与 `verify`。
 - **Axis 2**：只读复算 `.git/synodx/` 运行态账本损坏与漂移。
 - **Axis 3**（`full`）：结合 `domain_roles.pack` 可插拔角色包输出领域审查对齐状态。
-- **Axis 4**（`full`）：只读/隔离环境黑盒演练（防伪造 `auth_source`、软插件 `draining` 生命周期）。
+- **Axis 4**（`full`）：只读/隔离环境黑盒演练与**确定性 Trace 功能级状态机 Dry-Run 守护**：
+  - 双模式零模型回放（`RecordedTraceReplayAdapter` + `run_single_trace_fixture_dry_run`）：默认 `no_subprocess_isolated_fs` 拦截 `subprocess.run/Popen` 强制 `0` 子进程派生（含磁盘 `EpochAuthority` 崩溃冷加载与迟到代次拒收围栏）；可选 `hermetic_local_git`（`HermeticLocalGitRunner`）屏蔽宿主 `gitconfig`/Hooks/凭证助手/网络协议并校验沙箱文件边界；
+  - 双轨代码评分器（`Trajectory + Outcome`）与 5 条零依赖内置回归基线（`builtin_trace_fixtures.py`：能力池静态稳定与最低成本选路、级联升级、异族审监返修自纠、写集越界与崩溃代次围栏、人工后修与 `plan_coordination_lifecycle_exit` 终态退出编排），串联 L5 `build_trace_timeline` 校验 `operator`/`viewer` 零泄漏；
+  - 故障转回归基线提取与软插件门控：`synodx lookback --mode full [--trace-fixtures-dir <dir>]` 加载外部基线（缺失/空目录/损坏返退出码 `3`）；`--freeze-trace-fixture --task-id <id> --fixture-out <path>` 只读提取 `.git/synodx/` 任务轨迹（禁写 `.git/`、三重剥离宿主路径/凭据/`<think>` 块、按提交与写集交集标注 `human_post_fix_candidate` / `human_post_fix_confirmed`）；插件处于 `disabled` 或 `draining` 时保持零读取、零执行。
 - **Axis 5**：`dogfood_proof` 三方 `scoped_tree_sha256` 与 `code_anchor_commit` 一致性核验，首次引导支持非循环 `bootstrap_first_run`；缺实证报 `unverified_no_dogfood_proof`（退出码 `2`）。
 - **CLI / MCP / Dashboard**：`synodx lookback --project <root> --mode fast|full`、`coop_lookback_audit` 及 Dashboard 快照 `lookback_summary`（`viewer` 严格脱敏）。

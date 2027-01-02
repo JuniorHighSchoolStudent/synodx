@@ -13,7 +13,7 @@ from synodx.policy.plan_review.plan_shortage import (
 )
 from synodx.interfaces.cli.dispatch_cmd_audit_preflight import _OverflowBudget, _audit_author_context, _audit_capability_policy
 from synodx.interfaces.cli.dispatch_cmd_audit_seats import _audit_seat_requirement
-from synodx.interfaces.cli.dispatch_cmd_constants import _resolve_probe_budget, _roles
+from synodx.interfaces.cli.dispatch_cmd_constants import _load_pool_deficits, _p1_policy_kwargs, _resolve_probe_budget, _roles
 from synodx.interfaces.cli.dispatch_cmd_holds import _load_public_prior
 from synodx.interfaces.cli.dispatch_cmd_local_targets import _resolve_actual_read_path
 from synodx.interfaces.cli.dispatch_cmd_package_select import _advisory_policy_kwargs, _explicit_positive_probe_budget
@@ -78,17 +78,13 @@ def _preallocate_parallel_audit_plan(
         wave_args = copy.copy(args)
         wave_args._wave_scheduled_seat = True
         promo_reqs = getattr(args, '_role_overflow_promotions', None) or {}
-        reqs = {
-            r: (dict(promo_reqs[r]) if isinstance(promo_reqs.get(r), Mapping)
-                else _audit_seat_requirement(wave_args, effective, {'role': r}))
-            for r in (*formal_roles, *explicit_adv)
-        }
+        reqs = {r: (dict(promo_reqs[r]) if isinstance(promo_reqs.get(r), Mapping)
+                    else _audit_seat_requirement(wave_args, effective, {'role': r}))
+                for r in (*formal_roles, *explicit_adv)}
         adv_kw = dict(_advisory_policy_kwargs(effective))
         if adv_kw.get('advisory_seats_enabled', True) is not False:
             for idx in range(1, max(1, int(adv_kw.get('advisory_seat_count') or 1)) + 1):
-                adv_r = f'ADVISORY-{idx}'
-                if adv_r not in reqs:
-                    reqs[adv_r] = _audit_seat_requirement(wave_args, effective, {'role': adv_r})
+                reqs.setdefault(f'ADVISORY-{idx}', _audit_seat_requirement(wave_args, effective, {'role': f'ADVISORY-{idx}'}))
         req_ro = any(reqs[r]['required_tool_access'] == 'readonly_repo' for r in formal_roles)
         req_sri = all(reqs[r].get('require_sensitive_read_isolation') is True for r in reqs)
         adv_tpl = reqs.get('ADVISORY-1') or _audit_seat_requirement(wave_args, effective, {'role': 'ADVISORY-1'})
@@ -102,6 +98,9 @@ def _preallocate_parallel_audit_plan(
             scan.get('models'), config_view.get('selection_policy'), effective,
             scope=getattr(args, '_effective_review_scope', 'routine'), prior=public_prior,
         ) if do_filter else scan.get('models')
+        deficits_kw = ({} if getattr(args, 'prior_pool_usage', None) is not None
+                       else {'prior_exec_deficits': _load_pool_deficits(root, 'exec'),
+                             'prior_audit_deficits': _load_pool_deficits(root, 'audit')})
         options = dict(
             models=scan_models, selection_policy=config_view.get('selection_policy') or {},
             executors=executors, exec_roles=(), audit_roles=formal_roles, author_families=tuple(authors),
@@ -115,8 +114,7 @@ def _preallocate_parallel_audit_plan(
             public_prior=public_prior, audit_role_requirements=reqs,
             required_tool_access='readonly_repo' if req_ro else 'any',
             advisory_required_tool_access='readonly_repo' if adv_ro else 'any',
-            require_sensitive_read_isolation=req_sri, **adv_kw,
-        )
+            require_sensitive_read_isolation=req_sri, **deficits_kw, **_p1_policy_kwargs(effective), **adv_kw)
         if getattr(args, '_review_only', False):
             def choose(group, tiers, budget):
                 requirements = {r: _audit_seat_requirement(wave_args, effective, {'role': r}) for r in group}

@@ -34,8 +34,8 @@ _APPROVED_ROLLING_HINT = " 已批准实施可走 `feature-execution/2` 滚动执
 _HEX40_RE = re.compile(r"^[0-9a-f]{40}$")
 _PLAN_INTENT_RE = re.compile(
     r"(?:^|\s)(?:/plan|/grill-me|/brainstorm|/write-plan|@plan)\b"
-    r"|方案|架构|设计|规划|重构|双审|拆包|拆小包|工作包|dispatch[-_ ]wave"
-    r"|\b(?:architecture|architectural|design\s+plan|implementation\s+plan|refactor\s+plan|rfc|adr|multi-file)\b",
+    r"|架构(?:变更|设计|方案|改造|重构|评审|双审)|(?<!最)新架构|重新设计|重构(?:方案|架构|设计)|多文件重构|跨模块重构|dispatch[-_ ]wave"
+    r"|\b(?:architecture\s+(?:plan|design|change|review|proposal)|architectural\s+(?:change|plan|design)|design\s+plan|implementation\s+plan|refactor\s+plan|rfc|adr)\b",
     re.IGNORECASE,
 )
 _PERF_TOPIC_RE = re.compile(

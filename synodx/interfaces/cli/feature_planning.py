@@ -11,13 +11,14 @@ import sys
 from synodx.interfaces.cli.dispatch_cmd_attempt_prep import _run_explicit_verify
 from synodx.interfaces.cli.dispatch_wave_manifest import resolve_wave_wp_verify_cmd
 from synodx.orchestration.pipeline.rolling_feature import ROLLING_SCHEMA
+from synodx.orchestration.pipeline.rolling_feature_storage import resolve_feature_run_base
 from synodx.policy.config.layered_config_manager import load_effective_config
-from synodx.runtime.paths import resolve_project_runtime_dir, reject_reparse_chain
+from synodx.runtime.paths import reject_reparse_chain
 from synodx.storage.ledgers.store_locked_json import canonical_digest
 
 
 def feature_progress_path(root, plan):
-    base = resolve_project_runtime_dir(root) / "feature-runs" / canonical_digest(plan["plan_id"])
+    base = resolve_feature_run_base(root, plan["plan_id"], task_id=plan.get("task_id"))
     if plan.get("schema") == ROLLING_SCHEMA:
         from synodx.orchestration.plan_review.module_authorization import progress_directory
         from synodx.orchestration.plan_review.review_trigger import parent_anchor
@@ -56,7 +57,8 @@ def _prompt(request):
 
 def draft_frontier(root, request):
     """Dispatch a PLAN seat, binding the model output to the exact request without a review vote."""
-    folder = resolve_project_runtime_dir(root) / "feature-runs" / canonical_digest(request["plan_id"]) / "rolling"
+    base = resolve_feature_run_base(root, request["plan_id"], task_id=request.get("task_id"))
+    folder = base / "rolling"
     if "grant" in request:
         from synodx.orchestration.plan_review.module_authorization import progress_directory
         from synodx.orchestration.plan_review.review_trigger import parent_anchor
