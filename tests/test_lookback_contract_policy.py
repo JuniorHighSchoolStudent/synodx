@@ -403,6 +403,40 @@ class CommittedAuditReceiptLookbackTests(unittest.TestCase):
         _git(root, "commit", "-qam", "new version")
         self.assertEqual(self._axis(root)["status"], "drift")
 
+    def test_receipt_changed_during_final_collection_does_not_pass(self):
+        from unittest.mock import patch
+        from synodx.telemetry.bootstrap import committed_audit_proof as audit
+        root = self._repo("race")
+        _, _, receipt = self._manifest(root)
+        original = audit._task_receipt
+        def replace_after_validation(*args):
+            result = original(*args)
+            receipt.write_bytes(receipt.read_bytes() + b" ")
+            return result
+        with patch.object(audit, "_task_receipt", replace_after_validation):
+            axis = self._axis(root)
+        self.assertEqual((axis["status"], axis["verified_count"]), ("drift", 0))
+
+    def test_unregistered_receipt_source_rejected_even_if_digest_repinned(self):
+        root = self._repo("foreign")
+        target, manifest, receipt = self._manifest(root)
+        record = json.loads(receipt.read_bytes())
+        record["project_root"] = str(self.base)
+        receipt.write_text(json.dumps(record), encoding="utf8")
+        manifest["dogfood_proofs"][0]["artifact_digest"] = hashlib.sha256(receipt.read_bytes()).hexdigest()
+        target.write_text(json.dumps(manifest), encoding="utf8")
+        self.assertEqual(self._axis(root)["proofs"][0]["reason"], "receipt_project_mismatch")
+
+    def test_unreviewed_executable_mode_at_integration_fails(self):
+        root = self._repo("mode")
+        target, manifest, receipt = self._manifest(root)
+        _git(root, "update-index", "--chmod=+x", "app.py")
+        _git(root, "commit", "--amend", "--no-edit", "-q")
+        commit = _git(root, "rev-parse", "HEAD")
+        manifest["dogfood_proofs"][0].update(code_anchor_commit=commit, artifact_code_anchor_commit=commit)
+        target.write_text(json.dumps(manifest), encoding="utf8")
+        self.assertNotEqual(self._axis(root)["status"], "pass")
+
     def test_repeatable_committed_audit_receipts_verify_and_allow_text_crlf(self) -> None:
         root = self._repo("repo-positive")
         first = _make_receipt(root)

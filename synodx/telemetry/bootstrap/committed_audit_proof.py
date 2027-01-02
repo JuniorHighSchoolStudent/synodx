@@ -176,6 +176,25 @@ def _unchanged_lineage(root, start, head, paths):
     return head in reachable
 
 
+def _check_windows_modes(root, base, commit, paths):
+    """A Windows checkout cannot independently attest a Git executable-bit transition."""
+    if os.name != "nt" or base == commit:
+        return
+    def executables(revision):
+        raw = git._run_git(root, ["ls-tree", "-z", "--full-tree", revision, "--", *paths])
+        return {line.split(b"\t", 1)[1] for line in raw.split(b"\0") if line.startswith(b"100755 blob ")}
+    _check(executables(base) == executables(commit), "unverified_git_mode_change")
+
+
+def _receipt_unchanged(root, entry):
+    try:
+        name = entry["artifact_path"].removeprefix(".git/synodx/")
+        path = _managed(root, resolve_project_runtime_dir(root) / name)
+        return _digest(path.read_bytes()) == entry["artifact_digest"]
+    except (ValueError, OSError):
+        return False
+
+
 def _task_receipt(root, effective, entry, paths, head, seen):
     prefix = ".git/synodx/"
     _check(entry["artifact_path"].startswith(prefix), "receipt_outside_runtime")
@@ -185,6 +204,9 @@ def _task_receipt(root, effective, entry, paths, head, seen):
     _check(_digest(raw) == entry["artifact_digest"], "receipt_digest_mismatch")
     record = json.loads(raw)
     source = Path(record["project_root"])
+    _check(source.is_absolute() and ".." not in source.parts, "receipt_project_mismatch")
+    reject_reparse_chain(source)
+    _check(source == source.resolve(strict=True), "receipt_project_mismatch")
     registered = git._run_git(root, ["worktree", "list", "--porcelain", "-z"]).split(b"\0")
     _check(source in {Path(x[9:].decode("utf8")) for x in registered if x.startswith(b"worktree ")}
            and resolve_project_runtime_dir(source).resolve() == runtime.resolve(), "receipt_project_mismatch")
@@ -208,6 +230,7 @@ def _task_receipt(root, effective, entry, paths, head, seen):
     _check(_unchanged_lineage(root, commit, head, paths), "stale_commit_anchor_with_diff")
     current = compute_working_tree_anchor(root, paths)
     _check(current["files"] == selected, "audit_workspace_drift")
+    _check_windows_modes(root, base, commit, paths)
     _verify_tree(root, commit, paths, selected)
     _check(current["head_commit"] == head and current == compute_working_tree_anchor(root, paths)
            and _managed(root, path) == path and path.read_bytes() == raw, "audit_changed_during_verification")
@@ -248,7 +271,8 @@ def evaluate_task_manifest(root, effective, manifest, head):
         rows = compute_working_tree_anchor(root, owned)["files"]
         lines = {r["path"]: f"{r['path']}:{r['sha256']}\n" for r in rows}
         for cap, paths in scopes.items():
-            if _digest("".join(lines[p] for p in sorted(paths)).encode()) != inspected[cap]:
+            if (not _receipt_unchanged(root, proofs[cap])
+                    or _digest("".join(lines[p] for p in sorted(paths)).encode()) != inspected[cap]):
                 findings.append(dict(axis="a5", severity="Major", code="drift", target=cap,
                                      detail="audit_changed_during_verification"))
                 for row in results:
