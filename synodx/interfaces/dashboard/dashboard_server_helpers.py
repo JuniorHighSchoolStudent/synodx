@@ -46,6 +46,9 @@ from synodx.interfaces.dashboard.dashboard_scheduler_routes import (
     handle_scheduler_get,
     handle_scheduler_post,
 )
+from synodx.interfaces.dashboard.dashboard_self_recovery import (
+    maybe_trigger_self_recovery_on_error,
+)
 from synodx.interfaces.dashboard.dashboard_session_routes import (
     handle_session_and_trace_get,
     handle_session_and_trace_post,
@@ -266,6 +269,9 @@ class _DashboardHandler(BaseHTTPRequestHandler):
                 return
             self._route_get(parts.path, query, selector, self.server.coop_state)
         except (ValueError, OSError) as error:
+            if maybe_trigger_self_recovery_on_error(self.server, error):
+                self._send(503, {'error': 'dashboard_reloading_for_code_update'})
+                return
             self._send(400, {'error': getattr(error, 'code', str(error))})
 
     def _drain_unread_body(self):

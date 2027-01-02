@@ -1,7 +1,13 @@
 """Product CLI extensions: layered config, onboarding, dashboard, and MCP."""
 import json
+import sys
 from pathlib import Path
 
+from synodx.interfaces.dashboard.dashboard_self_recovery import (
+    SELF_RECOVERY_RESTART_EXIT_CODE,
+    run_dashboard_supervisor,
+    should_run_supervisor,
+)
 from synodx.interfaces.dashboard.dashboard_server import make_dashboard_server, serve_dashboard
 from synodx.interfaces.dashboard.dashboard_service_manager import get_dashboard_service_status, start_dashboard_service, stop_dashboard_service
 from synodx.interfaces.dashboard.dashboard_snapshot_service import build_dashboard_snapshot
@@ -72,7 +78,10 @@ def _register_onboard(commands):
 def _register_dashboard(commands):
     command = commands.add_parser('dashboard')
     _add_project_paths(command, port=True, candidates=True, output=True, positional='dashboard_args')
-    flags = ('--dump-snapshot', '--doc-audit', '--no-open', '--strict-port', '--foreground', '--once', '--quick-connect', '--remote')
+    flags = (
+        '--dump-snapshot', '--doc-audit', '--no-open', '--strict-port',
+        '--foreground', '--once', '--quick-connect', '--remote', '--no-auto-reload',
+    )
     for flag in flags:
         command.add_argument(flag, action='store_true')
 
@@ -242,11 +251,18 @@ def _serve_dashboard_foreground(args, root):
     if getattr(args, 'quick_connect', False) and int(port or 0) > 0:
         body = {'ok': True, 'mode': 'foreground', 'port': int(port)}
         _emit(_with_quick_connect(args, body, root, port), args.output)
-    serve_dashboard(
+    if not getattr(args, 'no_auto_reload', False) and should_run_supervisor():
+        child_args = [tok for tok in sys.argv[1:] if tok != '--quick-connect']
+        if '--foreground' not in child_args:
+            child_args.append('--foreground')
+        return run_dashboard_supervisor([sys.executable, '-B', '-m', 'synodx', *child_args])
+    binding = serve_dashboard(
         root, port, open_browser=not args.no_open, project_id=project_id,
         strict_port=args.strict_port, global_config_path=args.global_config,
-        project_config_path=args.project_config, candidates_path=args.candidates, **_remote_kwargs(args))
-    return 0
+        project_config_path=args.project_config, candidates_path=args.candidates,
+        enable_self_recovery=False if getattr(args, 'no_auto_reload', False) else None,
+        **_remote_kwargs(args))
+    return SELF_RECOVERY_RESTART_EXIT_CODE if binding.get('self_recovery_restart') else 0
 
 def _start_detached_dashboard(args, root):
     port, project_id = _dashboard_runtime(args, root)

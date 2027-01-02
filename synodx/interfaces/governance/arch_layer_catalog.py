@@ -17,6 +17,7 @@ OUTER_INTERFACE_MODULES = frozenset({
     'dashboard_fanout_intent_routes',
     'dashboard_preset_routes',
     'dashboard_scheduler_routes',
+    'dashboard_self_recovery',
     'dashboard_server', 'dashboard_session_routes',
     'dashboard_service_manager',
     'dashboard_tunnel_routes',

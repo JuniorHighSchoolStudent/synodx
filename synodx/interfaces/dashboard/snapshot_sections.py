@@ -275,6 +275,8 @@ def _attach_impact_preview(result, root: Path, *, base_effective, next_effective
         pid = str(next_effective.get('project_id') or '').strip() or None
         records, _corrupt = load_dispatch_telemetry(
             root, window_days=30, project_id=pid)
+        if len(records) > 30:
+            records = records[-30:]
     except Exception:
         records = ()
     prior, _err = _load_public_prior_once(root, next_effective)

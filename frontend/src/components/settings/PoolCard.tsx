@@ -517,11 +517,15 @@ function ModelRow({
   model,
   config,
   disabled,
+  modelToggleDisabled,
+  modelEnabled,
 }: {
   poolId: string;
   model: DiscoveryModel;
   config: UseSettingsConfigResult;
   disabled: boolean;
+  modelToggleDisabled: boolean;
+  modelEnabled: boolean;
 }) {
   const modelId = model.model_id ?? '';
   const modelKey = `${poolId}:${modelId}`;
@@ -531,16 +535,24 @@ function ModelRow({
   const source = typeof model.model_source === 'string' ? model.model_source : '';
   const sourceLabel = modelSourceLabel(source);
   const detected = normalizeTierV2(model.capability_tier);
+  const toggleBlocked = modelToggleDisabled || !modelId || model.available === false;
   return (
     <div
       className="flex flex-wrap items-center justify-between gap-2 bg-surface px-3 py-1.5 sm:flex-nowrap"
       data-testid="f2-model-row"
       data-model-key={modelKey}
+      data-model-enabled={modelEnabled ? 'true' : 'false'}
     >
       <div className="flex min-w-0 flex-1 items-center gap-1.5">
         <span
           aria-hidden="true"
-          className={`h-1.5 w-1.5 shrink-0 rounded-full ${model.available === false ? 'bg-danger' : 'bg-success/80'}`}
+          className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+            model.available === false
+              ? 'bg-danger'
+              : modelEnabled
+                ? 'bg-success/80'
+                : 'bg-muted/60'
+          }`}
         />
         <span
           className="min-w-0 truncate font-mono text-[11px] font-medium text-foreground"
@@ -558,31 +570,44 @@ function ModelRow({
           <Badge variant="danger" className="shrink-0 whitespace-nowrap text-[9px]">不可用</Badge>
         )}
       </div>
-      <select
-        aria-label={`${modelId || '模型'} 分级`}
-        data-testid="f2-model-tier-select"
-        data-model-key={modelKey}
-        value={currentTier}
-        disabled={disabled}
-        onChange={(event) => config.updateModelTierOverride(modelKey, event.target.value as CanonicalTier | '')}
-        className={`h-7 w-[196px] shrink-0 rounded-md border px-2 text-[11px] transition-colors disabled:cursor-not-allowed disabled:opacity-55 ${
-          currentTier
-            ? 'border-accent/45 bg-accent/[0.06] font-medium text-foreground'
-            : 'border-border-subtle bg-surface-muted/35 text-muted hover:border-border-strong hover:text-foreground'
-        }`}
-      >
-        <option value="">自动 · {detected ? `${TIER_META[detected].code} ${TIER_META[detected].title}` : '探测档'}</option>
-        <optgroup label="审监系列（Audit）">
-          {CANONICAL_AUDIT_TIERS.map((tier) => (
-            <option key={tier} value={tier}>{TIER_META[tier].label}</option>
-          ))}
-        </optgroup>
-        <optgroup label="执行系列（Execution）">
-          {CANONICAL_EXEC_TIERS.map((tier) => (
-            <option key={tier} value={tier}>{TIER_META[tier].label}</option>
-          ))}
-        </optgroup>
-      </select>
+      <div className="flex shrink-0 items-center gap-2">
+        <select
+          aria-label={`${modelId || '模型'} 分级`}
+          data-testid="f2-model-tier-select"
+          data-model-key={modelKey}
+          value={currentTier}
+          disabled={disabled}
+          onChange={(event) => config.updateModelTierOverride(modelKey, event.target.value as CanonicalTier | '')}
+          className={`h-7 w-[176px] shrink-0 rounded-md border px-2 text-[11px] transition-colors disabled:cursor-not-allowed disabled:opacity-55 ${
+            currentTier
+              ? 'border-accent/45 bg-accent/[0.06] font-medium text-foreground'
+              : 'border-border-subtle bg-surface-muted/35 text-muted hover:border-border-strong hover:text-foreground'
+          }`}
+        >
+          <option value="">自动 · {detected ? `${TIER_META[detected].code} ${TIER_META[detected].title}` : '探测档'}</option>
+          <optgroup label="审监系列（Audit）">
+            {CANONICAL_AUDIT_TIERS.map((tier) => (
+              <option key={tier} value={tier}>{TIER_META[tier].label}</option>
+            ))}
+          </optgroup>
+          <optgroup label="执行系列（Execution）">
+            {CANONICAL_EXEC_TIERS.map((tier) => (
+              <option key={tier} value={tier}>{TIER_META[tier].label}</option>
+            ))}
+          </optgroup>
+        </select>
+        <SwitchControl
+          size="sm"
+          checked={modelEnabled}
+          disabled={toggleBlocked}
+          testId={`f2-model-enable-toggle-${modelKey}`}
+          ariaLabel={`${modelEnabled ? '停用' : '启用'}模型 ${modelId || '未知模型'}`}
+          title={toggleBlocked
+            ? (model.available === false ? '模型当前不可用' : '当前作用域不可编辑此源池模型开关')
+            : (modelEnabled ? '点击停用该模型' : '点击启用该模型')}
+          onChange={(checked) => config.togglePoolModelEnabled(poolId, modelId, checked)}
+        />
+      </div>
     </div>
   );
 }
@@ -593,6 +618,7 @@ function PoolModelsGrid({
   inactiveModels,
   config,
   disabled,
+  controlDisabled,
   showInactive,
   onToggleInactive,
 }: {
@@ -601,6 +627,7 @@ function PoolModelsGrid({
   inactiveModels: DiscoveryModel[];
   config: UseSettingsConfigResult;
   disabled: boolean;
+  controlDisabled: boolean;
   showInactive: boolean;
   onToggleInactive: () => void;
 }) {
@@ -616,7 +643,15 @@ function PoolModelsGrid({
       {models.length > 0 ? (
         <div className="grid grid-cols-1 gap-px overflow-hidden rounded-lg border border-border-subtle/85 bg-border-subtle/70 xl:grid-cols-2">
           {models.map((model) => (
-            <ModelRow key={model.model_id ?? ''} poolId={poolId} model={model} config={config} disabled={disabled} />
+            <ModelRow
+              key={model.model_id ?? ''}
+              poolId={poolId}
+              model={model}
+              config={config}
+              disabled={disabled}
+              modelToggleDisabled={controlDisabled}
+              modelEnabled
+            />
           ))}
           {models.length % 2 === 1 && <div aria-hidden="true" className="hidden bg-surface xl:block" />}
         </div>
@@ -638,7 +673,15 @@ function PoolModelsGrid({
           {showInactive && (
             <div className="grid grid-cols-1 gap-px overflow-hidden rounded-lg border border-border-subtle/80 bg-border-subtle/60 opacity-85 xl:grid-cols-2">
               {inactiveModels.map((model) => (
-                <ModelRow key={model.model_id ?? ''} poolId={poolId} model={model} config={config} disabled={disabled} />
+                <ModelRow
+                  key={model.model_id ?? ''}
+                  poolId={poolId}
+                  model={model}
+                  config={config}
+                  disabled={disabled}
+                  modelToggleDisabled={controlDisabled}
+                  modelEnabled={false}
+                />
               ))}
               {inactiveModels.length % 2 === 1 && <div aria-hidden="true" className="hidden bg-surface xl:block" />}
             </div>
@@ -707,6 +750,7 @@ export function PoolCard({ poolId, poolInfo, probe, models, config, readOnly }: 
           inactiveModels={inactiveModels}
           config={config}
           disabled={disabled}
+          controlDisabled={controlDisabled}
           showInactive={showInactive}
           onToggleInactive={() => setShowInactive((value) => !value)}
         />

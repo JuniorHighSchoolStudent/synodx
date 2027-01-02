@@ -14,11 +14,11 @@
 ## 2. Web 控制台与 HTTP+SSE 状态一致性（§8.3 & §8.4）
 
 - **轻量同源定位**：本机 coordinator 直接提供静态资源、快照查询与 SSE 增量订阅，与 CLI、`STATUS.md` 展示同一语义 `revision`。关键握手未完成文件发布前同显 `publication_pending`。
-- **断线与重连语义**：客户端按 `event_id` 去重与 `cursor` 续订，缺事件或版本失配重拉完整快照；断连显式标 `stale`，不误判完成或空队列；关浏览器不停止后台调度，后台离线仅展示离线与启动指引。
+- **断线与重连语义**：按 `event_id` 去重与 `cursor` 续订，缺口或失配重拉快照；断连标 `stale`；关浏览器不停止后台调度，离线显启动指引。
 - **语义可见性与可访问性**：绿色仅代表该节点所需证据已满足；进行中/排队/待人工/阻断/失败/未知均配文字与图标；未应用预览、旧版本与真实运行严格区分；支持键盘导航与等价列表视图。
 - **离线零 CDN 静态 SPA 托管**：`GET /` 托管预构建离线静态 SPA（`synodx/dashboard_static/`，零外部 CDN，`dependencies = []`）；静态目录缺失时 fail-closed 返回 `503 dashboard_static_missing`。
   - **静态资产安全托管**：`GET /assets/*` 经 `unquote`、根与软链逃逸校验及白名单 MIME 返回 `immutable` 缓存与 `nosniff`，越界返 `404`。
-  - **探测身份校验**：`/manifest.webmanifest` 含 `"id": "synodx-dashboard"` 与 `"short_name": "SynodX"`；`probe_coop_dashboard_api` 双校验以防误复用旧控制台。
+  - **探测与自恢复**：`/manifest.webmanifest` 含 `"id": "synodx-dashboard"` 与 `"short_name": "SynodX"`；托管工作进程监测源码漂移，变更或因漂移触发配置错时返 `503` 并以退出码 `75` 重启接管同端口（60s/3 次熔断）。
 - **`page_route` 代理前缀与令牌守卫**：`/` 经 `page_route` 注入 `window.__SYNODX_BASE_PATH__` 前缀，并内置扫码参数（`pair_cid`/`pair_code`）自动完成配对；非回环与隧道活跃请求不注入会话令牌或 `synodx_loopback_session` Cookie。
 - **跨进程持久 SSE 游标流与遥测通知**：`PersistentEventCursorStream`（`<runtime_dir>/event-stream/`）跨 CLI、MCP 与 Dashboard 桥接带 `cursor_id` 的增量事件（尾窗 512 条，缺口返 `resync_required` 补快照）；无游标的 `telemetry_updated` 按 `(project_id, revision)` 触发快照刷新且不推进 `lastEventId`，断连显 `stale`。
 - **统一 Chrome Tracing / Perfetto 画布（`流程与评审` 视图）**：单一画布统一可折叠阶段/泳道树（复合键 `(stage_id, lane_id)`，缺省 `__default__`）、带人类可读 `semantic_title` 的水平 Span 切片与页内 Bezier 因果流箭头，无外挂 DAG 卡片；缺失/非法 `ts_ms` 的 Span 收入无时间戳条带，不生成虚假连线或 `NaN`；任务/Span 主标题均为语义摘要，内部编码仅作次级元数据。

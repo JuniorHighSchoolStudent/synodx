@@ -88,6 +88,7 @@ export interface UseSettingsConfigResult {
     preferredScope?: ConfigScope,
   ) => void;
   updatePoolControl: (pool: string, partial: Partial<PoolModelControl>) => void;
+  togglePoolModelEnabled: (pool: string, modelId: string, enabled: boolean) => void;
   updateModelTierOverride: (modelKey: string, tier: CanonicalTier | '') => void;
   updateTierMultiplier: (tier: CanonicalTier, value: number | null) => void;
   setTargetScope: (scope: ConfigScope) => void;
@@ -143,6 +144,8 @@ const MAP_MERGE_FIELDS = new Set([
   'pool_usage_weights',
   'pool_concurrency_limits',
   'pool_allowed_roles',
+  'pool_exclude_models',
+  'pool_include_models',
   'pool_model_controls',
   'model_tier_overrides',
   'model_credit_multipliers',
@@ -432,6 +435,64 @@ function updatePoolControlImpl(
   });
 }
 
+function togglePoolModelEnabledImpl(
+  setState: React.Dispatch<React.SetStateAction<HookState>>,
+  projectKey: string,
+  pool: string,
+  modelId: string,
+  enabled: boolean,
+): void {
+  const target = modelId.trim();
+  if (!target) return;
+  mutateFor(setState, projectKey, (state) => {
+    if (
+      state.targetScope === 'global'
+      && state.summary?.pool_model_controls_provenance?.[pool] === 'global+project'
+    ) {
+      return state;
+    }
+    const effective = mergeEffectiveConfig(state.summary, state.globalPatch, state.projectPatch);
+    const scopedControls = resolveTargetScopePoolControls(
+      state.summary, state.globalPatch, state.projectPatch, state.targetScope,
+    );
+    const current = scopedControls[pool] ?? { denied_models: [], allowed_models: [], default_auto_call: true };
+    const nextDenied = enabled
+      ? current.denied_models.filter((item) => item !== target)
+      : (current.denied_models.includes(target) ? current.denied_models : [...current.denied_models, target]);
+    const nextAllowed = enabled
+      ? (current.allowed_models.length > 0 && !current.allowed_models.includes(target)
+        ? [...current.allowed_models, target]
+        : current.allowed_models)
+      : current.allowed_models.filter((item) => item !== target);
+    const map = buildNextPoolControls(state, pool, {
+      denied_models: nextDenied,
+      allowed_models: nextAllowed,
+    });
+    const key = patchKeyFor(state.targetScope);
+    const nextPatch: Record<string, unknown> = { ...state[key], pool_model_controls: map };
+    if (enabled) {
+      const exclMap = isRecord(effective.pool_exclude_models)
+        ? (effective.pool_exclude_models as Record<string, unknown>)
+        : {};
+      const poolExcl = normalizeStringList(exclMap[pool]);
+      if (poolExcl.includes(target)) {
+        const existingPatchExcl = isRecord(nextPatch.pool_exclude_models)
+          ? (nextPatch.pool_exclude_models as Record<string, unknown>)
+          : {};
+        nextPatch.pool_exclude_models = {
+          ...existingPatchExcl,
+          [pool]: poolExcl.filter((item) => item !== target),
+        };
+      }
+      const globalExcl = normalizeStringList(effective.exclude_models);
+      if (globalExcl.includes(target)) {
+        nextPatch.exclude_models = globalExcl.filter((item) => item !== target);
+      }
+    }
+    return { ...state, [key]: nextPatch, previewResult: null };
+  });
+}
+
 function updateModelTierOverrideImpl(
   setState: React.Dispatch<React.SetStateAction<HookState>>,
   projectKey: string,
@@ -662,6 +723,49 @@ function clearScopePatch(state: HookState, scope: ConfigScope): HookState {
   return { ...state, projectPatch: {} };
 }
 
+function mergeAppliedSummary(
+  state: HookState,
+  scope: ConfigScope,
+  result: {
+    applied_sha256?: string | null;
+    effective_config?: {
+      effective?: EffectiveSettingsConfig;
+      provenance?: Record<string, unknown>;
+      project_sha256?: string | null;
+      global_sha256?: string | null;
+    };
+  },
+): HookState {
+  const prevPatch = scope === 'global' ? state.globalPatch : state.projectPatch;
+  const cleared = clearScopePatch(state, scope);
+  if (!cleared.summary) return cleared;
+  const cfg = result.effective_config;
+  const nextPoolControls = isRecord(prevPatch.pool_model_controls)
+    ? mergeEffectivePoolControls(
+      cleared.summary,
+      scope === 'global' ? prevPatch : {},
+      scope === 'project' ? prevPatch : {},
+    )
+    : cleared.summary.effective_pool_model_controls;
+  const nextSummary: ControlCenterSummary = {
+    ...cleared.summary,
+    effective_config: cfg?.effective ?? cleared.summary.effective_config,
+    effective_pool_model_controls: nextPoolControls,
+    provenance: cfg?.provenance ?? cleared.summary.provenance,
+    project_sha256: cfg?.project_sha256 !== undefined
+      ? cfg.project_sha256
+      : (scope === 'project' && result.applied_sha256 !== undefined
+        ? result.applied_sha256
+        : cleared.summary.project_sha256),
+    global_sha256: cfg?.global_sha256 !== undefined
+      ? cfg.global_sha256
+      : (scope === 'global' && result.applied_sha256 !== undefined
+        ? result.applied_sha256
+        : cleared.summary.global_sha256),
+  };
+  return { ...cleared, summary: nextSummary };
+}
+
 function appliedScopeLabels(scopes: ConfigScope[]): string {
   return scopes.map((scope) => (scope === 'global' ? '全局层' : '项目层')).join(' + ');
 }
@@ -686,15 +790,19 @@ async function applyScopes(
   let failedScope: ConfigScope = scopes[0];
   for (const scope of scopes) {
     failedScope = scope;
+    const latest = currentState(ctx);
     const expected = scope === 'project'
-      ? state.summary?.project_sha256 ?? null
-      : state.summary?.global_sha256 ?? null;
+      ? latest.summary?.project_sha256 ?? null
+      : latest.summary?.global_sha256 ?? null;
     try {
       const result = await applyConfigPatch(scope, patchForScope(state, scope), expected, ctx.projectId);
       applied.push(scope);
       const note = matrixSyncNote(scope, result as Record<string, unknown>);
       if (note) notes.push(note);
-      applyIfCurrent(ctx.setState, ctx.projectKey, (prev) => clearScopePatch(prev, scope));
+      if (scope === 'global' && result.applied === true && (result.changed_fields?.length ?? 0) === 0) {
+        notes.push('全局默认层已写入（当前项目存在项目层覆盖，本页仍显示项目层生效值）');
+      }
+      applyIfCurrent(ctx.setState, ctx.projectKey, (prev) => mergeAppliedSummary(prev, scope, result));
     } catch (error) {
       return { applied, failedScope: scope, failure: error, notes };
     }
@@ -806,6 +914,11 @@ function useConfigActions(ctx: SaveContext) {
       updatePoolControlImpl(setState, projectKey, pool, partial),
     [projectKey, setState],
   );
+  const togglePoolModelEnabled = React.useCallback(
+    (pool: string, modelId: string, enabled: boolean) =>
+      togglePoolModelEnabledImpl(setState, projectKey, pool, modelId, enabled),
+    [projectKey, setState],
+  );
   const updateModelTierOverride = React.useCallback(
     (modelKey: string, tier: CanonicalTier | '') =>
       updateModelTierOverrideImpl(setState, projectKey, modelKey, tier),
@@ -835,6 +948,7 @@ function useConfigActions(ctx: SaveContext) {
     updateMapEntry,
     updateMapEntries,
     updatePoolControl,
+    togglePoolModelEnabled,
     updateModelTierOverride,
     updateTierMultiplier,
     setTargetScope,

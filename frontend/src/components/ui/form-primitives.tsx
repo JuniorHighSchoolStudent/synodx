@@ -19,6 +19,7 @@ export interface SwitchControlProps {
   disabled?: boolean;
   testId?: string;
   ariaLabel?: string;
+  title?: string;
   size?: 'sm' | 'md';
 }
 
@@ -28,11 +29,13 @@ export function SwitchControl({
   disabled,
   testId,
   ariaLabel,
+  title,
   size = 'md',
 }: SwitchControlProps) {
   const isSmall = size === 'sm';
   return (
     <span
+      title={title}
       className={cn(
         'relative inline-flex shrink-0 items-center rounded-full transition-colors focus-within:ring-2 focus-within:ring-accent/35',
         isSmall ? 'h-4 w-7' : 'h-5 w-9',

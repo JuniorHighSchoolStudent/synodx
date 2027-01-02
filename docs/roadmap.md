@@ -4,7 +4,7 @@
 
 ## 当前交付
 
-- **当前主线基线（`v0.1.0` 公开发布基线）**：代码树涵盖六层 **830** 个 `synodx/*.py` 模块与 **32** 个统一 CLI 子命令。完整公开变更由 [CHANGELOG.md](../CHANGELOG.md) 维护，派生实时状态由 `python -m synodx docs hook run / sync-status` 投影至 `.git/synodx/derived-status/`。
+- **当前主线基线（`v0.1.0` 公开发布基线）**：代码树涵盖六层 **831** 个 `synodx/*.py` 模块与 **32** 个统一 CLI 子命令。完整公开变更由 [CHANGELOG.md](../CHANGELOG.md) 维护，派生实时状态由 `python -m synodx docs hook run / sync-status` 投影至 `.git/synodx/derived-status/`。
 - **近期主线交付摘要**（详细条目以 [CHANGELOG.md](../CHANGELOG.md) 为唯一权威）：
   - **能力池静态稳定、最低成本探测选路与确定性 Trace 功能级 Dry-Run 守护**：落地 `v2` 执行器指纹抗运维噪声与受控 `v1` 兼容续期、单调 `record_revision` CAS、纯审监探针裁剪与最低成本优先探测、只读审监后三态工作区漂移归因与双层诚实 `project-status`；新增双模式零模型状态机回放（`no_subprocess_isolated_fs` 零子进程 + `hermetic_local_git` 密封本地 Git）、5 条零依赖内置回归基线与只读脱敏故障固化器（`lookback --freeze-trace-fixture`）。
   - **大任务 `task_id` 逐次成本账本与 L1/L2 `free_s1_first` 最低成本策略**：单一 `task_id` 跨 `plan-review`（含 `supersedes`/`resume`）、滚动 `--plan-draft`、波次派发、工作区审核、过程监督与移动端回合自动继承；`analytics --report [--task-id]` 输出去重逐次调用与消耗明细，分列项目倍率 `0.0` 与美元四态成本；L1/L2 新增 `l1/l2_tier_policy`（`free_s1_first | s2_only | free_s1_only | legacy`）与 `l1/l2_allow_paid`，支持 `dual_s1_or_mixed` + `strict_hold` 单席零倍率异族 S1 优先选路。

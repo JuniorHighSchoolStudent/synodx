@@ -171,6 +171,7 @@ export interface ConfigApplyResponse {
   changed_fields?: ConfigChangedField[];
   effective_config?: {
     effective?: EffectiveSettingsConfig;
+    provenance?: Record<string, unknown>;
     effective_digest?: string | null;
     project_sha256?: string | null;
     global_sha256?: string | null;

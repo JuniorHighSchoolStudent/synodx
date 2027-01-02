@@ -28,6 +28,10 @@ from synodx.telemetry.watchdog.process_tree_stop_proof import issue_bound_stop_p
 from synodx.telemetry.gc.runtime_gc_executor import maybe_auto_gc_on_terminal
 from synodx.telemetry.watchdog.watchdog_runtime_telemetry import reap_stale_active_processes
 
+from synodx.interfaces.dashboard.dashboard_self_recovery import (
+    attach_self_recovery_watcher,
+    is_self_recovery_worker,
+)
 from synodx.interfaces.dashboard.dashboard_server_helpers import (
     _DashboardHandler,
     _DashboardServer,
@@ -183,9 +187,22 @@ def _primary_registration_defaults(resolved: Path, explicit_cfg, registry_path):
     return cfg_path, eff_mode
 
 
-def _run_dashboard_server(server, resolved, pid, port, cfg_for_reg, mode_for_reg, auto_gc_interval_sec, registry_path, open_browser):
+def _run_dashboard_server(
+    server, resolved, pid, port, cfg_for_reg, mode_for_reg, auto_gc_interval_sec,
+    registry_path, open_browser, *, enable_self_recovery: bool = False,
+    self_recovery_watch_root: Path | None = None, self_recovery_poll_interval_sec: float = 5.0,
+):
     with server:
         stop_auto_gc = start_periodic_auto_gc(server, resolved, interval_sec=auto_gc_interval_sec)
+        drift_watcher = (
+            attach_self_recovery_watcher(
+                server,
+                watch_root=self_recovery_watch_root,
+                poll_interval_sec=self_recovery_poll_interval_sec,
+                publish_event_fn=_publish_server_event,
+            )
+            if enable_self_recovery else None
+        )
         try:
             actual_port = server.server_port
             if actual_port != port:
@@ -198,8 +215,11 @@ def _run_dashboard_server(server, resolved, pid, port, cfg_for_reg, mode_for_reg
                 server.serve_forever()
             except KeyboardInterrupt:
                 pass
+            binding['self_recovery_restart'] = bool(server.coop_state.get('self_recovery_restart'))
             return binding
         finally:
+            if drift_watcher is not None:
+                drift_watcher.stop()
             stop_auto_gc.set()
             thread = getattr(server, '_auto_gc_thread', None)
             if thread is not None:
@@ -209,7 +229,10 @@ def _run_dashboard_server(server, resolved, pid, port, cfg_for_reg, mode_for_reg
 
 def serve_dashboard(project_root: Path, port: int = 8765, *, registry_path: Path | None = None,
                     open_browser: bool = False, project_id: str | None = None,
-                    strict_port: bool = False, auto_gc_interval_sec: float = 300.0, **kwargs) -> dict:
+                    strict_port: bool = False, auto_gc_interval_sec: float = 300.0,
+                    enable_self_recovery: bool | None = None,
+                    self_recovery_watch_root: Path | None = None,
+                    self_recovery_poll_interval_sec: float = 5.0, **kwargs) -> dict:
     kwargs['auto_start_task_bridge'] = True
     resolved = Path(project_root).resolve()
     pid = project_id.strip() if isinstance(project_id, str) and project_id.strip() else (resolved.name or 'project')
@@ -227,7 +250,14 @@ def serve_dashboard(project_root: Path, port: int = 8765, *, registry_path: Path
         if strict_port or port == 0:
             raise
         server, _token = make_dashboard_server(resolved, 0, registry_path=registry_path, **kwargs)
-    return _run_dashboard_server(server, resolved, pid, port, cfg_for_reg, mode_for_reg, auto_gc_interval_sec, registry_path, open_browser)
+    recovery_enabled = is_self_recovery_worker() if enable_self_recovery is None else bool(enable_self_recovery)
+    return _run_dashboard_server(
+        server, resolved, pid, port, cfg_for_reg, mode_for_reg, auto_gc_interval_sec,
+        registry_path, open_browser,
+        enable_self_recovery=recovery_enabled,
+        self_recovery_watch_root=self_recovery_watch_root,
+        self_recovery_poll_interval_sec=self_recovery_poll_interval_sec,
+    )
 
 
 install_facade_bridge(__name__, (_dashboard_server_helpers,))

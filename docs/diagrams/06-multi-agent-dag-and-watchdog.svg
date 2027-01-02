@@ -20,7 +20,7 @@
   <rect x="0" y="0" width="1200" height="880" fill="#FBFCFD"/>
   <text x="36" y="46" font-size="28" font-weight="700" fill="#132E40">多源编排、最低成本账本与文档自举门禁</text>
   <rect x="704" y="18" width="460" height="38" rx="19" fill="#E1F5EE" stroke="#96CEBC" stroke-width="1.5"/>
-  <text x="934" y="43" text-anchor="middle" font-size="15" font-weight="700" fill="#007864">六层架构 830 模块 · 32 个统一 CLI 子命令</text>
+  <text x="934" y="43" text-anchor="middle" font-size="15" font-weight="700" fill="#007864">六层架构 831 模块 · 32 个统一 CLI 子命令</text>
   <text x="36" y="76" font-size="16" fill="#546B7B">从 L1 客观探测到 L6 文档自举的完整工程链路：探针、选路、隔离执行、进程停止证明与文档门禁环环相扣。</text>
 
   <!-- Stage 1: L1 Runtime Discovery -->

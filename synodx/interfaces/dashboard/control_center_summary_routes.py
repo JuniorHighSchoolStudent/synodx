@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 from pathlib import Path
 from synodx.interfaces.dashboard.dashboard_mobile_routes import authorize_config, authorize_read
+from synodx.interfaces.dashboard.dashboard_self_recovery import maybe_trigger_self_recovery_on_error
 from synodx.interfaces.dashboard.dashboard_snapshot_service import build_cost_quota_observability
 from synodx.interfaces.dashboard.dashboard_viewer_redaction import (
     is_viewer_role,
@@ -125,6 +126,9 @@ def get_control_center_summary(handler, _query, selector):
             body = redact_summary_for_viewer(body)
         handler._json(200, body)
     except (LayeredConfigError, OSError, ValueError) as exc:
+        if maybe_trigger_self_recovery_on_error(handler.server, exc):
+            _send_config_error(handler, 503, 'dashboard_reloading_for_code_update')
+            return
         _send_config_error(handler, 400, _safe_config_error_code(exc))
 
 
