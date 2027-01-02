@@ -20,7 +20,7 @@
   - **静态资产安全托管**：`GET /assets/*` 经 `unquote`、根与软链逃逸校验及白名单 MIME 返回 `immutable` 缓存与 `nosniff`，越界返 `404`。
   - **探测身份校验**：`/manifest.webmanifest` 含 `"id": "synodx-dashboard"` 与 `"short_name": "SynodX"`；`probe_coop_dashboard_api` 双校验以防误复用旧控制台。
 - **`page_route` 代理前缀与令牌守卫**：`/` 经 `page_route` 注入 `window.__SYNODX_BASE_PATH__` 前缀，并内置扫码参数（`pair_cid`/`pair_code`）自动完成配对；非回环与隧道活跃请求不注入会话令牌或 `synodx_loopback_session` Cookie。
-- **SSE 游标与无游标遥测事件区分**：带非空 `cursor_id` 的增量信封按其去重并推进续订游标；无游标的 `telemetry_updated` 不复用浏览器按 WHATWG SSE 继承的 `lastEventId` 判重或推进游标，按 `(project_id, revision)` 触发快照刷新；`resync_required` 清空旧游标并全量重同步，断连显 `stale`。
+- **跨进程持久 SSE 游标流与遥测通知**：`PersistentEventCursorStream`（`<runtime_dir>/event-stream/`）跨 CLI、MCP 与 Dashboard 桥接带 `cursor_id` 的增量事件（尾窗 512 条，缺口返 `resync_required` 补快照）；无游标的 `telemetry_updated` 按 `(project_id, revision)` 触发快照刷新且不推进 `lastEventId`，断连显 `stale`。
 - **统一 Chrome Tracing / Perfetto 画布（`流程与评审` 视图）**：单一画布统一可折叠阶段/泳道树（复合键 `(stage_id, lane_id)`，缺省 `__default__`）、带人类可读 `semantic_title` 的水平 Span 切片与页内 Bezier 因果流箭头，无外挂 DAG 卡片；缺失/非法 `ts_ms` 的 Span 收入无时间戳条带，不生成虚假连线或 `NaN`；任务/Span 主标题均为语义摘要，内部编码仅作次级元数据。
 - **紧凑空闲折叠时间轴**：总跨度 > 15 分钟且含长空闲时默认紧凑模式，将长空闲折叠为固定断轴（标真实空闲时长）并放大活跃 Span 宽度；工具条一键切回严格线性时间轴；刻度防重叠且不遮挡阶段表头；因果箭头按 `state` 区分：`satisfied`（或缺失）实线，`pending`/`unknown` 虚线。
 - **时间线交互与拖拽缩放（F-5/F-6）**：紧凑模式外圈留白 `0ms`。左泳道 `132px` 可折叠。支持适应、框选放大和拖拽平移。任务面板可查看最新任务。

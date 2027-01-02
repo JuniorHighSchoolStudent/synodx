@@ -67,12 +67,54 @@ def _plan_converged_status(record: Mapping) -> str | None:
     return None
 
 
-def _has_owner_stall_resume(record: Mapping) -> bool:
+def _active_owner_stall_resume(record: Mapping, plan_id: str | None = None) -> dict | None:
     resumes = record.get("owner_stall_resumes")
-    return isinstance(resumes, list) and any(
-        isinstance(item, Mapping) and bool(item.get("actor_id")) and bool(item.get("reason"))
-        for item in resumes
-    )
+    if not isinstance(resumes, list):
+        return None
+    anchor = record.get("anchor")
+    plan_sha = anchor.get("plan_sha256") if isinstance(anchor, Mapping) else None
+    matched: dict | None = None
+    for item in resumes:
+        if not isinstance(item, Mapping) or not bool(item.get("actor_id")) or not bool(item.get("reason")):
+            continue
+        target_pid = item.get("target_plan_id")
+        if isinstance(target_pid, str) and target_pid.strip() and plan_id and target_pid.strip() != plan_id:
+            continue
+        target_sha = item.get("target_plan_sha256")
+        if isinstance(target_sha, str) and target_sha.strip() and isinstance(plan_sha, str) and plan_sha.strip():
+            if target_sha.strip() != plan_sha.strip():
+                continue
+        matched = dict(item)
+    return matched
+
+
+def _has_owner_stall_resume(record: Mapping, plan_id: str | None = None) -> bool:
+    return _active_owner_stall_resume(record, plan_id) is not None
+
+
+def _previous_plan_in_lineage(plans: Mapping, cur_id: str, rec: Mapping, visited: set[str]) -> str | None:
+    nxt = rec.get("supersedes")
+    if isinstance(nxt, str) and nxt.strip():
+        return nxt.strip()
+    tid = rec.get("task_id")
+    if not isinstance(tid, str) or not tid.strip() or not isinstance(plans, Mapping):
+        return None
+    clean_tid = tid.strip()
+    keys = list(plans.keys())
+    try:
+        cur_idx = keys.index(cur_id)
+    except ValueError:
+        cur_idx = len(keys)
+    prior_candidates = keys[:cur_idx]
+    for prev_id in reversed(prior_candidates):
+        if prev_id in visited:
+            continue
+        prev = plans.get(prev_id)
+        if not isinstance(prev, Mapping):
+            continue
+        if str(prev.get("task_id") or "").strip() == clean_tid:
+            return prev_id
+    return None
 
 
 def _valid_stall_rounds(value: object) -> int | None:
@@ -133,6 +175,7 @@ def evaluate_plan_review_stall(
     non_converged = 0
     count_non_conv = True
     cycle_detected = False
+    metered_cap: int | None = None
     head_id = str(plan_id or "").strip()
     cur_id: str | None = head_id or None
     is_head = True
@@ -145,7 +188,11 @@ def evaluate_plan_review_stall(
         if not isinstance(rec, Mapping):
             break
         lineage.append(cur_id)
-        if _has_owner_stall_resume(rec):
+        resume_entry = _active_owner_stall_resume(rec, cur_id)
+        if resume_entry is not None:
+            added = resume_entry.get("added_rounds")
+            if not is_head and type(added) is int and 1 <= added <= 10:
+                metered_cap = added
             break
         status = _plan_converged_status(rec)
         if is_head and include_current_as_changes_requested:
@@ -164,15 +211,15 @@ def evaluate_plan_review_stall(
         elif status == "approved":
             break
         is_head = False
-        nxt = rec.get("supersedes")
-        cur_id = nxt.strip() if isinstance(nxt, str) and nxt.strip() else None
-    non_converged_stalled = non_converged >= threshold
-    stalled = (consecutive >= threshold) or non_converged_stalled
+        cur_id = _previous_plan_in_lineage(plans, lineage[-1], rec, visited)
+    eff_limit = min(threshold, metered_cap) if metered_cap is not None else threshold
+    non_converged_stalled = non_converged >= eff_limit
+    stalled = (consecutive >= eff_limit) or non_converged_stalled
     head_rec = plans.get(head_id) if isinstance(plans, Mapping) and head_id else None
     open_blockers = _open_blocker_ids(head_rec)
     if not open_blockers and not _plan_converged_status(head_rec or {}) and stalled_records:
         open_blockers = _open_blocker_ids(stalled_records[0])
-    return {
+    out = {
         "plan_id": str(plan_id or ""),
         "consecutive_stall_rounds": consecutive,
         "consecutive_non_converged_rounds": non_converged,
@@ -187,6 +234,9 @@ def evaluate_plan_review_stall(
         "lineage": lineage,
         "dedup_divergences": _dedup_divergences(stalled_records) if stalled_records else [],
     }
+    if metered_cap is not None:
+        out["metered_added_rounds_cap"] = metered_cap
+    return out
 
 
 def evaluate_plan_stall_blocked(
@@ -218,7 +268,7 @@ def evaluate_plan_stall_blocked(
     else:
         eff_threshold = _valid_stall_rounds(persisted.get("max_review_stall_rounds")) or 3
     evaluation = evaluate_plan_review_stall(plans, clean_id, max_review_stall_rounds=eff_threshold)
-    if _has_owner_stall_resume(rec):
+    if _has_owner_stall_resume(rec, clean_id):
         return {
             "blocked": False, "resumed": True, "interrupted_head": False,
             "target_plan_id": clean_id, "effective_threshold": eff_threshold,
@@ -256,6 +306,25 @@ def evaluate_plan_stall_blocked(
         "target_plan_id": clean_id, "effective_threshold": eff_threshold,
         "evaluation": evaluation,
     }
+
+
+def find_stalled_prior_task_plan(
+    plans: Mapping, task_id: str, *, live_rounds: int | None = None,
+) -> tuple[str, dict] | None:
+    """Return ``(prior_plan_id, stall_gate)`` if the latest plan for ``task_id`` is stall-blocked."""
+    clean_tid = str(task_id or "").strip()
+    if not clean_tid or not isinstance(plans, Mapping):
+        return None
+    for prev_id, prev_rec in reversed(list(plans.items())):
+        if not isinstance(prev_rec, Mapping) or str(prev_rec.get("task_id") or "").strip() != clean_tid:
+            continue
+        gate = evaluate_plan_stall_blocked(
+            plans, prev_id,
+            bound_rounds=prev_rec.get("effective_max_review_stall_rounds"),
+            live_rounds=live_rounds,
+        )
+        return (prev_id, gate) if gate.get("blocked") else None
+    return None
 
 
 def format_stall_escalation_message(target_id: str, gate: Mapping) -> str:

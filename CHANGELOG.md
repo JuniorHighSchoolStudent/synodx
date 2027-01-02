@@ -8,6 +8,7 @@
 
 ### Added
 
+- 状态管理架构对齐闭环：扩充 `feature-lifecycle/1` 支持多版本方案演进绑定（`plan_history`）、跨端 `delegate/revoke` 单调 `lease_epoch` 换代、`complete_acceptance/fail/cancel` 终态及 `COMMAND_RETENTION=256` 有界幂等保留，并通过 `plan_owner_task_id` 解耦稳定 `task_id` 与演进 `plan_id`、打通项目级与单任务级统一暂停门禁；新增跨进程持久事件游标流 `PersistentEventCursorStream`（`<runtime_dir>/event-stream/`）与持久阶段预算预留/结算台账 `store_stage_budget_ledger.py`（`stage-budget-ledger/1`，区分 `not_started` 技术重试与内容修订额度）；补齐 `Turn` 重启三态对账（`requeued_not_started / backfilled_applied / isolated_unknown_inflight` + 分支排队自动暂停）、同 `task_id` 跨 `plan_id` 停滞轮次连续累计与绑定 SHA/定量额度的 `owner_stall_resumes`（`added_rounds` / `added_cost_usd`），以及 `.git/synodx/mobile_sync` GC 细粒度对象围栏、`PROCESSED_INTENTS_CAP=256` 与协作账本超龄 `intents/messages` 及孤儿工作树派生投影紧凑清理。
 - L1/L2 分级审核策略扩展：`routine_package_review_policy` 新增 `l1_tier_policy` / `l2_tier_policy`（`free_s1_first | s2_only | free_s1_only | legacy`）与 `l1_allow_paid` / `l2_allow_paid`，在 `dual_s1_or_mixed`（含 `strict_hold`）下支持单席优先调度零倍率异族 S1、其次 S2 并阻断付费 S1 溢出，仅允许免费时将未知费用判为不合格。
 - 大任务 `task_id` 全生命周期继承与逐次调用消耗报表：`plan-review`（`--task-id` / `coop_review_plan`）将显式 `task_id` 持久化至冻结方案与 `plan-approval-receipt/1`，跨 `supersedes`、`resume`、滚动 `--plan-draft`、`FeatureWaveBarrier`、波次派发、工作区审核、过程监督与移动端回合自动继承（冲突报 `plan_task_id_mismatch`）；`analytics --report` 新增按 `task_id` 分组的「逐次调用与消耗明细」表并分列项目计量倍率与四态美元成本，`analytics` 文本摘要新增 `By Task (task_id)`。
 - 统计合同补充 `task_id` 粒度：`dispatch-telemetry-record/1` 可选 `task_id`、`stage_id`、`tier`；`by_task` 按 `explicit` 与 `unattributed` 聚合，去重后报告覆盖率和定价目录摘要。

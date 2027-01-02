@@ -14,6 +14,7 @@ from synodx.interfaces.dashboard.dashboard_scheduler_routes import live_revision
 from synodx.orchestration.scheduler.unified_scheduler_hub import HubBridgeProxy, UnifiedSchedulerHub
 from synodx.policy.lifecycle.device_pairing_policy import enforce_network_bind_guard
 from synodx.storage.ledgers.event_stream_cursor import EventCursorBuffer
+from synodx.storage.ledgers.persistent_event_cursor_stream import PersistentEventCursorStream
 from synodx.policy.config.layered_config_manager import (
     default_project_config_path,
     load_effective_config,
@@ -41,7 +42,11 @@ from synodx.runtime.facade_bridge import install_facade_bridge
 
 def _publish_server_event(server, event_type, payload):
     state = server.coop_state
-    state['cursor_buffer'].append_event(event_type, dict(payload), state_revision=str(state['version']))
+    rev = str(state['version'])
+    state['cursor_buffer'].append_event(event_type, dict(payload), state_revision=rev)
+    p_stream = state.get('persistent_event_stream')
+    if p_stream is not None and not state.get('closed'):
+        p_stream.append_event(event_type, dict(payload), state_revision=rev)
     with state['changed']:
         state['version'] += 1
         state['changed'].notify_all()
@@ -64,9 +69,9 @@ def _auto_gc_cycle(server, project_root: Path) -> dict:
     summary = {'triggered': bool(result.get('triggered')), 'reason': result.get('reason'),
                'deleted_count': receipt.get('deleted_count', 0),
                'freed_bytes': receipt.get('freed_bytes', 0)}
-    server._state['last_auto_gc'] = summary
     if summary['triggered']:
         _publish_server_event(server, 'runtime_auto_gc', summary)
+    server._state['last_auto_gc'] = summary
     return summary
 
 
@@ -85,8 +90,8 @@ def start_periodic_auto_gc(server, project_root: Path, *,
                 code = getattr(error, 'code', type(error).__name__)
                 summary = {'triggered': False, 'reason': f'auto_gc_error:{code}',
                            'error': str(error)}
-                server._state['last_auto_gc'] = summary
                 _publish_server_event(server, 'runtime_auto_gc', summary)
+                server._state['last_auto_gc'] = summary
 
     thread = threading.Thread(target=_loop, daemon=True, name='coop-auto-gc')
     server._auto_gc_thread = thread
@@ -115,7 +120,9 @@ def make_dashboard_server(project_root: Path, port: int = 8765, *, global_config
         'snapshot_options': options, 'candidates_path': candidates_path, 'registry_path': registry_path,
         'changed': threading.Condition(), 'write_lock': threading.Lock(), 'version': 0,
         'bind_host': bind_host, 'device_ledger_path': device_ledger_path,
-        'cursor_buffer': EventCursorBuffer(), 'mcp_sessions': set(),
+        'cursor_buffer': EventCursorBuffer(),
+        'persistent_event_stream': PersistentEventCursorStream(Path(project_root)),
+        'mcp_sessions': set(),
         'enable_device_pairing': bool(enable_device_pairing), 'secure_transport': bool(secure_transport), 'allow_lan_pairing': bool(allow_lan_pairing),
         'discovery_scan_cache': {}, 'discovery_scanner': None,
         'ui_mode': _resolve_ui_mode(ui_mode),

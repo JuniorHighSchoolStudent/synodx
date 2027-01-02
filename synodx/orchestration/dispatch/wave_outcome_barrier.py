@@ -172,10 +172,12 @@ class FeatureWaveBarrier:
         self.packages = {}
 
     def _metadata(self, wp, revision):
+        from synodx.orchestration.plan_review.review_trigger import plan_owner_task_id
         from synodx.storage.ledgers.store_locked_json import canonical_digest
         pid = self.plan["plan_id"]
+        tid = self.plan.get("task_id") or plan_owner_task_id(self.root, pid)
         stage = canonical_digest([wp["stage_id"], wp["wp_id"], revision])
-        return dict(kind="implementation", task_id=pid, wp_id=wp["wp_id"],
+        return dict(kind="implementation", task_id=tid, wp_id=wp["wp_id"],
                     stage_id="wp-" + stage[:32], parent_plan_id=pid,
                     parent_plan_sha256=self.plan["plan_sha256"], base_commit=self.base)
 

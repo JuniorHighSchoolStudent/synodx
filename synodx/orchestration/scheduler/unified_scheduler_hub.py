@@ -8,9 +8,11 @@ import uuid
 from collections.abc import Mapping
 from pathlib import Path
 from synodx.orchestration.scheduler import scheduler_hub_capacity as capacity
-from synodx.orchestration.scheduler.feature_lifecycle import read_feature
-from synodx.orchestration.plan_review.review_trigger import parent_anchor, route_work
-from synodx.policy.lifecycle.stage_review_budget import evaluate_stage_budget
+from synodx.orchestration.scheduler.hub_stage_budget_gate import (
+    evaluate_hub_feature_stage,
+    reserve_hub_feature_stage_budget,
+    settle_hub_feature_stage_budget,
+)
 from synodx.policy.config.layered_config_manager import LayeredConfigError, load_effective_config
 from synodx.orchestration.mobile.mobile_task_turn_approval import expire_stale_approvals
 from synodx.orchestration.mobile.mobile_task_turn_isolation import (
@@ -331,55 +333,31 @@ class UnifiedSchedulerHub(UnifiedSchedulerHubPolicyMixin, SchedulerHubRotationMi
         raise err
 
     def feature_stage_decision(self, project_root, *, task_id, paths, state, policy, action):
-        """只读阶段准入建议：复验绑定计划批准并仅在合规后评估后端预算。"""
-        try:
-            project = self._project_by_root(project_root) if project_root is not None else None
-        except (OSError, TypeError, ValueError):
-            project = None
-        if project is None:
-            return {"decision": "hold", "reason": "project_not_managed"}
-        root = project.root
-        read = read_feature(root, task_id=task_id)
-        if not read.get("ok"):
-            return {"decision": "hold", "reason": str(read.get("code") or "feature_unavailable")}
-        snapshot = read.get("snapshot")
-        if not isinstance(snapshot, dict):
-            return {"decision": "hold", "reason": "feature_corrupt"}
-        if snapshot.get("state") != "plan_bound":
-            reason = "feature_paused" if snapshot.get("state") == "paused" else "feature_not_plan_bound"
-            return {"decision": "hold", "reason": reason}
-        plan = snapshot.get("plan")
-        if not isinstance(plan, dict) or not isinstance(plan.get("plan_sha256"), str):
-            return {"decision": "hold", "reason": "feature_plan_missing"}
-        plan_id, plan_sha256 = plan.get("plan_id"), plan["plan_sha256"]
-        if task_id != plan_id:
-            return {"decision": "hold", "reason": "task_plan_mismatch"}
-        revision = snapshot.get("revision")
-        if not isinstance(state, Mapping) or state.get("version") != revision:
-            return {"decision": "hold", "reason": "state_version_mismatch"}
-        if not isinstance(policy, Mapping) or policy.get("version") != revision:
-            return {"decision": "hold", "reason": "policy_version_mismatch"}
-        if state.get("scope") != project.project_id or policy.get("scope") != project.project_id:
-            return {"decision": "hold", "reason": "project_scope_mismatch"}
-        try:
-            anchor = parent_anchor(root, plan_id)
-        except (OSError, ValueError, RuntimeError):
-            return {"decision": "hold", "reason": "parent_plan_unverifiable"}
-        if not isinstance(anchor, dict) or anchor.get("plan_sha256") != plan_sha256 or not anchor.get("base_commit"):
-            return {"decision": "hold", "reason": "parent_anchor_mismatch"}
-        effective = self._effective(project.project_id)
-        if effective is None:
-            return {"decision": "hold", "reason": "config_unavailable"}
-        metadata = {"kind": "implementation", "task_id": task_id, "stage_id": state.get("stage"), "wp_id": task_id,
-                    "parent_plan_id": plan_id, "parent_plan_sha256": plan_sha256,
-                    "base_commit": anchor["base_commit"]}
-        try:
-            routed = route_work(root, effective, metadata, paths, parent_id=plan_id, anchor_digest=plan_sha256)
-        except (OSError, ValueError, RuntimeError):
-            return {"decision": "hold", "reason": "parent_plan_unverifiable"}
-        if not routed.get("ok"):
-            return {"decision": "hold", "reason": str(routed.get("reason") or routed.get("code") or "parent_plan_not_approved")}
-        return evaluate_stage_budget(dict(state, plan_approved=True), policy, action=action)
+        """只读阶段准入建议：复验绑定计划批准、统一暂停门禁及已持久化预算预留。"""
+        return evaluate_hub_feature_stage(
+            self, project_root, task_id=task_id, paths=paths, state=state, policy=policy, action=action,
+        )
+
+    def reserve_feature_stage_budget(
+        self, project_root, *, task_id, reservation_id, paths, state, policy, action,
+        cost_delta: int = 0, time_delta: int = 0, count_delta: int = 1,
+    ) -> dict:
+        """派发外部执行器前原子预留阶段预算。"""
+        return reserve_hub_feature_stage_budget(
+            self, project_root, task_id=task_id, reservation_id=reservation_id,
+            paths=paths, state=state, policy=policy, action=action,
+            cost_delta=cost_delta, time_delta=time_delta, count_delta=count_delta,
+        )
+
+    def settle_feature_stage_budget(
+        self, project_root, *, task_id, stage, reservation_id, outcome,
+        cost_actual: int = 0, time_actual: int = 0, count_actual: int = 1,
+    ) -> dict:
+        """结算阶段预算预留（not_started 仅记技术重试，不扣修订额度）。"""
+        return settle_hub_feature_stage_budget(
+            self, project_root, task_id=task_id, stage=stage, reservation_id=reservation_id,
+            outcome=outcome, cost_actual=cost_actual, time_actual=time_actual, count_actual=count_actual,
+        )
 
 
 class HubBridgeProxy:

@@ -27,7 +27,8 @@ from synodx.policy.plan_review.plan_cross_review_policy import (
     normalize_semantic_anchor, should_trigger_r2, validate_state_transition,
 )
 from synodx.policy.plan_review.plan_review_stall import (
-    evaluate_plan_stall_blocked, format_stall_escalation_message, resolve_plan_stall_rounds,
+    evaluate_plan_stall_blocked, find_stalled_prior_task_plan,
+    format_stall_escalation_message, resolve_plan_stall_rounds,
 )
 from synodx.policy.plan_review.review_scope_cascade_rules import (
     RoutineReviewScopePolicyError, validate_plan_scope_invariants,
@@ -286,6 +287,8 @@ def freeze_plan_candidate(
                     if gate["blocked"]:
                         raise PlanCrossReviewEngineError("plan_review_stall_escalation_required", format_stall_escalation_message(supersedes_id, gate))
                     prior["state"], prior["superseded_by"], prior["superseded_at"] = "superseded", key, ts
+            elif eff_tid is not None and (hit := find_stalled_prior_task_plan(ledger["plans"], eff_tid, live_rounds=live_eff_rounds)):
+                raise PlanCrossReviewEngineError("plan_review_stall_escalation_required", format_stall_escalation_message(*hit))
             plan = _build_frozen_plan_record(
                 key, anchor, tainted, seats, resolved_mode, supersedes_id, ts, scope_res,
                 effective_max_review_stall_rounds=bound_stall_rounds, task_id=eff_tid,

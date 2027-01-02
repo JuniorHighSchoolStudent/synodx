@@ -4,7 +4,7 @@
 
 ## 当前交付
 
-- **当前主线基线（`v0.1.0` 公开发布基线）**：代码树涵盖六层 **807** 个 `synodx/*.py` 模块与 **32** 个统一 CLI 子命令。完整公开变更由 [CHANGELOG.md](../CHANGELOG.md) 维护，派生实时状态由 `python -m synodx docs hook run / sync-status` 投影至 `.git/synodx/derived-status/`。
+- **当前主线基线（`v0.1.0` 公开发布基线）**：代码树涵盖六层 **813** 个 `synodx/*.py` 模块与 **32** 个统一 CLI 子命令。完整公开变更由 [CHANGELOG.md](../CHANGELOG.md) 维护，派生实时状态由 `python -m synodx docs hook run / sync-status` 投影至 `.git/synodx/derived-status/`。
 - **近期主线交付摘要**（详细条目以 [CHANGELOG.md](../CHANGELOG.md) 为唯一权威）：
   - **大任务 `task_id` 逐次成本账本与 L1/L2 `free_s1_first` 最低成本策略**：单一 `task_id` 跨 `plan-review`（含 `supersedes`/`resume`）、滚动 `--plan-draft`、波次派发、工作区审核、过程监督与移动端回合自动继承；`analytics --report [--task-id]` 输出去重逐次调用与消耗明细，分列项目倍率 `0.0` 与美元四态成本；L1/L2 新增 `l1/l2_tier_policy`（`free_s1_first | s2_only | free_s1_only | legacy`）与 `l1/l2_allow_paid`，支持 `dual_s1_or_mixed` + `strict_hold` 单席零倍率异族 S1 优先选路。
   - **父方案模块授权、滚动拆包与波次隔离集成**：父方案固定目标与模块边界，Scheduler 按验收缺口与 `package-checkpoint/1` 滚动拆包，经 `wave_worktree_integrator.py`、`dispatch --wave-manifest` 与第 24 个 MCP 工具 `coop_dispatch_wave`（强制 `approved_verifiers` 白名单）原子合入。

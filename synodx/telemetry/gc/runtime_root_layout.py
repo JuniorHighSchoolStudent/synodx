@@ -36,7 +36,7 @@ FORCED_ZERO_INTRUSION_PROTECTED = frozenset({
     "handshakes", "plan-reviews", "plan-cross-review-ledger.json", "relay-manifests",
     "derived-status", "mobile_sync", "config_wal", "toolchains", "locks",
     "gc-receipts", "gc-archives", "gc-leases", "gc-fences", EPHEMERAL_SANDBOXES_DIRNAME, ".runtime",
-    "task-resources",
+    "task-resources", "feature-lifecycle", "feature-runs", "event-stream", "stage-budgets",
 })
 _EXPANDABLE_DIAGNOSTIC_SUBDIRS = frozenset({
     "self-host-audits",

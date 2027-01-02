@@ -59,6 +59,29 @@ def inherits_children(anchor):
     return bool(anchor.get("module_grant")) or INHERITANCE_CRITERION in (anchor.get("acceptance_criteria") or ())
 
 
+def plan_owner_task_id_from_record(rec, pid: str) -> str:
+    if isinstance(rec, Mapping):
+        tid = rec.get("task_id")
+        if isinstance(tid, str) and tid.strip():
+            return tid.strip()
+        anchor = rec.get("anchor")
+        if isinstance(anchor, Mapping):
+            atid = anchor.get("task_id")
+            if isinstance(atid, str) and atid.strip():
+                return atid.strip()
+    return pid
+
+
+def plan_owner_task_id(root, pid: str) -> str:
+    """Resolve the authoritative task_id owning ``pid`` (defaults to ``pid`` when unstamped)."""
+    from synodx.orchestration.plan_review.automated_plan_review_runner import default_plan_review_ledger_path
+    ledger = default_plan_review_ledger_path(root)
+    if not ledger.is_file():
+        return pid
+    rec = load_plan_review_ledger(ledger)["plans"].get(pid)
+    return plan_owner_task_id_from_record(rec, pid)
+
+
 def parent_anchor(root, pid):
     """Read the original immutable baseline. Gate checks still run on each use."""
     from synodx.orchestration.plan_review.automated_plan_review_runner import default_plan_review_ledger_path
@@ -83,7 +106,7 @@ def _parent_gate(root, effective, meta, paths):
     anchor = module_anchor(root, rec, effective)
     if anchor.get("plan_sha256") != meta["parent_plan_sha256"] or anchor.get("base_commit") != meta["base_commit"]:
         return _hold("parent_anchor_mismatch")
-    if inherits_children(anchor) and meta["task_id"] != pid:
+    if inherits_children(anchor) and meta["task_id"] != plan_owner_task_id_from_record(rec, pid):
         return _hold("parent_task_mismatch", field="task_id")
     if rec.get("state") in ("r1_blind", "r2_cross"):
         from synodx.orchestration.plan_review.plan_review_recovery import review_is_running

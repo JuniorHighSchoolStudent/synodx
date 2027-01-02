@@ -82,6 +82,18 @@ class _PayloadTooLarge(ValueError):
 class _DashboardServer(ThreadingHTTPServer):
     daemon_threads = True
 
+    def server_close(self):
+        stop = getattr(self, '_auto_gc_stop', None)
+        if stop is not None:
+            stop.set()
+        thread = getattr(self, '_auto_gc_thread', None)
+        if thread is not None and thread.is_alive() and thread is not threading.current_thread():
+            thread.join(timeout=1.5)
+        state = getattr(self, 'coop_state', None)
+        if isinstance(state, dict):
+            state['closed'] = True
+        super().server_close()
+
 
 class _DashboardHandler(BaseHTTPRequestHandler):
     def _send(self, status, body, kind='application/json; charset=utf-8', extra=None):

@@ -6,6 +6,10 @@ import secrets
 import time
 from pathlib import Path
 
+from synodx.orchestration.mobile.mobile_task_turn_recovery import (
+    pause_scope_matches as _pause_scope,
+    reconcile_running_turn,
+)
 from synodx.orchestration.scheduler.owner_intent_gateway import resolve_mobile_sync_dir
 from synodx.storage.ledgers.store_locked_json import atomic_write_compact_json, dir_lock
 
@@ -27,6 +31,7 @@ _MUTABLE = frozenset({
     "auto_approved_by_grant", "attempt_count", "attempt_index",
     "attempt_started_at", "attempt_policy_snapshot",
     "attempt_telemetry", "token_usage", "cost_estimate",
+    "not_started_retry_count", "recovery_disposition", "settled_status",
 })
 
 class TaskTurnError(ValueError):
@@ -282,35 +287,41 @@ def _isolate_corrupt(directory: Path, on_orphan, project_root: Path) -> None:
 
 def recover_interrupted_turns(project_root: Path, *, now_ts: float | None = None,
                               state_dir: Path | None = None, on_orphan=None,
-                              strict_corrupt: bool = False) -> list[dict]:
+                              strict_corrupt: bool = False,
+                              max_not_started_retries: int = 2) -> list[dict]:
     directory = resolve_turn_store_dir(project_root, state_dir)
     stamp = _stamp(now_ts)
     recovered: list[dict] = []
+    unproven_failures: list[dict] = []
     with dir_lock(directory):
         if strict_corrupt:
             _isolate_corrupt(directory, on_orphan, Path(project_root))
         for current in _all_turns(directory):
-            if current.get("status") != "running" or current.get("qualified_stop_proven") is True:
+            if current.get("status") != "running":
                 continue
-            if callable(on_orphan):
-                on_orphan(directory, current)
-            merged = _merge(current, {"status": "failed", "error_code": "interrupted_on_restart",
-                                      "finished_at": stamp}, stamp)
+            merged, pause_branch = reconcile_running_turn(
+                directory, current, stamp=stamp, merge_fn=_merge,
+                terminal_states=TERMINAL_TURN_STATES, on_orphan=on_orphan,
+                max_not_started_retries=max_not_started_retries,
+            )
+            if merged is None:
+                continue
             atomic_write_compact_json(_turn_path(directory, str(current["turn_id"])), merged)
             recovered.append(merged)
+            if pause_branch:
+                unproven_failures.append(merged)
+        for failed in unproven_failures:
+            safe_failed = str(failed["turn_id"])
+            for cand in _all_turns(directory):
+                if not _pause_scope(cand, failed, safe_failed):
+                    continue
+                paused = _merge(cand, {
+                    "paused_deferred": True,
+                    "pause_reason": "prior_turn_unproven_on_restart",
+                    "paused_by_turn_id": safe_failed,
+                }, stamp)
+                atomic_write_compact_json(_turn_path(directory, str(cand["turn_id"])), paused)
     return recovered
-
-def _pause_scope(current: dict, failed_turn: dict, safe_failed: str) -> bool:
-    """仅后续、同 fanout 的未暂停排队回合在自动暂停范围内。"""
-    turn_id = current.get("turn_id")
-    if not isinstance(turn_id, str) or turn_id == safe_failed:
-        return False
-    if current.get("status") != "queued" or current.get("paused_deferred"):
-        return False
-    if float(current.get("created_at") or 0.0) < float(failed_turn.get("created_at") or 0.0):
-        return False
-    fanout_id = failed_turn.get("fanout_id")
-    return not fanout_id or current.get("fanout_id") == fanout_id
 
 def pause_queued_turns_after_failure(project_root: Path, *, failed_turn_id: str,
                                      reason: str = "prior_turn_failed",

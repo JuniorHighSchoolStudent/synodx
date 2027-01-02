@@ -15,8 +15,11 @@ from synodx.orchestration.plan_review import module_authorization as scope
 from synodx.orchestration.dispatch import business_dag_helpers as dag
 from synodx.orchestration.dispatch.business_dag_helpers import compile_frontier
 from synodx.orchestration.pipeline.stage_state import run_feature_steps
-from synodx.orchestration.plan_review.review_trigger import inherits_children, parent_anchor, route_work
-from synodx.orchestration.scheduler.feature_lifecycle import read_feature
+from synodx.orchestration.plan_review.review_trigger import (
+    inherits_children, parent_anchor, plan_owner_task_id, route_work,
+)
+from synodx.orchestration.scheduler.feature_lifecycle import ensure_plan_bound_feature, read_feature
+from synodx.orchestration.scheduler.owner_intent_gateway import is_project_dispatch_paused
 from synodx.policy.config.layered_config_manager import (
     compute_effective_governance_policy_digest, load_effective_config,
 )
@@ -39,10 +42,10 @@ def _text(value):
 def _validate_plan(plan):
     fields = {"schema", "plan_id", "plan_sha256", "author_family", "max_workers",
               "max_repairs", "max_rounds", "acceptance_verifier_id"}
-    _require(set(plan) == fields and plan["schema"] == ROLLING_SCHEMA, "invalid_rolling_feature")
-    pid = plan["plan_id"]
-    _require(_text(pid) and len(pid) <= 64 and pid.isascii()
-             and all(c.isalnum() or c in "-_" for c in pid), "invalid_feature_identity")
+    _require(fields <= set(plan) <= (fields | {"task_id"}) and plan["schema"] == ROLLING_SCHEMA, "invalid_rolling_feature")
+    for ident in (plan["plan_id"], plan.get("task_id", plan["plan_id"])):
+        _require(_text(ident) and len(ident) <= 64 and ident.isascii()
+                 and all(c.isalnum() or c in "-_" for c in ident), "invalid_feature_identity")
     authors = plan["author_family"]
     _require(isinstance(authors, list) and authors and all(_text(a) for a in authors),
              "invalid_feature_author")
@@ -85,6 +88,9 @@ class RollingFeature:
         _validate_plan(plan)
         self.root, self.plan = Path(root).resolve(), copy.deepcopy(plan)
         self.pid, self.observe, self.propose = plan["plan_id"], observe, propose
+        owner_tid = plan_owner_task_id(self.root, self.pid)
+        _require(plan.get("task_id", owner_tid) == owner_tid, "task_plan_mismatch")
+        self.tid = self.plan["task_id"] = owner_tid
         self.assess_rejection = assess_rejection
         self.resolve_isolation = resolve_isolation
         self.anchor = parent_anchor(self.root, self.pid)
@@ -110,7 +116,7 @@ class RollingFeature:
         self.binding = dict(plan_id=self.pid, plan_sha256=plan["plan_sha256"])
 
     def _validate_parent(self):
-        meta = dict(kind="milestone", task_id=self.pid, stage_id="observation", wp_id="observation",
+        meta = dict(kind="milestone", task_id=self.tid, stage_id="observation", wp_id="observation",
                     parent_plan_id=self.pid, parent_plan_sha256=self.plan["plan_sha256"],
                     base_commit=self.anchor["base_commit"])
         if self.grant:
@@ -121,7 +127,7 @@ class RollingFeature:
                  route.get("reason") or route.get("code") or "feature_authorization_missing")
 
     def _active(self):
-        view = read_feature(self.root, task_id=self.pid)
+        view = read_feature(self.root, task_id=self.tid)
         snap = view.get("snapshot") or {}
         _require(view.get("ok") and snap.get("plan") == self.binding, "feature_binding_changed")
         cfg = load_effective_config(self.root)["effective"]
@@ -130,7 +136,7 @@ class RollingFeature:
         _require(resolve_head_commit(self.root) == self.barrier.head, "feature_head_changed")
         if self.grant:
             _require(parent_anchor(self.root, self.pid).get("module_grant") == self.grant, "module_grant_changed")
-        return snap.get("state") == "plan_bound"
+        return snap.get("state") == "plan_bound" and not is_project_dispatch_paused(self.root)
 
     def _save(self, status, code):
         self.state.update(status=status, code=code)
@@ -344,8 +350,6 @@ class RollingFeature:
         return None
 
     def run(self):
-        from synodx.orchestration.dispatch.work_dispatch_registration import _bind_confirmed_feature
-
         legacy = self.base / "progress.json"
         for path in (legacy, self.path):
             reject_reparse_chain(path)
@@ -377,7 +381,7 @@ class RollingFeature:
                 if retained and matches:
                     return self.state
                 self._save("observing", "feature_revalidate_goal")
-            _bind_confirmed_feature(self.root, self.pid, self.binding)
+            ensure_plan_bound_feature(self.root, self.tid, self.binding, allow_evolve=self.tid != self.pid)
             try:
                 while self._active():
                     self._validate_parent()

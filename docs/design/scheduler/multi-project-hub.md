@@ -16,7 +16,8 @@
 - **对称双约束池容量、跨项目公平欠额与字节逃生阀**：`UnifiedSchedulerHub` 强制 `total_active(pool) < hub_pool_limit` 且 `project_active(project_id, pool) < project_pool_limit`；在 `max_concurrent_projects` 竞争下按跨项目累计派发欠额注入有界虚拟等待（`fairness_wait_bonus_sec`）配合 HRRN 消除单项目垄断；
   - 主动会话轮换除上下文 Token 比例（推荐逃生阀区间 `>= 0.60`，过早轮换触发 `early_compaction_sawtooth_risk` 诊断）外，同步核验请求字节上限（默认 24 MiB `DEFAULT_SAFE_REQUEST_BYTE_CAP` < 30 MB API 极限，超限触发 `request_byte_limit`）；
   - 停止证明未证实（`proven=False`）无论 `ok` 与否均单文件原子落盘 `<turns_dir>/isolation/state.json` 并保留池占用（`ok=True` 零重试）；仅 `owner` 凭精确版本与幂等键经 `/api/v1/scheduler/isolation/clear` 单次原子解除。
-- **L4 物理子包拆分**：调度枢纽的辅助函数与轮换逻辑拆入 `synodx/orchestration/scheduler/scheduler_hub_{helpers,rotation}.py`，外部项目接入的检查、发布与远程导入拆入 `synodx/orchestration/projects/external_onboard_{inspect,publish,remote}.py`。
+- **L4 物理子包拆分与统一阶段预算/暂停门禁**：调度枢纽的辅助函数、轮换与阶段预算门禁拆入 `synodx/orchestration/scheduler/{scheduler_hub_helpers,scheduler_hub_rotation,hub_stage_budget_gate}.py`，外部项目接入拆入 `synodx/orchestration/projects/external_onboard_{inspect,publish,remote}.py`。
+  `UnifiedSchedulerHub` 通过 `plan_owner_task_id` 解耦稳定大任务 `task_id` 与演进 `plan_id`（仍阻断跨任务盗用已批方案 `task_plan_mismatch`），统一联锁项目级 `owner-action-inbox` 暂停与单任务 `feature-lifecycle` 暂停，并提供 `reserve_feature_stage_budget` / `settle_feature_stage_budget`（`stage-budget-ledger/1`）在外部派发前原子预留额度、`not_started` 仅记技术重试不扣修订上限。
 
 ## 2. 审批前零执行、零 TOCTOU 与有界会话授权
 

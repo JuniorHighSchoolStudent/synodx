@@ -10,7 +10,8 @@
 - attempt 状态闭集：`queued` / `claimed` / `running` / `awaiting_review` / `awaiting_owner` / `delivered` / `failed` / `interrupted` / `cancelled`。调度态不表示 `merged` 或领域 sign-off。
 - 进程 `exit 0` 仅证明正常退出；缺少要求的提交、产物或验证时严禁进入 `delivered`。
 - **两阶段启动对账**：同一事务取得 claim 与启动意图后再起进程并绑定运行标记；句柄登记前崩溃时，重启须按 attempt 标记、PID 创建时间、session 与 cwd 对账，未证停止前进入 `interrupted`，严禁仅因 lease 到期即起第二个 writer。
-- **授权移交与外部执行器三态**：方案通过且获得实施授权后，受理与待派发事件投到同一条权威提交记录，再由回合和界面投影。先预留预算和租约，再调用外部执行器。重启只读对账分三态：确认未启动且无副作用时，可在预算内限次重试；已经生效时只补投影；无法判断、查询超时，或执行端不能做幂等查询时，隔离该尝试并暂停本分支。禁止把超时解释为未启动，禁止因此释放有争议的写锁，禁止重发或重复扣费。跨端租约换代仍按批次接入（`planned`）。
+- **授权移交与外部执行器三态**：`feature-lifecycle/1` 聚合单任务生命周期（支持 `plan_bound` 下多版本方案演进绑定并留存有界 `plan_history`、`delegate/revoke` 单调 `lease_epoch` 跨端委托换代、`complete_acceptance/fail/cancel` 终态流转及 `COMMAND_RETENTION=256` 有界幂等回执），调用外部执行器前经 `stage-budget-ledger/1` 原子预留预算。
+  重启对账严格区分三态（`mobile_task_turn_recovery.py` 与 `feature_handoff.py`）：① 确知未启动（`process_spawned=False`）在上限内重排 `requeued_not_started`，不触发孤儿隔离且不扣修订额度；② 已生效并证停（`qualified_stop_proven=True`）补齐终态投影 `backfilled_applied`；③ 状态未知/未证停则进入隔离（`isolated_unknown_inflight` / `quarantine`）并自动暂停同分支后续排队回合。
 
 ## 2. 跨进程租约围栏、WAL 与单写入发布
 
@@ -21,8 +22,8 @@
 
 ## 3. L3 运行态恢复与清理边界
 
-- **已有能力（`implemented`）**：`runtime_gc_*`（默认关闭，`auto_gc_disabled`）及派发后/Dashboard 周期受控回收仅在终态且通过二次指纹、锁与 `qualified_stop_proven` 校验后回收，保留不可变 `gc-receipts`。
-- **后继增强（`planned`）**：合入/终态自动清理已消失 worktree 留下的孤儿 `derived-status/worktrees/<key>/` 投影目录，并建立统一终态自动退出编排（详归后继状态管理强化切片）。
+- **已有能力（`implemented`）**：`runtime_gc_*`（默认关闭，`auto_gc_disabled`）及派发后/Dashboard 周期受控回收仅在终态且通过二次指纹、锁与 `qualified_stop_proven` 校验后回收，保留不可变 `gc-receipts`；`compact_collaboration_ledgers` 同步清理已消失工作树遗留的孤儿 `derived-status/worktrees/<key>/` 投影目录。
+- **后继增强（`planned`）**：建立跨请求/跨视图的统一合入终态自动退出编排。
 
 ## 4. 本域可否决验收判据（原 §11 #2、#3、#4、#7、#12、#19、#45、#50）
 

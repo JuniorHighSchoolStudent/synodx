@@ -340,8 +340,11 @@ def _package_hygiene(root, package):
 def _run_confirmed(root, plan, *, wait_for_resume):
     from synodx.interfaces.cli.feature_planning import draft_frontier, project_observation
     from synodx.orchestration.dispatch.work_dispatch_registration import run_approved_feature
+    from synodx.orchestration.plan_review.review_trigger import plan_owner_task_id
     from synodx.orchestration.scheduler.feature_lifecycle import read_feature
+    from synodx.orchestration.scheduler.owner_intent_gateway import is_project_dispatch_paused
 
+    tid = plan.get("task_id") or plan_owner_task_id(root, plan["plan_id"])
     while True:
         result = run_approved_feature(root, plan,
                                       lambda args: _feature_action(root, "execute", args),
@@ -353,11 +356,11 @@ def _run_confirmed(root, plan, *, wait_for_resume):
         if result["status"] != "paused" or not wait_for_resume:
             return 0 if result["status"] == "accepted" else 1
         while True:
-            current = read_feature(root, task_id=plan["plan_id"])
+            current = read_feature(root, task_id=tid)
             state = (current.get("snapshot") or {}).get("state")
-            if state == "plan_bound":
+            if state == "plan_bound" and not is_project_dispatch_paused(root):
                 break
-            if state != "paused":
+            if state not in ("paused", "plan_bound"):
                 return 1
             time.sleep(2)
 

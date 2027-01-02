@@ -139,7 +139,16 @@ def _fingerprint_paths(root: Path) -> list[tuple[Path, Path]]:
         (ledger_path, ledger_boundary),
         (ledger_parent / "plan-approval-receipt.json", ledger_boundary),
         (runtime / "plan-approval-receipt.json", runtime_real),
+        (runtime / "handshakes" / "events-meta.json", runtime_real),
     ]
+    for sub in ("feature-lifecycle", "stage-budgets"):
+        sub_dir = runtime / sub
+        try:
+            items = sorted(sub_dir.glob("*.json")) if sub_dir.is_dir() else []
+        except OSError:
+            items = []
+        for item in items:
+            entries.append((item, runtime_real))
     requests_dir = root_path / "coordination" / "requests"
     try:
         children = sorted(requests_dir.glob("*")) if requests_dir.is_dir() else []
@@ -225,7 +234,10 @@ def _stream_target(handler, selector) -> tuple[Path, str]:
 
 
 def _pump_cursor(handler, seq, *, viewer=False, root=None, project_id=None):
-    buf = handler.server.coop_state['cursor_buffer']
+    coop_state = handler.server.coop_state
+    buf = coop_state['cursor_buffer']
+    p_stream = coop_state.get('persistent_event_stream')
+    p_seq = p_stream.latest_seq if p_stream is not None else 0
     poll_sec = _sse_poll_interval(handler)
     if root is None:
         root_path, default_id = _stream_target(handler, None)
@@ -237,6 +249,16 @@ def _pump_cursor(handler, seq, *, viewer=False, root=None, project_id=None):
     try:
         while True:
             events = buf.wait_for_after(seq, timeout=poll_sec)
+            if not events and p_stream is not None:
+                ext_events = p_stream.wait_for_after(p_seq, timeout=0.0)
+                for ext in ext_events:
+                    p_seq = ext['seq']
+                    events.append(buf.append_event(
+                        ext['event_type'], ext['payload'],
+                        state_revision=ext.get('state_revision', ''),
+                    ))
+            elif p_stream is not None:
+                p_seq = p_stream.latest_seq
             for env in events:
                 event = redact_sse_envelope_for_viewer(env) if viewer else env
                 handler.wfile.write(format_sse_frame(

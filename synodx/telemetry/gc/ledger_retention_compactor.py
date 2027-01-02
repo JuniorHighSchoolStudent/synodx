@@ -31,6 +31,11 @@ from synodx.storage.ledgers.store_session_thread_ledger import (
     locked_session_ledger,
     save_session_ledger,
 )
+from synodx.telemetry.gc.ledger_retention_helpers import (
+    cleanup_archived_relay_manifests,
+    cleanup_orphan_worktree_projections,
+    prune_stale_intents_and_messages,
+)
 
 COMPACTION_REPORT_SCHEMA = "collaboration-ledger-compaction/1"
 _SECONDS_PER_DAY = 86400.0
@@ -188,29 +193,9 @@ def _stage_and_verify_archive(
     return hs_digests, sess_digests
 
 
-def _cleanup_archived_relay_manifests(
-    rt_dir: Path, kept_sessions: Mapping[str, dict], dropped_sessions: Mapping[str, dict],
-) -> list[str]:
-    kept_rot_ids = {
-        str((s.get("pending_rotation_intent") or {}).get("rotation_id") or "")
-        for s in kept_sessions.values() if isinstance(s, Mapping)
-    }
-    cleaned: list[str] = []
-    for srec in dropped_sessions.values():
-        rot_id = str((srec.get("pending_rotation_intent") or {}).get("rotation_id") or "")
-        if not rot_id or rot_id in kept_rot_ids:
-            continue
-        m_file = rt_dir / "relay-manifests" / f"{rot_id}.json"
-        with contextlib.suppress(OSError, ValueError):
-            reject_reparse_chain(m_file)
-            if m_file.is_file():
-                m_file.unlink()
-                cleaned.append(f"relay-manifests/{rot_id}.json")
-    return sorted(cleaned)
-
-
 def _plan_readonly_compaction(
-    s_path: Path, h_path: Path, arch_path: Path, archive: Mapping, retention_days: float, ts: int, cutoff_sec: float,
+    rt_dir: Path, s_path: Path, h_path: Path, arch_path: Path, archive: Mapping,
+    retention_days: float, ts: int, cutoff_sec: float,
 ) -> dict:
     s_ledger = load_session_ledger(s_path) if s_path.is_file() else {"sessions": {}, "rotation_reservations": {}}
     h_ledger = load_handshake_ledger(h_path) if h_path.is_file() else {"handshakes": {}}
@@ -222,12 +207,18 @@ def _plan_readonly_compaction(
         s_ledger.get("sessions") or {}, s_ledger.get("rotation_reservations") or {},
         hs_copy, now_ts=ts, cutoff_sec=cutoff_sec,
     )
+    dropped_i, dropped_m = prune_stale_intents_and_messages(
+        copy.deepcopy(s_ledger), keep_s, now_ts=ts, cutoff_sec=cutoff_sec,
+    )
     return {
         "schema": COMPACTION_REPORT_SCHEMA, "dry_run": True, "retention_days": float(retention_days),
         "compacted_handshake_ids": sorted(set(hs_copy) - keep_h),
         "compacted_session_ids": sorted(set(s_ledger.get("sessions") or {}) - keep_s),
         "retained_handshake_count": len(keep_h), "retained_session_count": len(keep_s),
-        "cleaned_relay_manifests": [], "archive_path": str(arch_path),
+        "compacted_intent_count": dropped_i, "compacted_message_count": dropped_m,
+        "cleaned_relay_manifests": [],
+        "cleaned_orphan_worktree_projections": cleanup_orphan_worktree_projections(rt_dir, apply=False),
+        "archive_path": str(arch_path),
     }
 
 
@@ -284,6 +275,10 @@ def _apply_locked_compaction(
             c_hids, c_sids, rem_h, rem_s = [], sorted(drop_s), 0, len(keep_s)
 
         dropped_s_records: dict[str, dict] = {}
+        keep_s_live = set((s_ledger.get("sessions") or {}).keys()) - set(c_sids)
+        dropped_i, dropped_m = prune_stale_intents_and_messages(
+            s_ledger, keep_s_live, now_ts=ts, cutoff_sec=cutoff_sec,
+        )
         if c_sids and s_path.is_file():
             arch_sess = s_ledger.setdefault("archived_sessions", {})
             for sid in c_sids:
@@ -296,8 +291,11 @@ def _apply_locked_compaction(
                     "archive_sha256": sess_shas[sid], "archived_at": ts,
                 }
             save_session_ledger(s_path, s_ledger)
-        cleaned = _cleanup_archived_relay_manifests(rt_dir, s_ledger.get("sessions") or {}, dropped_s_records)
-        return c_hids, c_sids, rem_h, rem_s, cleaned
+        elif (dropped_i or dropped_m) and s_path.is_file():
+            save_session_ledger(s_path, s_ledger)
+        cleaned = cleanup_archived_relay_manifests(rt_dir, s_ledger.get("sessions") or {}, dropped_s_records)
+        orphan_wt = cleanup_orphan_worktree_projections(rt_dir, apply=True)
+        return c_hids, c_sids, rem_h, rem_s, cleaned, dropped_i, dropped_m, orphan_wt
 
 
 def compact_collaboration_ledgers(
@@ -318,20 +316,25 @@ def compact_collaboration_ledgers(
     cutoff_sec = float(retention_days) * _SECONDS_PER_DAY
 
     if not s_path.is_file() and not h_path.is_file():
+        orphan_wt = cleanup_orphan_worktree_projections(rt_dir, apply=apply)
         return {
             "schema": COMPACTION_REPORT_SCHEMA, "dry_run": not apply, "retention_days": float(retention_days),
             "compacted_handshake_ids": [], "compacted_session_ids": [],
             "retained_handshake_count": 0, "retained_session_count": 0,
-            "cleaned_relay_manifests": [], "archive_path": str(arch_path),
+            "compacted_intent_count": 0, "compacted_message_count": 0,
+            "cleaned_relay_manifests": [], "cleaned_orphan_worktree_projections": orphan_wt,
+            "archive_path": str(arch_path),
         }
     if not apply:
-        return _plan_readonly_compaction(s_path, h_path, arch_path, init_archive, retention_days, ts, cutoff_sec)
-    c_hids, c_sids, rem_h, rem_s, cleaned_manifests = _apply_locked_compaction(
+        return _plan_readonly_compaction(rt_dir, s_path, h_path, arch_path, init_archive, retention_days, ts, cutoff_sec)
+    c_hids, c_sids, rem_h, rem_s, cleaned_manifests, dropped_i, dropped_m, orphan_wt = _apply_locked_compaction(
         rt_dir, s_path, h_path, arch_path, ts, cutoff_sec
     )
     return {
         "schema": COMPACTION_REPORT_SCHEMA, "dry_run": False, "retention_days": float(retention_days),
         "compacted_handshake_ids": c_hids, "compacted_session_ids": c_sids,
         "retained_handshake_count": rem_h, "retained_session_count": rem_s,
-        "cleaned_relay_manifests": cleaned_manifests, "archive_path": str(arch_path),
+        "compacted_intent_count": dropped_i, "compacted_message_count": dropped_m,
+        "cleaned_relay_manifests": cleaned_manifests, "cleaned_orphan_worktree_projections": orphan_wt,
+        "archive_path": str(arch_path),
     }

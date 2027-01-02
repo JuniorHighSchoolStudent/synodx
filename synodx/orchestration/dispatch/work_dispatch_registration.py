@@ -307,8 +307,11 @@ def run_approved_feature(root, plan, dispatch, audit, *, check=None, observe=Non
     from synodx.orchestration.dispatch.wave_outcome_barrier import FeatureWaveBarrier
     from synodx.orchestration.pipeline.stage_policy import compile_feature_stages
     from synodx.orchestration.pipeline.stage_state import run_feature_steps
-    from synodx.orchestration.plan_review.review_trigger import parent_anchor, inherits_children
-    from synodx.orchestration.scheduler.feature_lifecycle import read_feature
+    from synodx.orchestration.plan_review.review_trigger import (
+        inherits_children, parent_anchor, plan_owner_task_id,
+    )
+    from synodx.orchestration.scheduler.feature_lifecycle import ensure_plan_bound_feature, read_feature
+    from synodx.orchestration.scheduler.owner_intent_gateway import is_project_dispatch_paused
     from synodx.policy.config.layered_config_manager import (
         compute_effective_governance_policy_digest, load_effective_config,
     )
@@ -316,11 +319,14 @@ def run_approved_feature(root, plan, dispatch, audit, *, check=None, observe=Non
     from synodx.storage.ledgers.store_locked_json import canonical_digest
 
     fields = {"schema", "plan_id", "plan_sha256", "author_family", "stages", "max_workers", "max_repairs"}
-    if not isinstance(plan, dict) or set(plan) != fields or plan["schema"] != "feature-execution/1":
+    if not isinstance(plan, dict) or not (fields <= set(plan) <= (fields | {"task_id"})) or plan["schema"] != "feature-execution/1":
         raise ValueError("invalid_feature_execution")
     pid, authors = plan["plan_id"], plan["author_family"]
     if not isinstance(pid, str) or not pid or not isinstance(authors, list) or not authors:
         raise ValueError("invalid_feature_identity")
+    tid = plan_owner_task_id(root, pid)
+    if plan.get("task_id", tid) != tid:
+        raise ValueError("task_plan_mismatch")
     if not all(isinstance(f, str) and f.strip() == f and f for f in authors):
         raise ValueError("invalid_feature_author")
     for key, minimum, maximum in (("max_workers", 1, 16), ("max_repairs", 0, 3)):
@@ -339,21 +345,21 @@ def run_approved_feature(root, plan, dispatch, audit, *, check=None, observe=Non
     if (directory / "rolling" / "progress.json").exists():
         raise ValueError("feature_using_rolling_execution")
     directory.mkdir(parents=True, exist_ok=True)
-    barrier = FeatureWaveBarrier(root, directory, plan, original, dispatch, audit, check)
+    barrier = FeatureWaveBarrier(root, directory, {**plan, "task_id": tid}, original, dispatch, audit, check)
     identity = canonical_digest(dict(plan=plan, policy=policy, head=barrier.head, project=cfg["project_id"]))
     binding = {"plan_id": pid, "plan_sha256": plan["plan_sha256"]}
     barrier.preflight(packages, cfg)
-    _bind_confirmed_feature(root, pid, binding)
+    ensure_plan_bound_feature(root, tid, binding, allow_evolve=tid != pid)
 
     def enabled():
-        current = read_feature(root, task_id=pid)
+        current = read_feature(root, task_id=tid)
         snap = current.get("snapshot") or {}
         if not current.get("ok") or snap.get("plan") != binding:
             raise ValueError("feature_binding_changed")
         fresh = load_effective_config(root)["effective"]
         if fresh.get("mode") != "active" or compute_effective_governance_policy_digest(fresh) != policy:
             raise ValueError("feature_policy_changed")
-        return snap.get("state") == "plan_bound"
+        return snap.get("state") == "plan_bound" and not is_project_dispatch_paused(root)
 
     path = directory / "progress.json"
     reject_reparse_chain(path)
@@ -364,28 +370,9 @@ def run_approved_feature(root, plan, dispatch, audit, *, check=None, observe=Non
     )
     if result["status"] == "accepted":
         barrier.verify_inputs(packages)
-    return dict(result, plan_id=pid, business_accepted=False)
+    return dict(result, task_id=tid, plan_id=pid, business_accepted=False)
 
 
-def _bind_confirmed_feature(root, pid, binding):
-    """A previously paused or differently bound task must never be reset by a launch."""
-    from synodx.orchestration.scheduler.feature_lifecycle import apply_feature_command, read_feature
-
-    current = read_feature(root, task_id=pid)
-    if current.get("code") == "feature_not_found":
-        created = apply_feature_command(
-            root, task_id=pid, command_id="auto-create", expected_revision=0, action="create", payload={},
-        )
-        if not created.get("ok"):
-            raise ValueError(created.get("code"))
-        current = read_feature(root, task_id=pid)
-    snap = current.get("snapshot") or {}
-    if snap.get("state") == "active" and not snap.get("plan"):
-        bound = apply_feature_command(
-            root, task_id=pid, command_id="auto-bind", expected_revision=snap["revision"],
-            action="bind_plan", payload=binding,
-        )
-        if not bound.get("ok"):
-            raise ValueError(bound.get("code"))
-    elif snap.get("plan") != binding:
-        raise ValueError("feature_binding_mismatch")
+def _bind_confirmed_feature(root, tid, binding, *, allow_evolve: bool = False):
+    from synodx.orchestration.scheduler.feature_lifecycle import ensure_plan_bound_feature
+    return ensure_plan_bound_feature(root, tid, binding, allow_evolve=allow_evolve)

@@ -338,7 +338,7 @@ def _run_plan_review_route(handler, body, selector) -> dict:
     try:
         result = run_automated_plan_cross_review(
             root, author_family=author_family, plan_markdown=plan_md, review_metadata=metadata,
-            core_gate_files=CORE_GATE_FILES,
+            task_id=payload.get("task_id"), core_gate_files=CORE_GATE_FILES,
             plan_id=payload.get("plan_id"), goal_digest=payload.get("goal_digest"),
             acceptance_criteria=criteria, write_set=ws,
             external_priors=payload.get("external_priors"), require_external_priors=req_priors,
@@ -385,11 +385,13 @@ def _resume_stalled_plan_review_route(handler, body, selector) -> dict:
         resumed = resume_stalled_plan_review(
             target_ledger, plan_id=plan_id,
             actor_id=str(actor.get("actor_id") or "owner"), reason=reason,
+            added_rounds=payload.get("added_rounds"), added_cost_usd=payload.get("added_cost_usd"),
             project_root=root, global_config_path=cfg.get("global_config_path"),
             project_config_path=_normalize_route_project_config_path(root, cfg.get("project_config_path")),
         )
     except PlanCrossReviewEngineError as exc:
-        status = 400 if exc.code == "plan_cross_review_mode_unverifiable" else 409
+        bad_input = ("plan_cross_review_mode_unverifiable", "invalid_added_rounds", "invalid_added_cost_usd")
+        status = 400 if exc.code in bad_input else 409
         raise SessionRouteError(exc.code, status, payload={"error": exc.code, "code": exc.code, "message": str(exc)}) from None
     publish_cursor(handler, "plan_review_stall_resumed", {"project_id": project_id, "plan_id": plan_id})
     return {"ok": True, "project_id": project_id, **resumed}

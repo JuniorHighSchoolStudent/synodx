@@ -257,13 +257,22 @@ def supersede_plan_review(
 
 def resume_stalled_plan_review(
     ledger_path: str | Path, *, plan_id: str, actor_id: str, reason: str,
+    added_rounds: int | None = None, added_cost_usd: float | None = None,
     now_ts: int | None = None, max_review_stall_rounds: int | None = None,
     project_root: Path | None = None, project_config_path: Path | None = None,
     global_config_path: Path | None = None,
 ) -> dict:
-    """Append an owner-authenticated stall-breaker resume record (no in-band bypass)."""
+    """Append an owner-authenticated, version-bound stall-breaker resume record."""
+    import math
     clean_actor = _require_text(actor_id, "invalid_actor_id")
     clean_reason = _require_text(reason, "invalid_resume_reason")
+    if added_rounds is not None and (type(added_rounds) is not int or not 1 <= added_rounds <= 10):
+        raise PlanCrossReviewEngineError("invalid_added_rounds")
+    if added_cost_usd is not None and (
+        isinstance(added_cost_usd, bool) or not isinstance(added_cost_usd, (int, float))
+        or not math.isfinite(float(added_cost_usd)) or float(added_cost_usd) < 0.0
+    ):
+        raise PlanCrossReviewEngineError("invalid_added_cost_usd")
     ts = _now_ts(now_ts)
 
     def _run_locked(live_cfg_rounds: int | None) -> dict:
@@ -271,7 +280,7 @@ def resume_stalled_plan_review(
             key, plan = _require_plan(ledger, plan_id)
             if plan.get("state") != "changes_requested":
                 raise PlanCrossReviewEngineError("plan_not_resumable")
-            if _has_owner_stall_resume(plan):
+            if _has_owner_stall_resume(plan, key):
                 raise PlanCrossReviewEngineError("plan_stall_already_resumed")
             gate = evaluate_plan_stall_blocked(
                 ledger["plans"], key,
@@ -279,7 +288,19 @@ def resume_stalled_plan_review(
             )
             if not gate["blocked"]:
                 raise PlanCrossReviewEngineError("plan_not_stalled")
-            entry = {"actor_id": clean_actor, "reason": clean_reason, "resumed_at": ts}
+            plan_sha = (plan.get("anchor") or {}).get("plan_sha256")
+            entry: dict = {
+                "actor_id": clean_actor,
+                "reason": clean_reason,
+                "resumed_at": ts,
+                "target_plan_id": key,
+            }
+            if isinstance(plan_sha, str) and plan_sha.strip():
+                entry["target_plan_sha256"] = plan_sha.strip()
+            if added_rounds is not None:
+                entry["added_rounds"] = added_rounds
+            if added_cost_usd is not None:
+                entry["added_cost_usd"] = round(float(added_cost_usd), 6)
             resumes = plan.setdefault("owner_stall_resumes", [])
             resumes.append(entry)
             eff_rounds = gate.get("effective_threshold") or resolve_plan_stall_rounds(

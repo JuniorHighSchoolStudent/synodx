@@ -18,11 +18,13 @@ from synodx.orchestration.projects.project_collab_inbox_reader import (
     summarize_collab_action_inbox,
 )
 from synodx.runtime.paths import resolve_git_common_dir, resolve_project_runtime_dir
+from synodx.storage.ledgers.persistent_event_cursor_stream import publish_project_cursor_event
 from synodx.telemetry.gc.runtime_gc_admission import GcAdmissionError, acquire_object_fence, release_object_fence
 
 OWNER_INBOX_SCHEMA = "owner-action-inbox/1"
 COMM_RECORD_SCHEMA = "communication-record/1"
 DRAFT_LESSON_SCHEMA = "knowledge-lesson-draft/1"
+PROCESSED_INTENTS_CAP = 256
 _INBOX_NAME = "inbox-state.json"
 _STATE_LOCKS_GUARD = threading.Lock()
 _STATE_LOCKS: dict[str, threading.RLock] = {}
@@ -80,12 +82,18 @@ def _load_state(sync_dir: Path) -> dict:
                  processed_intents=dict(raw.get("processed_intents") or {}))
     return state
 def _fence_target(path: Path) -> tuple[Path, str] | None:
-    """Map a `.runtime` path onto the GC entry object it mutates."""
-    for parent in Path(path).resolve().parents:
+    """Map a managed runtime path onto the GC entry object it mutates."""
+    resolved = Path(path).resolve()
+    for parent in resolved.parents:
         if parent.name == ".runtime" and parent.parent.name == "coordination":
-            rel = Path(path).resolve().relative_to(parent)
+            rel = resolved.relative_to(parent)
             entry = Path(*rel.parts[:2]) if rel.parts[0] == "worktrees" else rel.parts[0]
             return parent.parent.parent, (parent.relative_to(parent.parent.parent) / entry).as_posix()
+        if parent.name == "synodx" and parent.parent.name == ".git":
+            rel = resolved.relative_to(parent)
+            if rel.parts:
+                entry = Path(*rel.parts[:2]).as_posix() if rel.parts[0] == "worktrees" and len(rel.parts) >= 2 else rel.parts[0]
+                return parent.parent.parent, f".git/synodx/{entry}"
     return None
 @contextmanager
 def _runtime_fence(path: Path, body: bytes):
@@ -140,6 +148,10 @@ def _read_archive(directory: Path) -> list[dict]:
         if isinstance(payload, dict):
             rows.append(payload)
     return rows
+def is_project_dispatch_paused(project_root: Path, *, state_dir: Path | None = None) -> bool:
+    sync_dir = resolve_mobile_sync_dir(project_root, state_dir)
+    return bool(_load_state(sync_dir).get("paused", False))
+
 def get_mobile_sync_summary(project_root: Path, *, active_task_count: int = 0, state_dir: Path | None = None) -> dict:
     sync_dir = resolve_mobile_sync_dir(project_root, state_dir)
     state = _load_state(sync_dir)
@@ -220,7 +232,13 @@ def submit_owner_help_request(project_root: Path, *, work_ref: str, role_id: str
         state["inbox_revision"] = int(state["inbox_revision"]) + 1
         state["help_requests"].append(item)
         _atomic_write_json(sync_dir / _INBOX_NAME, state)
-        return {**item, "inbox_revision": state["inbox_revision"], "deduplicated": False}
+    if state_dir is None and resolve_git_common_dir(Path(project_root)) is not None:
+        publish_project_cursor_event(
+            Path(project_root), "help_request_opened",
+            {"help_id": item["help_id"], "work_ref": item["work_ref"], "title": item["title"]},
+            state_revision=str(state["inbox_revision"]),
+        )
+    return {**item, "inbox_revision": state["inbox_revision"], "deduplicated": False}
 def _safe_comm_id(value: object, code: str) -> str:
     text = _required_text(value, code)
     if any(char in text for char in "\\/:\x00") or ".." in text:
@@ -331,6 +349,11 @@ def _route_intent(state: dict, intent_type: str, payload: dict, actor: str, ts: 
     if intent_type == "set_dispatch_control":
         return _prepare_dispatch(state, payload, actor, ts)
     raise OwnerIntentError("unknown_intent_type", status_code=400)
+def _bounded_intents(processed: dict) -> dict:
+    if len(processed) <= PROCESSED_INTENTS_CAP:
+        return processed
+    return dict(list(processed.items())[-PROCESSED_INTENTS_CAP:])
+
 def _commit_intent(sync_dir, state, key, digest, outcome, expected_revision, intent_type, tasks) -> dict:
     for entry in outcome["files"]:
         _write_new_json(sync_dir / entry["rel"], entry["body"])
@@ -341,6 +364,7 @@ def _commit_intent(sync_dir, state, key, digest, outcome, expected_revision, int
               "communication_id": outcome["comm_id"], "draft_lesson_id": outcome["lesson_id"],
               "dispatch_state": _dispatch_label(bool(state["paused"]), tasks)}
     state["processed_intents"][key] = {"payload_sha256": digest, "result": dict(result)}
+    state["processed_intents"] = _bounded_intents(state["processed_intents"])
     _atomic_write_json(sync_dir / _INBOX_NAME, state)
     return result
 def apply_owner_intent(project_root: Path, *, intent_type: str, idempotency_key: str, expected_revision: int, actor_id: str, payload: dict, active_task_count: int = 0, now_ts: float | None = None, state_dir: Path | None = None) -> dict:
@@ -359,4 +383,11 @@ def apply_owner_intent(project_root: Path, *, intent_type: str, idempotency_key:
         if expected_revision != state["inbox_revision"]:
             raise OwnerIntentError("inbox_revision_conflict", status_code=409)
         outcome = _route_intent(state, str(intent_type), payload, actor, _stamp(now_ts))
-        return _commit_intent(sync_dir, state, key, digest, outcome, expected_revision, str(intent_type), active_task_count)
+        committed = _commit_intent(sync_dir, state, key, digest, outcome, expected_revision, str(intent_type), active_task_count)
+    if state_dir is None and resolve_git_common_dir(Path(project_root)) is not None:
+        publish_project_cursor_event(
+            Path(project_root), "owner_intent_applied",
+            {"intent_type": str(intent_type), "dispatch_state": committed["dispatch_state"], "inbox_revision": committed["inbox_revision"]},
+            state_revision=str(committed["inbox_revision"]),
+        )
+    return committed
