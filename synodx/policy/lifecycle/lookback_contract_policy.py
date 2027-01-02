@@ -45,7 +45,7 @@ _ALLOWED_CAPABILITY_KEYS = frozenset({"capability_id", "scoped_paths"})
 _ALLOWED_PROOF_KEYS = frozenset({
     "capability_id", "code_anchor_commit", "artifact_code_anchor_commit",
     "scoped_tree_sha256", "artifact_scoped_tree_sha256",
-    "artifact_schema", "artifact_path", "artifact_digest", "audited_write_set",
+    "artifact_schema", "artifact_path", "artifact_digest", "audited_write_set", "task_id",
 })
 
 
@@ -342,6 +342,7 @@ def _validate_capabilities_and_proofs(raw_caps: object, raw_proofs: object, find
         aws_dirty = len(findings) > before_aws
         ok = (
             cid not in dirty_caps and not aws_dirty
+            and ("task_id" not in prf or is_valid_lookback_id(prf["task_id"]))
             and isinstance(sch, str) and sch in ALLOWED_PROOF_ARTIFACT_SCHEMAS
             and is_safe_rel_posix_path(ap) and isinstance(ad, str) and is_hex64(ad.strip().lower())
             and isinstance(c1, str) and isinstance(c2, str)
@@ -354,6 +355,7 @@ def _validate_capabilities_and_proofs(raw_caps: object, raw_proofs: object, find
             _m_find(findings, "manifest_invalid_dogfood_proof", f"dogfood_proofs:{cid}", "proof missing receipt/anchor/scope coverage")
             continue
         proofs.append({
+            **({"task_id": prf["task_id"]} if "task_id" in prf else {}),
             "capability_id": cid, "artifact_schema": sch, "artifact_path": ap,
             "artifact_digest": ad.strip().lower(), "code_anchor_commit": c1.strip().lower(),
             "artifact_code_anchor_commit": c2.strip().lower(), "scoped_tree_sha256": t1.strip().lower(),

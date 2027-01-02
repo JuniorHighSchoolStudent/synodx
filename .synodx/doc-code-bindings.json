@@ -184,7 +184,7 @@
       "required_headings": [
         "Unreleased"
       ],
-      "doc_sha256": "5297545b236649f10ca44ca30dc16c545665043442d8c0debf557d66078a5371",
+      "doc_sha256": "9d55e429cc434b440e245373fe8b268b4536e42131bdbcb0347d298e5015b762",
       "bound_code_paths": [
         "synodx/interfaces/governance/doc_hygiene_auditor.py",
         "synodx/interfaces/governance/verification.py"

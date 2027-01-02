@@ -210,63 +210,22 @@ def _axis4_blackbox_drills(root: Path) -> tuple[dict, list[dict]]:
     return {"status": "drift" if findings else "pass", "drills_run": 2}, findings
 
 
-def _axis5_dogfood_proofs(root: Path, manifest: Mapping, head_commit: str,
-                          *, bootstrap_first_run: bool) -> tuple[dict, list[dict]]:
-    proofs = manifest.get("dogfood_proofs") or []
-    if not isinstance(proofs, list):
-        proofs = []
-    live_tree = compute_scoped_tree_sha256(root, manifest.get("scoped_paths") or ())
-    results: list[dict] = []
-    findings: list[dict] = []
-    for entry in proofs:
-        if not isinstance(entry, Mapping):
-            continue
-        cap = str(entry.get("capability_id") or "unknown")
-        anc_commit = entry.get("artifact_code_anchor_commit")
-        prf_commit = entry.get("code_anchor_commit")
-        empty_diff = False
-        if prf_commit and head_commit and prf_commit != head_commit:
-            rc_anc, _ = _git_out(root, "merge-base", "--is-ancestor", str(prf_commit), head_commit)
-            paths = list(manifest.get("scoped_paths") or ())
-            if rc_anc == 0:
-                diff_args = ["diff", "--name-only", f"{prf_commit}..{head_commit}"]
-                if paths:
-                    diff_args.extend(["--", *paths])
-                rc_diff, diff_out = _git_out(root, *diff_args)
-                empty_diff = (rc_diff == 0 and not diff_out.strip())
-        verdict = evaluate_dogfood_proof_binding(
-            capability_id=cap,
-            artifact_anchor_commit=anc_commit,
-            proof_anchor_commit=prf_commit,
-            head_commit=head_commit,
-            is_ancestor_with_empty_diff=empty_diff,
-            tree_sha_artifact=entry.get("artifact_scoped_tree_sha256"),
-            tree_sha_proof=entry.get("scoped_tree_sha256"),
-            tree_sha_live=live_tree,
-            bootstrap_first_run=bootstrap_first_run,
-        )
-        results.append(verdict)
-        if not verdict["verified"]:
-            findings.append({
-                "axis": "a5", "severity": "Major", "code": verdict["status"],
-                "target": cap, "detail": verdict.get("reason", ""),
-            })
-    if not results and bootstrap_first_run:
+def _axis5_dogfood_proofs(root, effective, manifest, head_commit, *, bootstrap_first_run):
+    if manifest.get("capabilities") or manifest.get("dogfood_proofs"):
+        from synodx.telemetry.bootstrap.committed_audit_proof import evaluate_task_manifest
+        return evaluate_task_manifest(root, effective, manifest, head_commit)
+    live = compute_scoped_tree_sha256(root, manifest.get("scoped_paths") or ())
+    results = []
+    if bootstrap_first_run and not manifest.get("corrupt"):
         results.append(evaluate_dogfood_proof_binding(
             capability_id="lookback_self_report", artifact_anchor_commit=None,
             proof_anchor_commit=None, head_commit=head_commit,
             is_ancestor_with_empty_diff=False, tree_sha_artifact=None,
-            tree_sha_proof=None, tree_sha_live=live_tree, bootstrap_first_run=True,
+            tree_sha_proof=None, tree_sha_live=live, bootstrap_first_run=True,
         ))
-    all_ok = bool(results) and all(r["verified"] for r in results)
-    has_drift = any(r["status"] == "drift" for r in results)
-    status = "drift" if has_drift else ("pass" if all_ok else "unverified")
-    return {
-        "status": status, "scoped_tree_sha256": live_tree,
-        "proof_count": len(results),
-        "verified_count": sum(1 for r in results if r["verified"]),
-        "proofs": results,
-    }, findings
+    verified = sum(row["verified"] for row in results)
+    return dict(status="pass" if verified else "unverified", scoped_tree_sha256=live,
+                proof_count=len(results), verified_count=verified, proofs=results), []
 
 
 def _load_manifest(root: Path, manifest_path: Path | None) -> dict:
@@ -274,6 +233,12 @@ def _load_manifest(root: Path, manifest_path: Path | None) -> dict:
         target = Path(manifest_path)
     else:
         cand = root / ".synodx" / "completeness-manifest.json"
+        if not cand.exists():
+            from synodx.runtime.paths import resolve_git_common_dir
+            common = resolve_git_common_dir(root)
+            if common and common.name == ".git":
+                cand = common.parent / ".synodx" / "completeness-manifest.json"
+        reject_reparse_chain(cand)
         if not cand.is_file():
             return {"schema": COMPLETENESS_MANIFEST_SCHEMA, "scoped_paths": [], "dogfood_proofs": []}
         target = cand
@@ -335,7 +300,8 @@ def run_long_horizon_lookback(
         from synodx.telemetry.bootstrap.committed_audit_proof import evaluate_audit_receipt_axis
         a5, f5 = evaluate_audit_receipt_axis(root, effective, audit_receipts, head_commit)
     else:
-        a5, f5 = _axis5_dogfood_proofs(root, manifest, head_commit, bootstrap_first_run=bootstrap_first_run)
+        a5, f5 = _axis5_dogfood_proofs(root, effective, manifest, head_commit,
+                                      bootstrap_first_run=bootstrap_first_run)
     axes["axis5_dogfood_proof"] = a5
     all_findings.extend(f5)
     overall, exit_code = compute_lookback_exit(axes, a1["principle_audit"], mode=chosen_mode)

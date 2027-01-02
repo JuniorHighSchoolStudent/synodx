@@ -335,6 +335,74 @@ class CommittedAuditReceiptLookbackTests(unittest.TestCase):
         (root / "app.py").write_text("v = 2\n", encoding="utf-8")
         return root
 
+    def _manifest(self, root):
+        import hashlib
+        from synodx.telemetry.bootstrap.lookback_plugin import compute_scoped_tree_sha256
+        record = _make_receipt(root)
+        path, = _commit_receipts(root, {"audit/task.json": record})
+        sha = _git(root, "rev-parse", "HEAD")
+        tree = compute_scoped_tree_sha256(root, ["app.py"])
+        proof = dict(capability_id="feature", task_id=record["wp_id"], artifact_schema=record["schema"],
+                     artifact_path=".git/synodx/audit/task.json", artifact_digest=hashlib.sha256(path.read_bytes()).hexdigest(),
+                     code_anchor_commit=sha, artifact_code_anchor_commit=sha, audited_write_set=["app.py"],
+                     scoped_tree_sha256=tree, artifact_scoped_tree_sha256=tree)
+        manifest = dict(schema="completeness-manifest/1", scoped_paths=["app.py"], domains=[], wired_symbol_checks=[],
+                        capabilities=[dict(capability_id="feature", scoped_paths=["app.py"])], dogfood_proofs=[proof])
+        target = root / ".synodx/completeness-manifest.json"
+        target.parent.mkdir(exist_ok=True)
+        target.write_text(json.dumps(manifest), encoding="utf8")
+        return target, manifest, path
+
+    def _axis(self, root):
+        return run_long_horizon_lookback(root, mode="fast", write_report=False)["axes"]["axis5_dogfood_proof"]
+
+    def test_task_manifest_reuses_only_unchanged_owned_files(self):
+        root = self._repo("owner")
+        target, manifest, receipt = self._manifest(root)
+        self.assertEqual(self._axis(root)["status"], "pass")
+        _git(root, "commit", "--allow-empty", "-qm", "unrelated")
+        self.assertEqual(self._axis(root)["status"], "pass")
+        manifest["dogfood_proofs"][0]["task_id"] = "other"
+        target.write_text(json.dumps(manifest), encoding="utf8")
+        self.assertNotEqual(self._axis(root)["status"], "pass")
+        manifest["dogfood_proofs"][0]["task_id"] = "WP-LB"
+        manifest["scoped_paths"].append("README.md")
+        target.write_text(json.dumps(manifest), encoding="utf8")
+        self.assertNotEqual(self._axis(root)["status"], "pass")
+        manifest["scoped_paths"].pop()
+        target.write_text(json.dumps(manifest), encoding="utf8")
+        receipt.write_bytes(receipt.read_bytes() + b" ")
+        self.assertNotEqual(self._axis(root)["status"], "pass")
+
+    def test_linked_worktree_validates_own_bytes_and_rejects_reverted_drift(self):
+        root = self._repo("linked")
+        self._manifest(root)
+        linked = self.base / "other"
+        _git(root, "worktree", "add", "-q", "--detach", str(linked))
+        (linked / "app.py").write_bytes((root / "app.py").read_bytes())
+        self.assertEqual(self._axis(linked)["status"], "pass")
+        (linked / "app.py").write_text("v = 3", encoding="utf8")
+        self.assertEqual(self._axis(linked)["status"], "drift")
+        _git(linked, "commit", "-qam", "changed")
+        _git(linked, "revert", "--no-edit", "HEAD")
+        (linked / "app.py").write_bytes((root / "app.py").read_bytes())
+        self.assertEqual(self._axis(linked)["status"], "drift")
+        self.assertEqual(self._axis(root)["status"], "pass")
+
+    def test_second_parent_preserves_review_but_new_content_does_not(self):
+        root = self._repo("merge")
+        branch = _git(root, "branch", "--show-current")
+        _git(root, "switch", "-qc", "reviewed-task")
+        self._manifest(root)
+        _git(root, "switch", "-q", branch)
+        _git(root, "commit", "--allow-empty", "-qm", "other task")
+        _git(root, "merge", "--no-ff", "-qm", "merge", "reviewed-task")
+        (root / "app.py").write_text("v = 2\n", encoding="utf8")
+        self.assertEqual(self._axis(root)["status"], "pass")
+        (root / "app.py").write_text("v = 3\n", encoding="utf8")
+        _git(root, "commit", "-qam", "new version")
+        self.assertEqual(self._axis(root)["status"], "drift")
+
     def test_repeatable_committed_audit_receipts_verify_and_allow_text_crlf(self) -> None:
         root = self._repo("repo-positive")
         first = _make_receipt(root)
