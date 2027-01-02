@@ -1,0 +1,199 @@
+{
+  "schema": "replay-bundle/1",
+  "run_id": "dryrun-g-05-no_sub",
+  "tier": "public_sanitized_fixture",
+  "capture_tier": "replay_complete",
+  "replay_fidelity": "exact",
+  "trigger_reason": "golden_matrix:G-05",
+  "promoted_at": 1700000000.0200005,
+  "raw_input_sha256": "0d0bd5b26f635ee6ba5b5a9a70dc37905e6736bb38cbae791312bc2c8a11050b",
+  "sanitized_input_sha256": "0d0bd5b26f635ee6ba5b5a9a70dc37905e6736bb38cbae791312bc2c8a11050b",
+  "config_snapshot": {
+    "golden_id": "G-05",
+    "mode": "no_subprocess_isolated_fs"
+  },
+  "exchanges": [],
+  "events": [
+    {
+      "schema": "trace-event/1",
+      "event_id": "evt-00000001",
+      "seq": 1,
+      "ts_ms": 1700000000005,
+      "monotonic_ns": 1005000000,
+      "project_id": "proj-g-05",
+      "trace_id": "trace-g-05",
+      "run_id": "dryrun-g-05-no_sub",
+      "task_id": null,
+      "stage_id": null,
+      "logical_operation_id": "op.wave.wp1",
+      "attempt_ordinal": 1,
+      "attempt_id": null,
+      "physical_call_id": null,
+      "source_kind": "harness",
+      "source_record_ref": null,
+      "kind": "sandbox.mutation_and_verify",
+      "causal_parent_ids": [],
+      "actor": {
+        "role_slot": null,
+        "pool": null,
+        "model": null,
+        "origin_family": null
+      },
+      "policy_digest": "1111111111111111111111111111111111111111111111111111111111111111",
+      "code_anchor_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "payload": {
+        "wave_id": "wave-g05",
+        "wp_id": "WP-1",
+        "declared_write_set": [
+          "src/wp1.py"
+        ],
+        "mutated_paths": [],
+        "disjoint": true
+      }
+    },
+    {
+      "schema": "trace-event/1",
+      "event_id": "evt-00000002",
+      "seq": 2,
+      "ts_ms": 1700000000010,
+      "monotonic_ns": 1010000000,
+      "project_id": "proj-g-05",
+      "trace_id": "trace-g-05",
+      "run_id": "dryrun-g-05-no_sub",
+      "task_id": null,
+      "stage_id": null,
+      "logical_operation_id": "op.wave.wp2",
+      "attempt_ordinal": 1,
+      "attempt_id": null,
+      "physical_call_id": null,
+      "source_kind": "harness",
+      "source_record_ref": null,
+      "kind": "sandbox.mutation_and_verify",
+      "causal_parent_ids": [],
+      "actor": {
+        "role_slot": null,
+        "pool": null,
+        "model": null,
+        "origin_family": null
+      },
+      "policy_digest": "1111111111111111111111111111111111111111111111111111111111111111",
+      "code_anchor_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "payload": {
+        "wave_id": "wave-g05",
+        "wp_id": "WP-2",
+        "declared_write_set": [
+          "src/wp2.py"
+        ],
+        "mutated_paths": [],
+        "wp_failed": true,
+        "rollback_verified": true,
+        "written_back_count": 0,
+        "pre_wave_digest": "6a6c33a95352c556e456d0454e9427c93ea75066a0ee76949685ae7f2da697cd",
+        "post_wave_digest": "6a6c33a95352c556e456d0454e9427c93ea75066a0ee76949685ae7f2da697cd"
+      }
+    },
+    {
+      "schema": "trace-event/1",
+      "event_id": "evt-00000003",
+      "seq": 3,
+      "ts_ms": 1700000000015,
+      "monotonic_ns": 1015000000,
+      "project_id": "proj-g-05",
+      "trace_id": "trace-g-05",
+      "run_id": "dryrun-g-05-no_sub",
+      "task_id": null,
+      "stage_id": null,
+      "logical_operation_id": "op.wave.stop_proof",
+      "attempt_ordinal": 1,
+      "attempt_id": null,
+      "physical_call_id": null,
+      "source_kind": "watchdog_telemetry",
+      "source_record_ref": null,
+      "kind": "coordination.fence_and_handshake",
+      "causal_parent_ids": [],
+      "actor": {
+        "role_slot": null,
+        "pool": null,
+        "model": null,
+        "origin_family": null
+      },
+      "policy_digest": "1111111111111111111111111111111111111111111111111111111111111111",
+      "code_anchor_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "payload": {
+        "fence_kind": "post_timeout_action",
+        "work_ref": "wave-g05",
+        "qualified_stop_proven": true,
+        "action_executed": true,
+        "target_env": "sandbox",
+        "stop_proof_origin": "replay"
+      }
+    },
+    {
+      "schema": "trace-event/1",
+      "event_id": "evt-00000004",
+      "seq": 4,
+      "ts_ms": 1700000000020,
+      "monotonic_ns": 1020000000,
+      "project_id": "proj-g-05",
+      "trace_id": "trace-g-05",
+      "run_id": "dryrun-g-05-no_sub",
+      "task_id": null,
+      "stage_id": null,
+      "logical_operation_id": "op.wave.reconcile",
+      "attempt_ordinal": 1,
+      "attempt_id": null,
+      "physical_call_id": null,
+      "source_kind": "budget_ledger",
+      "source_record_ref": null,
+      "kind": "trajectory.annotation",
+      "causal_parent_ids": [],
+      "actor": {
+        "role_slot": null,
+        "pool": null,
+        "model": null,
+        "origin_family": null
+      },
+      "policy_digest": "1111111111111111111111111111111111111111111111111111111111111111",
+      "code_anchor_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "payload": {
+        "annotation_kind": "three_way_reconcile",
+        "invocation_keys": [
+          [
+            "wave",
+            "w-g05",
+            1
+          ]
+        ],
+        "telemetry_keys": [
+          [
+            "wave",
+            "w-g05",
+            1
+          ]
+        ],
+        "budget_keys": [
+          [
+            "wave",
+            "w-g05",
+            1
+          ]
+        ],
+        "telemetry_known_cost_sum": 0.0,
+        "budget_known_cost_sum": 0.0
+      }
+    }
+  ],
+  "events_meta": {
+    "schema": "trace-events-meta/1",
+    "run_id": "dryrun-g-05-no_sub",
+    "first_seq": 1,
+    "last_seq": 4,
+    "event_count": 4,
+    "missing_ranges": [],
+    "dropped_count": 0,
+    "complete": true,
+    "write_errors": []
+  },
+  "viewer_outputs": null,
+  "bundle_sha256": "1f824eceb8e3a178ef9872eb22f6d82d6058baa5f58502af807994da163cadc7"
+}

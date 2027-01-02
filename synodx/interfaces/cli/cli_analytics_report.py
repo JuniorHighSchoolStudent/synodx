@@ -15,6 +15,11 @@ from synodx.storage.analytics.dispatch_analytics import (
 from synodx.interfaces.cli.cli_analytics_bootstrap import _analytics_bootstrap_ingest, _analytics_bootstrap_summary, _analytics_eval_holdout, _analytics_l2_rollback, _analytics_l2_trial, _analytics_lessons
 from synodx.interfaces.cli.cli_json_and_parsers import _emit_json
 from synodx.interfaces.cli.cli_session_dry_run import execute_analytics_session_dry_run
+from synodx.interfaces.cli.cli_trace_guard import (
+    execute_analytics_trace_audit,
+    execute_analytics_trace_diff,
+    execute_analytics_trace_fleet,
+)
 
 
 def _analytics_validate_args(args):
@@ -80,11 +85,15 @@ def _analytics_mode_conflict(args):
             or getattr(args, 'shadow_replay', False)
             or getattr(args, 'full_replay', False)
             or getattr(args, 'calibrate', False)
-            or getattr(args, 'session_dry_run', False)):
+            or getattr(args, 'session_dry_run', False)
+            or getattr(args, 'trace_audit', False)
+            or getattr(args, 'trace_diff', False)
+            or getattr(args, 'trace_fleet', False)):
         return None
     active = sum(1 for name in (
         'report', 'pareto', 'shadow_replay', 'full_replay', 'calibrate',
-        'session_dry_run', 'bootstrap_summary', 'lessons', 'bootstrap_ingest')
+        'session_dry_run', 'trace_audit', 'trace_diff', 'trace_fleet',
+        'bootstrap_summary', 'lessons', 'bootstrap_ingest')
         if getattr(args, name, False))
     active += sum(1 for name in (
         'eval_holdout', 'l2_trial', 'l2_rollback')
@@ -205,6 +214,12 @@ def _analytics(args):
         return _analytics_calibrate(args)
     if getattr(args, 'session_dry_run', False):
         return execute_analytics_session_dry_run(args)
+    if getattr(args, 'trace_audit', False):
+        return execute_analytics_trace_audit(args)
+    if getattr(args, 'trace_diff', False):
+        return execute_analytics_trace_diff(args)
+    if getattr(args, 'trace_fleet', False):
+        return execute_analytics_trace_fleet(args)
     if getattr(args, 'report', False):
         return _analytics_report(args)
     if getattr(args, 'bootstrap_summary', False):

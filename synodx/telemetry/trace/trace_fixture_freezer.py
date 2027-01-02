@@ -25,6 +25,11 @@ from synodx.runtime.paths import (
     resolve_project_runtime_dir,
 )
 from synodx.storage.analytics.dispatch_analytics import load_dispatch_telemetry
+from synodx.storage.ledgers.store_replay_bundles import (
+    ReplayBundleStoreError,
+    load_replay_bundle,
+    sanitize_bundle_to_public_fixture,
+)
 
 _THINK_SPAN_RE = re.compile(r"<\s*think\s*>.*?<\s*/\s*think\s*>", re.IGNORECASE | re.DOTALL)
 _STRAY_THINK_TAG_RE = re.compile(r"<\s*/?\s*think\s*>", re.IGNORECASE)
@@ -253,4 +258,32 @@ def freeze_task_trace_to_fixture(
         "human_post_fix_status": validated["human_post_fix_status"],
         "steps_frozen": len(steps),
         "fixture_path": str(out_path),
+    }
+
+
+def freeze_replay_bundle_to_public_fixture(
+    project_root: Path | str,
+    *,
+    bundle_path: Path | str,
+    fixture_out: Path | str,
+    extra_redaction_tokens: Sequence[str] = (),
+) -> dict:
+    """Sanitize a sealed `replay-bundle/1` into a `public_sanitized_fixture` with dual digests."""
+    root = Path(project_root).resolve()
+    out_path = _validate_freeze_output_target(root, Path(fixture_out))
+    try:
+        loaded = load_replay_bundle(Path(bundle_path))
+        result = sanitize_bundle_to_public_fixture(
+            loaded, out_path, extra_redaction_tokens=extra_redaction_tokens,
+        )
+    except ReplayBundleStoreError as exc:
+        raise TraceFixtureFreezeError(exc.code, str(exc)) from exc
+    return {
+        "ok": True,
+        "run_id": result["bundle"]["run_id"],
+        "replay_fidelity": result["replay_fidelity"],
+        "raw_input_sha256": result["bundle"]["raw_input_sha256"],
+        "sanitized_input_sha256": result["bundle"]["sanitized_input_sha256"],
+        "bundle_sha256": result["bundle"]["bundle_sha256"],
+        "fixture_path": result["path"],
     }

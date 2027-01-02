@@ -5,7 +5,8 @@ from __future__ import annotations
 import copy
 import time
 from collections.abc import Mapping
-from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from concurrent.futures import FIRST_COMPLETED, wait
+from synodx.runtime.execution.context_propagation import ContextPropagatingPool
 from pathlib import Path
 
 from synodx.orchestration.dispatch.dispatch_seats import _ACTIVE_CLAIM_CTX
@@ -232,7 +233,7 @@ def _run_dispatch_wave_locked(orchestrator, candidates, requests, *, policy=None
 
     from synodx.interfaces.cli import dispatch_command as dc_mod
 
-    with ThreadPoolExecutor(max_workers=max(1, max_workers)) as pool:
+    with ContextPropagatingPool(max_workers=max(1, max_workers)) as pool:
         while True:
             wave_now = int(time.time())
             wave_candidates = list(candidates or ())

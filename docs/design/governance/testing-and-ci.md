@@ -40,6 +40,7 @@
 4. **验证真实性红线**：严禁以 `--no-verify` 规避失败门禁，也不得仅凭 CI 文件存在宣称验证通过；所有合入与发版结论必须绑定实际执行记录。
 5. **多进程分片并行与回退契约（`-j`/`--jobs`、`SYNODX_VERIFY_JOBS`）**：`verify`（`--full`、`--changed`、`--modules`）默认解析 `min(8, max(1, os.cpu_count()))` 个分片并可通过 `-j`/`--jobs` 或 `SYNODX_VERIFY_JOBS` 指定正整数（非法值返回退出码 `2`）。Windows 经 `python -I -S -B` 启动隔离 worker 并在 `go\n` 握手前绑定匿名 Win32 Job Object，独立隔离 `HOME`/`TEMP` 并注入 `SYNODX_VERIFY_JOBS=1` 防递归。
 6. **诚实并行度与安全串行回退**：POSIX、非平凡 `__init__.py`、自定义 `load_tests`、不支持嵌套 Job（未放行分片且全部空闲进程证明回收）及外部仓全空套件均输出 `VERIFY_SHARD_FALLBACK=<reason>` 并回退串行，同时如实打印 `VERIFY_REQUESTED_JOBS` 与 `VERIFY_JOBS`。
+7. **全功能黄金 Trace 矩阵与三层架构同步门禁**：12 条真入口 Golden 矩阵、独立 OS 集成测试（`G-08-OS`/`G-09-OS`）、L3 Wheel 离线冒烟与架构更新同步门禁合同见 [trace-replay-and-invariants.md](trace-replay-and-invariants.md)。
 
 ## 4. 功能验收、运行超时与性能回归
 

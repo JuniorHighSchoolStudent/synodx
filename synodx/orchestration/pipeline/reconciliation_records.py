@@ -1,6 +1,6 @@
 """对账记录形状校验、目标定位与释放配对判据；纯读取，不改入参。"""
 from pathlib import Path
-
+from synodx.runtime.execution.replay_seam import active_replay_seam
 from synodx.storage.store.store import canonical_digest
 from synodx.storage.store.store_claim import _digest, _text, stage_observation_key
 
@@ -38,8 +38,10 @@ def _seal(value):
 def _valid_observation(value):
     if not isinstance(value, dict) or set(value) != _OBS_KEYS:
         return False
+    allowed_sources = (('original_popen_handle', 'replay_process_handle')
+                       if active_replay_seam() is not None else ('original_popen_handle',))
     if (value['schema'] != 'owned-process-observation/1'
-            or value['source_kind'] != 'original_popen_handle'):
+            or value['source_kind'] not in allowed_sources):
         return False
     pid, time = value['pid'], value['pid_creation_time']
     if not (pid == 'unknown' or (_uint(pid) and pid > 0)):
@@ -61,13 +63,15 @@ def _valid_observation(value):
 
 
 def _valid_producer(value):
+    allowed_sources = (('original_popen_handle', 'replay_process_handle')
+                       if active_replay_seam() is not None else ('original_popen_handle',))
     return (isinstance(value, dict) and set(value) == _PRODUCER_KEYS
             and isinstance(value['source_path'], str)
             and Path(value['source_path']).is_absolute()
             and _digest(value['source_sha256'])
             and value['python_implementation'] == 'CPython'
             and value['python_version'] == '3.12.14'
-            and value['handle_source'] == 'original_popen_handle')
+            and value['handle_source'] in allowed_sources)
 
 
 def _valid_nested(value, kind):

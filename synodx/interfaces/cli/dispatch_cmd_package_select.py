@@ -300,11 +300,14 @@ def _select_for_step(root, scan, config_view, executors, step_roles, audit_roles
         'prior_exec_deficits': exec_deficits,
         'prior_audit_deficits': audit_deficits,
         'task_trait': task_trait,
+        'online_calibration_policy': effective.get('online_calibration_policy'),
         **_p1_policy_kwargs(effective),
     }
     if not _accepts_keyword(select_seats, 'prior_exec_deficits'):
         deficit_kw.pop('prior_exec_deficits', None)
         deficit_kw.pop('prior_audit_deficits', None)
+    if not _accepts_keyword(select_seats, 'online_calibration_policy'):
+        deficit_kw.pop('online_calibration_policy', None)
     options = dict(
         models=scan.get('models'), selection_policy=config_view['selection_policy'],
         executors=executors, exec_roles=exec_roles, audit_roles=audit_roles,

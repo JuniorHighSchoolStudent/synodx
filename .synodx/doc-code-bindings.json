@@ -36,7 +36,7 @@
         "使用规则、发布门禁与许可证",
         "文档与深入阅读导航"
       ],
-      "doc_sha256": "bff3d76c4aa68140035959348aab7256f8695979100b1397f11c46a10cc7f7b8",
+      "doc_sha256": "cd8590665e1dedbab5b3c48f26cee56485b0c84f1486fbf34d52cba166e11d17",
       "bound_code_paths": [
         "synodx/interfaces/cli/cli.py",
         "synodx/interfaces/cli/cli_commands.py"
@@ -57,7 +57,7 @@
         "7.6.1 关键受治文档全生命周期管理合同",
         "13. 研究来源与当前交付边界"
       ],
-      "doc_sha256": "5f8f190f86c9e6d6d49ccf9989bd6255d6ee3a4440bad6ff4c7606afcdee2bc2",
+      "doc_sha256": "02622148a69b00e8fa67e17fc468241a00f8d5b24d84e5da2700849a31d663e1",
       "bound_code_paths": [
         "synodx/interfaces/governance/arch_layer_catalog.py"
       ],
@@ -74,7 +74,7 @@
         "受管产品切片矩阵",
         "历史交付入口"
       ],
-      "doc_sha256": "73551a5aaaa7ff6a7a4313eb7ca2f479efd0d57b74bdb3e1ff3a52b72f14e226",
+      "doc_sha256": "a33cac7f3a1adf858ffd6fca4559212a7f6596f9128b6cb4c880f00e018cac3d",
       "bound_code_paths": [
         "synodx/interfaces/governance/collaboration_status_projector.py",
         "synodx/interfaces/governance/doc_truth_auditor.py"
@@ -88,7 +88,7 @@
       "required_headings": [
         "根据配置清单与能力推荐"
       ],
-      "doc_sha256": "11471875ca9d66dcb5c5daf972152f5b295311d2a96f0faaa1009d1eb534bd5d",
+      "doc_sha256": "87c434b5c1c60c931d272d1c26631751f3c92a43746cee66bd988c1b7fbb8f89",
       "bound_code_paths": [
         "synodx/interfaces/cli/cli_product_extensions.py",
         "synodx/interfaces/remote/mcp_gateway.py",
@@ -106,7 +106,7 @@
       "path": "docs/diagrams/index.html",
       "owner_role": "visual_aid_owner",
       "required_headings": [],
-      "doc_sha256": "915b87e13618c63baa1146e78fb206856339b7fad6c8ff1cfdcdb25bf94dfbb2",
+      "doc_sha256": "7ba9d76c023602644c395c91e7f23b696c82f146b53e1e4cbdabba58e3d6dae3",
       "bound_code_paths": [
         "synodx/interfaces/governance/arch_layer_catalog.py",
         "synodx/interfaces/governance/doc_hygiene_auditor.py",
@@ -143,7 +143,7 @@
       "path": "docs/diagrams/06-multi-agent-dag-and-watchdog.svg",
       "owner_role": "visual_aid_owner",
       "required_headings": [],
-      "doc_sha256": "08056777a89ec4d39f3eae06ec36908bc70b98cf78bebe5c16cb1b4051629439",
+      "doc_sha256": "c2485f4b166c5223f69cf0388447aa490cbeb9c07a870989d72ec413a0ce8193",
       "bound_code_paths": [
         "synodx/interfaces/governance/doc_hygiene_auditor.py",
         "synodx/interfaces/governance/doc_truth_auditor.py",
@@ -170,7 +170,7 @@
       "path": "pyproject.toml",
       "owner_role": "packaging_contract_owner",
       "required_headings": [],
-      "doc_sha256": "cbc0b3a91a686f8248ea90d417d40f448602772d6529ac1ebc6b0aeccbf9dfb6",
+      "doc_sha256": "49ccd6c5a4240f23c74aed82e6d51f15cf64a9458f4bf50ff5c95ef63ffdcf20",
       "bound_code_paths": [
         "synodx/interfaces/cli/cli.py",
         "synodx/interfaces/remote/mcp_stdio_server.py"
@@ -184,7 +184,7 @@
       "required_headings": [
         "Unreleased"
       ],
-      "doc_sha256": "a00b415ebf47918a66075c9e02ad6073dc8f319a1e86a4cc8e7717e21a8439f8",
+      "doc_sha256": "a03b1460c8e0358563d18e1cf953297038b7bdc9ca51a9b416b604d646fca5b3",
       "bound_code_paths": [
         "synodx/interfaces/governance/doc_hygiene_auditor.py",
         "synodx/interfaces/governance/verification.py"
@@ -283,7 +283,7 @@
         "synodx/runtime/evidence/capability_evidence_policy.py",
         "synodx/orchestration/dispatch/dispatch_probe.py"
       ],
-      "bound_code_digest": "a0a41f40fd486c78029676cd0afe12cc5fd143e72997c04f6f1ade1de4d05e78"
+      "bound_code_digest": "66ca9fef000fd629518a5afac59b58b160753742ccb5553dff378ec325e40d18"
     },
     {
       "doc_slot": "design_scheduler_cascade_free_first",
@@ -295,7 +295,7 @@
         "synodx/interfaces/cli/dispatch_command.py",
         "synodx/orchestration/dispatch/dispatch_seats.py"
       ],
-      "bound_code_digest": "1b02792276a3d94812f0bb9a8b73885d5006c6b7bfbc827e21d48e3e0796a985"
+      "bound_code_digest": "f590bc2b0a7546760e3d27f7677320aa05929b4fc9d74706c8822803be46e7fb"
     },
     {
       "doc_slot": "design_scheduler_audit_capability",
@@ -308,7 +308,7 @@
         "synodx/orchestration/dispatch/dispatch_executor_profile.py",
         "synodx/orchestration/dispatch/dispatch_prompt.py"
       ],
-      "bound_code_digest": "b9dbfe121c9604ff8e9bd50d75d730dcaa25cd8149de9fbbd682d6b047797d8f"
+      "bound_code_digest": "c1dc783fe0350f26d77a89b61a3ac204a0ee5b06208a53ca62b30a17a12c3c76"
     },
     {
       "doc_slot": "design_scheduler_multi_project_hub",
@@ -367,7 +367,7 @@
       "path": "docs/design/governance/index.md",
       "owner_role": "design_contract_owner",
       "required_headings": [],
-      "doc_sha256": "fd256a71cc8d61ac19f63ab9dd157c7a3c8448b25a7c00ca5ddc41217f7e396c",
+      "doc_sha256": "ceaf8dbd32d57e24386b80856e2a78ba244984813d61ccb1eac12a2b4499fd33",
       "bound_code_paths": [
         "synodx/interfaces/governance/arch_doc_sync_auditor.py",
         "synodx/interfaces/governance/dispatch_governance_gate.py",
@@ -443,7 +443,7 @@
         "synodx/interfaces/remote/mobile_quick_connect.py",
         "synodx/interfaces/remote/public_tunnel_manager.py"
       ],
-      "bound_code_digest": "b53b945e6531864b6f441b6d81b52ce2e1c2f506ace6f4a8e07379251dd0fd4f"
+      "bound_code_digest": "4fd9d8ebb92bf9ad2ad974cebe26a9468b7f1281b74e0131059dd854b27237fb"
     },
     {
       "doc_slot": "design_collaboration_desktop_handshake",
@@ -480,7 +480,7 @@
       "path": "docs/design/analytics-and-trace.md",
       "owner_role": "design_contract_owner",
       "required_headings": [],
-      "doc_sha256": "b31b87c790fd7847d1ba5e9a972293b269c22b7ed17003803c6db1110df4cf3c",
+      "doc_sha256": "602684429e1ea2241df131ff14c2d23479b934247b82b954e922417a08fd3d83",
       "bound_code_paths": [
         "synodx/storage/analytics/dispatch_analytics.py",
         "synodx/telemetry/trace/trace_lane_registry.py",
@@ -512,12 +512,51 @@
         "2. 变更域路由与 Fail-Closed 铁律",
         "3. 分支治理、钩子启用与 Playwright 边界"
       ],
-      "doc_sha256": "34840ec819c7392ffc1e33e89f6621b54fdc138dfa424a2db59c136a8a85a791",
+      "doc_sha256": "12c82abf89a00e6f54babc9af7b4072887b9553d6390529e1cded02fb5ea1bd2",
       "bound_code_paths": [
         "synodx/interfaces/governance/verification.py",
         "synodx/interfaces/governance/verify_change_routing.py"
       ],
       "bound_code_digest": "b46fa1388eb1bb77781cf1c5f6b2bcdb3b9da364f6348a65eb30a190ba915ad5"
+    },
+    {
+      "doc_slot": "design_governance_trace_replay_invariants",
+      "path": "docs/design/governance/trace-replay-and-invariants.md",
+      "owner_role": "governance_trace_owner",
+      "required_headings": [
+        "1. 核心架构保证与六层单向拓扑",
+        "2. Trace 最小完备事件模型、持久主存储与三级取证",
+        "3. L1 全仓并发边界与外部 I/O 原始交换边界",
+        "4. 缓存友好上下文编译器（`compiled-context/1`）",
+        "5. 独立 Trace 分析、两阶段 Diff 与 Fleet 归因",
+        "6. 22 项确定性架构不变量（四态偏序与完整合同）",
+        "7. 12 条 Golden 矩阵、`G-08-OS`/`G-09-OS` 与验收边界",
+        "8. 三层架构更新强同步门禁与 S1–S4 分片"
+      ],
+      "doc_sha256": "e2001976206c92801ad7235290bbb776e2eca2994b6652f8fb8c820d3dd6dd4b",
+      "bound_code_paths": [
+        "synodx/runtime/execution/replay_seam.py",
+        "synodx/runtime/execution/replay_seam_handles.py",
+        "synodx/runtime/execution/context_propagation.py",
+        "synodx/runtime/execution/external_io_registry.py",
+        "synodx/policy/context/context_compiler.py",
+        "synodx/policy/trace/trace_event_contract.py",
+        "synodx/policy/trace/trace_arch_invariants.py",
+        "synodx/policy/trace/trace_diff_engine.py",
+        "synodx/storage/ledgers/store_trace_events.py",
+        "synodx/storage/ledgers/store_replay_bundles.py",
+        "synodx/orchestration/pipeline/trace_e2e_dry_run_harness.py",
+        "synodx/telemetry/trace/trace_normalizer.py",
+        "synodx/telemetry/trace/trace_invariant_auditor.py",
+        "synodx/telemetry/trace/trace_fleet_analyzer.py",
+        "synodx/telemetry/trace/trace_e2e_coordinator.py",
+        "synodx/telemetry/trace/trace_fixture_freezer.py",
+        "synodx/interfaces/cli/cli_trace_guard.py",
+        "synodx/interfaces/governance/trace_guard_coverage_gate.py",
+        "synodx/interfaces/governance/trace_invariant_self_proofs.py",
+        "synodx/policy/lifecycle/lookback_contract_policy.py"
+      ],
+      "bound_code_digest": "297f1c3eb5e7064bec04820761cfe5c285cfe99f8d5080dba50583ca197d3c38"
     }
   ]
 }

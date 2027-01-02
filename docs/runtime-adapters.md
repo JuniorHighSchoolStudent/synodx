@@ -2,7 +2,7 @@
 
 - **范围**：定义 `RuntimeAdapter`、`ExecutionProfile`、跨用户客观能力发现、ACP/结构化 CLI 传输、无头子进程防挂起看门狗与声明式执行器接入合同。
 - **维护责任 / 权威**：从属 [docs/design.md](design.md) 与 [AGENTS.md](../AGENTS.md)；隔离样例与各切片验收/合入状态以 [实施路线](roadmap.md) 及 [CHANGELOG.md](../CHANGELOG.md) 为准。
-- **状态**：完整接入设计合同（已合入主线的有界组件覆盖六层 **831** 个模块与 **32** 个统一 CLI 子命令；完整通用插件适配器持续演进）。
+- **状态**：完整接入设计合同（已合入主线的有界组件覆盖六层 **854** 个模块与 **32** 个统一 CLI 子命令；完整通用插件适配器持续演进）。
 - **来源**：[docs/design.md](design.md#41-角色完全可配置)、[docs/design/configuration.md](design/configuration.md)、[docs/design/scheduler/probe-lifecycle.md](design/scheduler/probe-lifecycle.md)。
 
 ## 1. 分离的配置维度
@@ -61,6 +61,7 @@
 - **ACP CLI 预算透传与权限范围（`acp-exec`）**：`--max-readonly-{tool-calls,return-bytes}` 按 `is not None` 保留显式 `0` 并拦截非法入参（退出码 `2`、错误码白名单），仅在 `--permission-policy allow_readonly` 下约束客户端仲裁操作（字节限额仅计客户端 `fs/read_text_file` UTF-8 返回字节；`deny_all`/`allow_all` 诚实上报 `"unconfigured"`）。
 - **ACP 桥接单次快照与跨重试预算守恒（`acp_exec_bridge*.py`）**：`run_acp_turn` 单次读取不可变 `last_turn_stats` 快照贯穿计量校验、`acp-exec-result/1` 9 项遥测与跨 `capacity_retries` 守恒；截断/达上限时粘滞锁存饱和下轮 `prior` 而信封保留真实累计字节，模糊 0 字节耗尽停止重试并置 `retryable=False`，缺失计量证据返回 `readonly_budget_accounting_unverified`。
 - **无头子进程隔离与双计时器看门狗（`watched-exec`）**：`process_env_policy.py` 与 `headless_subprocess_watchdog.py` 统一裁剪宿主阻断环境变量与钩子回流、强制闭合 `stdin` EOF、以落盘文件 `os.fstat` 字节增长驱动双计时器防挂起、校验 `protected_paths` SHA-256 防篡改，并在超时/取消时递归清理后代进程树产出 `qualified_stop_proven`（详参 [lease-and-recovery.md](design/scheduler/lease-and-recovery.md)）。
+- **L1 统一执行端口与外部 I/O 出口边界（`planned`）**：全仓 13 处线程池传播与 9 类外部 I/O 原始交换录放合同见 [trace-replay-and-invariants.md](design/governance/trace-replay-and-invariants.md)。
 
 ## 5. 外部扩展与固定样例边界
 

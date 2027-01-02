@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import copy, importlib, threading, time, uuid
 from collections.abc import Callable, Mapping
-from concurrent.futures import ThreadPoolExecutor
+from synodx.runtime.execution.context_propagation import ContextPropagatingPool
 from pathlib import Path
 
 from synodx.interfaces.cli.dispatch_working_tree_retry import _invoke_seat_with_cold_start_retry
@@ -108,13 +108,13 @@ def _preallocate_parallel_audit_plan(
             quota_evidence=quota, prior_pool_usage=prior_pool, prior_audit_usage=prior_audit,
             enforce_exec_le_audit_default=_enforce_default(ev_policy),
             pool_concurrency_limits=effective.get('pool_concurrency_limits') or None,
-            model_credit_multipliers=effective.get('model_credit_multipliers'),
+            model_credit_multipliers=effective.get('model_credit_multipliers'), max_credit_multiplier=getattr(args, 'max_credit_multiplier', None),
             active_cooldowns=_load_active_cooldowns(root, now_ts), pool_coverage_probe=True,
             ondemand_probe=True, eager_background_probe=False, probe_budget=wave_budget,
             public_prior=public_prior, audit_role_requirements=reqs,
             required_tool_access='readonly_repo' if req_ro else 'any',
             advisory_required_tool_access='readonly_repo' if adv_ro else 'any',
-            require_sensitive_read_isolation=req_sri, **deficits_kw, **_p1_policy_kwargs(effective), **adv_kw)
+            require_sensitive_read_isolation=req_sri, online_calibration_policy=effective.get('online_calibration_policy'), **deficits_kw, **_p1_policy_kwargs(effective), **adv_kw)
         if getattr(args, '_review_only', False):
             def choose(group, tiers, budget):
                 requirements = {r: _audit_seat_requirement(wave_args, effective, {'role': r}) for r in group}
@@ -202,7 +202,7 @@ def _execute_parallel_seats(
     sibling_outs = tuple(p for _, s_a, raw_p, wp_p in jobs for p in (raw_p, wp_p, s_a.receipt))
     for _, s_args, _, _ in jobs:
         s_args._wave_verified_sibling_outputs, s_args._overflow_budget = sibling_outs, shared_budget
-    with ThreadPoolExecutor(max_workers=max(1, len(jobs))) as pool:
+    with ContextPropagatingPool(max_workers=max(1, len(jobs))) as pool:
         futures = [(role, raw_p, wp_p, pool.submit(_invoke_seat_with_cold_start_retry, s_args, dispatch_audit_fn)) for role, s_args, raw_p, wp_p in jobs]
         rows = list(preset_rows)
         for role, raw_p, wp_p, fut in futures:

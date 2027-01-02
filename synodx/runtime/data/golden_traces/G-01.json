@@ -1,0 +1,173 @@
+{
+  "schema": "replay-bundle/1",
+  "run_id": "dryrun-g-01-no_sub",
+  "tier": "public_sanitized_fixture",
+  "capture_tier": "replay_complete",
+  "replay_fidelity": "exact",
+  "trigger_reason": "golden_matrix:G-01",
+  "promoted_at": 1700000000.005,
+  "raw_input_sha256": "b8e35972b7ce2cfcbe80a262f7759355f8e9cfc8ec53aff6bfce085055e06c17",
+  "sanitized_input_sha256": "b8e35972b7ce2cfcbe80a262f7759355f8e9cfc8ec53aff6bfce085055e06c17",
+  "config_snapshot": {
+    "golden_id": "G-01",
+    "mode": "no_subprocess_isolated_fs"
+  },
+  "exchanges": [],
+  "events": [
+    {
+      "schema": "trace-event/1",
+      "event_id": "evt-00000001",
+      "seq": 1,
+      "ts_ms": 1700000000005,
+      "monotonic_ns": 1005000000,
+      "project_id": "proj-g-01",
+      "trace_id": "trace-g-01",
+      "run_id": "dryrun-g-01-no_sub",
+      "task_id": null,
+      "stage_id": null,
+      "logical_operation_id": "op.observe.onboard",
+      "attempt_ordinal": 1,
+      "attempt_id": null,
+      "physical_call_id": null,
+      "source_kind": "harness",
+      "source_record_ref": null,
+      "kind": "task.lifecycle",
+      "causal_parent_ids": [],
+      "actor": {
+        "role_slot": null,
+        "pool": null,
+        "model": null,
+        "origin_family": null
+      },
+      "policy_digest": "1111111111111111111111111111111111111111111111111111111111111111",
+      "code_anchor_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "payload": {
+        "mode": "observe",
+        "pre_workspace_digest": "72885279ff95600dcb96a2c0e4e12fed575bdd25c4ad8e37941cdbeb6aa8ff61",
+        "post_workspace_digest": "72885279ff95600dcb96a2c0e4e12fed575bdd25c4ad8e37941cdbeb6aa8ff61",
+        "elevation_denied_for_viewer": true,
+        "disabled_pools": [
+          "disabled-pool"
+        ]
+      }
+    }
+  ],
+  "events_meta": {
+    "schema": "trace-events-meta/1",
+    "run_id": "dryrun-g-01-no_sub",
+    "first_seq": 1,
+    "last_seq": 1,
+    "event_count": 1,
+    "missing_ranges": [],
+    "dropped_count": 0,
+    "complete": true,
+    "write_errors": []
+  },
+  "viewer_outputs": {
+    "surface": "dashboard_viewer_redaction",
+    "payload": {
+      "schema": "dashboard-snapshot/1",
+      "project_id": "proj-g-01",
+      "mode": "observe",
+      "summary": {
+        "project_id": "proj-g-01",
+        "mode": "observe",
+        "pool_count": 1
+      },
+      "config_view": {
+        "project_sha256": null,
+        "global_sha256": null,
+        "effective": {
+          "project_id": null,
+          "mode": null
+        }
+      },
+      "pools": {
+        "pool_count": 0,
+        "allowed_count": 0,
+        "blocked_count": 0,
+        "quota_exhausted_count": 0,
+        "status": "unknown"
+      },
+      "active_cooldowns": [],
+      "cost_summary": {
+        "cost_source": "unknown",
+        "usage_source": "unknown",
+        "cost_coverage_bucket": "none",
+        "has_known_cost": false,
+        "total_count": 0,
+        "redacted": true
+      },
+      "pool_quotas": {
+        "status": "unknown",
+        "pool_count": 0,
+        "low_count": 0,
+        "exhausted_count": 0,
+        "redacted": true
+      },
+      "roster_drift_alerts": {
+        "alert_count": 0,
+        "has_drift_alert": false,
+        "redacted": true
+      },
+      "token_summary": {
+        "usage_source": "unknown",
+        "token_coverage_bucket": "none",
+        "total_count": 0,
+        "redacted": true
+      },
+      "public_prior": {
+        "status": "not_configured",
+        "loaded": false,
+        "entry_count": 0,
+        "redacted": true
+      },
+      "gc_health": {
+        "metrics_status": "unknown",
+        "resumable_count": null,
+        "gc_candidate_count": null,
+        "reclaimable_bytes": null,
+        "bloat_warning": null,
+        "fast_mode": false,
+        "deep_scan_skipped": false,
+        "resumable_items": [],
+        "redacted": true
+      },
+      "bootstrap_eval": {
+        "schema": "bootstrap-eval-status/1",
+        "status": "unknown",
+        "ledger_corrupt": false,
+        "observation_count": 0,
+        "lesson_counts": {
+          "observation": 0,
+          "draft": 0,
+          "verified": 0,
+          "active": 0,
+          "retired": 0,
+          "superseded": 0
+        },
+        "holdout_eval_count": 0,
+        "promoted_eval_count": 0,
+        "has_pending_evidence": false,
+        "active_trial_status": "none",
+        "active_trial_samples_used": null,
+        "active_trial_max_samples": null,
+        "cost_coverage_status": "unknown",
+        "redacted": true
+      },
+      "trellis_context": {
+        "plugin_id": "unknown",
+        "plugin_state": "unknown",
+        "active": false,
+        "spec_count": 0,
+        "task_count": 0,
+        "citation_only": true,
+        "redacted": true
+      },
+      "viewer": true,
+      "redacted": true,
+      "snapshot_revision_digest": "3a0493310f640b4d173e6b5218ea30592da25e6e657d5e27e41eb4aa279de48f"
+    }
+  },
+  "bundle_sha256": "35a67fe487a4570525b619fa230c1c186143ec6496e10c7bfb4d8feb21b3d0eb"
+}

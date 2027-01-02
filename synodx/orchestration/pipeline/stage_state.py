@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import json
-from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from concurrent.futures import FIRST_COMPLETED, wait
+from synodx.runtime.execution.context_propagation import ContextPropagatingPool
 from pathlib import Path
 
 from synodx.runtime.io_primitives import is_hex64
@@ -336,7 +337,7 @@ def run_feature_steps(packages, *, path, identity, max_workers, max_repairs,
             return state
         _recover_feature_inflight(state, state_path, bool(review_batch and resume_batch))
         stopped = False
-        with ThreadPoolExecutor(max_workers=max_workers) as pool:
+        with ContextPropagatingPool(max_workers=max_workers) as pool:
             in_flight = {}
             while True:
                 while not stopped and len(in_flight) < max_workers:

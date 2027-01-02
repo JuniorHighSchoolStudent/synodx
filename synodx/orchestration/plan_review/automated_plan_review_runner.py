@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import time
 from collections.abc import Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import as_completed
+from synodx.runtime.execution.context_propagation import ContextPropagatingPool
 from functools import partial
 from pathlib import Path
 
@@ -190,7 +191,7 @@ def _run_r2_wave(
 
     failed: list[tuple[Mapping, Exception]] = []
     occupied = {str(s["origin_family"]).strip().lower() for s in quorum["formal_seats"] if s.get("origin_family")}
-    with ThreadPoolExecutor(max_workers=max(1, len(formal_seats))) as pool:
+    with ContextPropagatingPool(max_workers=max(1, len(formal_seats))) as pool:
         for future in as_completed([pool.submit(_one_r2, s) for s in formal_seats]):
             seat, parsed, err = future.result()
             if err is not None or parsed is None:

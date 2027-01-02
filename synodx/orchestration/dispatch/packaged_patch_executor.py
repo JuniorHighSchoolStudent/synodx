@@ -9,6 +9,8 @@ import subprocess
 from pathlib import Path
 
 from synodx.runtime.execution.process_env_policy import runtime_timeout
+from synodx.runtime.execution.replay_seam import require_replay_seam_or_none
+from synodx.runtime.execution.replay_seam_handles import check_verifier_reentrancy
 from synodx.orchestration.dispatch.packaged_patch_validation import (
     PackagedPatchError,
     RESULT_SCHEMA,
@@ -183,19 +185,20 @@ def _work_attempt(
     snapshot = snapshot_workspace_files(plans)
     touched = apply_planned_operations(plans)
     if verify_cmd:
-        proc = subprocess.run(
-            verify_cmd,
-            shell=True,
-            cwd=str(workspace),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=timeout_sec,
-        )
-        if proc.returncode != 0:
+        check_verifier_reentrancy(str(verify_cmd))
+        seam = require_replay_seam_or_none("io.verifier.packaged_patch")
+        if seam is not None:
+            ex = seam.intercept_verifier(str(verify_cmd), Path(workspace))
+            rc, out_t, err_t = int(ex.exit_code), ex.stdout_text, ex.stderr_text
+        else:
+            proc = subprocess.run(
+                verify_cmd, shell=True, cwd=str(workspace), capture_output=True,
+                text=True, encoding="utf-8", errors="replace", timeout=timeout_sec,
+            )
+            rc, out_t, err_t = proc.returncode, proc.stdout or "", proc.stderr or ""
+        if rc != 0:
             restore_workspace_files(snapshot)
-            tail = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()[-400:]
+            tail = (out_t + "\n" + err_t).strip()[-400:]
             return _attempt_failure("verify_failed", f"verify_failed: {tail}")
 
     commit_sha = None

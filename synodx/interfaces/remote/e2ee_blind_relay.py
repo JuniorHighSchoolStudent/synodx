@@ -7,6 +7,7 @@ from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import Request, urlopen
+from synodx.runtime.execution.replay_seam import require_replay_seam_or_none
 
 try:
     from cryptography.hazmat.primitives import hashes, serialization
@@ -258,6 +259,9 @@ class HostOutboundRelayBridge:
         self._lock = threading.Lock()
 
     def _post_pending(self, timeout_sec):
+        seam = require_replay_seam_or_none("io.net.e2ee_blind_relay")
+        if seam is not None:
+            seam.deny_network_egress("io.net.e2ee_blind_relay", self.relay_url + "/relay/v1/push")
         seq, envelope = self._pending
         raw = json.dumps(envelope, separators=(",", ":")).encode("utf-8")
         request = Request(self.relay_url + "/relay/v1/push", data=raw, headers={"Content-Type": "application/json"}, method="POST")
@@ -269,6 +273,9 @@ class HostOutboundRelayBridge:
         self._pending = None
 
     def pump_once(self, *, timeout_sec: float = 5.0) -> int:
+        seam = require_replay_seam_or_none("io.net.e2ee_blind_relay")
+        if seam is not None:
+            seam.deny_network_egress("io.net.e2ee_blind_relay", self.relay_url + "/relay/v1/pull")
         with self._lock:
             count = 0
             if self._pending is not None:

@@ -29,7 +29,9 @@ from synodx.policy.config.layered_config_manager import (
 )
 
 from synodx.interfaces.cli.dispatch_cmd_constants import (
+    _load_pool_deficits,
     _normalized_cli_families,
+    _p1_policy_kwargs,
     _packaged_verify_cmd,
     _resolve_probe_budget,
 )
@@ -50,6 +52,7 @@ from synodx.interfaces.cli.dispatch_cmd_holds import (
 )
 from synodx.interfaces.cli.dispatch_cmd_plan_binding import _attempt_usage_cost
 from synodx.interfaces.cli.dispatch_cmd_package_select import (
+    _advisory_policy_kwargs,
     _resolve_structured_write_set_for_dispatch,
     _should_eager_background_probe,
     _strict_trellis_setup,
@@ -352,6 +355,12 @@ def _plan_draft_context(args) -> dict:
         'project_id': effective.get('project_id'),
         'attempt_usage_cost': _attempt_usage_cost,
         'no_record_usage': bool(getattr(args, 'no_record_usage', False)),
+        'advisory_policy_kwargs': _advisory_policy_kwargs(effective),
+        'p1_policy_kwargs': _p1_policy_kwargs(effective),
+        'prior_exec_deficits': (None if getattr(args, 'prior_pool_usage', None) is not None
+                                else _load_pool_deficits(root, 'exec')),
+        'prior_audit_deficits': (None if getattr(args, 'prior_pool_usage', None) is not None
+                                 else _load_pool_deficits(root, 'audit')),
     }
 
 

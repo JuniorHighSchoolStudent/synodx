@@ -3,7 +3,7 @@
 import threading
 import time
 from collections.abc import Mapping
-from concurrent.futures import ThreadPoolExecutor
+from synodx.runtime.execution.context_propagation import ContextPropagatingPool
 from pathlib import Path
 
 from synodx.runtime.evidence.capability_evidence_ledger import detect_quota_or_billing_fault, mark_stale, record_evidence
@@ -302,7 +302,7 @@ def probe_items(items, *, executors, project_root, evidence_policy=None,
                            use_dispatch_default_ttl=use_dispatch_default_ttl)
                 for item in planned]
     semaphores = _pool_semaphores(planned, max_workers, pool_concurrency_limits)
-    with ThreadPoolExecutor(max_workers=min(max_workers, len(planned))) as executor:
+    with ContextPropagatingPool(max_workers=min(max_workers, len(planned))) as executor:
         futures = [executor.submit(_guarded_probe, item, semaphores,
                                    executors=executors, project_root=project_root,
                                    evidence_policy=evidence_policy, ttl_seconds=ttl_seconds,

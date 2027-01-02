@@ -8,7 +8,7 @@ Unknown costs stay ``None``/unknown — they are never coerced to 0 or 1.
 import math
 from collections.abc import Mapping
 
-from synodx.runtime.evidence.capability_evidence_tiers import CURRENT_TIER_TAXONOMY_VERSION, EXEC_RANK, normalize_capability_tier, parse_tier_taxonomy_version
+from synodx.runtime.evidence.capability_evidence_tiers import AUDIT_RANK, CURRENT_TIER_TAXONOMY_VERSION, EXEC_RANK, normalize_capability_tier, parse_tier_taxonomy_version
 from synodx.policy.routing.cost_quota_policy import DEFAULT_COST_BALANCE_MODE, VALID_COST_BALANCE_MODES, free_first_cost_bucket, resolve_public_prior_entry
 
 COST_SOURCE_POOL_MODEL = "config_pool_model"
@@ -133,7 +133,8 @@ def order_models_by_credit(models, multipliers, tier_overrides=None, *,
 
 
 def satisfies_exec_tier(model_tier, exec_tier) -> bool:
-    """True only when both tiers are known exec tiers and the model meets the rank."""
-    if exec_tier not in EXEC_RANK or model_tier not in EXEC_RANK:
+    """True when ``exec_tier`` is a known exec tier and ``model_tier`` meets its rank."""
+    if exec_tier not in EXEC_RANK:
         return False
-    return EXEC_RANK[model_tier] >= EXEC_RANK[exec_tier]
+    rank = EXEC_RANK.get(model_tier, AUDIT_RANK.get(model_tier))
+    return rank is not None and rank >= EXEC_RANK[exec_tier]

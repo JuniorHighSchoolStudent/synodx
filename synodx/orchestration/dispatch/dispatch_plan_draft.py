@@ -83,31 +83,34 @@ def _unavailable_plan_seat_error(selection, executors) -> tuple[str, str]:
 def _resolve_plan_seat(args, context) -> dict:
     """Resolve the single read-only PLAN seat through the shared allocator."""
     effective = context['effective']
+    adv_keys = ('audit_quorum_shortage_strategy', 'quorum_shortage_min_reviewers',
+                'quorum_shortage_min_supervisors', 'degraded_audit_fallback_tiers',
+                'advisory_seats_enabled', 'advisory_seat_count')
+    adv_kw = dict(context.get('advisory_policy_kwargs') or (
+        {k: effective[k] for k in adv_keys if k in effective} if isinstance(effective, Mapping) else {}))
+    extra_kw = {**(context.get('p1_policy_kwargs') or {}), **adv_kw,
+                **{k: context[k] for k in ('prior_exec_deficits', 'prior_audit_deficits') if context.get(k) is not None}}
+    if isinstance(effective, Mapping) and effective.get('online_calibration_policy') is not None:
+        extra_kw['online_calibration_policy'] = effective['online_calibration_policy']
     return select_seats(
         context['root'], models=(context['scan'] or {}).get('models'),
         selection_policy=context['config_view']['selection_policy'],
-        executors=context['executors'], exec_roles=(),
-        audit_roles=('PLAN',),
+        executors=context['executors'], exec_roles=(), audit_roles=('PLAN',),
         author_families=context['author_families'], now_ts=context['now_ts'],
-        refresh_stale=context['refresh_stale'],
-        ttl_seconds=context['ttl_seconds'],
-        evidence_policy=context['dispatch_policy'],
-        quota_evidence=context['quota'],
+        refresh_stale=context['refresh_stale'], ttl_seconds=context['ttl_seconds'],
+        evidence_policy=context['dispatch_policy'], quota_evidence=context['quota'],
         prior_pool_usage=context['prior_usage'],
         enforce_exec_le_audit_default=context['enforce_exec_le_audit_default'],
         prior_audit_usage=context['prior_audit'],
         pool_concurrency_limits=effective.get('pool_concurrency_limits') or None,
         model_credit_multipliers=effective.get('model_credit_multipliers'),
         max_credit_multiplier=context.get('max_credit_multiplier'),
-        active_cooldowns=context['active_cooldowns'],
-        quota_low_pools=context['quota_low_pools'],
+        active_cooldowns=context['active_cooldowns'], quota_low_pools=context['quota_low_pools'],
         pool_coverage_probe=True, probe_budget=context['probe_budget'],
-        probe_budget_state=context['probe_budget_state'],
-        public_prior=context['public_prior'],
-        explicit_now_ts=context['explicit_now_ts'],
-        eligible_exec_roles=(), min_exec_rank=1, purpose='plan',
-        recent_records=context['recent_records'],
-        project_id=context['project_id'], failed_attempts=())
+        probe_budget_state=context['probe_budget_state'], public_prior=context['public_prior'],
+        explicit_now_ts=context['explicit_now_ts'], eligible_exec_roles=(), min_exec_rank=1,
+        purpose='plan', recent_records=context['recent_records'],
+        project_id=context['project_id'], failed_attempts=(), **extra_kw)
 
 
 def _plan_assignment(selection) -> tuple[dict | None, dict | None]:

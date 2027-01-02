@@ -11,12 +11,8 @@ import subprocess
 import tempfile
 import time
 from contextlib import contextmanager
-from synodx.telemetry.watchdog.headless_isolation_policy import (
-    WatchdogConfigError,
-    diff_protected_paths,
-    is_link_or_reparse,
-    sha256_file,
-)
+from synodx.runtime.execution.replay_seam import is_bound_replay_process_handle
+from synodx.telemetry.watchdog.headless_isolation_policy import WatchdogConfigError, diff_protected_paths, is_link_or_reparse, sha256_file
 
 
 _is_link = is_link_or_reparse
@@ -133,6 +129,9 @@ def _force_stage(proc):
 
 
 def terminate_process_tree(proc, *, graceful_sec: float = 0.0) -> tuple[bool, bool]:
+    if is_bound_replay_process_handle(proc):
+        proc.kill()
+        return (True, True)
     if proc.poll() is not None and (os.name == "nt" or _group_cleared(proc.pid)):
         return (False, True)
     try:

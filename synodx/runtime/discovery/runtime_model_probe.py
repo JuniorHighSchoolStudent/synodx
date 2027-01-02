@@ -5,7 +5,8 @@ import os
 import subprocess
 import tempfile
 import time
-from concurrent.futures import ThreadPoolExecutor
+from synodx.runtime.execution.context_propagation import ContextPropagatingPool
+from synodx.runtime.execution.replay_seam import require_replay_seam_or_none
 from datetime import datetime, timezone
 from pathlib import Path
 from synodx.runtime.evidence.capability_evidence_catalog_cache import (
@@ -56,6 +57,9 @@ def _isolated_probe_exe(argv, merged, blocked):
 
 
 def _run_argv(argv, timeout, *, env_overrides=None, blocked_env_keys=()):
+    seam = require_replay_seam_or_none("io.probe.model_catalog")
+    if seam is not None:
+        return seam.intercept_probe_source("command", argv=argv)
     blocked = tuple(blocked_env_keys or ())
     if env_overrides is None and not blocked:
         exe = _resolve_exe(argv[0])
@@ -110,6 +114,9 @@ def _read_source(source):
             return _run_argv(argv, timeout, env_overrides=expanded, blocked_env_keys=blocked)
     if kind not in ('json_file', 'text_file'):
         raise ValueError('unsupported source')
+    seam = require_replay_seam_or_none("io.probe.model_catalog")
+    if seam is not None:
+        return seam.intercept_probe_source(kind, path=str(source.get('path') or ''))
     raw = Path(_expand(source['path'])).read_text(encoding='utf-8', errors='replace')
     return _strip_ansi(raw), None
 
@@ -283,7 +290,7 @@ def probe_all_pools_cache_first(
         origin = 'partial_cache_no_live_probe' if results else 'cache_miss_no_live_probe'
         return results, origin
     if missing:
-        with ThreadPoolExecutor(max_workers=6) as pool:
+        with ContextPropagatingPool(max_workers=6) as pool:
             probed = {item['pool']: item for item in pool.map(probe_pool, missing)}
         fresh = _retry_empty_command_pools(missing, probed)
         results = {**results, **fresh}

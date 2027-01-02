@@ -59,6 +59,10 @@ jobs:
           else
             python -B -m synodx verify --full
           fi
+      - name: Run 12-Golden offline trace architecture guard matrix
+        continue-on-error: ${{ matrix.os == 'ubuntu-latest' }}
+        shell: bash
+        run: python -B -m synodx analytics --trace-audit --replay-mode no_subprocess_isolated_fs --json
 
   frontend-build-and-sync:
     name: Frontend Build & Asset Sync
@@ -111,12 +115,13 @@ jobs:
           assert not bad, f"Forbidden entries in dist: {bad[:20]}"
           print(f"Dist hygiene OK: {len(names)} archive entries checked.")
           PY
-      - name: Clean-venv zero-dep install smoke test
+      - name: Clean-venv zero-dep install & out-of-repo wheel trace guard smoke
         run: |
           python -m venv /tmp/synodx-smoke
           /tmp/synodx-smoke/bin/pip install --no-deps dist/*.whl
           /tmp/synodx-smoke/bin/synodx --help >/dev/null
           /tmp/synodx-smoke/bin/python -m synodx docs audit
+          (cd /tmp && /tmp/synodx-smoke/bin/python -m synodx analytics --trace-audit --replay-mode no_subprocess_isolated_fs --json >/dev/null)
 
   playwright-e2e:
     name: Playwright Browser E2E (ubuntu-latest)
@@ -178,3 +183,5 @@ jobs:
             export TMP="$LONG_TMP"
           fi
           python -B -m synodx verify --full
+          python -B -m synodx analytics --trace-audit --replay-mode hermetic_local_git --json >/dev/null
+          python -B -m unittest tests.test_s3_os_integration_guards

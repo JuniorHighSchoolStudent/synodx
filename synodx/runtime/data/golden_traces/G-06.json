@@ -1,0 +1,241 @@
+{
+  "schema": "replay-bundle/1",
+  "run_id": "dryrun-g-06-no_sub",
+  "tier": "public_sanitized_fixture",
+  "capture_tier": "replay_complete",
+  "replay_fidelity": "sanitized_adapted",
+  "trigger_reason": "golden_matrix:G-06",
+  "promoted_at": 1700000000.0700006,
+  "raw_input_sha256": "c36505f81bd62634ea40f39ac12d5303dba97a3384b139a968895ae3a12a4a26",
+  "sanitized_input_sha256": "e172d99b93e16a98902277dfb9b418b70b09906605af7c95137826d8e5d59586",
+  "config_snapshot": {
+    "golden_id": "G-06",
+    "mode": "no_subprocess_isolated_fs"
+  },
+  "exchanges": [
+    {
+      "run_id_scope": "dryrun-g-06-no_sub",
+      "seam": "local_git",
+      "logical_operation_id": "op.default",
+      "attempt_ordinal": 1,
+      "occurrence": 1,
+      "wall_time_ms": 1700000000000,
+      "monotonic_ns": 1000000000,
+      "metadata": {
+        "selector": {
+          "git_op": "rev_parse_head",
+          "root": "<HOST_HOME>\\AppData\\Local\\Temp\\synodx-g-06-6yaqtigi"
+        },
+        "returncode": 0
+      }
+    },
+    {
+      "run_id_scope": "dryrun-g-06-no_sub",
+      "seam": "cli_launch",
+      "logical_operation_id": "op.default",
+      "attempt_ordinal": 1,
+      "occurrence": 1,
+      "wall_time_ms": 1700000000025,
+      "monotonic_ns": 1025000000,
+      "metadata": {
+        "selector": {
+          "pool": "free-pool-1",
+          "model": "free-s1-a",
+          "role": null,
+          "mode": "ask",
+          "argv_prefix": [
+            "f"
+          ]
+        },
+        "returncode": 1,
+        "reason": "exited"
+      }
+    },
+    {
+      "run_id_scope": "dryrun-g-06-no_sub",
+      "seam": "cli_launch",
+      "logical_operation_id": "op.default",
+      "attempt_ordinal": 1,
+      "occurrence": 2,
+      "wall_time_ms": 1700000000050,
+      "monotonic_ns": 1050000000,
+      "metadata": {
+        "selector": {
+          "pool": "free-pool-2",
+          "model": "free-s1-b",
+          "role": null,
+          "mode": "ask",
+          "argv_prefix": [
+            "f"
+          ]
+        },
+        "returncode": 0,
+        "reason": "exited"
+      }
+    }
+  ],
+  "events": [
+    {
+      "schema": "trace-event/1",
+      "event_id": "evt-00000001",
+      "seq": 1,
+      "ts_ms": 1700000000055,
+      "monotonic_ns": 1055000000,
+      "project_id": "proj-g-06",
+      "trace_id": "trace-g-06",
+      "run_id": "dryrun-g-06-no_sub",
+      "task_id": null,
+      "stage_id": null,
+      "logical_operation_id": "op.wta.route",
+      "attempt_ordinal": 1,
+      "attempt_id": null,
+      "physical_call_id": null,
+      "source_kind": "dispatch_ledger",
+      "source_record_ref": null,
+      "kind": "routing.decision",
+      "causal_parent_ids": [],
+      "actor": {
+        "role_slot": "REVIEW-1",
+        "pool": "free-pool-2",
+        "model": "free-s1-b",
+        "origin_family": "anthropic"
+      },
+      "policy_digest": "1111111111111111111111111111111111111111111111111111111111111111",
+      "code_anchor_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "payload": {
+        "disabled_pools": [
+          "disabled-pool"
+        ],
+        "allow_paid": false,
+        "tier_policy": "free_s1_first",
+        "free_s1_available": true,
+        "selected_credit_multiplier": 0.0,
+        "selected_cost_known": true,
+        "code_anchor": "d13be869aafe84703abfaec2b6f1d3097040f800"
+      }
+    },
+    {
+      "schema": "trace-event/1",
+      "event_id": "evt-00000002",
+      "seq": 2,
+      "ts_ms": 1700000000060,
+      "monotonic_ns": 1060000000,
+      "project_id": "proj-g-06",
+      "trace_id": "trace-g-06",
+      "run_id": "dryrun-g-06-no_sub",
+      "task_id": null,
+      "stage_id": null,
+      "logical_operation_id": "op.wta.call1",
+      "attempt_ordinal": 1,
+      "attempt_id": null,
+      "physical_call_id": "call-g06-1",
+      "source_kind": "replay_seam",
+      "source_record_ref": null,
+      "kind": "model.invocation",
+      "causal_parent_ids": [],
+      "actor": {
+        "role_slot": "REVIEW-1",
+        "pool": "free-pool-1",
+        "model": "free-s1-a",
+        "origin_family": "openai"
+      },
+      "policy_digest": "1111111111111111111111111111111111111111111111111111111111111111",
+      "code_anchor_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "payload": {
+        "ok": false,
+        "expected_model_id": "free-s1-a",
+        "observed_model_id": "unknown",
+        "raw_observed_model_present": false,
+        "credit_multiplier": 0.0,
+        "cost_status": "free_pool_unpriced",
+        "total_tokens": 0
+      }
+    },
+    {
+      "schema": "trace-event/1",
+      "event_id": "evt-00000003",
+      "seq": 3,
+      "ts_ms": 1700000000065,
+      "monotonic_ns": 1065000000,
+      "project_id": "proj-g-06",
+      "trace_id": "trace-g-06",
+      "run_id": "dryrun-g-06-no_sub",
+      "task_id": null,
+      "stage_id": null,
+      "logical_operation_id": "op.wta.call2",
+      "attempt_ordinal": 2,
+      "attempt_id": null,
+      "physical_call_id": "call-g06-2",
+      "source_kind": "replay_seam",
+      "source_record_ref": null,
+      "kind": "model.invocation",
+      "causal_parent_ids": [],
+      "actor": {
+        "role_slot": "REVIEW-1",
+        "pool": "free-pool-2",
+        "model": "free-s1-b",
+        "origin_family": "anthropic"
+      },
+      "policy_digest": "1111111111111111111111111111111111111111111111111111111111111111",
+      "code_anchor_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "payload": {
+        "ok": true,
+        "expected_model_id": "free-s1-b",
+        "observed_model_id": "free-s1-b",
+        "raw_observed_model_present": true,
+        "credit_multiplier": 0.0,
+        "cost_status": "free_pool_unpriced",
+        "total_tokens": 110
+      }
+    },
+    {
+      "schema": "trace-event/1",
+      "event_id": "evt-00000004",
+      "seq": 4,
+      "ts_ms": 1700000000070,
+      "monotonic_ns": 1070000000,
+      "project_id": "proj-g-06",
+      "trace_id": "trace-g-06",
+      "run_id": "dryrun-g-06-no_sub",
+      "task_id": null,
+      "stage_id": null,
+      "logical_operation_id": "op.wta.verdict",
+      "attempt_ordinal": 1,
+      "attempt_id": null,
+      "physical_call_id": null,
+      "source_kind": "dispatch_ledger",
+      "source_record_ref": null,
+      "kind": "review.governance_action",
+      "causal_parent_ids": [],
+      "actor": {
+        "role_slot": "REVIEW-1",
+        "pool": "free-pool-2",
+        "model": "free-s1-b",
+        "origin_family": "anthropic"
+      },
+      "policy_digest": "1111111111111111111111111111111111111111111111111111111111111111",
+      "code_anchor_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "payload": {
+        "seat_class": "formal",
+        "formal_vote_weight": 1,
+        "tainted_families": [
+          "google"
+        ],
+        "verdict": "PASS"
+      }
+    }
+  ],
+  "events_meta": {
+    "schema": "trace-events-meta/1",
+    "run_id": "dryrun-g-06-no_sub",
+    "first_seq": 1,
+    "last_seq": 4,
+    "event_count": 4,
+    "missing_ranges": [],
+    "dropped_count": 0,
+    "complete": true,
+    "write_errors": []
+  },
+  "viewer_outputs": null,
+  "bundle_sha256": "c4b42ee0c64366e34f28414f44c356e2b0980e544f69b791ff6572746a1f8576"
+}

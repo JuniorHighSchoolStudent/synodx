@@ -5,7 +5,8 @@ from __future__ import annotations
 import threading
 import time
 from collections.abc import Mapping, Sequence
-from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from concurrent.futures import FIRST_COMPLETED, wait
+from synodx.runtime.execution.context_propagation import ContextPropagatingPool
 from pathlib import Path
 from typing import Any
 
@@ -149,7 +150,7 @@ def _verify_shortage_lock_stability(state: dict[str, Any]) -> bool:
 
 
 def _dispatch_shortage_round(
-    executor: ThreadPoolExecutor, wp_id: str, state: dict[str, Any],
+    executor: ContextPropagatingPool, wp_id: str, state: dict[str, Any],
     busy: set[str], limits: dict[str, Any], max_parallel: int,
     active_futures: dict[Any, tuple[str, str, str, str]],
     active_profiles: set[str], active_pools: dict[str, int],
@@ -180,7 +181,7 @@ def _plan_advisory_picks(
 
 
 def _submit_audit_picks(
-    executor: ThreadPoolExecutor, wp_id: str, state: dict[str, Any],
+    executor: ContextPropagatingPool, wp_id: str, state: dict[str, Any],
     picks: list[tuple[str, str, str, str | None, Mapping[str, Any]]],
     max_parallel: int, active_futures: dict[Any, tuple[str, str, str, str]],
     active_profiles: set[str], active_pools: dict[str, int],
@@ -194,7 +195,7 @@ def _submit_audit_picks(
 
 
 def _dispatch_package_round(
-    executor: ThreadPoolExecutor, wp_id: str, state: dict[str, Any],
+    executor: ContextPropagatingPool, wp_id: str, state: dict[str, Any],
     busy: set[str], limits: dict[str, Any], max_parallel: int,
     active_futures: dict[Any, tuple[str, str, str, str]],
     active_profiles: set[str], active_pools: dict[str, int],
@@ -246,7 +247,7 @@ def _run_locked_audit_wave(
     active_futures: dict[Any, tuple[str, str, str, str]] = {}
     hooks = _wave_hooks()
 
-    with ThreadPoolExecutor(max_workers=max_parallel) as executor:
+    with ContextPropagatingPool(max_workers=max_parallel) as executor:
         while True:
             with lock:
                 dispatched_any = False

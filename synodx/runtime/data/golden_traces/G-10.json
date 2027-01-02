@@ -1,0 +1,139 @@
+{
+  "schema": "replay-bundle/1",
+  "run_id": "dryrun-g-10-no_sub",
+  "tier": "public_sanitized_fixture",
+  "capture_tier": "replay_complete",
+  "replay_fidelity": "exact",
+  "trigger_reason": "golden_matrix:G-10",
+  "promoted_at": 1700000000.0100002,
+  "raw_input_sha256": "2409cd8254d344c72252f6989ac00293c38c12deefeeaa80cccf208dde4668bf",
+  "sanitized_input_sha256": "2409cd8254d344c72252f6989ac00293c38c12deefeeaa80cccf208dde4668bf",
+  "config_snapshot": {
+    "golden_id": "G-10",
+    "mode": "no_subprocess_isolated_fs"
+  },
+  "exchanges": [],
+  "events": [
+    {
+      "schema": "trace-event/1",
+      "event_id": "evt-00000001",
+      "seq": 1,
+      "ts_ms": 1700000000005,
+      "monotonic_ns": 1005000000,
+      "project_id": "proj-g-10",
+      "trace_id": "trace-g-10",
+      "run_id": "dryrun-g-10-no_sub",
+      "task_id": null,
+      "stage_id": null,
+      "logical_operation_id": "op.ctx.compile",
+      "attempt_ordinal": 1,
+      "attempt_id": null,
+      "physical_call_id": null,
+      "source_kind": "context_compiler",
+      "source_record_ref": null,
+      "kind": "context.compiled",
+      "causal_parent_ids": [],
+      "actor": {
+        "role_slot": null,
+        "pool": null,
+        "model": null,
+        "origin_family": null
+      },
+      "policy_digest": "1111111111111111111111111111111111111111111111111111111111111111",
+      "code_anchor_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "payload": {
+        "prefix_epoch": "pe-a046accc7091c4af",
+        "compiled_prefix_sha256": "a046accc7091c4af791cbc78f962366edc0df6fe982e2cf0722d69fcc4d5780c",
+        "protocol_family": "dispatch",
+        "provenance_audit": {
+          "ok": true,
+          "checked_slots": [
+            "plan_id",
+            "project_id"
+          ],
+          "violations": []
+        },
+        "dual_compile_equal": true,
+        "total_bytes": 418,
+        "max_bytes": 420,
+        "truncated": true,
+        "omitted_refs": [
+          {
+            "ref_id": "z.py",
+            "reason": "budget_truncated",
+            "original_bytes": 750,
+            "kept_bytes": 165
+          }
+        ],
+        "overflow_rejected": true
+      }
+    },
+    {
+      "schema": "trace-event/1",
+      "event_id": "evt-00000002",
+      "seq": 2,
+      "ts_ms": 1700000000010,
+      "monotonic_ns": 1010000000,
+      "project_id": "proj-g-10",
+      "trace_id": "trace-g-10",
+      "run_id": "dryrun-g-10-no_sub",
+      "task_id": null,
+      "stage_id": null,
+      "logical_operation_id": "op.ctx.compile",
+      "attempt_ordinal": 2,
+      "attempt_id": null,
+      "physical_call_id": null,
+      "source_kind": "context_compiler",
+      "source_record_ref": null,
+      "kind": "context.compiled",
+      "causal_parent_ids": [],
+      "actor": {
+        "role_slot": null,
+        "pool": null,
+        "model": null,
+        "origin_family": null
+      },
+      "policy_digest": "1111111111111111111111111111111111111111111111111111111111111111",
+      "code_anchor_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "payload": {
+        "prefix_epoch": "pe-a046accc7091c4af",
+        "compiled_prefix_sha256": "a046accc7091c4af791cbc78f962366edc0df6fe982e2cf0722d69fcc4d5780c",
+        "protocol_family": "dispatch",
+        "provenance_audit": {
+          "ok": true,
+          "checked_slots": [
+            "plan_id",
+            "project_id"
+          ],
+          "violations": []
+        },
+        "dual_compile_equal": true,
+        "total_bytes": 418,
+        "max_bytes": 420,
+        "truncated": true,
+        "omitted_refs": [
+          {
+            "ref_id": "z.py",
+            "reason": "budget_truncated",
+            "original_bytes": 750,
+            "kept_bytes": 165
+          }
+        ],
+        "overflow_rejected": true
+      }
+    }
+  ],
+  "events_meta": {
+    "schema": "trace-events-meta/1",
+    "run_id": "dryrun-g-10-no_sub",
+    "first_seq": 1,
+    "last_seq": 2,
+    "event_count": 2,
+    "missing_ranges": [],
+    "dropped_count": 0,
+    "complete": true,
+    "write_errors": []
+  },
+  "viewer_outputs": null,
+  "bundle_sha256": "a66cf7d3b521b1ce5bee501d19e6617b3fa8243f88d2406c2819a456f0ca3216"
+}

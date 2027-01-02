@@ -13,18 +13,10 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 from synodx.telemetry.watchdog.headless_subprocess_watchdog import terminate_process_tree
-from synodx.runtime.execution.process_env_policy import (
-    resolve_command_executable,
-    validate_blocked_env_keys,
-)
-
+from synodx.runtime.execution.process_env_policy import resolve_command_executable, validate_blocked_env_keys
+from synodx.runtime.execution.replay_seam import require_replay_seam_or_none
 from synodx.runtime.acp.acp_path_safety import _WIN_FLAGS
-from synodx.runtime.acp.acp_usage_catalog import (
-    AcpTransportError,
-    _new_turn_stats,
-    classify_acp_error,
-    sanitize_diagnostic_tail,
-)
+from synodx.runtime.acp.acp_usage_catalog import AcpTransportError, _new_turn_stats, classify_acp_error, sanitize_diagnostic_tail
 from synodx.runtime.acp.acp_config_events import _merge_env
 
 _ACP_CONFIRMED_CANCEL_REASON = "cancelled"
@@ -105,22 +97,26 @@ class AcpClientTransportMixin:
             return
         if not self._argv or not self._argv[0].strip():
             raise AcpTransportError("not_installed", "ACP command argv is empty", retryable=False)
-        argv = list(self._argv)
-        resolved = resolve_command_executable(argv[0], self._env, blocked_env_keys=self._blocked_env_keys)
-        if not resolved:
-            raise AcpTransportError("not_installed", f"ACP executable not found: {self._argv[0]}", retryable=False)
-        argv[0] = resolved
-        kwargs: dict[str, Any] = {"creationflags": _WIN_FLAGS} if os.name == "nt" else {"start_new_session": True}
-        try:
-            self._proc = subprocess.Popen(
-                argv, cwd=self._cwd, env=self._env,
-                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                text=True, encoding="utf-8", errors="replace", bufsize=1, shell=False, **kwargs,
-            )
-        except FileNotFoundError as exc:
-            raise AcpTransportError("not_installed", f"ACP executable not found: {self._argv[0]}", retryable=False) from exc
-        except OSError as exc:
-            raise AcpTransportError("unavailable", f"Failed to spawn ACP process: {exc}", retryable=True) from exc
+        seam = require_replay_seam_or_none("io.acp.stdio_transport")
+        if seam is not None:
+            self._proc = seam.intercept_acp_start(self._argv)
+        else:
+            argv = list(self._argv)
+            resolved = resolve_command_executable(argv[0], self._env, blocked_env_keys=self._blocked_env_keys)
+            if not resolved:
+                raise AcpTransportError("not_installed", f"ACP executable not found: {self._argv[0]}", retryable=False)
+            argv[0] = resolved
+            kwargs: dict[str, Any] = {"creationflags": _WIN_FLAGS} if os.name == "nt" else {"start_new_session": True}
+            try:
+                self._proc = subprocess.Popen(
+                    argv, cwd=self._cwd, env=self._env,
+                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                    text=True, encoding="utf-8", errors="replace", bufsize=1, shell=False, **kwargs,
+                )
+            except FileNotFoundError as exc:
+                raise AcpTransportError("not_installed", f"ACP executable not found: {self._argv[0]}", retryable=False) from exc
+            except OSError as exc:
+                raise AcpTransportError("unavailable", f"Failed to spawn ACP process: {exc}", retryable=True) from exc
         threading.Thread(target=self._read_stdout, daemon=True).start()
         self._stderr_thread = threading.Thread(target=self._read_stderr, daemon=True)
         self._stderr_thread.start()

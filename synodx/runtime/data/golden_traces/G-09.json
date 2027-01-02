@@ -1,0 +1,210 @@
+{
+  "schema": "replay-bundle/1",
+  "run_id": "dryrun-g-09-no_sub",
+  "tier": "public_sanitized_fixture",
+  "capture_tier": "replay_complete",
+  "replay_fidelity": "exact",
+  "trigger_reason": "golden_matrix:G-09",
+  "promoted_at": 1700000000.0200005,
+  "raw_input_sha256": "fac0a6e6fbbe05d62ca064a3058397e4b234381752e24e21ad81b7a4f4efc4cd",
+  "sanitized_input_sha256": "fac0a6e6fbbe05d62ca064a3058397e4b234381752e24e21ad81b7a4f4efc4cd",
+  "config_snapshot": {
+    "golden_id": "G-09",
+    "mode": "no_subprocess_isolated_fs"
+  },
+  "exchanges": [],
+  "events": [
+    {
+      "schema": "trace-event/1",
+      "event_id": "evt-00000001",
+      "seq": 1,
+      "ts_ms": 1700000000005,
+      "monotonic_ns": 1005000000,
+      "project_id": "proj-g-09",
+      "trace_id": "trace-g-09",
+      "run_id": "dryrun-g-09-no_sub",
+      "task_id": null,
+      "stage_id": null,
+      "logical_operation_id": "op.hs.lock1",
+      "attempt_ordinal": 1,
+      "attempt_id": null,
+      "physical_call_id": null,
+      "source_kind": "handshake_ledger",
+      "source_record_ref": null,
+      "kind": "coordination.fence_and_handshake",
+      "causal_parent_ids": [],
+      "actor": {
+        "role_slot": null,
+        "pool": null,
+        "model": null,
+        "origin_family": null
+      },
+      "policy_digest": "1111111111111111111111111111111111111111111111111111111111111111",
+      "code_anchor_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "payload": {
+        "fence_kind": "write_lock",
+        "holder_id": "wp-1",
+        "granted": true,
+        "window_start_ns": 100,
+        "window_end_ns": 200,
+        "write_set": [
+          "src/alpha.py"
+        ],
+        "overlap_blocked": true
+      }
+    },
+    {
+      "schema": "trace-event/1",
+      "event_id": "evt-00000002",
+      "seq": 2,
+      "ts_ms": 1700000000010,
+      "monotonic_ns": 1010000000,
+      "project_id": "proj-g-09",
+      "trace_id": "trace-g-09",
+      "run_id": "dryrun-g-09-no_sub",
+      "task_id": null,
+      "stage_id": null,
+      "logical_operation_id": "op.hs.lock2",
+      "attempt_ordinal": 1,
+      "attempt_id": null,
+      "physical_call_id": null,
+      "source_kind": "handshake_ledger",
+      "source_record_ref": null,
+      "kind": "coordination.fence_and_handshake",
+      "causal_parent_ids": [],
+      "actor": {
+        "role_slot": null,
+        "pool": null,
+        "model": null,
+        "origin_family": null
+      },
+      "policy_digest": "1111111111111111111111111111111111111111111111111111111111111111",
+      "code_anchor_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "payload": {
+        "fence_kind": "write_lock",
+        "holder_id": "wp-2",
+        "granted": true,
+        "window_start_ns": 150,
+        "window_end_ns": 250,
+        "write_set": [
+          "src/beta.py"
+        ],
+        "disjoint_ok": true
+      }
+    },
+    {
+      "schema": "trace-event/1",
+      "event_id": "evt-00000003",
+      "seq": 3,
+      "ts_ms": 1700000000015,
+      "monotonic_ns": 1015000000,
+      "project_id": "proj-g-09",
+      "trace_id": "trace-g-09",
+      "run_id": "dryrun-g-09-no_sub",
+      "task_id": null,
+      "stage_id": null,
+      "logical_operation_id": "op.hs.write_gate",
+      "attempt_ordinal": 1,
+      "attempt_id": null,
+      "physical_call_id": null,
+      "source_kind": "handshake_ledger",
+      "source_record_ref": null,
+      "kind": "sandbox.mutation_and_verify",
+      "causal_parent_ids": [],
+      "actor": {
+        "role_slot": null,
+        "pool": null,
+        "model": null,
+        "origin_family": null
+      },
+      "policy_digest": "1111111111111111111111111111111111111111111111111111111111111111",
+      "code_anchor_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "payload": {
+        "plan_gated": true,
+        "declared_write_set": [
+          "src/alpha.py"
+        ],
+        "mutated_paths": [
+          "src/alpha.py"
+        ],
+        "plan_approval_receipt": {
+          "approved": true,
+          "open_blocker_ids": [],
+          "superseded": false,
+          "code_anchor_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "authorized_write_set": [
+            "src/alpha.py",
+            "src/beta.py"
+          ]
+        }
+      }
+    },
+    {
+      "schema": "trace-event/1",
+      "event_id": "evt-00000004",
+      "seq": 4,
+      "ts_ms": 1700000000020,
+      "monotonic_ns": 1020000000,
+      "project_id": "proj-g-09",
+      "trace_id": "trace-g-09",
+      "run_id": "dryrun-g-09-no_sub",
+      "task_id": null,
+      "stage_id": null,
+      "logical_operation_id": "op.hs.reconcile",
+      "attempt_ordinal": 1,
+      "attempt_id": null,
+      "physical_call_id": null,
+      "source_kind": "budget_ledger",
+      "source_record_ref": null,
+      "kind": "trajectory.annotation",
+      "causal_parent_ids": [],
+      "actor": {
+        "role_slot": null,
+        "pool": null,
+        "model": null,
+        "origin_family": null
+      },
+      "policy_digest": "1111111111111111111111111111111111111111111111111111111111111111",
+      "code_anchor_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "payload": {
+        "annotation_kind": "three_way_reconcile",
+        "invocation_keys": [
+          [
+            "handshake",
+            "d-g09",
+            1
+          ]
+        ],
+        "telemetry_keys": [
+          [
+            "handshake",
+            "d-g09",
+            1
+          ]
+        ],
+        "budget_keys": [
+          [
+            "handshake",
+            "d-g09",
+            1
+          ]
+        ],
+        "telemetry_known_cost_sum": 0.0,
+        "budget_known_cost_sum": 0.0
+      }
+    }
+  ],
+  "events_meta": {
+    "schema": "trace-events-meta/1",
+    "run_id": "dryrun-g-09-no_sub",
+    "first_seq": 1,
+    "last_seq": 4,
+    "event_count": 4,
+    "missing_ranges": [],
+    "dropped_count": 0,
+    "complete": true,
+    "write_errors": []
+  },
+  "viewer_outputs": null,
+  "bundle_sha256": "61cf3498bd4782a5f64be476619e6044a7dd6be9969bf39a4e54b7ae92ee775c"
+}

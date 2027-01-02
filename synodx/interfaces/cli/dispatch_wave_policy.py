@@ -170,6 +170,12 @@ def prepare_dispatch_wave(args) -> tuple[list, dict]:
             model_credit_multipliers=e.get("model_credit_multipliers") if isinstance(e, Mapping) else None,
             pool_concurrency_limits=e.get("pool_concurrency_limits") if isinstance(e, Mapping) else None,
             enforce_exec_le_audit_default=dc_mod._enforce_default(p),
+            prior_exec_deficits=(None if getattr(args, "prior_pool_usage", None) is not None
+                                 else dc_mod._load_pool_deficits(root, "exec")),
+            prior_audit_deficits=(None if getattr(args, "prior_pool_usage", None) is not None
+                                  else dc_mod._load_pool_deficits(root, "audit")),
+            online_calibration_policy=(e.get("online_calibration_policy") if isinstance(e, Mapping) else None),
+            **dc_mod._p1_policy_kwargs(e),
             # P3-R1-005: forward the shortage/advisory policy so the wave path
             # cannot silently fall back to strict_hold.
             **dc_mod._advisory_policy_kwargs(e),

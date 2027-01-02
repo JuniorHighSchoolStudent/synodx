@@ -289,7 +289,7 @@ def _select_audit_seat_auto(root, args, config_view, fields, seat_req,
         required_tool_access=seat_req['required_tool_access'],
         advisory_required_tool_access=seat_req['required_tool_access'],
         require_sensitive_read_isolation=seat_req['require_sensitive_read_isolation'],
-        audit_purpose=seat_req.get('audit_purpose'),
+        audit_purpose=seat_req.get('audit_purpose'), online_calibration_policy=effective.get('online_calibration_policy'),
         **adv_kw, **_audit_deficit_kwargs(args, root, effective))
     _capture_seat_competitors(fields, sel)
     if is_adv:

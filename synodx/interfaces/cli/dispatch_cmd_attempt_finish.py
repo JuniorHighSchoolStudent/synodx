@@ -168,7 +168,7 @@ def _run_task(exec_seat, executors, prompt, root, policy, before_run=None, args=
               max_tokens=None, step_now_ts=None, exec_root=None) -> dict:
     entry = match_executor_profile(executors, exec_seat['pool'], exec_seat['model'], mode='work')
     validate_executor_model_identity(entry, exec_seat['model'])
-    exec_fp = compute_executor_fingerprint(entry)
+    exec_fp = compute_executor_fingerprint(entry, mode='work')
     runnable, capability = effective_entry(entry)
     patterns = semantic_failure_patterns(runnable)
     invoked_at = _effective_ts(args, step_now_ts=step_now_ts)

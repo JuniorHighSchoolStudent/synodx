@@ -156,6 +156,13 @@ def _simulate_allocation(candidates, ctx, *, deps: SeatProbeDeps | None = None):
         'prior_exec_deficits': ctx.get('prior_exec_deficits'),
         'prior_audit_deficits': ctx.get('prior_audit_deficits'),
     }
+    cal_pol = ctx.get('online_calibration_policy')
+    if cal_pol is not None:
+        kwargs['online_calibration_policy'] = cal_pol
+        if isinstance(cal_pol, Mapping) and cal_pol.get('enabled') is True:
+            kwargs['recent_records'] = ctx.get('recent_records') or ctx.get('cal_recent_records') or ()
+            if ctx.get('cal_task_trait') is not None:
+                kwargs['task_trait'] = ctx.get('cal_task_trait')
     effective_candidates = _apply_audit_occupancy(
         candidates, kwargs, tuple(ctx['exec_roles']))
     try:

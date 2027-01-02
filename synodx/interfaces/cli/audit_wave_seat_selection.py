@@ -278,6 +278,7 @@ def _select_remaining(
             **({'max_credit_multiplier': ceiling} if ceiling is not None else {}),
             model_credit_multipliers=effective['model_credit_multipliers'],
             pool_concurrency_limits=effective.get('pool_concurrency_limits'),
+            online_calibration_policy=effective.get('online_calibration_policy'),
             enforce_exec_le_audit_default=enforce_default,
             formal_audit_families=frozenset(formal_audit_families or ()),
             exclude_profiles=frozenset(exclude_profiles or ()),

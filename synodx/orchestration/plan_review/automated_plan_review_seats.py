@@ -139,7 +139,7 @@ def _call_plan_review_select_seats(
     adv_kw = _advisory_kwargs(effective) if include_advisory else {"advisory_seats_enabled": False}
     known_quota = (
         quota_evidence if isinstance(quota_evidence, Mapping)
-        else load_project_known_quota(root, include_quota_origin=True)
+        else load_project_known_quota(root, include_credit_metadata=True, include_quota_origin=True)
     )
     cost_ctx = load_plan_review_cost_context(root, effective)
     return select_seats(
@@ -154,6 +154,7 @@ def _call_plan_review_select_seats(
         probe_budget=probe_budget if allow_probe else 0,
         public_prior=load_public_prior_for_config(root, effective),
         audit_role_requirements=reqs, required_tool_access="readonly_repo" if req_ro else "any",
+        online_calibration_policy=effective.get("online_calibration_policy"),
         **cost_ctx, **adv_kw,
     )
 
@@ -190,7 +191,7 @@ def allocate_plan_review_quorum(
         scanned_models = filter_scoped_review_models(scanned_models, snap["scoped_selection_policy"], effective, scope=eff_scope, prior=load_public_prior_for_config(root, effective))
     formal_roles = _formal_roles_for_config(effective, audit_roles, min_formal_seats=min_seats, effective_scope=eff_scope)
     budget = effective.get("probe_budget_per_dispatch", 2) if probe_budget is None else int(probe_budget)
-    known_quota = load_project_known_quota(root, include_quota_origin=True)
+    known_quota = load_project_known_quota(root, include_credit_metadata=True, include_quota_origin=True)
     arguments = dict(
         root=root, effective=effective, selection_policy=snap["scoped_selection_policy"],
         scanned_models=scanned_models, executors=executors, ev_policy=ev_policy,
@@ -264,7 +265,7 @@ def select_r2_replacement_candidate(
     scoped_policy = quorum.get("scoped_selection_policy")
     root_raw = quorum.get("project_root")
     if root_raw and isinstance(scoped_policy, Mapping) and isinstance(quorum.get("evidence_policy"), Mapping):
-        known_quota = load_project_known_quota(Path(root_raw), include_quota_origin=True)
+        known_quota = load_project_known_quota(Path(root_raw), include_credit_metadata=True, include_quota_origin=True)
         sel = _call_plan_review_select_seats(
             Path(root_raw), effective=effective, selection_policy=scoped_policy,
             scanned_models=quorum.get("scanned_models"), executors=executors,

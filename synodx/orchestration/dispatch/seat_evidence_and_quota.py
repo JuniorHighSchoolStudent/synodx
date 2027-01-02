@@ -323,14 +323,17 @@ def _candidate(item, evidence, quota, cost, cost_source, expected_fps=None) -> d
 
 
 def _resolve_cost(quota, multipliers, item, *, prior=None):
-    """Cost chain: explicit quota > config model key > config tier key > unknown."""
-    explicit = (quota or {}).get('credit_multiplier')
-    origin = (quota or {}).get('credit_origin')
-    if valid_credit_cost(explicit) and origin != 'matrix_derived':
+    """Cost chain: explicit quota > live config/prior > persisted matrix fallback > unknown."""
+    q = quota if isinstance(quota, Mapping) else {}
+    explicit, origin, q_origin = q.get('credit_multiplier'), q.get('credit_origin'), q.get('quota_origin')
+    if valid_credit_cost(explicit) and origin != 'matrix_derived' and (q_origin != 'matrix_persisted' or origin == 'declared'):
         return explicit, 'declared'
-    cost, source = resolve_config_credit(
-        multipliers, item['model'], item['tier'], pool=item['pool'], prior=prior)
-    return (cost, source) if cost is not None else (None, None)
+    cost, source = resolve_config_credit(multipliers, item['model'], item['tier'], pool=item['pool'], prior=prior)
+    if cost is not None:
+        return cost, source
+    if valid_credit_cost(explicit) and origin != 'matrix_derived' and q_origin == 'matrix_persisted':
+        return explicit, 'matrix_persisted'
+    return None, None
 
 
 def _project_matrix_quota_snapshot(project_root) -> dict | None:

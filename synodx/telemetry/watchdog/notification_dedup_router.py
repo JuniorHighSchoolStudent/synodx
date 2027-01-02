@@ -11,6 +11,7 @@ import struct
 import time
 import urllib.error
 import urllib.request
+from synodx.runtime.execution.replay_seam import require_replay_seam_or_none
 
 REDACTED_ALERT_SCHEMA = 'redacted-mobile-alert/1'
 MEANINGFUL_ALERT_KINDS = frozenset({
@@ -141,6 +142,9 @@ def _dump_json(payload: dict) -> bytes:
 
 
 def _post_bytes(url: str, body: bytes, headers: dict[str, str], timeout_sec: float) -> int:
+    seam = require_replay_seam_or_none("io.net.notification_webhook")
+    if seam is not None:
+        seam.deny_network_egress("io.net.notification_webhook", url)
     request = urllib.request.Request(url, data=body, method='POST')
     for name, value in headers.items():
         request.add_header(name, value)

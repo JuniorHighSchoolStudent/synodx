@@ -12,7 +12,7 @@ from synodx.orchestration.dispatch.dispatch_executor_profile import (
     resolve_entry_for_mode, validate_executor_model_identity, validate_readonly_tool_access)
 from synodx.orchestration.dispatch.dispatch_seats import select_seats
 from synodx.orchestration.dispatch.working_tree_diff import resolve_head_commit
-from synodx.storage.ledgers.store_project_capability_matrix import load_project_active_cooldowns, load_project_known_quota
+from synodx.storage.ledgers.store_project_capability_matrix import load_project_active_cooldowns, load_project_known_quota, load_project_pool_deficits
 from synodx.orchestration.mobile.mobile_task_executor import run_declarative_executor
 from synodx.orchestration.plan_review.automated_plan_review_seats import (
     _discover_models_for_plan_review, _load_executors_with_fallback)
@@ -90,17 +90,18 @@ def _resolve_tier_seat(root, effective, policy, *, tier: str, now_ts: int, globa
             "MONITOR", audit_purpose="general", audit_policy=effective.get("audit_capability_policy"))}
         sel_policy = {
             **build_selection_policy_from_effective_config(dict(effective)),
-            "cost_balance_mode": "cost_first", "explicit_cost_balance_mode": True,
-            "ranking_preference": "cost_first", "prefer_higher_capability": False}
+            "cost_balance_mode": "cost_first", "ranking_preference": "cost_first"}
         selection = select_seats(
             root, models=tier_models, selection_policy=sel_policy,
             executors=executors, exec_roles=(), audit_roles=("MONITOR",), author_families=(),
             now_ts=now_ts, refresh_stale=False, evidence_policy=evidence_policy,
             active_cooldowns=load_project_active_cooldowns(root, now_ts=now_ts),
-            quota_evidence=load_project_known_quota(root, include_quota_origin=True),
+            quota_evidence=load_project_known_quota(root, include_credit_metadata=True, include_quota_origin=True),
             model_credit_multipliers=effective.get("model_credit_multipliers"),
             max_credit_multiplier=policy["max_credit_multiplier"],
             pool_concurrency_limits=effective.get("pool_concurrency_limits") or None,
+            prior_audit_deficits=load_project_pool_deficits(root, kind="audit"),
+            online_calibration_policy=effective.get("online_calibration_policy"),
             pool_coverage_probe=False, ondemand_probe=False, eager_background_probe=False,
             probe_budget=0, advisory_seats_enabled=False, audit_role_requirements=requirements,
             required_tool_access="any", advisory_required_tool_access="any", audit_purpose="general")

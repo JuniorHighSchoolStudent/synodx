@@ -25,6 +25,7 @@ from synodx.runtime.paths import is_reparse_point, reject_reparse_chain
 from synodx.telemetry.gc.coordination_exit_orchestrator import (
     plan_coordination_lifecycle_exit,
 )
+from synodx.telemetry.trace.trace_e2e_coordinator import run_golden_matrix
 from synodx.telemetry.trace.trace_timeline_entrypoint import build_trace_timeline
 
 
@@ -96,6 +97,32 @@ def load_external_trace_fixtures(trace_fixtures_dir: Path | str) -> list[dict]:
             code = getattr(exc, "code", "trace_fixture_invalid")
             raise LookbackTraceDrillError(code, f"{path.name}: {exc}") from exc
     return loaded
+
+
+def run_lookback_golden_trace_guard(
+    *,
+    effective_config: Mapping | None = None,
+    replay_mode: str = "no_subprocess_isolated_fs",
+    in_flight_attempts: int = 0,
+    viewer_projector_fn=None,
+) -> tuple[dict, list[dict]]:
+    """Run real-entrypoint 12-Golden architecture guard matrix for Lookback Axis 4."""
+    state = resolve_trace_drills_lifecycle_state(effective_config, in_flight_attempts=in_flight_attempts)
+    if state in ("disabled", "draining"):
+        return {"trace_guard_state": state, "replay_mode": replay_mode, "total": 0, "passed": 0, "failed": 0, "reports": []}, []
+    matrix = run_golden_matrix(mode=replay_mode, viewer_projector_fn=viewer_projector_fn)
+    findings = [
+        {
+            "axis": "a4",
+            "severity": "Blocker",
+            "code": "golden_trace_invariant_violation",
+            "target": row["golden_id"],
+            "detail": f"status={row['overall_status']} failed={row['failed_invariants']} indet={row['indeterminate_invariants']}",
+        }
+        for row in matrix["reports"]
+        if not row["ok"]
+    ]
+    return {"trace_guard_state": state, **matrix}, findings
 
 
 def run_lookback_trace_functional_drills(

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import contextlib, os, subprocess, tempfile, threading
 from collections.abc import Callable, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from synodx.runtime.execution.context_propagation import ContextPropagatingPool
 from pathlib import Path
 
 from synodx.orchestration.dispatch.dispatch_executor_profile import DispatchProfileError
@@ -326,7 +326,7 @@ def integrate_parallel_worktree_wave(
                     "baseline_digests": {}, "baseline_specials": {},
                 })
             try:
-                with ThreadPoolExecutor(max_workers=min(max_workers, len(records))) as pool:
+                with ContextPropagatingPool(max_workers=min(max_workers, len(records))) as pool:
                     outcomes = [f.result() for f in [pool.submit(_run_wp_in_sandbox, r, repo_top, sub_prefix, head_commit, dirty_snapshot, git_wt_lock) for r in records]]
                 by_id, untrusted_ids = reconcile_wave_outcomes(records, outcomes)
                 for rec in records:

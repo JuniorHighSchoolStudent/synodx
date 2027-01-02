@@ -12,11 +12,19 @@ from pathlib import Path
 
 from synodx.orchestration.dispatch.dispatch_prompt_helpers import _normalize_write_set, _packaged_fail
 from synodx.policy.routing.user_selection_policy import DEFAULT_PACKAGED_CONTEXT_MAX_BYTES
+from synodx.runtime.execution.replay_seam import require_replay_seam_or_none
 from synodx.runtime.paths import reject_reparse_chain
 
 
 def resolve_head_commit(project_root: Path) -> str:
     """Resolve current Git HEAD 40-char commit SHA fail-closed."""
+    seam = require_replay_seam_or_none("io.git.working_tree_diff")
+    if seam is not None and seam.mode == "no_subprocess_isolated_fs":
+        ex = seam.intercept_local_git("rev_parse_head", root=project_root)
+        sha = str(ex.head_commit or "").strip().lower() if ex is not None else ""
+        if re.fullmatch(r'[0-9a-f]{40}', sha) is None:
+            raise ValueError('working_tree_head_unavailable')
+        return sha
     proc = subprocess.run(
         ['git', '-C', str(project_root), 'rev-parse', '--verify', 'HEAD^{commit}'],
         capture_output=True, text=True, check=False,
@@ -80,6 +88,13 @@ def _untracked_unified_diff(rel: str, text: str) -> bytes:
 def _collect_working_tree_diff(root: Path, norm_ws: list[str],
                                present_texts: Mapping[str, str],
                                remaining_bytes: int) -> tuple[bytes | None, str | None]:
+    seam = require_replay_seam_or_none("io.git.working_tree_diff")
+    if seam is not None and seam.mode == "no_subprocess_isolated_fs":
+        ex = seam.intercept_local_git("working_tree_diff", root=root)
+        diff_bytes = bytes(ex.diff_bytes) if ex is not None else b""
+        if len(diff_bytes) > remaining_bytes:
+            return None, 'packaged_context_exceeds_byte_limit'
+        return diff_bytes, None
     ht = subprocess.run(
         ['git', '-C', str(root), '--literal-pathspecs', 'ls-tree', '-r', '-z',
          '--name-only', 'HEAD', '--', *norm_ws], capture_output=True, check=False)

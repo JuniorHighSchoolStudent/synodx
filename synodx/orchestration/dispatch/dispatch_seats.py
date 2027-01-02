@@ -260,46 +260,41 @@ def select_seats(project_root, *, models, selection_policy, executors, exec_role
                  free_trial_min_rank: int | None = None, task_trait: str | None = None,
                  audit_role_requirements: Mapping[str, Mapping] | None = None,
                  required_tool_access: str = 'any', advisory_required_tool_access: str = 'any',
-                 require_sensitive_read_isolation: bool = False,
-                 audit_purpose: str | None = None,
-                 exclude_profiles: frozenset[str] = frozenset(),
-                 restrict_pools: frozenset[str] | None = None,
+                 require_sensitive_read_isolation: bool = False, audit_purpose: str | None = None,
+                 exclude_profiles: frozenset[str] = frozenset(), restrict_pools: frozenset[str] | None = None,
                  formal_audit_families: frozenset[str] = frozenset(),
                  cost_tolerance_ratio=None, cost_tolerance_abs=None,
-                 advisory_paid_cost_cap_ratio=None,
-                 deficit_decay_half_life_sec=None, deficit_clamp_max=None,
-                 prior_exec_deficits=None, prior_audit_deficits=None, formal_expected_cost=None,
-                 advisory_budget_remaining=None, require_advisory=None) -> dict:
+                 advisory_paid_cost_cap_ratio=None, deficit_decay_half_life_sec=None,
+                 deficit_clamp_max=None, prior_exec_deficits=None, prior_audit_deficits=None,
+                 formal_expected_cost=None, advisory_budget_remaining=None, require_advisory=None,
+                 online_calibration_policy=None) -> dict:
     """Allocate seats using only unexpired ledger evidence plus fresh probes."""
-    cap_policy = _seat_capability_with_budget(formal_expected_cost, advisory_budget_remaining,
-                                               require_advisory,
-        audit_role_requirements=audit_role_requirements,
-        required_tool_access=required_tool_access,
+    cap_policy = _seat_capability_with_budget(
+        formal_expected_cost, advisory_budget_remaining, require_advisory,
+        audit_role_requirements=audit_role_requirements, required_tool_access=required_tool_access,
         advisory_required_tool_access=advisory_required_tool_access,
         require_sensitive_read_isolation=require_sensitive_read_isolation,
         audit_purpose=audit_purpose, exclude_profiles=exclude_profiles,
         restrict_pools=restrict_pools, formal_audit_families=formal_audit_families)
     (shortage, shortage_policy, multipliers, raw_profiles, selection,
      prior, package) = _build_select_context(
-        project_root, models, selection_policy, audit_roles,
-        model_credit_multipliers, public_prior, eligible_exec_roles,
-        min_exec_rank, purpose, recent_records, project_id, failed_attempts,
-        free_trial_min_rank, task_trait, audit_quorum_shortage_strategy,
-        advisory_seats_enabled, advisory_seat_count,
+        project_root, models, selection_policy, audit_roles, model_credit_multipliers,
+        public_prior, eligible_exec_roles, min_exec_rank, purpose, recent_records,
+        project_id, failed_attempts, free_trial_min_rank, task_trait,
+        audit_quorum_shortage_strategy, advisory_seats_enabled, advisory_seat_count,
         quorum_shortage_min_reviewers, quorum_shortage_min_supervisors,
         degraded_audit_fallback_tiers, exclude_profiles, restrict_pools)
     _apply_p1_overrides(selection, cost_tolerance_ratio, cost_tolerance_abs,
-                        advisory_paid_cost_cap_ratio, deficit_decay_half_life_sec,
-                        deficit_clamp_max)
-    (shortage_strategy, advisory_enabled, advisory_count,
-     shortage_min_r, shortage_min_s, fallback_tiers) = shortage
-    (wanted, skipped, cooldown_skipped, expected_fps, conflict_keys,
-     change_driven) = _prepare_seat_candidates(
+                        advisory_paid_cost_cap_ratio, deficit_decay_half_life_sec, deficit_clamp_max)
+    shortage_strategy, advisory_enabled, advisory_count, shortage_min_r, shortage_min_s, fallback_tiers = shortage
+    wanted, skipped, cooldown_skipped, expected_fps, conflict_keys, change_driven = _prepare_seat_candidates(
         selection, executors, selection_policy, prior, package,
         active_cooldowns, now_ts, evidence_policy, refresh_stale=refresh_stale)
     prober_parts = _seat_prober_parts(prober, evidence_policy, executors, project_root, ttl_seconds)
     enforce = _enforce_flag(evidence_policy, enforce_exec_le_audit_default)
-    (usable, retests, probe_skipped, skipped, warnings, coverage_state) = _collect_usable_evidence(
+    cal_kw = dict(online_calibration_policy=online_calibration_policy,
+                  recent_records=recent_records, task_trait=task_trait)
+    usable, retests, probe_skipped, skipped, warnings, coverage_state = _collect_usable_evidence(
         project_root, wanted, skipped, raw_profiles=raw_profiles, selection=selection,
         executors=executors, probe_exec_roles=_probe_exec_roles(exec_roles, package),
         audit_roles=audit_roles, author_families=author_families, now_ts=now_ts,
@@ -310,14 +305,13 @@ def select_seats(project_root, *, models, selection_policy, executors, exec_role
         multipliers=multipliers, max_credit_multiplier=max_credit_multiplier,
         prior_pool_usage=prior_pool_usage, prior_audit_usage=prior_audit_usage,
         evidence_policy=evidence_policy, enforce=enforce, quota_low_pools=quota_low_pools,
-        wave_scoped_concurrency=wave_scoped_concurrency, prior=prior,
-        expected_fps=expected_fps, conflict_keys=conflict_keys,
-        change_driven=change_driven, explicit_now_ts=explicit_now_ts,
+        wave_scoped_concurrency=wave_scoped_concurrency, prior=prior, expected_fps=expected_fps,
+        conflict_keys=conflict_keys, change_driven=change_driven, explicit_now_ts=explicit_now_ts,
         package=package, ondemand_probe=ondemand_probe, shortage_policy=shortage_policy,
         eager_background_probe=_resolve_eager_background_probe(
             eager_background_probe, probe_budget_state, purpose, refresh_stale),
         capability_policy=cap_policy, prior_exec_deficits=prior_exec_deficits,
-        prior_audit_deficits=prior_audit_deficits)
+        prior_audit_deficits=prior_audit_deficits, **cal_kw)
     candidates, body = _selection_body_for_candidates(
         wanted, usable, quota_evidence, multipliers, root=project_root, prior=prior,
         fingerprints=expected_fps, retests=retests, selection=selection,
@@ -332,13 +326,11 @@ def select_seats(project_root, *, models, selection_policy, executors, exec_role
         prior_audit_usage=prior_audit_usage, pool_concurrency_limits=pool_concurrency_limits,
         wave_scoped_concurrency=wave_scoped_concurrency, catalog_candidates=raw_profiles,
         quota_low_pools=quota_low_pools, package=package,
-        audit_quorum_shortage_strategy=shortage_strategy,
-        quorum_shortage_min_reviewers=shortage_min_r,
-        quorum_shortage_min_supervisors=shortage_min_s,
-        degraded_audit_fallback_tiers=fallback_tiers,
+        audit_quorum_shortage_strategy=shortage_strategy, quorum_shortage_min_reviewers=shortage_min_r,
+        quorum_shortage_min_supervisors=shortage_min_s, degraded_audit_fallback_tiers=fallback_tiers,
         advisory_seats_enabled=advisory_enabled, advisory_seat_count=advisory_count,
         capability_policy=cap_policy, prior_exec_deficits=prior_exec_deficits,
-        prior_audit_deficits=prior_audit_deficits)
+        prior_audit_deficits=prior_audit_deficits, project_id=project_id, **cal_kw)
 
 
 install_facade_bridge(__name__, (_dispatch_seats_helpers,))

@@ -144,13 +144,13 @@ def _pick_free_advisory_seat(
         root, models=list(scanned_models or ()), selection_policy=selection_policy,
         executors=list(executors or ()), exec_roles=(), audit_roles=(),
         author_families=tuple(tainted), now_ts=ts, max_credit_multiplier=0.0,
-        evidence_policy=ev_policy, quota_evidence=load_project_known_quota(root, include_quota_origin=True),
+        evidence_policy=ev_policy, quota_evidence=load_project_known_quota(root, include_credit_metadata=True, include_quota_origin=True),
         pool_concurrency_limits=effective.get("pool_concurrency_limits") or None,
         model_credit_multipliers=effective.get("model_credit_multipliers"),
         active_cooldowns=load_project_active_cooldowns(root, now_ts=ts),
         pool_coverage_probe=False, ondemand_probe=False, eager_background_probe=False, probe_budget=0,
         public_prior=load_public_prior_for_config(root, effective),
-        advisory_seats_enabled=True, advisory_seat_count=1,
+        advisory_seats_enabled=True, advisory_seat_count=1, online_calibration_policy=effective.get("online_calibration_policy"),
     )
     adv_rows = [
         r for r in (sel.get("advisory_seats") or ())

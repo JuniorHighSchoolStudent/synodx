@@ -3,7 +3,8 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Mapping
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import as_completed
+from synodx.runtime.execution.context_propagation import ContextPropagatingPool
 from functools import wraps
 from pathlib import Path
 
@@ -203,7 +204,7 @@ def _replacement(quorum, failed, tainted, *, reserved=()):
 def _collect_blind(seats, execute, quorum, tainted, unavailable, *, allow_replacement=True):
     """Yield completed receipts to the single ledger writer immediately."""
     failed = []
-    with ThreadPoolExecutor(max_workers=max(1, len(seats))) as pool:
+    with ContextPropagatingPool(max_workers=max(1, len(seats))) as pool:
         futures = {pool.submit(execute, s): s for s in seats}
         for future in as_completed(futures):
             seat = futures[future]

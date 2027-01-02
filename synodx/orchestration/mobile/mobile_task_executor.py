@@ -16,6 +16,7 @@ from synodx.storage.ledgers.store_project_capability_matrix import (
 )
 from synodx.orchestration.dispatch.dispatch_executor_profile import DispatchProfileError, effective_entry, evaluate_semantic_state, expand_policy_flag_argv, resolve_entry_for_mode, semantic_failure_patterns, validate_host_hook_isolation, validate_mode_overrides, validate_readonly_tool_access, validate_work_approval_mode
 from synodx.runtime.execution.process_env_policy import runtime_timeout
+from synodx.runtime.execution.replay_seam import require_replay_seam_or_none
 from synodx.telemetry.watchdog.headless_subprocess_watchdog import terminate_process_tree
 from synodx.telemetry.watchdog.mobile_task_executor_process import _arm_telemetry, _finish_telemetry, _liveness_mode, _spawn, _stop_tree as _process_stop_tree, _wait_reason, launch_executor_process
 from synodx.orchestration.mobile.mobile_task_executor_render import _expand_argv, build_turn_prompt, check_env_policy_conflicts, expand_executor_blocked_env_keys, expand_executor_env
@@ -28,6 +29,10 @@ def _stop_tree(proc, graceful_sec: float = 3.0) -> tuple[bool, bool]:
     return _process_stop_tree(proc, graceful_sec=graceful_sec, terminate_fn=terminate_process_tree)
 def _launch(executor, argv, project_root, prompt_text, cancel_event, started, timeout, idle, watched,
             *, lease_fence_fn=None, child_process_hook=None, attempt_launch_record=None):
+    seam = require_replay_seam_or_none("io.cli.mobile_launch")
+    if seam is not None:
+        output_file = watched[2] if isinstance(watched, (tuple, list)) and len(watched) > 2 else None
+        return seam.intercept_cli_launch(executor, argv, Path(project_root), output_file)
     return launch_executor_process(
         executor, argv, project_root, prompt_text, cancel_event, started, timeout, idle, watched,
         lease_fence_fn=lease_fence_fn, child_process_hook=child_process_hook,

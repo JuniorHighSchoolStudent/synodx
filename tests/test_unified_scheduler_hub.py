@@ -60,7 +60,8 @@ class _Recorder:
 
 class UnifiedSchedulerHubTests(unittest.TestCase):
     def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory(prefix="hub-")
+        self._tmp = tempfile.TemporaryDirectory(prefix="hub-", ignore_cleanup_errors=True)
+        self.addCleanup(self._tmp.cleanup)
         self.base = Path(self._tmp.name)
         fake_home = self.base / "_home"
         fake_home.mkdir(exist_ok=True)
@@ -69,9 +70,6 @@ class UnifiedSchedulerHubTests(unittest.TestCase):
         patcher = mock.patch.dict(os.environ, env)
         patcher.start()
         self.addCleanup(patcher.stop)
-
-    def tearDown(self):
-        self._tmp.cleanup()
 
     def _hub(self, entries, executor, **kwargs) -> UnifiedSchedulerHub:
         hub = UnifiedSchedulerHub(Path(entries[0]["target_root"]), project_entries=entries,

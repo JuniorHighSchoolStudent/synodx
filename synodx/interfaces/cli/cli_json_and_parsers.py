@@ -119,6 +119,15 @@ def _register_analytics(commands):
     command.add_argument('--l2-trial', type=Path, default=None)
     command.add_argument('--l2-rollback', default=None)
     command.add_argument('--reason', default='')
+    command.add_argument('--trace-audit', action='store_true', dest='trace_audit')
+    command.add_argument('--trace-diff', action='store_true', dest='trace_diff')
+    command.add_argument('--trace-fleet', action='store_true', dest='trace_fleet')
+    command.add_argument('--trace-file', type=Path, default=None, dest='trace_file')
+    command.add_argument('--baseline', type=Path, default=None)
+    command.add_argument('--candidate', type=Path, default=None)
+    command.add_argument('--diff-mode', choices=('exact_replay', 'cross_version'), default='cross_version', dest='diff_mode')
+    command.add_argument('--golden-id', default=None, dest='golden_id')
+    command.add_argument('--replay-mode', choices=('no_subprocess_isolated_fs', 'hermetic_local_git'), default='no_subprocess_isolated_fs', dest='replay_mode')
 
 
 def _register_patch_apply_exec(commands):

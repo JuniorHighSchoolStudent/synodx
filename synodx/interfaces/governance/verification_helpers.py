@@ -16,10 +16,9 @@ from synodx.interfaces.governance.arch_doc_sync_auditor import audit_architectur
 from synodx.interfaces.governance.arch_layer_catalog import (
     all_architecture_design_refs, audit_architecture_catalog_and_imports,
 )
-from synodx.interfaces.governance.code_size_and_bloat_gate import (
-    audit_coordination_request_bloat, audit_deprecated_api_ui_references, audit_python_size_and_bloat,
-)
+from synodx.interfaces.governance.code_size_and_bloat_gate import audit_coordination_request_bloat, audit_deprecated_api_ui_references, audit_python_size_and_bloat
 from synodx.interfaces.governance.semantic_ssot_gate import audit_semantic_ssot
+from synodx.interfaces.governance.trace_guard_coverage_gate import audit_trace_guard_coverage
 from synodx.interfaces.governance.collaboration_doc_governance import DocGovernanceError
 from synodx.interfaces.governance.doc_hygiene_auditor import (
     audit_doc_hygiene_and_freshness, discover_default_doc_governance_policy_path, validate_doc_governance_policy,
@@ -141,18 +140,16 @@ def run_repository_doc_audit(
     )
     size_bloat = audit_python_size_and_bloat(root)
     semantic_ssot = audit_semantic_ssot(root)
-    deprecated_ui = audit_deprecated_api_ui_references(
-        root, deprecated_map=DEPRECATED_API_MAP)
+    trace_guard = audit_trace_guard_coverage(root) if (root / 'synodx').is_dir() else {'ok': True, 'violations': []}
+    deprecated_ui = audit_deprecated_api_ui_references(root, deprecated_map=DEPRECATED_API_MAP)
     coord_bloat = audit_coordination_request_bloat(root)
     from synodx.telemetry.bootstrap.lookback_plugin import run_fast_three_principles_check
     tp = run_fast_three_principles_check(root) if (root / 'synodx').is_dir() else None
     code_governance_gate = {
-        'ok': bool(size_bloat['ok']) and bool(semantic_ssot['ok']) and (tp is None or tp['principle_audit']['overall'] != 'drift'),
-        'size_and_bloat': size_bloat,
-        'semantic_ssot': semantic_ssot,
+        'ok': bool(size_bloat['ok']) and bool(semantic_ssot['ok']) and bool(trace_guard['ok']) and (tp is None or tp['principle_audit']['overall'] != 'drift'),
+        'size_and_bloat': size_bloat, 'semantic_ssot': semantic_ssot, 'trace_guard_coverage': trace_guard,
         'three_principles_audit': tp['principle_audit'] if tp is not None else None,
-        'deprecated_api_ui_warnings': deprecated_ui,
-        'coordination_bloat_warnings': coord_bloat,
+        'deprecated_api_ui_warnings': deprecated_ui, 'coordination_bloat_warnings': coord_bloat,
     }
     aligned = (arch['aligned'] and links['ok'] and coverage['ok'] and roadmap['ok']
                and (bindings is None or bindings['aligned'])
@@ -247,6 +244,9 @@ def doc_governance_checks(root):
         ssot = gate.get('semantic_ssot')
         if ssot is not None and not ssot['ok']:
             failures.extend(f'Semantic SSOT gate: {item}' for item in ssot['violations'])
+        tg = gate.get('trace_guard_coverage')
+        if tg is not None and not tg['ok']:
+            failures.extend(f'Trace guard coverage gate: {item}' for item in tg['violations'])
     return failures
 
 

@@ -44,3 +44,4 @@
 
 - 证据留存、归档清理与四层状态自动退出：[evidence-and-archive.md](evidence-and-archive.md)
 - 长程“回头看”完整度治理（`draft` / 未实现）：[long-horizon-lookback.md](long-horizon-lookback.md)
+- 确定性架构守护、Trace 回放与 22 项不变量（`planned`）：[trace-replay-and-invariants.md](trace-replay-and-invariants.md)

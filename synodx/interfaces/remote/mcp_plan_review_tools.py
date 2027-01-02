@@ -20,34 +20,17 @@ from synodx.telemetry.watchdog.watchdog_runtime_telemetry_helpers import is_pid_
 from synodx.runtime.paths import resolve_project_runtime_dir
 from synodx.storage.ledgers.store_locked_json import atomic_write_json, canonical_digest, locked_file
 from synodx.storage.ledgers.store_plan_cross_review import load_plan_review_ledger
-from synodx.orchestration.plan_review.automated_plan_review_runner import (
-    default_plan_review_ledger_path, run_automated_plan_cross_review,
-)
+from synodx.orchestration.plan_review.automated_plan_review_runner import default_plan_review_ledger_path, run_automated_plan_cross_review
 from synodx.orchestration.plan_review.plan_review_primitives import PlanCrossReviewEngineError
+from synodx.runtime.execution.replay_seam import require_replay_seam_or_none
 
 _REVIEW_PLAN_KEYS = frozenset({
-    "review_metadata", "task_id", "stage_id",
-    "action", "wait_seconds",
-    "project_root",
-    "project_id",
-    "author_family",
-    "plan_markdown",
-    "plan_file",
-    "plan_id",
-    "base_commit",
-    "goal_digest",
-    "acceptance_criteria",
-    "non_goals",
-    "write_set",
-    "external_priors",
-    "require_external_priors",
-    "cross_review_mode",
-    "review_scope",
-    "supersedes",
-    "audit_roles",
-    "probe_budget",
-    "refresh_stale",
-    "receipt_output",
+    "review_metadata", "task_id", "stage_id", "action", "wait_seconds",
+    "project_root", "project_id", "author_family", "plan_markdown", "plan_file",
+    "plan_id", "base_commit", "goal_digest", "acceptance_criteria", "non_goals",
+    "write_set", "external_priors", "require_external_priors",
+    "cross_review_mode", "review_scope", "supersedes", "audit_roles",
+    "probe_budget", "refresh_stale", "receipt_output",
 })
 
 
@@ -193,6 +176,9 @@ def _pinned_command(*args):
 
 
 def _start(root, args, global_path, project_path, path, job):
+    seam = require_replay_seam_or_none("io.worker.mcp_plan_review")
+    if seam is not None:
+        seam.deny_subprocess_worker("io.worker.mcp_plan_review._start")
     data = json.dumps({"root": str(root), "args": args, "ticket": job["ticket"],
                        "global": str(global_path) if global_path else None,
                        "project": str(project_path) if project_path else None}).encode()
@@ -293,6 +279,9 @@ def tool_review_plan(project_root: Path, global_path, project_path, args: Mappin
 
 
 def _feature_action(root, action, args):
+    seam = require_replay_seam_or_none("io.worker.mcp_plan_review")
+    if seam is not None:
+        seam.deny_subprocess_worker("io.worker.mcp_plan_review._feature_action")
     # MCP tools temporarily own stdout. Give each concurrent call a separate process.
     command = _pinned_command("--package-action", action, str(root))
     proc = subprocess.run(command, cwd=Path(sys.executable).parent,

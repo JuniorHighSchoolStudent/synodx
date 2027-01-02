@@ -8,6 +8,7 @@ from contextlib import nullcontext
 from pathlib import Path
 from synodx.runtime.adapters import adapters
 from synodx.runtime.execution import runtime_capture as _capture_module
+from synodx.runtime.execution.replay_seam import require_replay_seam_or_none
 
 
 def _sha256(path):
@@ -195,10 +196,14 @@ def run_bounded(argv, cwd, log_dir, timeout_seconds, output_limit_bytes,
                 _verify_project_launch(verified, argv, env)
             log_path.mkdir(parents=True, exist_ok=custody is None)
             boundary.enter_popen()
-            proc = subprocess.Popen(
-                argv, cwd=str(cwd), shell=False, stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE, stderr=subprocess.PIPE, **popen_kwargs,
-            )
+            seam = require_replay_seam_or_none("io.pipeline.run_bounded")
+            if seam is not None:
+                proc = seam.intercept_bounded_subprocess(argv, cwd)
+            else:
+                proc = subprocess.Popen(
+                    argv, cwd=str(cwd), shell=False, stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, **popen_kwargs,
+                )
     observed = False
     try:
         if custody is not None:

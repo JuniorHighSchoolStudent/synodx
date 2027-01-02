@@ -1,0 +1,205 @@
+{
+  "schema": "trace-guard-matrix/1",
+  "trace_guard_matrix": [
+    {
+      "variant_id": "onboard:observe_boundary",
+      "entrypoint_kind": "cli_and_mcp",
+      "golden_ids": [
+        "G-01"
+      ],
+      "required_invariants": [
+        "INV-03",
+        "INV-05",
+        "INV-17"
+      ],
+      "modes": [
+        "no_subprocess_isolated_fs",
+        "hermetic_local_git"
+      ]
+    },
+    {
+      "variant_id": "plan_review:major_dual",
+      "entrypoint_kind": "cli_and_mcp",
+      "golden_ids": [
+        "G-02"
+      ],
+      "required_invariants": [
+        "INV-01",
+        "INV-02",
+        "INV-14",
+        "INV-16",
+        "INV-20",
+        "INV-21"
+      ],
+      "modes": [
+        "no_subprocess_isolated_fs",
+        "hermetic_local_git"
+      ]
+    },
+    {
+      "variant_id": "plan_review:supersedes_stall",
+      "entrypoint_kind": "cli_and_mcp",
+      "golden_ids": [
+        "G-03"
+      ],
+      "required_invariants": [
+        "INV-04",
+        "INV-16",
+        "INV-19"
+      ],
+      "modes": [
+        "no_subprocess_isolated_fs"
+      ]
+    },
+    {
+      "variant_id": "dispatch:exec_cascade",
+      "entrypoint_kind": "cli",
+      "golden_ids": [
+        "G-04"
+      ],
+      "required_invariants": [
+        "INV-06",
+        "INV-07",
+        "INV-08",
+        "INV-09",
+        "INV-15"
+      ],
+      "modes": [
+        "no_subprocess_isolated_fs",
+        "hermetic_local_git"
+      ]
+    },
+    {
+      "variant_id": "dispatch:wave_manifest",
+      "entrypoint_kind": "cli_and_mcp",
+      "golden_ids": [
+        "G-05"
+      ],
+      "required_invariants": [
+        "INV-09",
+        "INV-11",
+        "INV-16"
+      ],
+      "modes": [
+        "no_subprocess_isolated_fs",
+        "hermetic_local_git"
+      ]
+    },
+    {
+      "variant_id": "dispatch:working_tree_audit",
+      "entrypoint_kind": "cli_and_mcp",
+      "golden_ids": [
+        "G-06"
+      ],
+      "required_invariants": [
+        "INV-01",
+        "INV-05",
+        "INV-06",
+        "INV-08",
+        "INV-15"
+      ],
+      "modes": [
+        "no_subprocess_isolated_fs",
+        "hermetic_local_git"
+      ]
+    },
+    {
+      "variant_id": "acp:readonly_budget",
+      "entrypoint_kind": "runtime_and_cli",
+      "golden_ids": [
+        "G-07"
+      ],
+      "required_invariants": [
+        "INV-13",
+        "INV-15",
+        "INV-17"
+      ],
+      "modes": [
+        "no_subprocess_isolated_fs"
+      ]
+    },
+    {
+      "variant_id": "watchdog:bounded_exec_and_epoch",
+      "entrypoint_kind": "runtime_and_cli",
+      "golden_ids": [
+        "G-08"
+      ],
+      "os_integration_ids": [
+        "G-08-OS"
+      ],
+      "required_invariants": [
+        "INV-10",
+        "INV-11",
+        "INV-16"
+      ],
+      "modes": [
+        "no_subprocess_isolated_fs"
+      ]
+    },
+    {
+      "variant_id": "mcp:handshake_and_budget",
+      "entrypoint_kind": "mcp",
+      "golden_ids": [
+        "G-09"
+      ],
+      "os_integration_ids": [
+        "G-09-OS"
+      ],
+      "required_invariants": [
+        "INV-04",
+        "INV-12",
+        "INV-16"
+      ],
+      "modes": [
+        "no_subprocess_isolated_fs"
+      ]
+    },
+    {
+      "variant_id": "context:compiler_prefix_cache",
+      "entrypoint_kind": "policy_and_orchestration",
+      "golden_ids": [
+        "G-10"
+      ],
+      "required_invariants": [
+        "INV-14",
+        "INV-21",
+        "INV-22"
+      ],
+      "modes": [
+        "no_subprocess_isolated_fs"
+      ]
+    },
+    {
+      "variant_id": "analytics:trace_audit_diff_fleet",
+      "entrypoint_kind": "cli_and_telemetry",
+      "golden_ids": [
+        "G-11"
+      ],
+      "required_invariants": [
+        "INV-06",
+        "INV-14",
+        "INV-16",
+        "INV-17"
+      ],
+      "modes": [
+        "no_subprocess_isolated_fs"
+      ]
+    },
+    {
+      "variant_id": "lookback:freeze_and_exit",
+      "entrypoint_kind": "cli_and_mcp",
+      "golden_ids": [
+        "G-12"
+      ],
+      "required_invariants": [
+        "INV-17",
+        "INV-18",
+        "INV-20"
+      ],
+      "modes": [
+        "no_subprocess_isolated_fs",
+        "hermetic_local_git"
+      ]
+    }
+  ]
+}

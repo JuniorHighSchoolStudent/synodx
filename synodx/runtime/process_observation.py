@@ -11,6 +11,7 @@ import subprocess
 import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from synodx.runtime.execution.replay_seam import active_replay_seam, is_bound_replay_process_handle
 
 
 class _FileTime(ctypes.Structure):
@@ -59,6 +60,15 @@ def _api_failure(pid):
 
 def observe_original(proc):
     """仅从原 Popen 的借用句柄构造内部不可变值，不接收序列化观察。"""
+    if is_bound_replay_process_handle(proc):
+        if proc.simulated_identity_error:
+            return _Observation(pid=proc.pid, identity_error=proc.simulated_identity_error,
+                                source_kind='replay_process_handle')
+        return _Observation(
+            pid=proc.pid, pid_creation_time=str(proc.creation_time_ticks),
+            creation_time_status='observed', identity_error=None,
+            exit_code=0 if proc.returncode is None else int(proc.returncode),
+            source_kind='replay_process_handle')
     if not _supported_runtime():
         error = 'platform_unsupported' if os.name != 'nt' else 'runtime_unsupported'
         return _Observation(identity_error=error)
@@ -95,8 +105,9 @@ def _query_original(pid, handle):
 
 def producer_identity():
     path = Path(__file__).resolve()
+    source = 'replay_process_handle' if active_replay_seam() is not None else 'original_popen_handle'
     return {'source_path': str(path),
             'source_sha256': hashlib.sha256(path.read_bytes()).hexdigest(),
             'python_implementation': platform.python_implementation(),
             'python_version': platform.python_version(),
-            'handle_source': 'original_popen_handle'}
+            'handle_source': source}

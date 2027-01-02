@@ -184,6 +184,7 @@ def _coverage_evidence_impl(project_root, wanted, skipped, *, raw_profiles, sele
                             explicit_now_ts=False, package=None, shortage_policy=None,
                             eager_background_probe: bool = True, capability_policy=None,
                             prior_exec_deficits=None, prior_audit_deficits=None, shortage_advisory_allowed=None,
+                            online_calibration_policy=None, recent_records=(), task_trait=None,
                             run_coverage_probes_fn=None):
     state = _normalize_budget_state(probe_budget, probe_budget_state)
     prior_exec = normalize_prior_pool_usage(prior_pool_usage)
@@ -211,6 +212,9 @@ def _coverage_evidence_impl(project_root, wanted, skipped, *, raw_profiles, sele
         'prior_usage': prior_pool_usage, 'prior_audit_usage': prior_audit_usage,
         'prior_exec_deficits': prior_exec_deficits,
         'prior_audit_deficits': prior_audit_deficits,
+        'online_calibration_policy': online_calibration_policy,
+        'cal_recent_records': recent_records,
+        'cal_task_trait': task_trait,
         'evidence_policy': evidence_policy, 'enforce': enforce,
         'quota_low_pools': quota_low_pools,
         'pool_concurrency_limits': pool_concurrency_limits,
@@ -322,6 +326,7 @@ def _collect_usable_evidence_impl(
     package, ondemand_probe, shortage_policy=None,
     eager_background_probe: bool = True, capability_policy=None,
     prior_exec_deficits=None, prior_audit_deficits=None, shortage_advisory_allowed=None,
+    online_calibration_policy=None, recent_records=(), task_trait=None,
     coverage_evidence_fn=None, usable_evidence_fn=None,
 ):
     eff_shortage = shortage_advisory_allowed if shortage_advisory_allowed is not None else (shortage_policy or {}).get('shortage_advisory_allowed')
@@ -346,7 +351,9 @@ def _collect_usable_evidence_impl(
             eager_background_probe=eager_background_probe,
             capability_policy=capability_policy,
             prior_exec_deficits=prior_exec_deficits,
-            prior_audit_deficits=prior_audit_deficits)
+            prior_audit_deficits=prior_audit_deficits,
+            online_calibration_policy=online_calibration_policy,
+            recent_records=recent_records, task_trait=task_trait)
     else:
         usable_fn = usable_evidence_fn or _usable_evidence
         usable, retests, probe_skipped = usable_fn(

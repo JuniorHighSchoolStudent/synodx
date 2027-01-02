@@ -1,6 +1,7 @@
 """Layer 5: 规范双锁受控 ``coordination/`` 生命周期退出计划与执行。"""
 from __future__ import annotations
-import concurrent.futures, contextlib, datetime, hashlib, json, os, subprocess, time
+import contextlib, datetime, hashlib, json, os, subprocess, time
+from synodx.runtime.execution.context_propagation import ContextPropagatingPool
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from synodx.runtime.execution.process_env_policy import runtime_timeout
@@ -128,7 +129,7 @@ def _collect_worktrees(root: Path) -> dict:
         if location := fields.get("worktree"):
             specs.append((location, fields.get("branch", "").removeprefix("refs/heads/"),
                           not specs))
-    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+    with ContextPropagatingPool(max_workers=4) as pool:
         entries = list(pool.map(lambda spec: _worktree_entry(*spec, root), specs))
     return {"ok": True, "error": None, "entries": entries}
 

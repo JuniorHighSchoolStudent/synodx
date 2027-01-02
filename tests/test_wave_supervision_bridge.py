@@ -161,7 +161,7 @@ class WaveSupervisionBridgeTests(unittest.TestCase):
             called = []
             bad = {"wp_id": "WP-2", "ok": "yes", "code": "ok"}
             pool = _FakePool([_good_outcome("WP-1"), bad])
-            with mock.patch.object(integrator_mod, "ThreadPoolExecutor", return_value=pool):
+            with mock.patch.object(integrator_mod, "ContextPropagatingPool", return_value=pool):
                 res = integrate_parallel_worktree_wave(
                     repo,
                     [
@@ -290,10 +290,9 @@ class TierSeatCostFirstTests(unittest.TestCase):
             return None
 
         base_policy = {
-            "cost_balance_mode": "balanced",
-            "ranking_preference": "capability",
-            "prefer_higher_capability": True,
-            "sentinel_base_key": "kept",
+            "cost_balance_mode": "weighted_then_cost",
+            "ranking_preference": "capability_first",
+            "include_pools": ["pool-a"],
         }
         patches = (
             (mod, "_discover_models_for_plan_review", mock.patch.object(
@@ -315,6 +314,8 @@ class TierSeatCostFirstTests(unittest.TestCase):
                 mod, "load_project_active_cooldowns", return_value={})),
             (mod, "load_project_known_quota", mock.patch.object(
                 mod, "load_project_known_quota", return_value={})),
+            (mod, "load_project_pool_deficits", mock.patch.object(
+                mod, "load_project_pool_deficits", return_value={})),
         )
         with ExitStack() as stack:
             for _owner, _attr, patcher in patches:
@@ -323,12 +324,17 @@ class TierSeatCostFirstTests(unittest.TestCase):
                 Path("."), {}, {"allow_paid": True, "max_credit_multiplier": 1.0},
                 tier="tier_s3", now_ts=1, global_config_path=None)
         self.assertIsNone(result)
+        from synodx.policy.routing.user_selection_policy import apply_user_selection_policy, validate_selection_policy
         selection_policy = captured["selection_policy"]
         self.assertEqual(selection_policy["cost_balance_mode"], "cost_first")
-        self.assertIs(selection_policy["explicit_cost_balance_mode"], True)
         self.assertEqual(selection_policy["ranking_preference"], "cost_first")
-        self.assertIs(selection_policy["prefer_higher_capability"], False)
-        self.assertEqual(selection_policy["sentinel_base_key"], "kept")
+        self.assertEqual(selection_policy["include_pools"], ["pool-a"])
+        self.assertNotIn("explicit_cost_balance_mode", selection_policy)
+        self.assertNotIn("prefer_higher_capability", selection_policy)
+        validate_selection_policy(selection_policy)
+        applied = apply_user_selection_policy([], selection_policy, audit_roles=("MONITOR",))
+        self.assertIs(applied["explicit_cost_balance_mode"], True)
+        self.assertIs(applied["prefer_higher_capability"], False)
 
 
 class FeatureWaveBarrierRegressionTests(unittest.TestCase):

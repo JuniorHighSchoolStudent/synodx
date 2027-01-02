@@ -1,0 +1,264 @@
+{
+  "schema": "replay-bundle/1",
+  "run_id": "dryrun-g-11-no_sub",
+  "tier": "public_sanitized_fixture",
+  "capture_tier": "replay_complete",
+  "replay_fidelity": "exact",
+  "trigger_reason": "golden_matrix:G-11",
+  "promoted_at": 1700000000.0150003,
+  "raw_input_sha256": "1068ce66c9f240a2b4d584d8fcf483ad9f2d638a941d4583b8ad96d8a9e6ac04",
+  "sanitized_input_sha256": "1068ce66c9f240a2b4d584d8fcf483ad9f2d638a941d4583b8ad96d8a9e6ac04",
+  "config_snapshot": {
+    "golden_id": "G-11",
+    "mode": "no_subprocess_isolated_fs"
+  },
+  "exchanges": [],
+  "events": [
+    {
+      "schema": "trace-event/1",
+      "event_id": "evt-00000001",
+      "seq": 1,
+      "ts_ms": 1700000000005,
+      "monotonic_ns": 1005000000,
+      "project_id": "proj-g-11",
+      "trace_id": "trace-g-11",
+      "run_id": "dryrun-g-11-no_sub",
+      "task_id": null,
+      "stage_id": null,
+      "logical_operation_id": "op.ana.route",
+      "attempt_ordinal": 1,
+      "attempt_id": null,
+      "physical_call_id": null,
+      "source_kind": "dispatch_ledger",
+      "source_record_ref": null,
+      "kind": "routing.decision",
+      "causal_parent_ids": [],
+      "actor": {
+        "role_slot": "EXEC-E2",
+        "pool": "free-pool",
+        "model": "m-free",
+        "origin_family": "deepseek"
+      },
+      "policy_digest": "1111111111111111111111111111111111111111111111111111111111111111",
+      "code_anchor_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "payload": {
+        "allow_paid": false,
+        "selected_credit_multiplier": 0.0,
+        "selected_cost_known": true
+      }
+    },
+    {
+      "schema": "trace-event/1",
+      "event_id": "evt-00000002",
+      "seq": 2,
+      "ts_ms": 1700000000010,
+      "monotonic_ns": 1010000000,
+      "project_id": "proj-g-11",
+      "trace_id": "trace-g-11",
+      "run_id": "dryrun-g-11-no_sub",
+      "task_id": null,
+      "stage_id": null,
+      "logical_operation_id": "op.ana.ctx",
+      "attempt_ordinal": 1,
+      "attempt_id": null,
+      "physical_call_id": null,
+      "source_kind": "context_compiler",
+      "source_record_ref": null,
+      "kind": "context.compiled",
+      "causal_parent_ids": [],
+      "actor": {
+        "role_slot": null,
+        "pool": null,
+        "model": null,
+        "origin_family": null
+      },
+      "policy_digest": "1111111111111111111111111111111111111111111111111111111111111111",
+      "code_anchor_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "payload": {
+        "prefix_epoch": "pe-g11-fixed",
+        "compiled_prefix_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "protocol_family": "dispatch",
+        "provenance_audit": {
+          "ok": true,
+          "violations": []
+        },
+        "dual_compile_equal": true,
+        "total_bytes": 128,
+        "max_bytes": 1024,
+        "truncated": false,
+        "omitted_refs": []
+      }
+    },
+    {
+      "schema": "trace-event/1",
+      "event_id": "evt-00000003",
+      "seq": 3,
+      "ts_ms": 1700000000015,
+      "monotonic_ns": 1015000000,
+      "project_id": "proj-g-11",
+      "trace_id": "trace-g-11",
+      "run_id": "dryrun-g-11-no_sub",
+      "task_id": null,
+      "stage_id": null,
+      "logical_operation_id": "op.ana.reconcile",
+      "attempt_ordinal": 1,
+      "attempt_id": null,
+      "physical_call_id": null,
+      "source_kind": "budget_ledger",
+      "source_record_ref": null,
+      "kind": "trajectory.annotation",
+      "causal_parent_ids": [],
+      "actor": {
+        "role_slot": null,
+        "pool": null,
+        "model": null,
+        "origin_family": null
+      },
+      "policy_digest": "1111111111111111111111111111111111111111111111111111111111111111",
+      "code_anchor_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "payload": {
+        "annotation_kind": "three_way_reconcile",
+        "invocation_keys": [
+          [
+            "dispatch",
+            "d-g11",
+            1
+          ]
+        ],
+        "telemetry_keys": [
+          [
+            "dispatch",
+            "d-g11",
+            1
+          ]
+        ],
+        "budget_keys": [
+          [
+            "dispatch",
+            "d-g11",
+            1
+          ]
+        ],
+        "telemetry_known_cost_sum": 0.0,
+        "budget_known_cost_sum": 0.0
+      }
+    }
+  ],
+  "events_meta": {
+    "schema": "trace-events-meta/1",
+    "run_id": "dryrun-g-11-no_sub",
+    "first_seq": 1,
+    "last_seq": 3,
+    "event_count": 3,
+    "missing_ranges": [],
+    "dropped_count": 0,
+    "complete": true,
+    "write_errors": []
+  },
+  "viewer_outputs": {
+    "surface": "dashboard_viewer_redaction",
+    "payload": {
+      "schema": "dashboard-snapshot/1",
+      "project_id": "proj-g-11",
+      "mode": "observe",
+      "summary": {
+        "project_id": "proj-g-11",
+        "summary": "offline_analysis_ready"
+      },
+      "config_view": {
+        "project_sha256": null,
+        "global_sha256": null,
+        "effective": {
+          "project_id": null,
+          "mode": null
+        }
+      },
+      "pools": {
+        "pool_count": 0,
+        "allowed_count": 0,
+        "blocked_count": 0,
+        "quota_exhausted_count": 0,
+        "status": "unknown"
+      },
+      "active_cooldowns": [],
+      "cost_summary": {
+        "cost_source": "unknown",
+        "usage_source": "unknown",
+        "cost_coverage_bucket": "none",
+        "has_known_cost": false,
+        "total_count": 0,
+        "redacted": true
+      },
+      "pool_quotas": {
+        "status": "unknown",
+        "pool_count": 0,
+        "low_count": 0,
+        "exhausted_count": 0,
+        "redacted": true
+      },
+      "roster_drift_alerts": {
+        "alert_count": 0,
+        "has_drift_alert": false,
+        "redacted": true
+      },
+      "token_summary": {
+        "usage_source": "unknown",
+        "token_coverage_bucket": "none",
+        "total_count": 0,
+        "redacted": true
+      },
+      "public_prior": {
+        "status": "not_configured",
+        "loaded": false,
+        "entry_count": 0,
+        "redacted": true
+      },
+      "gc_health": {
+        "metrics_status": "unknown",
+        "resumable_count": null,
+        "gc_candidate_count": null,
+        "reclaimable_bytes": null,
+        "bloat_warning": null,
+        "fast_mode": false,
+        "deep_scan_skipped": false,
+        "resumable_items": [],
+        "redacted": true
+      },
+      "bootstrap_eval": {
+        "schema": "bootstrap-eval-status/1",
+        "status": "unknown",
+        "ledger_corrupt": false,
+        "observation_count": 0,
+        "lesson_counts": {
+          "observation": 0,
+          "draft": 0,
+          "verified": 0,
+          "active": 0,
+          "retired": 0,
+          "superseded": 0
+        },
+        "holdout_eval_count": 0,
+        "promoted_eval_count": 0,
+        "has_pending_evidence": false,
+        "active_trial_status": "none",
+        "active_trial_samples_used": null,
+        "active_trial_max_samples": null,
+        "cost_coverage_status": "unknown",
+        "redacted": true
+      },
+      "trellis_context": {
+        "plugin_id": "unknown",
+        "plugin_state": "unknown",
+        "active": false,
+        "spec_count": 0,
+        "task_count": 0,
+        "citation_only": true,
+        "redacted": true
+      },
+      "viewer": true,
+      "redacted": true,
+      "snapshot_revision_digest": "d3de025218e7666e6712084c1d8a982a94b1169fce58a90ceb6c2139fa9c43a6"
+    }
+  },
+  "bundle_sha256": "6d45ad32f9ab9f36c3f36d629c78d387a5c54ef4c5e0e29d905e325473b97e5f"
+}

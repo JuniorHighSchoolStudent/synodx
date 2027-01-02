@@ -12,6 +12,7 @@ from synodx.orchestration.dispatch.dispatch_executor_profile import (
     resolve_entry_for_mode,
     resolve_executor_input_limits,
 )
+from synodx.policy.context.context_compiler import compile_context
 from synodx.policy.routing.user_selection_policy import DEFAULT_PACKAGED_CONTEXT_MAX_BYTES
 
 from synodx.orchestration.dispatch.dispatch_prompt_helpers import (
@@ -356,6 +357,34 @@ def safe_wp_clarity_diagnostics(
             'clarity_score': None,
             'warnings': ['clarity_evaluation_unavailable'],
         }
+
+
+def compile_dispatch_prompt(
+    *, seg0_static_rules: str, frozen_blocks: Mapping[str, str] | None = None,
+    controlled_metadata: Mapping[str, object] | None = None,
+    working_items: Sequence[Mapping[str, object]] = (),
+    recent_turns: Sequence[Mapping[str, object]] = (),
+    required_turn_envelope: str = '', authoritative_binding_digests: Mapping[str, str] | None = None,
+    ask_profile: Mapping | None = None, policy_max_bytes: int | None = None,
+    protocol_family: str = 'dispatch', prefix_epoch: str | None = None,
+) -> dict:
+    """Compile a 4-segment cache-friendly dispatch prompt aligned with executor limits."""
+    max_bytes, max_chars = policy_max_bytes, None
+    if isinstance(ask_profile, Mapping):
+        probe_budget = evaluate_executor_prompt_budget(ask_profile, '', policy_max_bytes)
+        max_bytes, max_chars = probe_budget.get('effective_max_bytes'), probe_budget.get('effective_max_chars')
+    compiled = compile_context(
+        seg0_static_rules=seg0_static_rules, seg1_frozen_blocks=frozen_blocks,
+        seg1_controlled_metadata=controlled_metadata, seg2_working_items=working_items,
+        seg3_recent_turns=recent_turns, required_turn_envelope=required_turn_envelope,
+        authoritative_binding_digests=authoritative_binding_digests,
+        max_bytes=max_bytes, max_chars=max_chars, protocol_family=protocol_family,
+        prefix_epoch=prefix_epoch,
+    )
+    if isinstance(ask_profile, Mapping):
+        compiled['executor_budget'] = evaluate_executor_prompt_budget(
+            ask_profile, compiled['compiled_text'], policy_max_bytes)
+    return compiled
 
 
 install_facade_bridge(__name__, (_dispatch_prompt_helpers,))

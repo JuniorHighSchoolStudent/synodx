@@ -261,6 +261,7 @@ def _summarize_quorum_and_readiness(root: Path, pools: list[dict], config_view: 
                 public_prior=prior, active_cooldowns=cooldowns, pool_coverage_probe=True,
                 ondemand_probe=True, eager_background_probe=False,
                 probe_budget=0, prober=lambda *_a, **_k: [],
+                online_calibration_policy=effective.get('online_calibration_policy'),
                 **_advisory_policy_kwargs(effective),
             )
             if quorum.get('s1_review_mode'):

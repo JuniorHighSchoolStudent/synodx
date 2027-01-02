@@ -1,0 +1,292 @@
+{
+  "schema": "replay-bundle/1",
+  "run_id": "dryrun-g-07-no_sub",
+  "tier": "public_sanitized_fixture",
+  "capture_tier": "replay_complete",
+  "replay_fidelity": "exact",
+  "trigger_reason": "golden_matrix:G-07",
+  "promoted_at": 1700000000.0200005,
+  "raw_input_sha256": "90b9ee6844b9ec318610c7b0c6c92f49d92541680126eebe7548fe314ab926ab",
+  "sanitized_input_sha256": "90b9ee6844b9ec318610c7b0c6c92f49d92541680126eebe7548fe314ab926ab",
+  "config_snapshot": {
+    "golden_id": "G-07",
+    "mode": "no_subprocess_isolated_fs"
+  },
+  "exchanges": [
+    {
+      "run_id_scope": "dryrun-g-07-no_sub",
+      "seam": "acp_transport",
+      "logical_operation_id": "op.default",
+      "attempt_ordinal": 1,
+      "occurrence": 1,
+      "wall_time_ms": 1700000000000,
+      "monotonic_ns": 1000000000,
+      "metadata": {
+        "selector": {
+          "argv_prefix": [
+            "fake-acp"
+          ]
+        },
+        "pid": 910001
+      }
+    }
+  ],
+  "events": [
+    {
+      "schema": "trace-event/1",
+      "event_id": "evt-00000001",
+      "seq": 1,
+      "ts_ms": 1700000000005,
+      "monotonic_ns": 1005000000,
+      "project_id": "proj-g-07",
+      "trace_id": "trace-g-07",
+      "run_id": "dryrun-g-07-no_sub",
+      "task_id": null,
+      "stage_id": null,
+      "logical_operation_id": "op.acp.perm.mut",
+      "attempt_ordinal": 1,
+      "attempt_id": null,
+      "physical_call_id": null,
+      "source_kind": "acp_transport",
+      "source_record_ref": null,
+      "kind": "tool.policy_decision",
+      "causal_parent_ids": [],
+      "actor": {
+        "role_slot": null,
+        "pool": null,
+        "model": null,
+        "origin_family": null
+      },
+      "policy_digest": "1111111111111111111111111111111111111111111111111111111111111111",
+      "code_anchor_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "payload": {
+        "acp_session_id": "acp-g07",
+        "readonly_session": true,
+        "is_mutating": true,
+        "decision": "reject_once"
+      }
+    },
+    {
+      "schema": "trace-event/1",
+      "event_id": "evt-00000002",
+      "seq": 2,
+      "ts_ms": 1700000000010,
+      "monotonic_ns": 1010000000,
+      "project_id": "proj-g-07",
+      "trace_id": "trace-g-07",
+      "run_id": "dryrun-g-07-no_sub",
+      "task_id": null,
+      "stage_id": null,
+      "logical_operation_id": "op.acp.perm.sens",
+      "attempt_ordinal": 1,
+      "attempt_id": null,
+      "physical_call_id": null,
+      "source_kind": "acp_transport",
+      "source_record_ref": null,
+      "kind": "tool.policy_decision",
+      "causal_parent_ids": [],
+      "actor": {
+        "role_slot": null,
+        "pool": null,
+        "model": null,
+        "origin_family": null
+      },
+      "policy_digest": "1111111111111111111111111111111111111111111111111111111111111111",
+      "code_anchor_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "payload": {
+        "acp_session_id": "acp-g07",
+        "readonly_session": true,
+        "is_sensitive": true,
+        "decision": "reject_once",
+        "breaker_tripped": true
+      }
+    },
+    {
+      "schema": "trace-event/1",
+      "event_id": "evt-00000003",
+      "seq": 3,
+      "ts_ms": 1700000000015,
+      "monotonic_ns": 1015000000,
+      "project_id": "proj-g-07",
+      "trace_id": "trace-g-07",
+      "run_id": "dryrun-g-07-no_sub",
+      "task_id": null,
+      "stage_id": null,
+      "logical_operation_id": "op.acp.perm.post_trip",
+      "attempt_ordinal": 1,
+      "attempt_id": null,
+      "physical_call_id": null,
+      "source_kind": "acp_transport",
+      "source_record_ref": null,
+      "kind": "tool.policy_decision",
+      "causal_parent_ids": [],
+      "actor": {
+        "role_slot": null,
+        "pool": null,
+        "model": null,
+        "origin_family": null
+      },
+      "policy_digest": "1111111111111111111111111111111111111111111111111111111111111111",
+      "code_anchor_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "payload": {
+        "acp_session_id": "acp-g07",
+        "readonly_session": true,
+        "decision": "cancelled"
+      }
+    },
+    {
+      "schema": "trace-event/1",
+      "event_id": "evt-00000004",
+      "seq": 4,
+      "ts_ms": 1700000000020,
+      "monotonic_ns": 1020000000,
+      "project_id": "proj-g-07",
+      "trace_id": "trace-g-07",
+      "run_id": "dryrun-g-07-no_sub",
+      "task_id": null,
+      "stage_id": null,
+      "logical_operation_id": "op.acp.call",
+      "attempt_ordinal": 1,
+      "attempt_id": null,
+      "physical_call_id": "call-g07-1",
+      "source_kind": "acp_transport",
+      "source_record_ref": null,
+      "kind": "model.invocation",
+      "causal_parent_ids": [],
+      "actor": {
+        "role_slot": "REVIEW-1",
+        "pool": "acp-pool",
+        "model": "acp-model",
+        "origin_family": "openai"
+      },
+      "policy_digest": "1111111111111111111111111111111111111111111111111111111111111111",
+      "code_anchor_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "payload": {
+        "ok": true,
+        "expected_model_id": "acp-model",
+        "observed_model_id": "acp-model",
+        "raw_observed_model_present": true,
+        "credit_multiplier": 0.0,
+        "cost_status": "free_pool_unpriced",
+        "total_tokens": 90
+      }
+    }
+  ],
+  "events_meta": {
+    "schema": "trace-events-meta/1",
+    "run_id": "dryrun-g-07-no_sub",
+    "first_seq": 1,
+    "last_seq": 4,
+    "event_count": 4,
+    "missing_ranges": [],
+    "dropped_count": 0,
+    "complete": true,
+    "write_errors": []
+  },
+  "viewer_outputs": {
+    "surface": "dashboard_viewer_redaction",
+    "payload": {
+      "schema": "dashboard-snapshot/1",
+      "project_id": "proj-g-07",
+      "mode": "observe",
+      "summary": {
+        "project_id": "proj-g-07",
+        "acp_status": "breaker_tripped"
+      },
+      "config_view": {
+        "project_sha256": null,
+        "global_sha256": null,
+        "effective": {
+          "project_id": null,
+          "mode": null
+        }
+      },
+      "pools": {
+        "pool_count": 0,
+        "allowed_count": 0,
+        "blocked_count": 0,
+        "quota_exhausted_count": 0,
+        "status": "unknown"
+      },
+      "active_cooldowns": [],
+      "cost_summary": {
+        "cost_source": "unknown",
+        "usage_source": "unknown",
+        "cost_coverage_bucket": "none",
+        "has_known_cost": false,
+        "total_count": 0,
+        "redacted": true
+      },
+      "pool_quotas": {
+        "status": "unknown",
+        "pool_count": 0,
+        "low_count": 0,
+        "exhausted_count": 0,
+        "redacted": true
+      },
+      "roster_drift_alerts": {
+        "alert_count": 0,
+        "has_drift_alert": false,
+        "redacted": true
+      },
+      "token_summary": {
+        "usage_source": "unknown",
+        "token_coverage_bucket": "none",
+        "total_count": 0,
+        "redacted": true
+      },
+      "public_prior": {
+        "status": "not_configured",
+        "loaded": false,
+        "entry_count": 0,
+        "redacted": true
+      },
+      "gc_health": {
+        "metrics_status": "unknown",
+        "resumable_count": null,
+        "gc_candidate_count": null,
+        "reclaimable_bytes": null,
+        "bloat_warning": null,
+        "fast_mode": false,
+        "deep_scan_skipped": false,
+        "resumable_items": [],
+        "redacted": true
+      },
+      "bootstrap_eval": {
+        "schema": "bootstrap-eval-status/1",
+        "status": "unknown",
+        "ledger_corrupt": false,
+        "observation_count": 0,
+        "lesson_counts": {
+          "observation": 0,
+          "draft": 0,
+          "verified": 0,
+          "active": 0,
+          "retired": 0,
+          "superseded": 0
+        },
+        "holdout_eval_count": 0,
+        "promoted_eval_count": 0,
+        "has_pending_evidence": false,
+        "active_trial_status": "none",
+        "active_trial_samples_used": null,
+        "active_trial_max_samples": null,
+        "cost_coverage_status": "unknown",
+        "redacted": true
+      },
+      "trellis_context": {
+        "plugin_id": "unknown",
+        "plugin_state": "unknown",
+        "active": false,
+        "spec_count": 0,
+        "task_count": 0,
+        "citation_only": true,
+        "redacted": true
+      },
+      "viewer": true,
+      "redacted": true,
+      "snapshot_revision_digest": "2c6cd1f048ffca079e46bd2905e4d6bffb8b05a5dced4851fb55afbdb6d614ab"
+    }
+  },
+  "bundle_sha256": "fa9a8c6fac333bb0a288d8194acf08aca18ce303879e77e117ebb6334a5bb8cb"
+}

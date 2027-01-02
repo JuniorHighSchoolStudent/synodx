@@ -15,6 +15,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
+from synodx.runtime.execution.replay_seam import is_bound_replay_process_handle
 
 
 @dataclass(frozen=True)
@@ -46,6 +47,8 @@ def is_original_delivery(proc, actual):
 
 
 def collect(proc, timeout_seconds, output_limit_bytes):
+    if is_bound_replay_process_handle(proc):
+        return proc.out_bytes, proc.err_bytes, proc.failure, proc.drained, dict(proc.reader_eof)
     out = bytearray()
     err = bytearray()
     lock = threading.Lock()
@@ -152,6 +155,9 @@ def classify_failure(reader_errors, exceeded, parent_alive, timed_out,
 
 
 def terminate_tree(proc):
+    if is_bound_replay_process_handle(proc):
+        proc.kill()
+        return
     if proc.poll() is not None:
         return
     if os.name == 'nt':

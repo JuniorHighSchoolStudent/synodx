@@ -63,9 +63,9 @@ def prepare_children(handler, store, state, registered, children):
 
 
 def invoke_concurrent(handler, store, plans):
-    from concurrent.futures import ThreadPoolExecutor
+    from synodx.runtime.execution.context_propagation import ContextPropagatingPool
     reports = {}
-    with ThreadPoolExecutor(max_workers=handler._max_workers) as pool:
+    with ContextPropagatingPool(max_workers=handler._max_workers) as pool:
         futures = {pool.submit(
             _r()._execute, store, *plan,
             require_opinion=True): work_ref for work_ref, plan in plans.items()}

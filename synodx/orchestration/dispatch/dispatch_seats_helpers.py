@@ -166,7 +166,8 @@ def _allocate_seats(candidates, *, exec_roles, audit_roles, author_families, now
                     advisory_seats_enabled=False,
                     advisory_seat_count=0, shortage_advisory_allowed=None,
                     capability_policy=None, prior_exec_deficits=None,
-                    prior_audit_deficits=None):
+                    prior_audit_deficits=None, online_calibration_policy=None,
+                    recent_records=(), project_id=None, task_trait=None):
     return _sar._allocate_seats_impl(
         **locals(), run_allocation_fn=_run_allocation,
         allocate_diverse_fn=allocate_diverse_topology,
@@ -203,7 +204,8 @@ def _coverage_evidence(project_root, wanted, skipped, *, raw_profiles, selection
                        conflict_keys=frozenset(), change_driven=True,
                        explicit_now_ts=False, package=None, shortage_policy=None,
                        eager_background_probe: bool = True, capability_policy=None,
-                       prior_exec_deficits=None, prior_audit_deficits=None, shortage_advisory_allowed=None):
+                       prior_exec_deficits=None, prior_audit_deficits=None, shortage_advisory_allowed=None,
+                       online_calibration_policy=None, recent_records=(), task_trait=None):
     return _scr._coverage_evidence_impl(
         **locals(), run_coverage_probes_fn=_run_coverage_probes)
 
@@ -235,6 +237,7 @@ def _collect_usable_evidence(
     package, ondemand_probe, shortage_policy=None,
     eager_background_probe: bool = True, capability_policy=None,
     prior_exec_deficits=None, prior_audit_deficits=None, shortage_advisory_allowed=None,
+    online_calibration_policy=None, recent_records=(), task_trait=None,
 ):
     return _scr._collect_usable_evidence_impl(
         **locals(), coverage_evidence_fn=_coverage_evidence,

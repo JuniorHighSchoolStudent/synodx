@@ -37,7 +37,7 @@ _RESERVED_WIN_NAMES = frozenset(
     | {f"LPT{i}" for i in range(1, 10)}
 )
 _MISSING = object()
-_ALLOWED_MANIFEST_KEYS = frozenset({"schema", "scoped_paths", "domains", "wired_symbol_checks", "capabilities", "dogfood_proofs"})
+_ALLOWED_MANIFEST_KEYS = frozenset({"schema", "scoped_paths", "domains", "wired_symbol_checks", "capabilities", "dogfood_proofs", "trace_guard_matrix"})
 _ALLOWED_DOMAIN_KEYS = frozenset({"domain_id", "scoped_paths", "cross_cutting_paths", "milestone_slice_threshold", "pipelines"})
 _ALLOWED_PIPELINE_KEYS = frozenset({"id", "producers", "store", "consumers", "ui_surfaces"})
 _ALLOWED_SYMBOL_CHECK_KEYS = frozenset({"id", "symbol", "defined_in", "expected_consumer_dirs", "min_consumers"})
@@ -382,6 +382,12 @@ def validate_completeness_manifest(raw: Mapping | None) -> tuple[dict, list[dict
     )
     norm = {"schema": COMPLETENESS_MANIFEST_SCHEMA, "scoped_paths": scoped, "domains": domains,
             "wired_symbol_checks": sym_checks, "capabilities": caps, "dogfood_proofs": proofs}
+    if "trace_guard_matrix" in raw:
+        raw_tgm = raw.get("trace_guard_matrix")
+        if isinstance(raw_tgm, list) and all(isinstance(item, Mapping) for item in raw_tgm):
+            norm["trace_guard_matrix"] = [dict(item) for item in raw_tgm]
+        else:
+            _m_find(findings, "manifest_invalid_field", "trace_guard_matrix", "trace_guard_matrix must be a list of objects")
     return norm, dedup_lookback_findings(findings)
 
 

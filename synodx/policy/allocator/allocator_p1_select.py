@@ -14,18 +14,49 @@ def _p1_band(rows, mode, eps, eps_abs):
     """Free bucket hard priority and three-mode tolerance band B_t."""
     if not rows:
         return []
-    free_bucket = [r for r in rows if r.get("exec_count", 1) > 0
-                   and r["c_e"] == 0.0]
-    first = free_bucket if (mode == "free_first_weighted" and free_bucket) else rows
+    if mode == "free_first_weighted":
+        free_bucket = [
+            r for r in rows
+            if (r["c_e"] == 0.0 if r.get("exec_count", 1) > 0
+                else r["formal_cost"] == 0.0)
+        ]
+    else:
+        free_bucket = []
+    first = free_bucket if free_bucket else rows
     c_min = min(r["c_tilde"] for r in first)
     if mode == "cost_first":
-        eff_eps, eff_abs = 0.0, 0.0
         return [r for r in first if r["c_tilde"] <= c_min + _P1_CAP_EPS]
     if mode == "free_first_weighted":
-        eff_eps, eff_abs = eps, eps_abs
-        limit = (1.0 + eff_eps) * c_min + eff_abs + _P1_CAP_EPS
+        limit = (1.0 + eps) * c_min + eps_abs + _P1_CAP_EPS
         return [r for r in first if r["c_tilde"] <= limit]
     return list(first)
+
+
+def _p1_pool_tier_reps(band, exec_count, cap_kwargs):
+    """Keep the preferred-model rep per (pool, tier) tuple under capability_first."""
+    groups = {}
+    for row in band:
+        sel = row["selected"]
+        adv = row.get("advisory") or ()
+        sig = (
+            tuple((c["backend_pool_id"], _tier(c)) for c in sel),
+            len(adv),
+            sum(1 for c in adv if float(c["credit_multiplier"]) == 0.0),
+        )
+        bonus = preferred_model_bonus({str(i): c for i, c in enumerate(sel)})
+        rec = _audit_rec_bonus(
+            sel[exec_count:], audit_roles=cap_kwargs["audit_roles"],
+            audit_role_requirements=cap_kwargs["audit_role_requirements"],
+            audit_purpose=cap_kwargs["audit_purpose"])
+        families = len({c["origin_family"] for c in sel[:exec_count]})
+        gen = sum(int(c.get("generation_rank", 1)) for c in sel)
+        ids = tuple(_profile_id(c) for c in sel)
+        key = (families, *bonus, -round(row["c_tilde"], 6), rec, gen,
+               tuple(-ord(ch) for ch in "".join(ids)))
+        prev = groups.get(sig)
+        if prev is None or key > prev[0]:
+            groups[sig] = (key, row)
+    return [row for _k, row in groups.values()]
 
 
 def _p1_competing_sets(band, seat_roles, weights):
@@ -46,7 +77,8 @@ def _p1_competing_sets(band, seat_roles, weights):
 def _p1_rank_score(row, *, exec_roles, weights, prior, prior_audit,
                    q_exec, q_audit, d_exec, d_audit, use_deficits,
                    low_pools, audit_roles, audit_role_requirements, audit_purpose,
-                   credit_weighted_pressure=False, cost_balance_mode="weighted_then_cost"):
+                   credit_weighted_pressure=False, cost_balance_mode="weighted_then_cost",
+                   prefer_higher_capability=True):
     """Higher-is-better unified ranking key within B_t."""
     selected = row["selected"]
     exec_count = len(exec_roles)
@@ -80,10 +112,14 @@ def _p1_rank_score(row, *, exec_roles, weights, prior, prior_audit,
         primary = (families, *em, *am)
     advisory = row.get("advisory") or ()
     adv_free = sum(1 for c in advisory if float(c["credit_multiplier"]) == 0.0)
+    cost_term = -round(row["c_tilde"], 6)
+    if cost_balance_mode == "weighted_then_cost" and prefer_higher_capability:
+        quality_cost = (exact, quota_penalty, audit_score, cost_term)
+    else:
+        quality_cost = (cost_term, exact, quota_penalty, audit_score)
     return (
-        *primary, -round(row["c_tilde"], 6), exact, quota_penalty,
-        audit_score, len(advisory), adv_free, rec_bonus, *bonus, gen_score,
-        tuple(-ord(ch) for ch in "".join(ids)),
+        *primary, *quality_cost, len(advisory), adv_free, rec_bonus, *bonus,
+        gen_score, tuple(-ord(ch) for ch in "".join(ids)),
     )
 
 
@@ -202,7 +238,12 @@ def _select_p1_topology_impl(options, seat_roles, exec_count, candidates, tainte
         fwd.get("prior_audit_deficits"), now_ts=fwd.get("now_ts", 1000),
         half_life_sec=params["deficit_decay_half_life_sec"],
         clamp_max=params["deficit_clamp_max"]) if use_deficits else None
-    best = max(band, key=lambda r: _p1_rank_score(
+    prefer_cap = bool(fwd.get("prefer_higher_capability", True))
+    rank_pool = (
+        _p1_pool_tier_reps(band, exec_count, cap_kwargs)
+        if (mode == "weighted_then_cost" and prefer_cap) else band
+    )
+    best = max(rank_pool, key=lambda r: _p1_rank_score(
         r, exec_roles=seat_roles[:exec_count], weights=weights, prior=prior,
         prior_audit=prior_audit, q_exec=q_exec, q_audit=q_audit,
         d_exec=d_exec or {}, d_audit=d_audit or {}, use_deficits=use_deficits,
@@ -210,7 +251,7 @@ def _select_p1_topology_impl(options, seat_roles, exec_count, candidates, tainte
         audit_role_requirements=cap_kwargs["audit_role_requirements"],
         audit_purpose=cap_kwargs["audit_purpose"],
         credit_weighted_pressure=fwd.get("credit_weighted_pressure", False),
-        cost_balance_mode=mode))
+        cost_balance_mode=mode, prefer_higher_capability=prefer_cap))
     eff_eps = params["cost_tolerance_ratio"] if mode == "free_first_weighted" else 0.0
     eff_abs = params["cost_tolerance_abs"] if mode == "free_first_weighted" else 0.0
     meta = {

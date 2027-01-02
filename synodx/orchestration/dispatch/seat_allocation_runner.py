@@ -98,7 +98,8 @@ def _allocate_seats_impl(candidates, *, exec_roles, audit_roles, author_families
                          advisory_seat_count=0,
                          shortage_advisory_allowed=None,
                          capability_policy=None, prior_exec_deficits=None,
-                         prior_audit_deficits=None,
+                         prior_audit_deficits=None, online_calibration_policy=None,
+                         recent_records=(), project_id=None, task_trait=None,
                          run_allocation_fn=None, allocate_diverse_fn=None,
                          allocate_package_fn=None, without_prior_usage_winner_fn=None,
                          apply_occupancy_fn=None):
@@ -138,6 +139,13 @@ def _allocate_seats_impl(candidates, *, exec_roles, audit_roles, author_families
         'prior_exec_deficits': prior_exec_deficits,
         'prior_audit_deficits': prior_audit_deficits,
     }
+    if online_calibration_policy is not None:
+        base_kwargs['online_calibration_policy'] = online_calibration_policy
+        if isinstance(online_calibration_policy, Mapping) and online_calibration_policy.get('enabled') is True:
+            base_kwargs.setdefault('recent_records', recent_records)
+            base_kwargs.setdefault('project_id', project_id)
+            if task_trait is not None:
+                base_kwargs.setdefault('task_trait', task_trait)
     _apply_capability_kwargs(base_kwargs, capability_policy)
     effective_candidates = candidates
     if package is not None:

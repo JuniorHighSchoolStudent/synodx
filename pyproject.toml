@@ -72,4 +72,5 @@ synodx = [
     "dashboard_static/assets/*",
     "dashboard_static/assets/**/*",
     "interfaces/governance/supervisor-agent.md",
+    "runtime/data/golden_traces/*.json",
 ]

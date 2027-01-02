@@ -85,3 +85,4 @@
   - 故障转回归基线提取与软插件门控：`synodx lookback --mode full [--trace-fixtures-dir <dir>]` 加载外部基线（缺失/空目录/损坏返退出码 `3`）；`--freeze-trace-fixture --task-id <id> --fixture-out <path>` 只读提取 `.git/synodx/` 任务轨迹（禁写 `.git/`、三重剥离宿主路径/凭据/`<think>` 块、按提交与写集交集标注 `human_post_fix_candidate` / `human_post_fix_confirmed`）；插件处于 `disabled` 或 `draining` 时保持零读取、零执行。
 - **Axis 5**：`dogfood_proof` 三方 `scoped_tree_sha256` 与 `code_anchor_commit` 一致性核验，首次引导支持非循环 `bootstrap_first_run`；缺实证报 `unverified_no_dogfood_proof`（退出码 `2`）。
 - **CLI / MCP / Dashboard**：`synodx lookback --project <root> --mode fast|full`、`coop_lookback_audit` 及 Dashboard 快照 `lookback_summary`（`viewer` 严格脱敏）。
+- **真入口回放与 22 项架构不变量演进合同**：真实生产入口 L1 Seam 回放、12 条 Golden 矩阵与三层同步门禁见 [trace-replay-and-invariants.md](trace-replay-and-invariants.md)。
